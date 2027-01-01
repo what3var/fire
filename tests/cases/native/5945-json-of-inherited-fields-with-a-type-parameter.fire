@@ -1,0 +1,32 @@
+#import "Json"
+namespace Z { class Dog { public string Name = "x" } }
+class Base<K, V> {
+	public Dictionary<K, List<V>> M
+	public V One
+	public List<K> Ks[]
+	public List<defined V> Df
+	public List<List<List<V>>> Deep3
+}
+class Mid<A> : Base<string, A[]> { public A Own }
+class End : Mid<Z.Dog> { }
+class IntsList : List<int> { }
+class Holder<T> { public IntsList I; public List<T> F; public List<T> G[][] }
+class N : Base<int, int> { }
+class P { public static undefined Try(string what, string lambda<> f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message) } } }
+End e = Json.Deserialize<End>("{\"One\": [{\"Name\": \"a\"}], \"Ks\": [[\"k\"]], \"Own\": {\"Name\": \"own\"}, \"Deep3\": [[[[{\"Name\": \"deep\"}]]]]}")
+print(e.One[0].Name + e.Ks[0][0] + e.Own.Name + e.Deep3[0][0][0][0].Name)
+any d = e.Deep3
+print(d is of List<List<List<Z.Dog[]>>>)
+print(d is of List<List<List<Z.Dog>>>)
+print(Json.Serialize(e))
+End e2 = Json.Deserialize<End>(Json.Serialize(e))
+print(e2.One[0].Name)
+P.Try("wrong", () => { Json.Deserialize<N>("{\"Deep3\": [[[\"a\"]]]}"); return "taken" })
+P.Try("null in defined", () => { N n = Json.Deserialize<N>("{\"Df\": [1, null]}"); return "taken " + n.Df.Count })
+P.Try("k", () => { N n = Json.Deserialize<N>("{\"Ks\": [[1], [2]]}"); return "taken " + n.Ks[1][0] })
+Holder<Z.Dog> h = Json.Deserialize<Holder<Z.Dog>>("{\"F\": [{\"Name\": \"f\"}], \"G\": [[[{\"Name\": \"g\"}]]]}")
+print(h.F[0].Name + h.G[0][0][0].Name)
+Holder<defined int> hd = Json.Deserialize<Holder<defined int>>("{\"F\": [1, 2]}")
+print(hd.F[1])
+P.Try("hd", () => { Json.Deserialize<Holder<defined int>>("{\"F\": [1, null]}"); return "taken" })
+//# name: JSON of inherited fields with a type parameter

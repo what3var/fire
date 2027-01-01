@@ -1,6 +1,6 @@
-/* native/forge/gen/plugins.c - src/fire.Native/CppGenerator.Plugins.cs (commit 661e55b3): fire plugins (ROADMAP 9, phase D b) - what a program with linkage
+/* native/forge/gen/plugins.c - fire plugins (docs/spec/NATIVE_BACKEND.md "Plugins", docs/spec/PLUGINS.md) - what a program with linkage
  * "shared" says about itself for the plugins built for it (PluginHostInfo, `.firehost`), what the runtime checks a plugin against (g_pluginHost), and the
- * plugin itself: a library module of its own (PluginDeclarations, RegisterPluginTargets, PluginTrailer, GeneratePlugin). In the order of the C# file. */
+ * plugin itself: a library module of its own (PluginDeclarations, RegisterPluginTargets, PluginTrailer, GeneratePlugin). */
 
 #define FG_PLUGIN_FORMAT 1
 #define FG_PLUGIN_HEAD_MARK "@FIRE_PLUGIN_HEAD@"
@@ -12,9 +12,10 @@ static const char* InsertAfterRuntime(FgGen* g, const char* text, const char* in
     return fcFmt(g->c, "%s%s%s", fcStrN(g->c, text, (size_t)(at - text) + strlen(include)), insert, at + strlen(include));
 }
 
-/* The key of the configuration of the runtime a plugin must be built for: the generator, the switches of the program, the head of its files. */
-static const char* PluginHeadKey(FcCtx* c, const char* head, const char* flags) {
-    return fcStrN(c, fcSha256OfText(c, fcFmt(c, "fire-plugin %d %s\nflags %s\n%s", FG_PLUGIN_FORMAT, fgGeneratorIdentity, flags, head)), 40);
+/* The key of the configuration of the runtime a plugin must be built for: the generator, the contents of the runtime's headers, the switches of the program,
+ * the head of its files (with the feature level, FIRE_FEATURE_LEVEL). */
+static const char* PluginHeadKey(FcCtx* c, const char* head, const char* flags, const FgTarget* target) {
+    return fcStrN(c, fcSha256OfText(c, fcFmt(c, "fire-plugin %d %s\nruntime %s\nflags %s\n%s", FG_PLUGIN_FORMAT, fgGeneratorIdentity, fgRuntimeHeadersHash(c, target->platform), flags, head)), 40);
 }
 
 /* The program (linkage "shared"): what the runtime checks a plugin against (g_pluginHost). */
@@ -36,7 +37,7 @@ static const char* PluginHostCode(FgGen* g) {
     for (i = 0; i < g->excTypes->count; i++) fcListAdd(g->c, names, (void*)CString(g, (const char*)g->excTypes->items[i]));
     fcBufFmt(&sb, "static const char* const kPluginExcNames[] = {%s};\n", fgJoin(g->c, names, ", "));
     flags = fgFlagsText(g->c, g->hasForced ? g->forced : CurrentFlags(g));
-    fcBufFmt(&sb, "static const FirePluginHost kPluginHost = {%s, fire_moduleAbi, kPluginExcNames, %du, %s};\n", CString(g, PluginHeadKey(g->c, g->libraryHead, flags)), g->excTypes->count,
+    fcBufFmt(&sb, "static const FirePluginHost kPluginHost = {%s, fire_moduleAbi, kPluginExcNames, %du, %s};\n", CString(g, PluginHeadKey(g->c, g->libraryHead, flags, g->target)), g->excTypes->count,
         g->dllModules ? "fire_hostFind" : "NULL");
     fcBufStr(&g->initCode, "    g_pluginHost = &kPluginHost;   // (it can load fire plugins)\n");
     fcBufFmt(&g->initCode, "    g_arrClassCount = %d;   // (a plugin adds the entries of its arrays of a class)\n", fcDictCount(g->arrClasses));
@@ -51,7 +52,7 @@ static FgPluginHostInfo* HostInfo(FgGen* g, FcDict* libraryFiles, const char* ru
     if (!g->openWorld || !g->sharedAbis || !g->libraryHead) return NULL;
     flags = fgFlagsText(g->c, g->hasForced ? g->forced : CurrentFlags(g));
     h = (FgPluginHostInfo*)fcAlloc(g->c, sizeof *h);
-    h->format = FG_PLUGIN_FORMAT; h->target = g->target->name; h->flags = flags; h->head = PluginHeadKey(g->c, g->libraryHead, flags); h->runtime = runtimeFile;
+    h->format = FG_PLUGIN_FORMAT; h->target = g->target->name; h->flags = flags; h->head = PluginHeadKey(g->c, g->libraryHead, flags, g->target); h->runtime = runtimeFile;
     h->modules = fcListNew(g->c);
     for (i = 0; i < g->sharedAbis->count; i++) {
         FgModuleDep* d = (FgModuleDep*)g->sharedAbis->items[i];
@@ -97,6 +98,7 @@ static const char* PluginDeclarations(FgGen* g) {
         const FgModuleSpec* m = (const FgModuleSpec*)used->items[i];
         fcBufStr(&sb, HostDecl(g, fcFmt(g->c, "fire_mb_%s", m->id), fcFmt(g->c, "extern const uint32_t fire_mb_%s;", m->id)));
     }
+    fgTableWritten(g, FGT_Units); fgTableWritten(g, FGT_Enums); fgTableWritten(g, FGT_Arrays);   /* (their number is the size of these) */
     fcBufFmt(&sb, "static uint16_t fire_units_%s[%d];\n", id, g->units->count > 1 ? g->units->count : 1);
     fcBufFmt(&sb, "static uint8_t fire_enums_%s[%d];\n", id, g->enumList->count + 1);
     fcBufFmt(&sb, "static int32_t fire_exct_%s[%d];\n", id, g->excTypes->count > 1 ? g->excTypes->count : 1);
@@ -206,7 +208,7 @@ static void RegisterPluginTargets(FgGen* g) {
 /* The flags as DescribeFlags names them: those `wanted` has and `has` has not. */
 static const char* DescribeFlags(FcCtx* c, uint32_t wanted, uint32_t has) {
     static const char* const names[] = { "exceptions", "threads", "actors", "reflection", "probes", "element pointers", "try depth", "global ownership", "take upwards",
-        "take enumerate", "json", "time objects", "string calls", "graphics", "windows" };
+        "take enumerate", "json", "time objects", "string calls", "graphics", "windows", "first values of type parameters", "defined T as a type argument", "T[] as a type argument", "resume" };
     FcList* l = fcListNew(c);
     int i;
     for (i = 0; i < MF_Count && i < (int)(sizeof names / sizeof names[0]); i++) if (FG_FLAG(wanted, i) && !FG_FLAG(has, i)) fcListAdd(c, l, (void*)names[i]);
@@ -327,7 +329,7 @@ static const char* PluginJson(FgGen* g, FcBuf* sb, FcList* fixups) {
     int i, n;
     if (!g->usesJson) return "NULL, NULL, NULL, NULL";
     rows = fcListNew(g->c);
-    for (i = 0; i < g->self->classes->count; i++) fcListAdd(g->c, rows, (void*)JsonRow(g, RegisterClass(g, (const char*)g->self->classes->items[i]), fcFmt(g->c, "kPlJsonF%d", i), 0, sb, fixups));
+    for (i = 0; i < g->self->classes->count; i++) fcListAdd(g->c, rows, (void*)JsonRow(g, RegisterClass(g, (const char*)g->self->classes->items[i]), fcFmt(g->c, "kPlJsonF%d", i), 0, sb, fixups, NULL));
     fcBufFmt(sb, "static const JsonClassInfo kPlJson[] = {\n    %s\n};\n", fgJoin(g->c, rows, ",\n    "));
     fcBufStr(sb, "static const void* fire_pl_jsonAt(uint32_t k) { return &kPlJson[k]; }\n");
     fcBufStr(sb, "static int32_t fire_pl_jsonNamed(const char* name) {\n");
@@ -371,6 +373,7 @@ static const char* PluginTrailer(FgGen* g) {
     const char* exts = "0u, NULL, NULL";
     const char* debug;
     const char* arr;
+    const char* res;
     const char* link = "NULL";
     const char* dllx;
     const char* share = "NULL";
@@ -405,22 +408,7 @@ static const char* PluginTrailer(FgGen* g) {
     l = fcListNew(g->c);
     for (i = 0; i < g->excTypes->count; i++) fcListAdd(g->c, l, (void*)CString(g, (const char*)g->excTypes->items[i]));
     fcBufFmt(&sb, "static const char* const kPlExc[] = {%s};\n", fgJoin(g->c, l, ", "));
-    if (g->enumList->count > 0) {
-        FcList* erows = fcListNew(g->c);
-        enums = "kPlEnums";
-        for (i = 0; i < g->enumList->count; i++) {
-            const FcEnumType* e = (const FcEnumType*)g->enumList->items[i];
-            FcList* members = fcListNew(g->c);
-            for (k = 0; k < e->names->count; k++) {
-                int64_t v = *(int64_t*)e->values->items[k];
-                fcListAdd(g->c, members, (void*)fcFmt(g->c, "{%s, %s}", CString(g, (const char*)e->names->items[k]), v == INT64_MIN ? "INT64_MIN" : fcFmt(g->c, "%" PRId64 "LL", v)));
-            }
-            if (members->count == 0) fcListAdd(g->c, members, (void*)"{\"\", 0}");
-            fcBufFmt(&sb, "static const FireEnumMember kPlEnumM%d[] = {%s};\n", i, fgJoin(g->c, members, ", "));
-            fcListAdd(g->c, erows, (void*)fcFmt(g->c, "{%s, %d, kPlEnumM%d, %d}", CString(g, e->name), e->isFlags ? 1 : 0, i, e->names->count));
-        }
-        fcBufFmt(&sb, "static const FireEnum kPlEnums[] = {%s};\n", fgJoin(g->c, erows, ", "));
-    }
+    if (g->enumList->count > 0) { enums = "kPlEnums"; fcBufStr(&sb, EnumTable(g, "kPlEnum")); }
     units = PluginUnits(g, &sb);
     if (g->usesReflection) {
         l = fcListNew(g->c);
@@ -431,7 +419,7 @@ static const char* PluginTrailer(FgGen* g) {
     jsonFixups = fcListNew(g->c);
     json = PluginJson(g, &sb, jsonFixups);
     /* (what a static initialiser made belongs to the plugin's own scope, also when a fire thread loads it - not to the thread's global scope, which its end takes
-     * along; VM.Plugins.cs and vm_plugin.c the same) */
+     * along; vm_plugin.c does the same) */
     if (g->pluginStaticInits && g->pluginStaticInits->count > 0) {
         fcBufStr(&sb, "static void fire_pl_static(Value* slot, Value r) {\n");
         fcBufStr(&sb, "    fire_pl_claim(r);\n");
@@ -497,14 +485,15 @@ static const char* PluginTrailer(FgGen* g) {
     /* (its arrays of a class: the entries the runtime gives them in g_arrClasses - fire_arrc_<p>) */
     arr = fcFmt(g->c, "0u, NULL, fire_arrc_%s", id);
     if (fcDictCount(g->arrClasses) > 0) { fcBufStr(&sb, ArrClassTable(g)); arr = fcFmt(g->c, "%du, %skArrClasses, fire_arrc_%s", fcDictCount(g->arrClasses), Px, id); }
+    res = ResourceTable(g, &sb) ? fcFmt(g->c, "%du, kResources", g->program->program->resources->count) : "0u, NULL";
     if (g->dll) {
         link = fcFmt(g->c, "fire_link_%s", id);
         fcBufFmt(&sb, "__declspec(dllexport) const char* fire_link_%s(const void* (*find)(const char*));\n", id);
     }
     dllx = g->dll ? "__declspec(dllexport) " : "";
     fcBufFmt(&sb, "%sextern const FirePlugin fire_module_info;\n", dllx);
-    fcBufFmt(&sb, "%sconst FirePlugin fire_module_info = {FIRE_PLUGIN_FORMAT, %s, \"%s\", %du, %s, %s, %du, kPlClasses, &fire_mb_%s, fire_pl_fill, %du, %s, fire_enums_%s, %du, kPlExc, fire_exct_%s, %s, fire_pl_init, %s, %s, %s, %s, %s, %s, %s, fire_pl_unload};\n",
-        dllx, CString(g, g->self->name), FG_PLUGIN_HEAD_MARK, g->pluginDeps->count, depNames, depAbis, g->self->classes->count, id, g->enumList->count, enums, id, g->excTypes->count, id, rf, link, units, json, exts, debug, arr, share);
+    fcBufFmt(&sb, "%sconst FirePlugin fire_module_info = {FIRE_PLUGIN_FORMAT, FIRE_FEATURE_LEVEL, %s, \"%s\", %du, %s, %s, %du, kPlClasses, &fire_mb_%s, fire_pl_fill, %du, %s, fire_enums_%s, %du, kPlExc, fire_exct_%s, %s, fire_pl_init, %s, %s, %s, %s, %s, %s, %s, fire_pl_unload, %s};\n",
+        dllx, CString(g, g->self->name), FG_PLUGIN_HEAD_MARK, g->pluginDeps->count, depNames, depAbis, g->self->classes->count, id, g->enumList->count, enums, id, g->excTypes->count, id, rf, link, units, json, exts, debug, arr, share, res);
     return fcBufDone(g->c, &sb);
 }
 
@@ -548,7 +537,7 @@ static const char* PluginExtensionProblem(FcCtx* c, const FcLinked* program, con
 static const char* PluginNativesCpp(FgGen* g, const FgModuleOutput* output) {
     FcBuf nat = {0};
     int i, k;
-    fcBufStr(&nat, fgReplace(g->c, HeadDefines(g), "// Generated by fire.Native from the bytecode - do not edit.", "// Generated by fire.Native: the natives in C++ of a fire plugin - do not edit."));
+    fcBufStr(&nat, fgReplace(g->c, HeadDefines(g), "// Generated by forge from the bytecode - do not edit.", "// Generated by forge: the natives in C++ of a fire plugin - do not edit."));
     fcBufStr(&nat, HeadTail(g, 0));
     if (g->dll) { fcBufStr(&nat, DllHead(g)); fcBufStr(&nat, "#define FIRE_DLL_LINKED_ELSEWHERE 1   // (the pointers to the program are those of the plugin's C file)\n"); }
     fcBufFmt(&nat, "#define FIRE_PLATFORM_HEADER \"platform/%s/fire_platform.h\"\n", g->target->platform);
@@ -626,7 +615,7 @@ static uint32_t fgParseFlags(const char* text) {
 
 /* A plugin (`--linkage plugin`, ROADMAP 9 phase D b): the classes of the program's own sources as a library module of their own, against the library modules of
  * the program (core, the imports, the libraries of the project) - the program that loads it must have these with the same interfaces. The switches are those of
- * that program (host, its `.firehost` file), else those of the plugin and its modules. cacheRoot: NativeLibraryCache.Root. */
+ * that program (host, its `.firehost` file), else those of the plugin and its modules. cacheRoot: the user-wide cache of the libraries. */
 static FgPluginPlan* GeneratePlugin(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target, const char* name, FgPluginHostInfo* host, int stripping,
     const char* toolchainStamp, const char* cacheRoot, FcStore* store) {
     bool dll = streq0(target->platform, "windows");
@@ -719,7 +708,7 @@ static FgPluginPlan* GeneratePlugin(FcCtx* c, FcLinked* program, FcList* natives
     CollectPackages(headGen, store);
     ApplyForcedFlags(headGen);
     head = LibraryHeadOf(headGen, fcFmt(c, "%s%s", HeadDefines(headGen), HeadTail(headGen, 0)));
-    key = PluginHeadKey(c, head, fgFlagsText(c, flags));
+    key = PluginHeadKey(c, head, fgFlagsText(c, flags), target);
     if (output->jsonEngine) head = fgReplace(c, head, "#include \"fire_json.h\"", "#define FIRE_JSON_IMPLEMENTATION 1   // (the JSON engine: in the file of the module that calls it)\n#include \"fire_json.h\"");
     if (host && !streq0(key, host->head)) fcBufFmt(&log, "note: the configuration of the runtime differs from the program's (%.12s, the program %.12s)\n", key, host->head);
     text = ResolveLineResets(headGen, fcFmt(c, "%s%s%s%s", head, output->nativesC, fgReplace(c, output->body, FG_PLUGIN_HEAD_MARK, key), output->linkC), "fire_program.c");
@@ -732,8 +721,8 @@ static FgPluginPlan* GeneratePlugin(FcCtx* c, FcLinked* program, FcList* natives
     return plan;
 }
 
-/* The interfaces of the library modules of a linked program, as the program file carries them (ProgramFile FlagModules, programfile.c): ModuleInterface.Modules
- * + Text, ordered by name - name, interface, name, ...; NULL without the modules of its sources. */
+/* The interfaces of the library modules of a linked program, as the program file carries them (programfile.c, a flag of the file):
+ * ordered by name - name, interface, name, ...; NULL without the modules of its sources. */
 static FcList* fcPfModuleInterfaces(FcCtx* c, const FcLinked* linked) {
     FcList* out;
     FcList* specs;

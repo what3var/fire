@@ -1,0 +1,4 @@
+#import "automation"
+Automation.Script.WriteText("Made.fire", "class Made { public static string Text() { return \"made by Lib\" } }\n")
+Automation.Script.Log("Lib: " + Automation.Script.Project.Name + " in a build of the solution " + Automation.Script.Solution.Name)
+Automation.Script.Project.Build()

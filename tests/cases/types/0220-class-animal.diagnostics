@@ -1,3 +1,2 @@
-warning TC001: Cannot assign a value of type 'Animal' to 'r' of type 'Rock' (line 6)
-Unhandled exception of type 'ArgumentException': Variable 'r' is a Rock, not Dog.
-   at <main> (0220-class-animal.fire:6)
+error TC001: Cannot assign a value of type 'Animal' to 'd' of type 'Dog' without a cast (a downcast: 'Dog' derives from 'Animal') - write 'a!Dog' where the value certainly is one (line 5)
+error TC001: Cannot assign a value of type 'Animal' to 'r' of type 'Rock': 'Animal' does not derive from 'Rock' (line 6)

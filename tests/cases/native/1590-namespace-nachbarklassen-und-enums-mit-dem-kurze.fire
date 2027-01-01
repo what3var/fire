@@ -1,18 +1,18 @@
-class Helper { static string Tag() { return "global" } }
+class Helper { public static string Tag() { return "global" } }
 enum Kind { A, B }
 namespace Geo {
     enum Kind { Square, Circle }
     class Helper {
-        static int count = 0
-        static string Tag() { return "geo" }
+        public static int count = 0
+        public static string Tag() { return "geo" }
     }
     class Shape {
-        static string Run() {
+        public static string Run() {
             Helper.count = Helper.count + 2
             Helper.count++
             return Helper.Tag() + " " + Kind.Circle + " " + Kind.Name(Kind.Square) + " " + Helper.count + " " + global.Helper.Tag()
         }
-        static string Local() {
+        public static string Local() {
             var Shape = "local"
             var Helper = "helper"
             var Kind = [1, 2, 3]
@@ -20,13 +20,13 @@ namespace Geo {
         }
     }
     namespace Deep {
-        class Helper { static string Tag() { return "deep" } }
+        class Helper { public static string Tag() { return "deep" } }
         class Inner {
-            static string Run() { return Helper.Tag() + " " + Kind.Square + " " + Geo.Helper.Tag() + " " + Deep.Helper.Tag() }
+            public static string Run() { return Helper.Tag() + " " + Kind.Square + " " + Geo.Helper.Tag() + " " + Deep.Helper.Tag() }
         }
     }
 }
-class Outside { static string Run() { return Helper.Tag() + " " + Kind.B + " " + Geo.Helper.Tag() + " " + Geo.Kind.Circle } }
+class Outside { public static string Run() { return Helper.Tag() + " " + Kind.B + " " + Geo.Helper.Tag() + " " + Geo.Kind.Circle } }
 print(Geo.Shape.Run())
 print(Geo.Shape.Local())
 print(Geo.Deep.Inner.Run())

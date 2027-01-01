@@ -1,0 +1,2 @@
+class A { [RawAdd] public static undefined Add(int v) { } }
+//# name: RawAdd before a static method

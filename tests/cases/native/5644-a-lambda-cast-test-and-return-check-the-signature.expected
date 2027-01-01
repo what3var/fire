@@ -1,0 +1,15 @@
+10
+cast: The lambda takes 'int' as parameter 1, its declaration passes 'string' - a lambda must take every value its declaration passes.
+cast2: The lambda has 1 parameter(s), its declaration says 2.
+True
+20
+False
+False
+False
+True
+False
+True
+False
+6
+pick: The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
+return: The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.

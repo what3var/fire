@@ -13,4 +13,4 @@ static 1 True
 parameter 2 True
 return 1 True
 Blue True False 2
-Variable 'c' is a Color, not Int.
+Variable 'c' is of type Color, not Int.

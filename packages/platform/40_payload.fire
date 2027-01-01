@@ -1,0 +1,67 @@
+#import "io"
+#import "filesystem"
+#import "hash"
+
+namespace Platform {
+    /// <summary>A file an installation brings.</summary>
+    class PayloadFile {
+        /// Relative to the folder of the installation, with "/" on every system.
+        public string Path
+        public int[64]:B Size
+        /// The file is a program (Linux, macOS: it gets the right to be started).
+        public bool Executable = false
+        /// SHA-256 as hexadecimal text ("": not known; otherwise the file that arrives is checked against it).
+        public string Sha256 = ""
+
+        construct(string path, int[64]:B size) {
+            this.Path = path
+            this.Size = size
+        }
+    }
+
+    /// <summary>What an installation brings: the files of the program and a way to read them. `Files()` gives the same list each time; the installation opens the files one after the
+    /// other in this order, each once, and closes a stream before it opens the next - so an archive that can only be read from front to back works too. A class of your own
+    /// can derive from it. Paths that lead out of the folder ("..", absolute ones) make the installation fail before anything is changed.</summary>
+    class Payload {
+        /// The files, in the order they are read.
+        public List<PayloadFile> Files() { return new List<PayloadFile>() }
+        /// The content of a file of Files(). The caller closes the stream.
+        public IO.Stream Open(PayloadFile file) { throw new PlatformException("This payload has no file '" + file.Path + "'.") }
+
+        /// The files of a folder with everything below it (`setup --from <folder>`, and tests).
+        public static Payload FromFolder(string folder) { return new FolderPayload(folder) }
+    }
+
+    /// <summary>The files of a folder (Payload.FromFolder).</summary>
+    class FolderPayload : Payload {
+        public string Folder
+        construct(string folder) {
+            if (!IO.Directory.Exists(folder)) { throw new PlatformException("There is no folder '" + folder + "'.") }
+            this.Folder = IO.Path.GetFullPath(folder)
+        }
+        List<string> hashes = undefined
+        // From now on Files() names the hashes the files have now: one that changes before it is installed is found.
+        public undefined KeepHashes() {
+            var r = new List<string>()
+            foreach (f in this.Files()) {
+                var s = this.Open(f)
+                r.Add(new Hash.Hasher(Hash.Algorithm.Sha256).UpdateStream(s).FinishHex().ToLower())
+                s.Close()
+            }
+            this.hashes = take r
+        }
+        public override List<PayloadFile> Files() {
+            var names = IO.Directory.GetFiles(this.Folder, "*", IO.SearchOption.AllDirectories)
+            names.Sort()
+            var r = new List<PayloadFile>()
+            foreach (name in names) {
+                var file = new PayloadFile(IO.Path.GetRelativePath(this.Folder, name).Replace("\\", "/"), IO.File.Size(name) * 1B)
+                file.Executable = __PlatIsExecutable(name)
+                if (this.hashes != undefined && r.Count < this.hashes.Count) { file.Sha256 = this.hashes[r.Count] }
+                r.Add(take file)
+            }
+            return r
+        }
+        public override IO.Stream Open(PayloadFile file) { return IO.File.OpenRead(IO.Path.Combine(this.Folder, file.Path)) }
+    }
+}

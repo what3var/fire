@@ -1,0 +1,6 @@
+error TC003: 'return' with a value in a method declared 'undefined': it gives no value - write the expression as a statement of its own and 'return' without a value (line 7)
+error TC003: 'return' with a value in a method declared 'undefined': it gives no value - write the expression as a statement of its own and 'return' without a value (line 8)
+error TC003: 'return' with a value in a method declared 'undefined': it gives no value - write the expression as a statement of its own and 'return' without a value (line 9)
+error TC003: 'return' with a value in a method declared 'undefined': it gives no value - write the expression as a statement of its own and 'return' without a value (line 11)
+error TC003: 'return' with a value in a lambda that goes into an 'undefined lambda<...>': it gives no value - write the expression as a statement of its own and 'return' without a value (line 13)
+error TC003: 'return' with a value in a lambda that goes into an 'undefined lambda<...>': it gives no value - write the expression as a statement of its own and 'return' without a value (line 14)

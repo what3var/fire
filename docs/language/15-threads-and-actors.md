@@ -20,10 +20,10 @@ print("main goes on")
 - A `fire { ... }` block inside a method runs without `this`: the fields of the object are not reachable in it (a compile error) - it gets what it
   needs with `taking`, `handover` or `with`, and those names win over a field of the same name.
 - The program waits at its end for all running threads - see [The end of the program](#the-end-of-the-program).
-- A fire thread is a light task on a pool of system threads (one per core) - in a native build and in the VM; thousands of threads that wait cost no
+- A fire thread is a light task on a pool of system threads (one per core) in a native build: thousands of threads that wait cost no
   system thread each. `fire dedicated { ... }` (also
   `fire dedicated Work(x)`, with the same clauses) gives it a system thread of its own - for work that waits in natives for a long time. In the VM
-  every fire thread is a system thread anyway. `dedicated` is a word only right after `fire` or `await`.
+  every fire thread is a system thread of its own, so start fewer of them there. `dedicated` is a word only right after `fire` or `await`.
 - Which thread prints first is decided by the scheduler; the examples use `Sleep` from `#import "time"` to wait.
 
 ## Copies: `taking` and `sync`
@@ -36,22 +36,22 @@ Changes in the thread are invisible outside - until the thread writes the copy b
 ```fire
 #import "time"
 class Counter {
-    int value
-    construct() { this.value = 10 }
+    public int Value
+    construct() { this.Value = 10 }
 }
 var counter = new Counter()
 fire taking counter {
-    counter.value = counter.value + 5       // the thread's own copy
+    counter.Value = counter.Value + 5       // the thread's own copy
     sync counter                            // write it back to the original
 }
 Sleep(200ms)
-print("main: " + counter.value)             // main: 15
+print("main: " + counter.Value)             // main: 15
 ```
 
 | Form | Meaning |
 |---|---|
-| `sync x` | writes the whole copy back; waits for the lock. `True`, or `undefined` if the original is gone |
-| `try sync x` | does not wait: `False` if the original is busy |
+| `sync x` | writes the whole copy back; waits until it may. `True`, or `undefined` if the original is gone |
+| `try sync x` | the same, but `False` - and nothing is written - when another thread is writing there or waits for it already |
 | `sync flat x` / `try sync flat x` | writes back only the direct fields (array: the elements) |
 
 - `taking` can be repeated: `fire taking a taking b { ... }`. Numbers and strings can be taken too (`taking i`). An array is copied as well (`taking arr`).
@@ -63,6 +63,15 @@ print("main: " + counter.value)             // main: 15
   `fire global` would copy for its job (it is not queued) and for `sync`, when it would copy one back into the original (nothing is written back);
   `sync flat` keeping an object that is on both sides is fine. The table in [Ownership](13-ownership.md#copying-flat-and-copy) lists every form.
 - `sync` returning `undefined` is a good moment for the thread to `leave`.
+- "There" is the thread that owns the original, usually the main program: only one other thread at a time writes into it - with `sync`, with
+  `sync global { }` or by writing a global. `try sync` does not queue behind such a thread. When nobody is ahead of it, it waits like `sync` for the next
+  safe point of the owner (the jump back of a loop, a `Sleep`, a wait) and writes; an owner that computes is no reason for `False`. Of two threads that
+  try at the same moment at least one writes.
+- `sync` waits until the other thread has left its `sync global { }`: that thread sees the original unchanged from the start of its block to the end.
+  Inside a `sync global { }` of its own a thread does not wait for itself. `terminate`, a cancelled token and a time limit (`fire ... until 2s`) end the
+  wait, and nothing is written.
+- Reading waits too: a thread that reads a global variable, a static field or an object of the globals while another thread is in its `sync global { }`
+  goes on when that block is over ([Global variables](#global-variables)).
 
 ## Taking where it is used: `taking x`, `handover x` in the block
 
@@ -72,18 +81,18 @@ the thread starts - the thread gets a copy of each `taking` variable (as with `f
 
 ```fire
 #import "time"
-class Item { int v
-    construct(int v) { this.v = v } }
+class Item { public int V
+    construct(int v) { this.V = v } }
 class Work {
-    static undefined Run() {
+    public static undefined Run() {
         var list = [new Item(1), new Item(2)]
         var node = new Item(7)
         fire {
-            (taking list)[0].v = 100                     // the thread's copy
-            print(list[0].v + " " + (handover node).v)   // 100 7 - `list` is the copy everywhere in the block
+            (taking list)[0].V = 100                     // the thread's copy
+            print(list[0].V + " " + (handover node).V)   // 100 7 - `list` is the copy everywhere in the block
         }
         Sleep(20ms)
-        print(list[0].v + " " + node)                    // 1 undefined
+        print(list[0].V + " " + node)                    // 1 undefined
     }
 }
 Work.Run()
@@ -94,6 +103,8 @@ Work.Run()
 - A local of the code around the block that the block uses **without** a word is copied too. When the copy costs memory - an object, an array, a string,
   a value of unknown type - the type checker says so: `TC023`, a warning in lax mode, an error in strict mode (a number is copied silently). The globals
   of the main program are no locals: the thread reads them directly (see [Global variables](#global-variables)).
+- A name the block declares itself is its own from the declaration to the end of its `{ }`; before that and in other blocks it means the variable outside,
+  which is copied into the thread. A `taking` or `handover` at a use of the own variable is an error.
 - The same words work in a **lambda**: `() => (taking item).v` captures a copy of `item`, made when the lambda is made; `() => (handover item).v` moves
   the instance into the lambda like a handover to a thread - `item` is `undefined` afterwards and every other reference from before is dead (a
   `DestroyedException`). Without a word a lambda gets a copy, like `taking`, with the warning `TC023`. A `taking` copy is new in every call of the lambda;
@@ -110,13 +121,13 @@ without a copy: from then on the thread owns it (its destructor runs in the thre
 #import "time"
 [NoCopy]
 class Connection {
-    int id
-    construct(int id) { this.id = id }
-    destruct() { print("closed " + this.id) }
+    public int Id
+    construct(int id) { this.Id = id }
+    destruct() { print("closed " + this.Id) }
 }
 var conn = new Connection(7)
 fire handover conn {
-    print("thread uses " + conn.id)
+    print("thread uses " + conn.Id)
 }                                           // closed 7 - at the end of the thread
 print(conn == undefined)                    // True - main no longer has it
 Sleep(100ms)
@@ -130,7 +141,7 @@ Sleep(100ms)
   "Access to an object that was handed over to a thread ('fire handover')." (`an array` / `a buffer`), instead of a data race. Only the thread's own
   variable and the references among the moved objects themselves work. Once the thread has destroyed them, the message is the usual
   "Access to a destroyed object.". What counts as a use: reading or writing a field or an element, `Length`, calling a method, `is of` a class
-  (an interface, an enum) and `x!Class`, `throw`, `take`, `foreach` (`copy`/`flat` refuse it like a destroyed object: an `ArgumentException`). Not a use (always answered, never an exception): `==`/`!=` - they compare the
+  (an interface, an enum) and `x!Class`, `throw`, `take`, `foreach` (`copy`/`flat` refuse it like a destroyed object: a `DestroyedException`). Not a use (always answered, never an exception): `==`/`!=` - they compare the
   object, so a dead reference is equal to the one the thread got - `x == undefined` (`False`), `is of class`, and passing or storing the reference.
 - This costs nothing outside the `fire`: the moved objects get a new identity at the handover (natively the next generation of their handle slot), so
   the checks that already find a destroyed object find these references too. In `#performance` nothing is checked (as for destroyed objects).
@@ -160,15 +171,15 @@ A lambda goes to a thread like any other value - as a `taking` copy, moved with 
     at once.
 
 ```fire
-class Counter { int n = 0 }
+class Counter { public int Count = 0 }
 class Demo {
-    static undefined Run() {
+    public static undefined Run() {
         var c = new Counter()
-        var add = func (int k) on c => { n = n + k; return n }
-        int sum = await taking add {
+        var add = func (int k) on c => { Count = Count + k; return Count }
+        any sum = await taking add {
             return add(5) + add(2)          // both run in the main program, on c itself
         }
-        print(sum + " " + c.n)              // 12 7
+        print(sum + " " + c.Count)              // 12 7
     }
 }
 Demo.Run()
@@ -177,7 +188,8 @@ Demo.Run()
 ## Global variables
 
 A thread can **read** the global variables of the main program. A **change** goes through the main program: the thread waits until the main program
-lets it in, one writer at a time. `sync global { ... }` makes several changes one atomic step:
+lets it in, one writer at a time. `sync global { ... }` makes several changes one atomic step. A thread that reads a global variable meanwhile waits until
+the block is over, so it sees all of the changes or none:
 
 ```fire
 #import "time"
@@ -198,10 +210,10 @@ happens to it:
 
 ```fire
 #import "time"
-class Box { int v; construct(int v) { this.v = v } }
+class Box { public int V; construct(int v) { this.V = v } }
 class Store {
-    List<Box> items = new List<Box>()
-    undefined Put(Box b) { this.items.Add(take b) }
+    public List<Box> Items = new List<Box>()
+    public undefined Put(Box b) { this.Items.Add(take b) }
 }
 var store = new Store()
 Box last = undefined
@@ -212,11 +224,11 @@ fire {
     store.Put(copy mine)                        // a copy goes, `mine` stays the thread's
     store.Put(take mine)                        // `mine` moves - every other reference to it is dead, as after `handover`
     var other = new Box(3)
-    try { store.Put(other) } catch (ArgumentException e) { print(e.message) }   // no word: refused
+    try { store.Put(other) } catch (ArgumentException e) { print(e.Message) }   // (no word: refused)
     done = true
 }
 while (!done) { Sleep(1ms) }
-print(last.v + " " + store.items.Count)        // 1 2 - they outlive the thread
+print(last.V + " " + store.Items.Count)        // 1 2 - they outlive the thread
 ```
 
 - Values (numbers, strings, ...) go as they are; so do objects of the main program itself, actors and destroyed objects.
@@ -313,14 +325,14 @@ section does not stop accesses outside of one), or send copies through a channel
 
 ```fire
 #import "time"
-class Item { int v = 0
+class Item { public int v = 0
     construct(int v) { this.v = v } }
 class Stock {
-    static int Count(Item list[]) { Sleep(10ms); return list.Length }
+    public static int Count(Item list[]) { Sleep(10ms); return list.Length }
 }
 var list = [new Item(1), new Item(2)]
 var n = await Stock.Count(list)
-var sum = await taking list { var s = 0; foreach (var i in list) { s = s + i.v }; return s }
+any sum = await taking list { int s = 0; foreach (i in list) { s = s + i.v!int }; return s }
 print(n + " " + sum)
 ```
 
@@ -333,8 +345,9 @@ print(n + " " + sum)
 - `await [f(a), g(b), taking x { return ... }]` runs several calls at once and waits for all; the result is an array of their results in the order of
   the brackets. When some fail, all are waited for and the first exception in that order is thrown. Each element is what a single `await` takes, clauses
   included (`await [Load(a), Merge(x, y) taking y]`). The calls get the caller's objects lent - its locals too, also in a thread (an actor or a
-  Completion as an argument is the same one, a change of an object is seen after the `await`); in a native build they run side by side on all cores when
-  no two of them reach the same object (otherwise one after the other); the VM runs them one after the other.
+  Completion as an argument is the same one, a change of an object is seen after the `await`). They run side by side when no two of them reach the same local object
+  (otherwise one after the other; an object of a global variable belongs to all, like in a `fire`: change it in a section). In a native build they use all
+  cores; in the VM only one computes at a time, but what waits does not hold up the others: three calls that each wait a second take one second.
 - `await actor.Method()` waits for the result of an actor's method (see [Actors](#actors)).
 - `fire on window { ... }` runs a block in the main program - where its windows live - with `window` as the real object (and copies of what it takes with
   `taking`); the caller goes on. `await on window { return window.Title }` waits for the block's result. From a thread the object must be one of the main
@@ -353,8 +366,8 @@ print(n + " " + sum)
 
 ```fire
 #import "time"
-class Work { static int Slow() { Sleep(1s); return 1 } }
-try { var r = await Work.Slow() until 50ms } catch (TimeoutException e) { print(e.message) }   // The time limit ran out.
+class Work { public static int Slow() { Sleep(1s); return 1 } }
+try { var r = await Work.Slow() until 50ms } catch (TimeoutException e) { print(e.Message) }   // The time limit ran out.
 var source = new CancellationSource()
 fire until source.Token {
     try { Sleep(10s) } catch (CancelledException e) { print("cancelled") }
@@ -402,11 +415,11 @@ end of its own on the same queue:
 
 ```fire
 #import "time"
-class Job { int n; construct(int n) { this.n = n } }
+class Job { public int Number; construct(int n) { this.Number = n } }
 var jobs = new Channel<Job>(4)      // at most 4 waiting values (the default: 16)
 var results = new Channel<int>()
 fire with jobs, results {
-    foreach (job in jobs) { results.Send(job.n * job.n) }   // until the channel is closed and empty
+    foreach (job in jobs) { results.Send(job.Number * job.Number) }   // until the channel is closed and empty
     results.Close()
 }
 for (int i = 1; i <= 3; i++) { jobs.Send(new Job(i)) }
@@ -417,27 +430,27 @@ print(sum)                          // 14
 ```
 
 - A value (a number, a text, a bool) goes as it is. An object or an array goes only fresh (`new Job(1)`, `new float[n]`, an array literal `[1, 2]`, the result of a call) or with a word:
-  `Send(copy x)` (a copy) or `Send(take x)` (moved - like `handover`, every other reference to it is dead; a record keeps its identity, because
+  `Send(copy x)` (a copy) or `Send(take x)` (moved - like `handover`, every other reference to it is dead; a frozen object keeps its identity, because
   nobody can change it). Without one it is TC029 (an error, also in lax mode) where the type is known, else the ArgumentException.
   A moved array of numbers (`float[]`, `int[]`, also one in an object) costs nothing per element in a native build, like a byte buffer; an array of
   strings or objects is walked once (its elements move with it), `copy x` of a number array copies its memory in one block.
-- A record without a word is **lent**: `Send(r)` - the sender stays its owner, the receiver gets a reference and reads it in its own thread (fields,
+- A frozen object without a word is **lent**: `Send(r)` - the sender stays its owner, the receiver gets a reference and reads it in its own thread (fields,
   methods, `==`, `copy r` for one of its own; sending it on lends it again). Only the owner moves it: `take r` in the receiver is the
-  AccessDeniedException. The lending lasts as long as the record does: when the owner destroys it (its scope ends), the next use in any thread is
+  AccessDeniedException. The lending lasts as long as the frozen object does: when the owner destroys it (its scope ends), the next use in any thread is
   the DestroyedException - a read that is under way at that moment still ends normally (natively the memory goes only once no reader can be looking at
   it any more). When the owner moves it on (`take r`, `handover`), the receivers' references end the same way:
 
 ```fire
-record Note { string text; construct(string t) { this.text = t } }
+frozen Note { public string Text; construct(string t) { this.Text = t } }
 var notes = new Channel<Note>()
 var read = new Channel<int>()
 var gone = new Channel<int>()
 fire with notes, read, gone {
     var n = notes.Receive()
-    print(n.text)                   // hello - lent, not copied
+    print(n.Text)                   // hello - lent, not copied
     read.Send(1)
     gone.Receive()
-    try { print(n.text) } catch (DestroyedException e) { print("gone with its owner") }
+    try { print(n.Text) } catch (DestroyedException e) { print("gone with its owner") }
 }
 if (true) {
     var note = new Note("hello")
@@ -450,7 +463,7 @@ gone.Send(1)
 - What travels belongs to the channel; after `Receive` it belongs to the receiver - when the receiving thread ends, it ends with it. What nobody
   received is destroyed with the channel.
 - `Receive(limit)` waits at most `limit` (the TimeoutException); `TryReceive()` does not wait - undefined when nothing is there. A closed and empty
-  channel gives undefined (`foreach` ends there).
+  channel gives undefined (`foreach` ends there) - also a `Channel<defined int>`: both are declared `undefined T`.
 - `Send` gives False when the channel is closed (nothing moved). `Close()`, `IsClosed`, `Count`.
 - The channel closes when the one that made it ends (the main program: see [The end of the program](#the-end-of-the-program)). It is never copied (`fire taking ch` is the ArgumentException) - it goes with `with`.
 - Both directions: `Channel.Pair<A, B>()` gives an end that sends `A` and receives `B`; `.Other()` is the end that sends `B` and receives `A` (it goes to
@@ -480,21 +493,21 @@ that created the actor (its home thread) runs the messages with `process`:
 
 ```fire
 actor Logger {
-    int count
-    construct() { this.count = 0 }
-    undefined log(string text) {
-        this.count++
+    public int Count
+    construct() { this.Count = 0 }
+    public undefined Log(string text) {
+        this.Count++
         print("log: " + text)
     }
 }
 var logger = new Logger()
 fire with logger {
-    logger.log("one")                       // only posts a message
-    logger.log("two")
+    logger.Log("one")                       // only posts a message
+    logger.Log("two")
 }
 process logger                              // waits for a message and runs it
 process logger
-print("messages: " + logger.count)          // messages: 2
+print("messages: " + logger.Count)          // messages: 2
 print(try process logger)                   // False - the mailbox is empty
 ```
 
@@ -507,8 +520,32 @@ print(try process logger)                   // False - the mailbox is empty
   `process`; the result comes back (an exception that nothing in the method caught is thrown at the `await`). What the method made (`return new Box()`)
   is handed over; what the actor keeps - a field, a global - comes back as a copy. On the actor's home thread `await a.M()` runs the method at once,
   like a call (waiting for its own `process` would never end). Threads themselves have no return values.
-- The arguments of a message: a direct `new` (`logger.log(new Entry())`) is handed over to the actor's home thread; another new value (`copy x`, a call
+- The arguments of a message: a direct `new` (`logger.Log(new Entry())`) is handed over to the actor's home thread; another new value (`copy x`, a call
   result) belongs to the message and then to the method that runs it; a variable or a field is passed as a reference and stays with its owner.
+
+### `ref` parameters of actors
+
+A `ref` parameter writes into the variable of the caller. An actor runs the message later and in its own thread: by then the method that has the variable may have ended.
+fire does not check this while the program runs; forge reports it:
+
+```fire
+actor Counter {
+    #nowarn TC062
+    public undefined Add(ref int n) { n = n + 1 }       // TC062 without the #nowarn
+}
+var counter = new Counter()
+int i = 1
+// counter.Add(i)                    // error TC061: nobody waits for the message
+await counter.Add(i)                 // right: 'i' lives until the method is done
+print(i)                             // 2
+```
+
+- **`TC061`, an error:** a call without `await` on another actor.
+- **`TC062`, a warning:** the places where it can go wrong - a `ref` parameter of a **public** method of an actor; a reference to such a method (`counter.Add` as a value) and a lambda with `ref` that is bound to an
+  actor with `on`; a call of the actor's own method without `await` (`Add(k)` or `this.Add(k)` - also a message to itself, `k` a local variable); `await counter.Add(i) until 1s`, which may stop waiting before the
+  method is done; `fire Add(i)`, whose thread works on a copy of `i`. `#nowarn TC062` in the file switches it off.
+- Private and protected methods get no warning at the declaration: only the actor itself calls them.
+- A method that returns the new value is almost always the better way: `i = await counter.Next(i)`.
 
 ## Ending: `leave` and `terminate`
 
@@ -517,7 +554,7 @@ print(try process logger)                   // False - the mailbox is empty
 - `terminate()` or `terminate(value)` ends **all** threads and the program, from anywhere. `value` becomes the exit code.
 - `catch terminate(v) { ... }` in the main program is a last hook that sees the value; it cannot stop the end.
 
-```fire
+```fire norun
 fire {
     print("before leave")
     leave
@@ -560,13 +597,17 @@ numbers.Send(3)
 ## Errors in threads
 
 An exception that a thread does not catch ends the thread and is delivered to the main program. `catch threads(Type e) { ... }` in the main program
-handles it; `catch threads() { ... }` catches the rest. Without a handler, the program stops. The exception keeps the stack trace of the thread; it
-ends with the line of the thread, `in thread 'Fire #1', started at main.fire:4` ([Exceptions](14-exceptions.md#stack-traces)).
+handles it; `catch threads() { ... }` catches the rest. Without a handler, the program stops (as after an exception of its own that nothing caught: the exception is reported, the objects
+are destroyed with their destructors, the exit code is 1). The exception keeps the stack trace of the thread; it
+ends with the line of the thread, `in thread 'Fire #1', started at main.fire:4` ([Exceptions](14-exceptions.md#stack-traces)). The thread has ended - its objects are destroyed - before the handler runs; the
+exception belongs to the scope of the handler and dies with it, unless the handler takes it out with `take`
+([Exceptions in threads](14-exceptions.md#exceptions-in-threads)). When the program ends by `terminate`, the threads that are still running leave, and an exception that one throws on the way out is
+delivered to the handler as well; once the program has failed, what the other threads still send is reported, not delivered.
 
 ```fire
 #import "time"
 catch threads(Exception e) {
-    print("a thread failed: " + e.message)
+    print("a thread failed: " + e.Message)
 }
 fire {
     throw new Exception("boom")

@@ -2,7 +2,7 @@
 // and again - the old one is destroyed (`delete`) while the thread may be in the middle of an access. The thread either reads the buffer whole or gets
 // the DestroyedException; the memory of the old buffer lives until no thread can be in an access any more (no use-after-free).
 class U {
-    static int Sum(byte b[]) {
+    public static int Sum(byte b[]) {
         int s = 0
         for (int k = 0; k < 20; k++) { for (int i = 0; i < b.length; i++) { s = s + b[i] } }
         return s
@@ -25,7 +25,7 @@ int n = 0
 while (done < 1) {
     var old = buf
     buf = new byte[256 + n % 64]
-    buf[n % 256] = n % 200
+    buf[n % 256] = (n % 200)$byte
     delete old
     var oldWords = words
     words = new word[64]

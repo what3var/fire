@@ -1,10 +1,9 @@
-/* native/forge/project/standard.c - the standard packages (Phase D 3, commit de45e7e4): src/fire.Compiler/StandardSources.cs (Projects, ImportsOf, HashOf,
- * the stamps `.source-stamps.json`, EnsureInstalled, Install, UsePrebuilt) and PackageStore.Install (src/fire.Package.Manager): what forge does when it starts -
- * the projects of Source/Packages.firesln next to the program that are not installed yet, or that changed since, are packed (ProjectBuilder.PackLibrary) and
- * installed into the store, with a library from Prebuilt/ when it belongs to their C. The same stamps as the C# forge: what the one installed, the other does
- * not install again. `forge-c install-standard` does it on its own (Program.cs). ember stays the C# program (installing from the sources, from GitHub). */
+/* native/forge/project/standard.c - the standard packages: what forge does when it starts -
+ * the projects of Source/Packages.firesln next to the program that are not installed yet, or that changed since (the stamps `.source-stamps.json`), are packed and
+ * installed into the store, with a library from Prebuilt/ when it belongs to their C. `forge-c install-standard` does it on its own.
+ * Installing other packages: project/install.c, and ember (tools/ember) from an index or from GitHub. */
 
-static FcList* svFindImportNames(FcCtx* c, const uint16_t* s, int n);   /* (serve_index.c: ImportedPreludes.FindImportNames) */
+static FcList* svFindImportNames(FcCtx* c, const uint16_t* s, int n);   /* (serve_index.c: svFindImportNames) */
 
 /* ImportsOf: the names the files of a project import (`#import "name"`), not its tests */
 static FcList* nsImportsOf(FcCtx* c, const PjLoaded* project) {
@@ -41,7 +40,7 @@ static FcList* nsProjects(FcCtx* c, PjWorkspace* w) {
     for (i = 0; i < w->members->count; i++) nsVisit(c, (PjLoaded*)w->members->items[i], w, result, visiting);
     return result;
 }
-/* HashOf: every file of the project's folder but the tests (and bin/, obj/) - its path relative to the folder and a newline, then its bytes; upper-case hex */
+/* HashOf: every file of the project's folder but the tests (and the folders of builds) - its path relative to the folder and a newline, then its bytes; upper-case hex */
 static void nsFilesOf(FcCtx* c, const char* dir, const char* rel, FcList* out) {
     DIR* d = opendir(rel[0] ? nbCombine(c, dir, rel) : dir);
     struct dirent* e;
@@ -60,18 +59,27 @@ static void nsFilesOf(FcCtx* c, const char* dir, const char* rel, FcList* out) {
     }
     closedir(d);
 }
-static const char* nsHashOf(FcCtx* c, const PjLoaded* project) {
+static FcList* nsHashedFiles(FcCtx* c, const PjLoaded* project) {
     FcList* all = fcListNew(c);
-    FcSha256 h;
+    FcList* result = fcListNew(c);
     int i;
     nsFilesOf(c, project->project->directory, "", all);
     if (all->count > 1) qsort(all->items, (size_t)all->count, sizeof(void*), fcCmpOrdinal);
+    for (i = 0; i < all->count; i++) {
+        const char* rel = (const char*)all->items[i];
+        if ((strlen(rel) > 8 && fcAsciiIEq(fcStrN(c, rel, 8), "testing/")) || fcStartsWith(rel, "bin/") || fcStartsWith(rel, "obj/") || fcStartsWith(rel, "out/") || fcStartsWith(rel, "pub/")) continue;
+        fcListAdd(c, result, (void*)rel);
+    }
+    return result;
+}
+static const char* nsHashOfFiles(FcCtx* c, const PjLoaded* project, const FcList* all) {
+    FcSha256 h;
+    int i;
     fcShaInit(&h);
     for (i = 0; i < all->count; i++) {
         const char* rel = (const char*)all->items[i];
         size_t n = 0;
         uint8_t* data;
-        if ((strlen(rel) > 8 && fcAsciiIEq(fcStrN(c, rel, 8), "testing/")) || fcStartsWith(rel, "bin/") || fcStartsWith(rel, "obj/")) continue;
         fcShaUpdate(&h, (const uint8_t*)rel, strlen(rel));
         fcShaUpdate(&h, (const uint8_t*)"\n", 1);
         data = fbReadFile(nbCombine(c, project->project->directory, rel), &n);
@@ -79,6 +87,94 @@ static const char* nsHashOf(FcCtx* c, const PjLoaded* project) {
         free(data);
     }
     return nlUpper(c, fcShaHex(c, &h));
+}
+static const char* nsHashOf(FcCtx* c, const PjLoaded* project) { return nsHashOfFiles(c, project, nsHashedFiles(c, project)); }
+
+/* ---- what the files looked like when they were hashed last (`.source-files` in the store) ----
+ * Hashing every standard package at every start costs more than compiling a small program. So the store remembers per project the hash and the look of its
+ * files: for each its path, size, the time it was written and the time of its last change of any kind (st_ctime, which neither `cp -p` nor `git` nor `touch`
+ * sets), and its inode. The hash is taken from there only when all of it is the same AND no file has a time later than NS_LOOK_MARGIN seconds before that
+ * hashing began: a file written while or shortly before it was hashed may have changed again without its times showing it, a time in the future says nothing.
+ * Everything else - another folder, a clock that went back, a file that cannot be read - is hashed. It is a second file beside the stamps, which spark reads too.
+ * On Windows st_ctime is the time a file was made: nothing there tells of a file replaced by one of the same size and time, so every project is hashed.
+ * The first line names the format, then per project a line: name TAB look TAB time TAB hash. */
+#define NS_LOOK_HEAD "fire source files 1"
+#define NS_LOOK_MARGIN 4   /* (FAT keeps times in steps of 2 seconds) */
+typedef struct NsLooks { FcList* names; FcList* looks; FcList* times; FcList* hashes; bool changed; } NsLooks;
+static const char* nsLookFile(FcCtx* c, const char* root) { return nbCombine(c, root, ".source-files"); }
+static NsLooks nsLoadLooks(FcCtx* c, const char* root) {
+    NsLooks l;
+    size_t n = 0;
+    char* text = (char*)fbReadFile(nsLookFile(c, root), &n);
+    FcList* lines;
+    int i;
+    l.names = fcListNew(c); l.looks = fcListNew(c); l.times = fcListNew(c); l.hashes = fcListNew(c); l.changed = false;
+    if (!text) return l;
+    lines = fgSplit(c, fcStrN(c, text, n), '\n');
+    free(text);
+    if (lines->count == 0 || !streq0((const char*)lines->items[0], NS_LOOK_HEAD)) return l;
+    for (i = 1; i < lines->count; i++) {
+        FcList* p = fgSplit(c, (const char*)lines->items[i], '\t');
+        if (p->count != 4 || strlen((const char*)p->items[1]) != 64 || strlen((const char*)p->items[3]) != 64) continue;
+        fcListAdd(c, l.names, p->items[0]); fcListAdd(c, l.looks, p->items[1]); fcListAdd(c, l.times, p->items[2]); fcListAdd(c, l.hashes, p->items[3]);
+    }
+    return l;
+}
+static void nsSaveLooks(FcCtx* c, const char* root, const NsLooks* l) {
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, NS_LOOK_HEAD "\n");
+    for (i = 0; i < l->names->count; i++)
+        fcBufFmt(&b, "%s\t%s\t%s\t%s\n", (const char*)l->names->items[i], (const char*)l->looks->items[i], (const char*)l->times->items[i], (const char*)l->hashes->items[i]);
+    nbWriteBytes(c, nsLookFile(c, root), b.p, b.len);
+    fcBufFree(&b);
+}
+/* the look of a project's files (NULL: one of them cannot be asked); *newest: the latest of their times, in seconds */
+static const char* nsLookOf(FcCtx* c, const PjLoaded* project, const FcList* files, long long* newest) {
+    FcSha256 h;
+    int i;
+    *newest = 0;
+    fcShaInit(&h);
+    fcShaUpdate(&h, (const uint8_t*)project->project->directory, strlen(project->project->directory) + 1);
+    for (i = 0; i < files->count; i++) {
+        const char* rel = (const char*)files->items[i];
+        struct stat st;
+        char line[160];
+        if (stat(nbCombine(c, project->project->directory, rel), &st) != 0) return NULL;
+        if ((long long)st.st_mtime > *newest) *newest = (long long)st.st_mtime;
+        if ((long long)st.st_ctime > *newest) *newest = (long long)st.st_ctime;
+        snprintf(line, sizeof line, "%lld %lld %lld %llu\n", (long long)st.st_size, (long long)pjMtimeTicks(&st), (long long)st.st_ctime, (unsigned long long)st.st_ino);
+        fcShaUpdate(&h, (const uint8_t*)rel, strlen(rel) + 1);
+        fcShaUpdate(&h, (const uint8_t*)line, strlen(line));
+    }
+    return fcShaHex(c, &h);
+}
+/* nsHashOf, from the looks where they prove that no file changed */
+static const char* nsHashKnown(FcCtx* c, const PjLoaded* project, NsLooks* l) {
+#ifdef _WIN32
+    (void)l;
+    return nsHashOf(c, project);
+#else
+    FcList* files = nsHashedFiles(c, project);
+    long long now = (long long)time(NULL), newest;
+    const char* look = nsLookOf(c, project, files, &newest);
+    const char* name = project->project->name;
+    const char* hash;
+    const char* at;
+    int i;
+    for (i = 0; i < l->names->count; i++) if (streq0((const char*)l->names->items[i], name)) break;
+    if (look && i < l->names->count && streq0((const char*)l->looks->items[i], look)) {
+        long long when = strtoll((const char*)l->times->items[i], NULL, 10);
+        if (when <= now && newest < when - NS_LOOK_MARGIN) return (const char*)l->hashes->items[i];
+    }
+    hash = nsHashOfFiles(c, project, files);
+    if (!look || strpbrk(name, "\t\n")) return hash;
+    at = fcFmt(c, "%lld", now);
+    l->changed = true;
+    if (i < l->names->count) { l->looks->items[i] = (void*)look; l->times->items[i] = (void*)at; l->hashes->items[i] = (void*)hash; }
+    else { fcListAdd(c, l->names, (void*)name); fcListAdd(c, l->looks, (void*)look); fcListAdd(c, l->times, (void*)at); fcListAdd(c, l->hashes, (void*)hash); }
+    return hash;
+#endif
 }
 
 /* ---- the stamps: Dictionary<string, string> as System.Text.Json reads and writes it (indented) ---- */
@@ -102,6 +198,14 @@ static const char* nsStampOf(const NsStamps* s, const char* name) {
     for (i = 0; i < s->names->count; i++) if (streq0((const char*)s->names->items[i], name)) return (const char*)s->hashes->items[i];
     return NULL;
 }
+/* has the store the package with this hash? */
+static bool nsIsCurrent(const FcStore* store, const NsStamps* stamps, const PjLoaded* p, const char* hash) {
+    const char* known = nsStampOf(stamps, p->project->name);
+    int k;
+    if (!known || !streq0(known, hash)) return false;
+    for (k = 0; k < store->imports->count; k++) { const FcPkgImport* pi = (const FcPkgImport*)store->imports->items[k]; if (pi->packageName && pjIEq(pi->packageName, p->project->name)) return true; }
+    return false;
+}
 static void nsSetStamp(FcCtx* c, NsStamps* s, const char* name, const char* hash) {
     int i;
     for (i = 0; i < s->names->count; i++) if (streq0((const char*)s->names->items[i], name)) { s->hashes->items[i] = (void*)hash; return; }
@@ -124,7 +228,39 @@ static void nsSaveStamps(FcCtx* c, const char* root, const NsStamps* s) {
     fcBufFree(&b);
 }
 
-/* PackageStore.Install: the package file into the store (in place of an installed package of the same name); an import of another package is an error */
+/* what the error E6003 (a package of the store older than the source that uses it, linker.c fcCheckLinks) adds when the package is a standard one: where it came
+ * from. A standard package is installed from the Source/ folder next to forge (nsEnsureInstalledIn: its stamp in the store is the hash of that folder's project),
+ * and Source/ of a distribution can be older than the checkout the program is built from. NULL: nothing to say (no Source/ next to forge, the package was not
+ * installed from it, or the folder cannot be read). */
+static const char* nsStaleNote(FcCtx* c, const char* storeRoot, const char* packageName) {
+    FcCtx step;
+    const char* volatile note = NULL;
+    const char* folder = nbCombine(c, nbBaseDirectory, "Source");
+    const char* solution = nbCombine(c, folder, "Packages.firesln");
+    if (!nbFileExists(solution)) return NULL;
+    fcCtxInit(&step);
+    FC_TRY(&step) {
+        NsStamps stamps = nsLoadStamps(&step, storeRoot);
+        const char* known = nsStampOf(&stamps, packageName);
+        PjWorkspace* w = known ? pjWorkspaceOpen(&step, solution) : NULL;
+        int i;
+        for (i = 0; w && i < w->members->count; i++) {
+            const PjLoaded* p = (const PjLoaded*)w->members->items[i];
+            if (!pjIEq(p->project->name, packageName)) continue;
+            if (streq0(known, nsHashOf(&step, p)))
+                note = fcStr(c, fcFmt(&step, "it is the one of the Source/ folder next to forge (%s), which can be older than your checkout: copy the checkout's packages there, or install them from the checkout", folder));
+            else
+                note = fcStr(c, fcFmt(&step, "the Source/ folder next to forge (%s) has another version of it than the installed one - forge installs it when it starts (see the message there)", folder));
+            break;
+        }
+    } FC_CATCH(&step) {
+        note = NULL;
+    } FC_END_TRY;
+    fcCtxFree(&step);
+    return note;
+}
+
+/* the package file into the store (in place of an installed package of the same name); an import of another package is an error */
 static void nsStoreInstall(FcCtx* c, const char* root, const char* fpk) {
     PkManifest* m = pkReadManifest(c, fpk);
     FcStore store;
@@ -180,6 +316,92 @@ static void nsUsePrebuilt(FcCtx* c, const char* root, const char* packageName) {
     }
 }
 
+/* ---- the libraries the store keeps (Packages/<package>/lib/<rid>/): never older than the sources and the runtime of this forge ----
+ * forge itself takes a library only when it fits (nlLocate: not older than the C of its package, built for this runtime - the key in `.runtime`), but the
+ * VM looks for a library by its file name, Packages/ before Prebuilt/ (native/vm/vm_pkg.c). A library left in the store by an earlier forge - built for
+ * an older runtime, or for the older C of another package (the library of graphics and windows lies in fire-graphics and holds the C of fire-windows
+ * too) - would then be loaded instead of the fitting one of Prebuilt/, without the natives that came since ("does not export the native function").
+ * So the store remembers the runtime it was checked with (`.runtime-stamp`: the fingerprint of the runtime for this machine, nlFingerprint); when forge
+ * brings another one, or a package was installed, every library of the store is checked like nlLocate checks it, and one that does not fit is removed
+ * (with its `.runtime` and `.hash`) and replaced from Prebuilt/ where that one fits; the others are built again when a program needs them (pkglib, forge run). */
+static void nsLog(FILE* log, void (*logHook)(const char*), const char* fc8);
+static const char* nsStampFile(FcCtx* c, const char* root) { return nbCombine(c, root, ".runtime-stamp"); }
+/* the library at `path` fits: not older than `newest` (the sources) and built for `key` */
+static bool nsFits(FcCtx* c, const char* path, long long newest, const char* key) { return nlWriteTicks(path) >= newest && nlSameRuntime(c, path, key); }
+static void nsDropLibrary(FcCtx* c, const char* path, const char* package, FILE* log, void (*logHook)(const char*)) {
+    remove(path);
+    remove(nlKeyFile(c, path));
+    remove(nlHashFile(c, path));
+    nsLog(log, logHook, fcFmt(c, "Removed the outdated library %s of %s: it was built for other sources or another runtime than this forge's.", nbFileName(path), package));
+}
+/* the library `file` of Prebuilt/<folder>/ and the installed package it would serve (`path`: its place in the store): the mark for the VM where it does not fit
+ * (nlUnfitFile), no mark where it fits or there is none. hash: of the C of the package now, key: of its runtime. */
+static void nsMarkPrebuilt(FcCtx* c, const char* folder, const char* path, const char* hash, const char* key) {
+    const char* prebuilt = nbCombine(c, nbCombine(c, nbCombine(c, nlPrebuiltFolder(c), folder), nlRid()), nbFileName(path));
+    const char* mark = nlUnfitFile(c, path);
+    if (nbFileExists(prebuilt)) {
+        const char* itsHash = nlReadTrimmed(c, fcFmt(c, "%s.hash", prebuilt));
+        const char* itsKey = nlReadTrimmed(c, nlKeyFile(c, prebuilt));
+        if (!itsHash || !itsKey || !streq0(itsHash, hash) || !streq0(itsKey, key)) {
+            nbMkdirs(c, fcDirectoryName(c, mark));
+            nbWriteText(c, mark, fcFmt(c, "%s\n%s\n", itsHash ? itsHash : "", itsKey ? itsKey : ""));
+            return;
+        }
+    }
+    remove(mark);
+}
+/* the check of every library of the store; the number removed */
+static int nsDropStaleLibraries(FcCtx* c, const char* root, bool usePrebuilt, FILE* log, void (*logHook)(const char*)) {
+    FcStore store;
+    FcDict* cache = fcDictNew(c, FC_KEY_PTR);
+    FgInstImport* graphics = NULL;
+    FgInstImport* windows = NULL;
+    FcList* refill = fcListNew(c);
+    int i, dropped = 0;
+    memset(&store, 0, sizeof store);
+    store.root = root;
+    fcStoreLoad(c, &store);
+    for (i = 0; i < store.imports->count; i++) {
+        FcPkgImport* pi = (FcPkgImport*)store.imports->items[i];
+        FgInstImport* imp = fgInstalledImport(c, cache, pi);
+        const char* path;
+        const char* brought;
+        if (streq0(imp->name, "graphics")) graphics = imp;
+        if (streq0(imp->name, "windows")) windows = imp;
+        if (!imp->native || imp->buildDirectory) continue;
+        path = nbCombine(c, nbCombine(c, nbCombine(c, imp->dir, "lib"), nlRid()), nlFileNameFor(c, imp));
+        if (usePrebuilt && pi->packageName) nsMarkPrebuilt(c, pi->packageName, path, nlNativeHashOf(c, cache, &store, imp), nlRuntimeKeyOf(c, nlWrapperOf(c, cache, &store, imp)));
+        if (!nbFileExists(path)) continue;
+        if ((brought = nlPrebuilt(c, imp)) != NULL && streq0(fcFullPath(c, ".", brought), fcFullPath(c, ".", path))) continue;   /* (the package's own) */
+        if (nsFits(c, path, nlNewestSource(c, imp), nlRuntimeKeyOf(c, nlWrapperOf(c, cache, &store, imp)))) continue;
+        nsDropLibrary(c, path, imp->pkgName, log, logHook);
+        dropped++;
+        if (pi->packageName && !fcListHasStr(refill, pi->packageName)) fcListAdd(c, refill, (void*)pi->packageName);
+    }
+    /* the library of graphics and windows (EnsureGraphics) */
+    if (graphics && windows) {
+        const char* path = nbCombine(c, nbCombine(c, nbCombine(c, graphics->dir, "lib"), nlRid()), NL_GRAPHICS_FILE);
+        const char* key = nlRuntimeKeyOf(c, nlGenerateGraphicsWrapper(c, cache, &store, graphics, windows, fgHostTarget()));
+        if (usePrebuilt) nsMarkPrebuilt(c, "fire-gfx", path, nlGraphicsSourceHash(c, cache, &store, graphics, windows), key);
+        if (nbFileExists(path)) {
+            long long newest = nlNewestSource(c, graphics), w = nlNewestSource(c, windows);
+            if (w > newest) newest = w;
+            if (!nsFits(c, path, newest, key)) {
+                const char* prebuilt = nbCombine(c, nbCombine(c, nbCombine(c, nlPrebuiltFolder(c), "fire-gfx"), nlRid()), NL_GRAPHICS_FILE);
+                const char* hash;
+                nsDropLibrary(c, path, graphics->pkgName, log, logHook);
+                dropped++;
+                /* (the one of Prebuilt/ in its place when it fits - the VM finds it there anyway; forge takes it where it is) */
+                if (usePrebuilt && nbFileExists(prebuilt) && (hash = nlReadTrimmed(c, fcFmt(c, "%s.hash", prebuilt))) != NULL
+                    && streq0(hash, nlGraphicsSourceHash(c, cache, &store, graphics, windows)) && nlSameRuntime(c, prebuilt, key)
+                    && nbCopyFile(c, prebuilt, path)) nbWriteText(c, nlKeyFile(c, path), key);
+            }
+        }
+    }
+    if (usePrebuilt) for (i = 0; i < refill->count; i++) nsUsePrebuilt(c, root, (const char*)refill->items[i]);
+    return dropped;
+}
+
 /* CompileErrors.Describe: every error of a resolver, compiler or type check with " (line)" (a type check: when it has one), else the Message of the exception - of a lexer and a
  * parser error with its position "(line:column)", of a parser error behind the file */
 static const char* nsDescribe(FcCtx* c) {
@@ -203,6 +425,19 @@ static void nsLog(FILE* log, void (*logHook)(const char*), const char* fc8) {
     if (logHook) logHook(fc8);
     else if (log) { FcBuf u = {0}; fcBufStr(&u, ""); fcOut8(&u, fc8); fprintf(log, "%s\n", u.p); fcBufFree(&u); }
 }
+/* one installation at a time per store: a lock file; -1: it could not be made. `forge install` takes it too. */
+static int nsLockStore(FcCtx* c, const char* storeRoot) {
+    int fd;
+    nbMkdirs(c, storeRoot);
+    fd = open(nbCombine(c, storeRoot, ".source-lock"), O_RDWR | O_CREAT, 0644);
+    if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        long waiting = fcBgBegin("Waiting for another program that installs the packages", 0, 0);
+        flock(fd, LOCK_EX);
+        fcBgEnd(waiting);
+    }
+    return fd;
+}
+static void nsUnlockStore(int fd) { if (fd >= 0) { flock(fd, LOCK_UN); close(fd); } }
 /* EnsureInstalled(log, folder, store, prebuiltFolder): the projects of `folder` (Source/ next to forge-c) into the store; usePrebuilt: the libraries of Prebuilt/ next
  * to forge-c go along (UsePrebuilt; prebuild-standard: not) */
 static int nsEnsureInstalledIn(const char* prelude, const char* sourceFolder, const char* storeRoot, bool usePrebuilt, FILE* log, void (*logHook)(const char*)) {
@@ -222,30 +457,33 @@ static int nsEnsureInstalledIn(const char* prelude, const char* sourceFolder, co
         NsStamps stamps;
         FcList* due = fcListNew(c);
         FcList* dueHash = fcListNew(c);
+        FcList* hashes = fcListNew(c);   /* (as w->members) */
+        NsLooks looks;
+        volatile bool anyDue = false;
         FcStore store;
         volatile int i;
-        nbMkdirs(c, storeRoot);
-        /* (one installation at a time per store: a lock file - the C# forge takes a named mutex, they do not see each other's) */
-        lockFd = open(nbCombine(c, storeRoot, ".source-lock"), O_RDWR | O_CREAT, 0644);
-        if (lockFd >= 0 && flock(lockFd, LOCK_EX | LOCK_NB) != 0) {
-            long waiting = fcBgBegin("Waiting for another program that installs the packages", 0, 0);
-            flock(lockFd, LOCK_EX);
-            fcBgEnd(waiting);
-        }
+        lockFd = nsLockStore(c, storeRoot);
         stamps = nsLoadStamps(c, storeRoot);
         w = pjWorkspaceOpen(c, solution);
-        projects = nsProjects(c, w);
         memset(&store, 0, sizeof store);
         store.root = storeRoot;
         fcStoreLoad(c, &store);
+        looks = nsLoadLooks(c, storeRoot);
+        for (i = 0; i < w->members->count; i++) {
+            PjLoaded* p = (PjLoaded*)w->members->items[i];
+            const char* hash = nsHashKnown(c, p, &looks);
+            fcListAdd(c, hashes, (void*)hash);
+            if (!nsIsCurrent(&store, &stamps, p, hash)) anyDue = true;
+        }
+        if (looks.changed) nsSaveLooks(c, storeRoot, &looks);
+        /* (the order they are packed in is asked only when there is something to pack: it reads every source for its imports) */
+        projects = anyDue ? nsProjects(c, w) : fcListNew(c);
         for (i = 0; i < projects->count; i++) {
             PjLoaded* p = (PjLoaded*)projects->items[i];
-            const char* hash = nsHashOf(c, p);
-            const char* known = nsStampOf(&stamps, p->project->name);
-            bool there = false;
+            const char* hash = NULL;
             int k;
-            for (k = 0; k < store.imports->count; k++) { const FcPkgImport* pi = (const FcPkgImport*)store.imports->items[k]; if (pi->packageName && pjIEq(pi->packageName, p->project->name)) there = true; }
-            if (there && known && streq0(known, hash)) continue;
+            for (k = 0; k < w->members->count; k++) if (w->members->items[k] == p) hash = (const char*)hashes->items[k];
+            if (nsIsCurrent(&store, &stamps, p, hash)) continue;
             fcListAdd(c, due, p);
             fcListAdd(c, dueHash, (void*)hash);
         }
@@ -288,10 +526,19 @@ static int nsEnsureInstalledIn(const char* prelude, const char* sourceFolder, co
             nsSaveStamps(c, storeRoot, &stamps);
             fcBgEnd(background);
         }
+        {
+            /* the libraries of the store, when this forge brings another runtime than the one they were checked with, or a package came (above) */
+            const char* runtime = nlFingerprint(c, fgHostTarget()->platform);
+            const char* had = nlReadTrimmed(c, nsStampFile(c, storeRoot));
+            if (installed > 0 || !had || !streq0(had, runtime)) {
+                nsDropStaleLibraries(c, storeRoot, usePrebuilt, log, logHook);
+                nbWriteText(c, nsStampFile(c, storeRoot), runtime);
+            }
+        }
     } FC_CATCH(c) {
         nsLog(log, logHook, fcFmt(c, "The standard packages could not be checked: %s", c->err.message ? c->err.message : "?"));
     } FC_END_TRY;
-    if (lockFd >= 0) { flock(lockFd, LOCK_UN); close(lockFd); }
+    nsUnlockStore(lockFd);
     fcCtxFree(c);
     return installed;
 }

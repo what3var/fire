@@ -1,0 +1,6 @@
+class A {
+    [RuntimeOnly]
+    public int x = 1
+}
+//# modes: Release
+//# name: syntax: [RuntimeOnly] stands before a class, a method or a constructor (not a field)

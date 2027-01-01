@@ -1,0 +1,80 @@
+#import "spark.api"
+#import "ui.docking"
+#import "ui.code"
+#import "markdown"
+#import "dialogs"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // The texts of spark (the i18n domain "spark": i18n/spark.<culture>.json, embedded).
+    class Texts {
+        static bool added = SparkApp.Texts.Register()
+
+        public static bool Register() {
+            I18n.Add("spark", "en", new Resource("i18n/spark.en.json").Text())
+            I18n.Add("spark", "de", new Resource("i18n/spark.de.json").Text())
+            I18n.Add("spark", "fr", new Resource("i18n/spark.fr.json").Text())
+            I18n.Add("spark", "es", new Resource("i18n/spark.es.json").Text())
+            I18n.Add("spark", "pl", new Resource("i18n/spark.pl.json").Text())
+            I18n.Add("spark", "ru", new Resource("i18n/spark.ru.json").Text())
+            return true
+        }
+
+        static string Get(string key) {
+            if (!SparkApp.Texts.added) { SparkApp.Texts.added = SparkApp.Texts.Register() }
+            return I18n.Text("spark", key)
+        }
+    }
+
+    // One open document: the document (spark's), its editor (the extension's), the tab, the strip of the editor's tools in full mode.
+    // The answer of a file dialog that waits to reach the extension that asked (IEditorHost.ChooseFile).
+    class FileAnswer {
+        undefined lambda<string> reply
+        string path = ""
+        construct(undefined lambda<string> reply, string path) {
+            this.reply = try take reply
+            this.path = path
+        }
+        public undefined Run() {
+            var f = Handler.Live(this.reply)
+            if (f != undefined) { f(this.path) }
+        }
+    }
+
+    // The box of a tree selector of a toolbar (Spark.ToolItem.Levels, Workbench.AddSelector): a choice goes to the item by its owner and id.
+    class ToolTreeBox : UI.Docking.ToolStripTreeComboBox {
+        // (the workbench of the strip: referred to, not owned)
+        public Workbench Bench
+        public string Extension = ""
+        public string Id = ""
+        // the box is set from the item: no choice of the user
+        public bool Syncing = false
+        construct(defined int width) : base(width) { }
+
+        public undefined Chosen() {
+            if (this.Syncing || this.Bench == undefined) { return }
+            this.Bench.TreeChosen(this.Extension, this.Id, this.SelectedIndex)
+        }
+    }
+
+    class OpenDocument {
+        public Document Doc
+        public Spark.IEditor Editor
+        public UI.Docking.Document Tab
+        // the page of the tab: the editor's strip on top, its view below
+        public UI.DockPanel Page
+        public UI.Docking.ToolStrip Strip
+        // the toolbar version the strip shows (-1: not yet)
+        public defined int ShownVersion = -1
+        // the extension that made the editor ("spark" for the built-in ones)
+        public string Extension = "spark"
+        // the id of its editor ("text": the built-in one) and the extension whose build it waits for ("" none: PendingEditor shows that)
+        public string EditorId = "text"
+        public string Pending = ""
+        public defined int Watch = 0
+        // a document without a file: the file it is about (the changes of a file, what a generator made of it; "" none) - it closes with the project of that
+        // file as the file's own document does
+        public string About = ""
+    }
+}

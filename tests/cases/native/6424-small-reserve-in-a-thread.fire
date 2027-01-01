@@ -1,0 +1,42 @@
+#extern "libc.so.6"
+extern int malloc(int size)
+extern int mallopt(int what, int value)
+extern int getrlimit(int resource, int limit)
+extern int setrlimit(int resource, int limit)
+extern int sscanf(string text, string format, int out)
+// RLIMIT_AS (9 on Linux): the address space of the process at most 40 MB
+var lim = malloc(16)
+getrlimit(9, lim)
+// (M_ARENA_MAX: one heap for all threads, as on a small target)
+mallopt(-8, 1)
+sscanf("40000000", "%ld", lim)
+print(setrlimit(9, lim))
+class Chain { public int id
+    public Chain next
+    construct(int i, Chain n) { this.id = i
+        this.next = n }
+}
+int done = 0
+int caught = 0
+// the exception belongs to the thread whose allocation needed the reserve: it is thrown in its loop, the main program goes on
+fire {
+    int c = 0
+    for (int round = 0; round < 2; round++) {
+        Chain head = undefined
+        try {
+            while (true) { head = new Chain(1, head) }
+        } catch (OutOfMemoryException e) { c++ }
+        head = undefined
+    }
+    sync global { caught = c
+        done = 1 }
+}
+int turns = 0
+while (done == 0) { sync globals
+    turns++ }
+print("caught in the thread: " + caught + ", the main program went on: " + (turns > 0))
+//# note: the target linux built like a small one (small-target.native.json); the limit of the address space comes from setrlimit of the C library of Linux
+//# engine: native
+//# needs: linux nosanitize
+//# build: -t linux --config small-target.native.json
+//# name: small targets: the OutOfMemoryException belongs to the thread whose allocation needed the reserve, twice; the main program goes on

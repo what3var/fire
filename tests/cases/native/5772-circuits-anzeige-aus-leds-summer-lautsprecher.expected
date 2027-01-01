@@ -1,0 +1,12 @@
+cathode: 8 pins, the common one at 4,16
+digit 2, segment a 8.911 mA, c 0 mA, all 44.557 mA
+anode: 8 pins, the common one at 4,16
+digit 2, segment a 8.911 mA, c 0 mA, all 44.557 mA
+multiplexed: 1 2 3 4 
+the 1: b 100 % of the rated current on average, a -0 %
+measured only when asked: True
+buzzer: 1000 Hz, peak 39.683 mA, mean 19.849 mA
+speaker: AudioOutput 8 Ohm, 0.4 V, rms 0.283 V, 8
+{"type": "AudioOutput", "name": "LS1", "from": [20, 0], "to": [20, 8], "device": "", "resistance": "8"}
+mute: True True, it still draws its current True
+A buzzer needs a voltage above zero.

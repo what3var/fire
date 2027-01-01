@@ -1,0 +1,5 @@
+get Method 'GetIndex' not found on 'P'.
+set Method 'SetIndex' not found on 'P'.
+step Method 'GetIndex' not found on 'P'.
+dead Access to a destroyed object.
+dead set Access to a destroyed object.

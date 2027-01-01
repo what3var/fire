@@ -18,7 +18,7 @@ s.WriteString("pong!")
 c.ReadTimeout = 500
 var m = c.Read(buf, 0, 16)
 print("reply " + IO.Utf8.GetString(buf, 0, m))
-try { c.Read(buf, 0, 16) } catch (Net.TimeoutException e) { print("timeout " + e.code) }
+try { c.Read(buf, 0, 16) } catch (Net.TimeoutException e) { print("timeout " + e.Code) }
 var big = new byte[40000]
 for (var i = 0; i < big.length; i++) { big[i] = i % 251 }
 s.Write(big, 0, big.length)
@@ -39,10 +39,10 @@ print("waitReadable " + c.WaitReadable(0))
 c.Close()
 s.Close()
 print("closed " + c.IsClosed)
-try { c.Read(buf, 0, 1) } catch (Net.ClosedException e) { print("closed " + e.code) }
+try { c.Read(buf, 0, 1) } catch (Net.ClosedException e) { print("closed " + e.Code) }
 print("accept timeout " + (l.TryAccept(50) == undefined))
 l.Close()
-try { var x = new Net.TcpClient("127.0.0.1", 1, 1000) } catch (Net.RefusedException e) { print("refused " + e.code) }
+try { var x = new Net.TcpClient("127.0.0.1", 1, 1000) } catch (Net.RefusedException e) { print("refused " + e.Code) }
 var u1 = new Net.UdpSocket("127.0.0.1", 0)
 var u2 = new Net.UdpSocket()
 print("udp avail " + u1.Available)
@@ -54,8 +54,8 @@ print("udp back " + u2.ReceiveFrom(buf, 0, 16, 2000))
 try { u1.ReceiveFrom(buf, 0, 16, 100) } catch (Net.TimeoutException e) { print("udp timeout") }
 var addresses = Net.Dns.Resolve("127.0.0.1")
 print("dns " + addresses.Count + " " + addresses[0] + " " + (Net.Dns.Resolve("localhost").Count > 0))
-try { Net.Dns.Resolve("no-such-host.invalid") } catch (Net.ResolveException e) { print("resolve " + e.code) }
-try { var bad = new Net.TcpListener("127.0.0.1", 70000) } catch (Net.NetException e) { print("port " + e.code) }
+try { Net.Dns.Resolve("no-such-host.invalid") } catch (Net.ResolveException e) { print("resolve " + e.Code) }
+try { var bad = new Net.TcpListener("127.0.0.1", 70000) } catch (Net.NetException e) { print("port " + e.Code) }
 var l2 = new Net.TcpListener("127.0.0.1", 0)
-try { var l3 = new Net.TcpListener("127.0.0.1", l2.Port) } catch (Net.NetException e) { print("in use " + e.code) }
+try { var l3 = new Net.TcpListener("127.0.0.1", l2.Port) } catch (Net.NetException e) { print("in use " + e.Code) }
 //# name: Net: TCP, UDP, DNS ueber Loopback, Zeitlimits, Fehler

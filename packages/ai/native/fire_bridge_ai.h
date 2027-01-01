@@ -81,10 +81,10 @@ static char* fire_aib_utf8(Value v, size_t* length) {
     const Str* s;
     char* out;
     size_t n = 0;
-    uint32_t i;
+    FireLen i;
     if (v.kind != K_String) { out = (char*)malloc(1); if (out) out[0] = 0; if (length) *length = 0; return out; }
     s = strOf(v);
-    out = (char*)malloc((size_t)s->length * 3 + 1);
+    out = (char*)malloc(blockSize(1, s->length, 3));
     if (out == NULL) return NULL;
     for (i = 0; i < s->length; i++) {
         uint32_t c = s->data[i];
@@ -384,7 +384,7 @@ static Value fire_ai_Close(Value h) {
 static Value fire_ai_ModelText(Value h, Value what, OwnList* list) {
     FaiModel* m = (FaiModel*)fire_aib_find(h, 1);
     const char* t = "";
-    if (m) switch (what.i) {
+    if (m) switch ((int)what.i) {
         case 0: t = m->name; break;
         case 1: t = m->arch; break;
         case 2: t = m->chatTemplate ? m->chatTemplate : ""; break;
@@ -399,7 +399,7 @@ static Value fire_ai_ModelText(Value h, Value what, OwnList* list) {
 static Value fire_ai_ModelNumber(Value h, Value what) {
     FaiModel* m = (FaiModel*)fire_aib_find(h, 1);
     int64_t v = 0;
-    if (m) switch (what.i) {
+    if (m) switch ((int)what.i) {
         case 0: v = m->ctxTrain; break;
         case 1: v = m->vocab.count; break;
         case 2: v = m->nLayer; break;
@@ -574,7 +574,7 @@ static Value fire_ai_Stat(Value session, Value what) {
     int st;
     if (a == NULL) return Int(0);
     st = a->state;
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: v = a->promptTokens; break;
         case 1:
             v = a->promptDone;
@@ -627,7 +627,7 @@ static Value fire_ai_Forget(Value session) {
  * (AVX2 or NEON: 1). */
 static Value fire_ai_Machine(Value what) {
     int64_t v = -1;
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: v = fai_hardwareThreads(); break;
         case 1: case 2:
         {

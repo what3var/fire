@@ -1,0 +1,1 @@
+0750-a-design-only-method-returns-nothing.fire(2): error E3172: A [DesignOnly] method returns nothing (undefined): at run time it does nothing, so it has no result to give

@@ -1,0 +1,46 @@
+// DECISIONS Nachtrag 21.12.2026 (5): a 'lambda<T>' checks its lambda against the type argument of T where the code runs - of the object ('Box<string>'),
+// of a base class ('IntBox : Box<int>'), of the call ('Apply<string>'): an '(int x)' lambda does not go into 'Box<string>', nor into 'Box<any>' (as into
+// 'lambda<any>'); a lambda without a type and one of the type parameter itself go. 'x!lambda<T>' and 'x is of lambda<T>' check the same. VM and native alike.
+class Animal { }
+class Dog : Animal { }
+class Box<T> {
+    public any lambda<T> f
+    construct(any lambda<T> g) { this.f = g }
+    public any Mk() { return (T x) => x }
+    public bool Takes(any h) { return h is of lambda<T> }
+    public bool Later(any h) { any chk = func (any v) on this => v is of lambda<T>; return chk(h)!bool }
+    public undefined Set(any h) { any run = func (any v) on this => { this.f = v!lambda<T> }; run(h) }
+}
+class IntBox : Box<int> {
+    construct(any lambda<int> g) : base(g) { }
+}
+class Tools {
+    public static any Apply<T>(any lambda<T> f, T v) { return f(v) }
+}
+any intF = (int x) => x * 2
+any loose = (any x) => x
+any dogF = (Dog d) => "dog"
+any animalF = (Animal a) => "animal"
+any strF = (string s) => s
+try { var b = new Box<string>(intF!lambda<string>); print("no") } catch (ArgumentException e) { print("string: " + e.Message) }
+try { var b = new Box<any>(intF!lambda<any>); print("no") } catch (ArgumentException e) { print("any: " + e.Message) }
+try { var b = new Box<Animal>(dogF!lambda<Animal>); print("no") } catch (ArgumentException e) { print("animal: " + e.Message) }
+try { var ib = new IntBox(strF!lambda<int>); print("no") } catch (ArgumentException e) { print("intbox: " + e.Message) }
+var bi = new Box<int>(intF!lambda<int>)
+print(bi.f(4))
+print(new Box<string>(loose!lambda<string>).f("s"))
+print(new Box<Dog>(animalF!lambda<Dog>).f(new Dog()))
+var inner = bi.Mk()
+var b2 = new Box<int>(inner!lambda<int>)
+print(b2.f(7))
+print(bi.Takes(intF))
+print(bi.Takes(strF))
+print(new Box<Animal>(animalF!lambda<Animal>).Takes(dogF))
+print(bi.Later(strF))
+print(bi.Later(intF))
+try { bi.Set(strF); print("no") } catch (ArgumentException e) { print("set: " + e.Message) }
+bi.Set(intF)
+print(bi.f(1))
+print(Tools.Apply<int>(intF!lambda<int>, 3))
+try { print(Tools.Apply<string>(intF!lambda<string>, "x")) } catch (ArgumentException e) { print("apply: " + e.Message) }
+//# name: native: 'lambda<T>' checks a lambda against the type argument of T (DECISIONS 21.12.2026 (5))

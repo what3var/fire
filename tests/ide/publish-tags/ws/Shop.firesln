@@ -1,0 +1,6 @@
+{
+  "format": 1, "name": "Shop",
+  "projects": [ "Setup/Setup.fireproj", "Off/Off.fireproj", "Unins/Unins.fireproj", "App/App.fireproj", "Lib/Lib.fireproj" ],
+  "settings": { "version": "1.4.0" },
+  "buildActions": { "LICENSE": "asset", "docs/": "asset", "docs/draft.txt": "ignore" }
+}

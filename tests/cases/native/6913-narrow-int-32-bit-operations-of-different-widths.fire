@@ -1,0 +1,60 @@
+#intwidth 32
+class BT { public static int[64] W(int i, int[64] w) { return i & w }
+  public static word H(int i, word h) { return h & i } }
+int i = -2
+int[64] w = 0x1234567890ABCDEF
+print(i & w)
+print(w | i)
+print(w # i)
+print(BT.W(-1, w))
+word h = 0xFFFFFFFFFFFFFFFF
+print(h & i)
+print(BT.H(-3, h))
+print(h & -2)
+print(h & ~0xFF)
+print(w & ~0xFF)
+print(w & -16)
+print(w & 0xFF00)
+int[32] c = 0xFF202020
+print(w & c)
+print(c | w)
+print(i & c)
+print(c & i)
+int[16] s = 0x8001
+int[8] b = 0x80
+print((s & w) + " " + (s & c) + " " + (s & i) + " " + (s | b) + " " + (b & s))
+print((s >>> 4) + " " + (s >> 4) + " " + (s << 4) + " " + (b >>> 1) + " " + (b << 1) + " " + (~b) + " " + (~s))
+print((i >>> 1) == (i >> 1))
+any a = i
+any y = w
+print(a & y)
+any z = c
+print(z == 0xFF202020)
+print(h & c)
+print(h | b)
+int[8]:cm u = 127cm
+print(u >>> 2)
+print(u << 2)
+int:cm q = 511cm
+print(q & u)
+int[32]:cm uu = -1cm
+int[64]:cm vv = 68719476735cm
+print(vv & uu)
+print(uu >>> 4)
+char k = 'A'
+print(c & k)
+print(k | b)
+enum E { A = 1, B = 0x80 }
+print(b & E.B)
+print(-(b & 0xFF))
+int[8] keep = catch (true ? b & 0x80 : 0)
+print(keep)
+b += 1
+print(b)
+b ^= 1
+print(b & 0x81)
+int[8] arr[] = [0xF0, 0x0F, ~0x0F]
+foreach (var e in arr) { print(e + " " + (e >>> 4) + " " + (e & 0xF0)) }
+int:mm lit = 0xFFmm
+print(lit)
+//# name: #intwidth 32: bit operations of different widths, also with an int[64] and a word

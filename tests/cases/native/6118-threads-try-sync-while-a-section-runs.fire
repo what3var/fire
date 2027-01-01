@@ -1,0 +1,39 @@
+class Box {
+    public int V
+    public int A[]
+    construct(int v) { this.V = v
+        this.A = [v] }
+}
+var data = new Box(1)
+var held = new Completion()
+var release = new Completion()
+var after = new Completion()
+var done = new Completion()
+var held2 = held.Share()
+var release2 = release.Share()
+var after2 = after.Share()
+var done2 = done.Share()
+var section = 0
+fire handover held2 handover release handover after2 {
+    sync global {
+        section = 1
+        held2.Set(1)
+        while (!release.IsDone) { }                 // the section stays held until the other thread has asked
+    }
+    after2.Set(1)
+}
+fire taking data handover held handover release2 handover after handover done2 {
+    data.V = 2
+    data.A = [2, 2]
+    held.Wait()
+    print("held: " + (try sync data) + " " + (try sync flat data))
+    release2.Set(1)
+    after.Wait()
+    print("free: " + (try sync data))
+    data.V = 3
+    print("flat: " + (try sync flat data))
+    done2.Set(1)
+}
+done.Wait()
+print(data.V + " " + data.A.Length + " " + section)
+//# name: Threads: try sync says False while another thread is in a section of the globals and writes when it is free

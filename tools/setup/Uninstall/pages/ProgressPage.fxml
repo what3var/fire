@@ -1,0 +1,10 @@
+<!-- The work: what is being done, with which file, how far it is. -->
+<local:SetupPage Class="ProgressPage" namespace="Uninstaller" Spacing="10">
+  <local:Hint Name="hint" Margin="0,0,0,16"/>
+  <DockPanel>
+    <Label Name="count" DockPanel.Dock="Right" Margin="16,0,0,0"/>
+    <local:Heading Name="step"/>
+  </DockPanel>
+  <ProgressBar Height="10" Maximum="1" Value="{Binding Progress.Fraction}"/>
+  <local:Hint Text="{Binding Progress.File}"/>
+</local:SetupPage>

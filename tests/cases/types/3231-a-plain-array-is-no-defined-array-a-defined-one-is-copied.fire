@@ -1,0 +1,47 @@
+// docs/spec/DEFINED_LITERALS.md section 7 (DECISIONS Nachtrag 22.12.2026, point 4): a named plain array given to a `defined` declaration is an error
+// (TC057) - it would change for everyone who holds it; `copy` is the way. A defined array given to a plain declaration is copied without a word,
+// the defined literal of a `var` with a warning (TC058, point 1: "aber warnen"), and a call warns where the method writes into the plain parameter
+// it gets a defined array for (TC059). A value nobody holds is not reported.
+class Box { public defined int Kept[] }
+class S {
+    public static undefined Wants(defined int p[]) { print(p[0]) }
+    public static undefined Clear(int p[]) { p[0] = undefined }
+    public static int First(int p[]) { return p[0] }
+    public static int[] Passes(int p[]) { return p }
+    public static int[] Plain() { return new int[2] }
+    public static defined int[] Made() {
+        var r = new int[2]
+        return r
+    }
+    public static defined int[] Good() {
+        defined int r[] = new int[2]
+        return r
+    }
+}
+int b[] = [1, undefined]
+defined int d[] = b
+S.Wants(b)
+var box = new Box()
+box.Kept = b
+defined int ok[] = copy b
+defined int fresh[] = new int[2]
+defined int given[] = S.Plain()
+S.Wants([1, 2])
+S.Wants(S.Good())
+// a defined array into a plain declaration
+defined int e[] = [1, 2]
+int y[] = e
+S.Clear(e)
+print(S.First(e))
+print(S.Passes(e)[0])
+var a = [1, 2]
+int z[] = a
+S.Clear(a)
+print(S.First(a))
+// the literal of a `var` that is a plain array after all: nothing to warn about, and no defined array
+var w = [1, 2]
+w[0] = undefined
+int v[] = w
+S.Clear(w)
+S.Wants(w)
+print(d[0] + ok[0] + fresh[0] + given[0] + y[0] + z[0] + v[0])

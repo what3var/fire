@@ -1,0 +1,8 @@
+B took: False
+A(f) -> B(f): Access to a destroyed lambda.
+B took: True
+handler 2
+B took: True
+handler 3
+B took: True
+direct 4

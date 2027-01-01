@@ -1,0 +1,24 @@
+a list of 3
+a list of 0
+a box with tea
+a shape of 4
+something else
+6
+1
+Parameter 'value' is of type T (int), not String.
+3
+2
+True
+True
+False
+False
+1
+Cannot convert a value of type 'List' to 'Box'.
+Cannot convert a value of type 'List<int>' to 'List<string>'.
+8
+2
+1
+shown 1
+shown 2
+1
+4

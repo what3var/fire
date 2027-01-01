@@ -1,23 +1,23 @@
 #import "ui"
 var sys = SystemTheme.Current()
 // (accent, font and size are those of the machine: only whether they are there)
-print("system " + sys.embedded + " " + sys.scale + " " + sys.dark + " " + (sys.accent >= 0) + " " + (sys.font != undefined) + " " + (sys.fontSize >= 0))
+print("system " + sys.Embedded + " " + sys.Scale + " " + sys.Dark + " " + (sys.Accent >= 0) + " " + (sys.Font != undefined) + " " + (sys.FontSize >= 0))
 var fb = new Framebuffer(200, 100)
 var win = new Window(fb, "t")
 var root = new UI.Root(fb, win)
-print("start " + root.Scaling + " " + root.Dark + " " + (root.Accent == sys.accent) + " " + root.width + "x" + root.height)
+print("start " + root.Scaling + " " + root.Dark + " " + (root.Accent == sys.Accent) + " " + root.Width + "x" + root.Height)
 var b = new UI.Button("Hi", 10, 10)
 root.Add(b)
 root.Draw()
-print("light " + fb.Width() + "x" + fb.Height() + " " + root.renderer.GetPixel(150, 80))
+print("light " + fb.Width() + "x" + fb.Height() + " " + root.Renderer.GetPixel(150, 80))
 root.Dark = true
 root.Accent = 0xFF0000
 root.Draw()
-print("dark " + root.renderer.GetPixel(150, 80) + " " + root.renderer.GetPixel(12, 12))
+print("dark " + root.Renderer.GetPixel(150, 80) + " " + root.Renderer.GetPixel(12, 12))
 root.Scaling = 2.0
 root.Draw()
-print("scaled " + root.Scaling + " fb " + fb.Width() + "x" + fb.Height() + " logical " + root.width + "x" + root.height + " button " + b.actualWidth + "x" + b.actualHeight)
-print("pixels " + fb.Width() + " " + root.renderer.GetPixel(150, 80) + " " + root.renderer.GetPixel(12, 12))
+print("scaled " + root.Scaling + " fb " + fb.Width() + "x" + fb.Height() + " logical " + root.Width + "x" + root.Height + " button " + b.ActualWidth + "x" + b.ActualHeight)
+print("pixels " + fb.Width() + " " + root.Renderer.GetPixel(150, 80) + " " + root.Renderer.GetPixel(12, 12))
 root.Dispatch([8, 1, 30, 30])
 print("pressed " + b.Pressed)
 root.Scaling = 1.0

@@ -1,0 +1,2 @@
+class A { [RawAdd] public undefined Add() { } }
+//# name: RawAdd before a method without a parameter

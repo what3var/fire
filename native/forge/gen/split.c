@@ -1,11 +1,14 @@
-/* native/forge/gen/split.c - the program in several translation units (commit 808e9788; docs/spec/NATIVE_SPLIT.md, phase 1): src/fire.Native/ProgramSplit.cs
- * (Scan, Group, Describe, the declarations, Split), CppGenerator.Split.cs (SplitKeyOf, SplitNativesGroup, SplitNatives; the marks and WithoutSplitMarks are in
- * misc.c), from CppGenerator.Stats.cs ModuleOfStat and from StaticLinkage.cs what SplitNativesGroup asks (NativesStandAlone, NativeCImports, NativeCText,
- * NativePrefix). Positions are bytes of the fc8 text; what C# counts in UTF-16 units (the cost of a string, of the natives) is counted so (fgUnitsIn). */
+/* native/forge/gen/split.c - the program in several translation units (docs/spec/NATIVE_SPLIT.md): the C of the program is read
+ * again by its marks (gen/misc.c), its functions grouped into units, the declarations put into the common header; and which unit the natives in C of the
+ * packages go into (whether they stand alone, SplitNativesGroup, SplitNatives). Also ModuleOfStat for `--stats`.
+ * Positions are bytes of the fc8 text; the costs (of a string, of the natives) count UTF-16 units (fgUnitsIn). */
 
 #define PS_MarkPrefix SplitMarkPrefix
 #define PS_HeaderName "fire_program.h"
 #define PS_HelperWeight 2
+/* the functions through which the units call the natives in units of their own: `fire_cn_` - in the program of linkage static/shared `fire_cu_`, since its
+ * `fire_cn_` are those the library modules call (SharedNativeThunks) */
+#define PS_CallPrefix (g->separate ? "fire_cu_" : "fire_cn_")
 enum { PS_Pre, PS_Func, PS_Proto, PS_Data, PS_Type, PS_Trivia, PS_Group };
 enum { SUK_Header, SUK_Runtime, SUK_Helpers, SUK_Functions, SUK_Natives };
 static const char* const fgSplitUnitKindNames[] = { "Header", "Runtime", "Helpers", "Functions", "Natives" };
@@ -194,7 +197,8 @@ static void psDescribe(FcCtx* c, PsItem* item) {
             const char* id = (const char*)heads->items[k];
             if (streq0(id, "static")) item->isStatic = true;
             if (streq0(id, "inline") || streq0(id, "__inline")) item->isInline = true;
-            if (streq0(id, "extern")) item->isExtern = true;
+            /* (FIRE_HOST_EXTERN: a pointer of a DLL to the program - `extern` but in unit 0, fire_rt.h) */
+            if (streq0(id, "extern") || streq0(id, "FIRE_HOST_EXTERN")) item->isExtern = true;
         }
     }
     psCollectUses(c, item);
@@ -368,15 +372,18 @@ static int psInitializerStart(const PsItem* item) {
 }
 
 /* The definition of an exported item as its unit writes it. */
-static const char* psExportedDefinition(FcCtx* c, const PsItem* item) {
+/* (the same written after `sb`: the head through psExported, the rest of the item as it is - no copy of it) */
+static void psExportedDefinitionTo(FcCtx* c, const PsItem* item, FcBuf* sb) {
     const char* s = item->src;
-    if (item->kind == PS_Func) return fcFmt(c, "%s%.*s", psExported(c, s + item->start, item->body - item->start, true), item->end - item->body, s + item->body);
+    if (item->kind == PS_Func) { fcBufStr(sb, psExported(c, s + item->start, item->body - item->start, true)); fcBufPut(sb, s + item->body, (size_t)(item->end - item->body)); return; }
     if (item->kind == PS_Data) {
         int eq = psInitializerStart(item);
-        return fcFmt(c, "%s%.*s", psExported(c, s + item->start, eq - item->start, false), item->end - eq, s + eq);
+        fcBufStr(sb, psExported(c, s + item->start, eq - item->start, false));
+        fcBufPut(sb, s + eq, (size_t)(item->end - eq));
+        return;
     }
-    if (item->kind == PS_Proto) return psExported(c, s + item->start, item->end - item->start, true);
-    return fcStrN(c, s + item->start, (size_t)(item->end - item->start));
+    if (item->kind == PS_Proto) { fcBufStr(sb, psExported(c, s + item->start, item->end - item->start, true)); return; }
+    fcBufPut(sb, s + item->start, (size_t)(item->end - item->start));
 }
 
 /* The declaration of an item in the header: a function its prototype, data an `extern` declaration (without the initializers); `exported`: it is
@@ -458,7 +465,17 @@ typedef struct PsState {
     FcDict* exported;
     FcDict* inlineDefs;
     FcDict* definedIn;
+    FcList* decls;              /* the declarations of the units (PsDecl*): each unit takes those of the names it uses (collect, outside an #if) */
+    bool collect;
+    int depth;
 } PsState;
+typedef struct PsDecl { const char* text; const FcList* names; bool inHeader; } PsDecl;
+static void psCollect(PsState* st, const char* text, const PsItem* item) {
+    PsDecl* d = (PsDecl*)fcAlloc(st->c, sizeof *d);
+    d->text = text; d->names = item->names;
+    fcListAdd(st->c, st->decls, d);
+}
+static int psCmpDecl(const void* a, const void* b) { return strcmp((*(const PsDecl* const*)a)->text, (*(const PsDecl* const*)b)->text); }
 static bool psIsExported(PsState* st, const PsItem* item) {
     int i;
     for (i = 0; i < item->names->count; i++) if (fcDictHas(st->exported, item->names->items[i])) return true;
@@ -474,14 +491,23 @@ static void psAddNames(PsState* st, const PsItem* item) { int i; for (i = 0; i <
 static void psHeaderItem(PsState* st, PsItem* item, bool definition) {
     int i;
     if (item->kind == PS_Group) {
+        st->depth++;
         for (i = 0; i < item->children->count; i++) psHeaderItem(st, (PsItem*)item->children->items[i], definition);
+        st->depth--;
         return;
     }
     /* (a static inline helper of the program - the field helpers: thousands of them - is defined in each unit that uses it, the header only declares it) */
     if (definition) return;
     if (item->kind == PS_Proto && item->names->count > 0 && psAllIn(item->names, st->inlineDefs)) return;
     if (item->kind == PS_Pre || item->kind == PS_Type || item->kind == PS_Trivia) { fcBufPut(st->h, item->src + item->start, (size_t)(item->end - item->start)); psAddNames(st, item); return; }
-    if (item->kind == PS_Proto) { bool ex = psIsExported(st, item); psNewLine(st); fcBufStr(st->h, psDeclaration(st->c, item, ex)); fcBufChar(st->h, '\n'); psAddNames(st, item); return; }
+    if (item->kind == PS_Proto) {
+        bool ex = psIsExported(st, item);
+        if (st->collect && st->depth == 0) psCollect(st, psDeclaration(st->c, item, ex), item);
+        else { psNewLine(st); fcBufStr(st->h, psDeclaration(st->c, item, ex)); fcBufChar(st->h, '\n'); }
+        psAddNames(st, item);
+        return;
+    }
+    if (st->collect && st->depth == 0 && item->kind == PS_Data && item->names->count > 0) { psCollect(st, fcStrN(st->c, item->src + item->start, (size_t)(item->end - item->start)), item); return; }
     fcBufPut(st->h, item->src + item->start, (size_t)(item->end - item->start));
 }
 static void psDeclare(PsState* st, PsItem* item) {
@@ -493,14 +519,17 @@ static void psDeclare(PsState* st, PsItem* item) {
             if (((ch->kind == PS_Func || ch->kind == PS_Data) && psIsExported(st, ch)) || ch->kind == PS_Group) any = true;
         }
         if (!any) return;
+        st->depth++;
         for (i = 0; i < item->children->count; i++) {
             PsItem* ch = (PsItem*)item->children->items[i];
             if (ch->kind == PS_Pre) { psNewLine(st); fcBufPut(st->h, ch->src + ch->start, (size_t)(ch->end - ch->start)); }
             else psDeclare(st, ch);
         }
+        st->depth--;
         return;
     }
     if (!(item->kind == PS_Func || item->kind == PS_Data) || !psIsExported(st, item) || psAllIn(item->names, st->declared)) return;
+    if (st->collect && st->depth == 0) { psCollect(st, psDeclaration(st->c, item, true), item); psAddNames(st, item); return; }
     psNewLine(st);
     fcBufStr(st->h, psDeclaration(st->c, item, true));
     fcBufChar(st->h, '\n');
@@ -528,22 +557,392 @@ static void psWrite(PsUnitCtx* u, PsItem* item) {
     if (item->kind == PS_Group) { for (i = 0; i < item->children->count; i++) psWrite(u, (PsItem*)item->children->items[i]); return; }
     /* (items of different places meet here: each starts on a line of its own) */
     if (sb->len > 0 && sb->p[sb->len - 1] != '\n' && item->src[item->start] != '\n') fcBufChar(sb, '\n');
-    if (item->isStatic && (item->kind == PS_Func || item->kind == PS_Data || item->kind == PS_Proto) && psIsExported(u->st, item)) fcBufStr(sb, psExportedDefinition(u->st->c, item));
+    if (item->isStatic && (item->kind == PS_Func || item->kind == PS_Data || item->kind == PS_Proto) && psIsExported(u->st, item)) psExportedDefinitionTo(u->st->c, item, sb);
     else fcBufPut(sb, item->src + item->start, (size_t)(item->end - item->start));
     /* (a function with lines of the fire sources: the lines after it are this file's again - its own marker may have stayed with the item after it) */
     if (item->kind == PS_Func && psIndexOfStr(item->src, item->srcLen, "#line ", item->start, item->end) >= 0) fcBufStr(sb, "\n" LineResetMarker "\n");
 }
 
-static FgSplitUnit* psUnit(FcCtx* c, const char* name, const char* text, int kind, int64_t cost) {
-    FgSplitUnit* u = (FgSplitUnit*)fcAlloc(c, sizeof *u);
-    u->name = name; u->text = text; u->kind = kind; u->cost = cost;
-    return u;
+/* The names of static definitions that other units use (FIRE_PS) into g->splitHidden. */
+static void psHiddenNames(FgGen* g, PsState* st, const FcList* items) {
+    int i, k;
+    for (i = 0; i < items->count; i++) {
+        const PsItem* item = (const PsItem*)items->items[i];
+        if (item->kind == PS_Group) { psHiddenNames(g, st, item->children); continue; }
+        if (!item->isStatic || !(item->kind == PS_Func || item->kind == PS_Data) || !psIsExported(st, item)) continue;
+        for (k = 0; k < item->names->count; k++) FG_PERM_DO(fcListAdd(g->c, g->splitHidden, (void*)fcStr(g->c, (const char*)item->names->items[k])));
+    }
 }
 
-/* ProgramSplit.Split: the units of the text (the marks in it). funcs: the key of each `func N` mark (FgFuncKey*); natives: the natives in C the code may
- * call (FgNativeFn*); the last step on each file is ResolveLineResets with its name. */
-static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList* natives, int64_t unitCost) {
+static FgSplitUnit* psUnit(FcCtx* c, const char* name, const char* text, int kind, int64_t cost) {
+    FgSplitUnit* u = (FgSplitUnit*)fcAlloc(c, sizeof *u);
+    u->name = fcStr(c, name); u->text = text; u->kind = kind; u->cost = cost;
+    return u;
+}
+/* A unit made of the text of `b` (which goes): the resets of `#line` resolved, then its bytes in a temporary file - unit 0 (the runtime's, the program's text)
+ * and a unit without a temporary file keep their text in the arena */
+static void ResolveLineResetsInto(FgGen* g, FcBuf* b, const char* fileName);
+static FgSplitUnit* psUnitOf(FgGen* g, const char* name, FcBuf* b, int kind, int64_t cost) {
     FcCtx* c = g->c;
+    FgSplitUnit* u;
+    FILE* spill = NULL;
+    fcBufStr(b, "");
+    ResolveLineResetsInto(g, b, name);
+    if (kind != SUK_Runtime && (spill = tmpfile()) != NULL) {
+        FcBuf bytes = {0};
+        fcBufStr(&bytes, "");
+        fcOut8(&bytes, b->p);
+        if (fwrite(bytes.p, 1, bytes.len, spill) != bytes.len || fflush(spill) != 0) { fclose(spill); spill = NULL; }
+        fcBufFree(&bytes);
+    }
+    u = psUnit(c, name, spill ? NULL : fcBufDone(c, b), kind, cost);
+    u->spill = spill;
+    fcBufFree(b);
+    return u;
+}
+/* Writes the unit to `path` (a spilled one: its bytes, and the temporary file goes); false when it cannot be written */
+static bool fgSplitUnitWrite(FgSplitUnit* u, const char* path, bool (*writeText)(FcCtx* c, const char* path, const char* fc8), FcCtx* c) {
+    FILE* out;
+    char buf[65536];
+    size_t n;
+    bool ok = true;
+    if (!u->spill) return writeText(c, path, u->text);
+    if (!(out = fopen(path, "wb"))) return false;
+    rewind(u->spill);
+    while ((n = fread(buf, 1, sizeof buf, u->spill)) > 0) if (fwrite(buf, 1, n, out) != n) ok = false;
+    if (fclose(out) != 0) ok = false;
+    fclose(u->spill);
+    u->spill = NULL;
+    return ok;
+}
+/* The bytes of the unit (UTF-8) after `out` (`forge native` with the units): a spilled one stays spilled */
+static void fgSplitUnitAppend(const FgSplitUnit* u, FcBuf* out) {
+    char buf[65536];
+    size_t n;
+    if (!u->spill) { fcOut8(out, u->text); return; }
+    rewind(u->spill);
+    while ((n = fread(buf, 1, sizeof buf, u->spill)) > 0) fcBufPut(out, buf, n);
+}
+
+/* ---- stable names (docs/spec/NATIVE_SPLIT.md 5., phase 2): the numbers the generator gives in the order it finds things - the functions `fN`, the
+ * strings `K<i>`, the type arguments `ta_N` - become names from what they are, so that a change in one class leaves the text of the other units as it was
+ * (and the object cache has them). Only the split program gets them (the one file keeps its names, byte for byte); a rename of every such identifier in
+ * every part but the natives, the same in all - the program does the same, only its symbols are called otherwise. */
+static uint64_t psFnv(const char* s, size_t n, uint64_t h) { while (n--) { h ^= (unsigned char)*s++; h *= 1099511628211ULL; } return h; }
+static bool psAllDigits(const char* s, size_t n) { size_t i; if (n == 0) return false; for (i = 0; i < n; i++) if (s[i] < '0' || s[i] > '9') return false; return true; }
+typedef struct PsNames {
+    FcCtx* c;
+    const char* px; size_t pxLen;   /* the prefix of the module (`mui_`; the program: none) */
+    FcDict* fn;                     /* "N" of `fN` -> its name */
+    FcDict* k;                      /* "N" of `K<N>` -> its name */
+    FcDict* ta;                     /* "N" of `ta_N` (tah_, tai_, taa_) -> its segment */
+    FcDict* tl;                     /* "N" of `tl_N` */
+    FcDict* tio;                    /* "N" of `tio_N` */
+} PsNames;
+/* the name of a function from its module, class and member (the C of a member of a library module is called so: fx_<module>_<Class>__<Member>) */
+static const char* psStableBase(FgGen* g, const FgFuncKey* key) {
+    FcBuf b = {0};
+    const char* s;
+    fcBufStr(&b, "fs_");
+    for (s = key->module; *s; s++) fcBufChar(&b, psIdChar(*s) ? *s : '_');
+    fcBufChar(&b, '_');
+    fcBufStr(&b, Mangle(g, fgReplace(g->c, fgReplace(g->c, fgReplace(g->c, key->fname, ".", "__"), "<", ""), ">", "")));
+    return fcBufDone(g->c, &b);
+}
+/* the hash of a definition's text as a name segment */
+static const char* psHashName(FcCtx* c, const char* tag, const char* s, size_t n) { return fcFmt(c, "%s%012llx", tag, (unsigned long long)(psFnv(s, n, 1469598103934665603ULL) & 0xFFFFFFFFFFFFULL)); }
+/* a family's names: on two with the same hash the later (by number) gets its number too - never two the same */
+static void psNamePut(PsNames* nm, FcDict* d, FcDict* taken, const char* n, const char* name) {
+    if (!fcSetAdd(taken, name)) { name = fcFmt(nm->c, "%s_%s", name, n); fcSetAdd(taken, name); }
+    fcDictPut(d, n, (void*)name);
+}
+/* after `prefix` at s (the line), the number and what follows it up to `stop` */
+static bool psDefLine(const char* s, const char* e, const char* prefix, const PsNames* nm, const char* fam, const char** num, size_t* numLen, const char** rest) {
+    size_t pl = strlen(prefix), fl = strlen(fam);
+    const char* p = s;
+    while (p < e && (*p == ' ' || *p == '\t')) p++;
+    /* (a table the program may not name: `FIRE_MAYBE_UNUSED static const TArg ta_N = ...`) */
+    if ((size_t)(e - p) > 18 && strncmp(p, "FIRE_MAYBE_UNUSED ", 18) == 0) p += 18;
+    if ((size_t)(e - p) < pl + nm->pxLen + fl + 1 || strncmp(p, prefix, pl) != 0) return false;
+    p += pl;
+    if (strncmp(p, nm->px, nm->pxLen) != 0) return false;
+    p += nm->pxLen;
+    if (strncmp(p, fam, fl) != 0) return false;
+    p += fl;
+    *num = p;
+    while (p < e && *p >= '0' && *p <= '9') p++;
+    if (p == *num) return false;
+    *numLen = (size_t)(p - *num);
+    *rest = p;
+    return true;
+}
+static const char* psMapOr(const FcDict* d, const char* s, size_t n, FcCtx* c) { const char* v = (const char*)fcDictGet(d, fcStrN(c, s, n)); return v; }
+/* a token: its new spelling, NULL: as it is */
+static const char* psRenameToken(PsNames* nm, const char* t, size_t n) {
+    FcCtx* c = nm->c;
+    const char* r = t;
+    size_t rn = n;
+    size_t i, segStart;
+    bool atPx = nm->pxLen == 0 || (n > nm->pxLen && strncmp(t, nm->px, nm->pxLen) == 0);
+    if (atPx) { r = t + nm->pxLen; rn = n - nm->pxLen; }
+    /* K<N>, K<N>_d */
+    if (atPx && rn >= 2 && r[0] == 'K' && r[1] >= '0' && r[1] <= '9') {
+        size_t e = 1;
+        const char* to;
+        while (e < rn && r[e] >= '0' && r[e] <= '9') e++;
+        if ((e == rn || r[e] == '_') && (to = psMapOr(nm->k, r + 1, e - 1, c)) != NULL) return fcFmt(c, "%.*s%s%.*s", (int)(r - t), t, to, (int)(rn - e), r + e);
+    }
+    /* ta_N, tah_N, tai_N, taa_N, tl_N, tio_N */
+    if (atPx && rn >= 3 && r[0] == 't') {
+        static const char* const fams[] = { "ta_", "tah_", "tai_", "taa_", "tl_", "tio_" };
+        int f;
+        for (f = 0; f < 6; f++) {
+            size_t fl = strlen(fams[f]), e;
+            const FcDict* d;
+            const char* to;
+            if (rn <= fl || strncmp(r, fams[f], fl) != 0) continue;
+            e = fl;
+            while (e < rn && r[e] >= '0' && r[e] <= '9') e++;
+            if (e == fl || (e < rn && r[e] != '_')) continue;
+            d = f < 4 ? nm->ta : f == 4 ? nm->tl : nm->tio;
+            if ((to = psMapOr(d, r + fl, e - fl, c)) != NULL) return fcFmt(c, "%.*s%s%s%.*s", (int)(r - t), t, fams[f], to, (int)(rn - e), r + e);
+        }
+    }
+    /* fN as a part (between `_` or the ends) behind the prefix: fN, kFI_fN, fN_c, HT_fN_2, ... */
+    for (segStart = 0, i = 0; i <= n; i++) {
+        if (i < n && t[i] != '_') continue;
+        if (i - segStart >= 2 && t[segStart] == 'f' && psAllDigits(t + segStart + 1, i - segStart - 1)
+            && segStart >= nm->pxLen && strncmp(t + segStart - nm->pxLen, nm->px, nm->pxLen) == 0 && (segStart == nm->pxLen || t[segStart - nm->pxLen - 1] == '_')) {
+            const char* to = psMapOr(nm->fn, t + segStart + 1, i - segStart - 1, c);
+            if (to) return fcFmt(c, "%.*s%s%.*s", (int)segStart, t, to, (int)(n - i), t + i);
+        }
+        segStart = i + 1;
+    }
+    return NULL;
+}
+static int psCmpKeyAt(const void* a, const void* b) {
+    const FgFuncKey* x = *(const FgFuncKey* const*)a;
+    const FgFuncKey* y = *(const FgFuncKey* const*)b;
+    int r = strcmp(x->module, y->module);
+    if (r) return r;
+    if ((r = strcmp(x->key, y->key)) != 0) return r;
+    return x->order < y->order ? -1 : x->order > y->order;
+}
+/* The text with the stable names (a new buffer, malloc; NULL: nothing to rename). */
+static char* psStableNames(FgGen* g, const char* text, FcList* funcs) {
+    FcCtx* c = g->c;
+    PsNames nm;
+    FcDict *taken, *tahBody;
+    FcList* sorted;
+    FcBuf out = {0};
+    const char* s;
+    const char* section = "head";
+    size_t ml = strlen(PS_MarkPrefix);
+    int i;
+    memset(&nm, 0, sizeof nm);
+    nm.c = c;
+    nm.px = "";
+    nm.fn = fcDictNew(c, FC_KEY_STR); nm.k = fcDictNew(c, FC_KEY_STR); nm.ta = fcDictNew(c, FC_KEY_STR); nm.tl = fcDictNew(c, FC_KEY_STR); nm.tio = fcDictNew(c, FC_KEY_STR);
+    /* the functions: `<px>f<N>` - in the order of their keys (module, source, line, class, kind), the same base counted: _0, _1, ... */
+    sorted = fcListNew(c);
+    for (i = 0; i < funcs->count; i++) {
+        FgFuncKey* k = (FgFuncKey*)funcs->items[i];
+        const char* cn = k->cname;
+        const char* f;
+        if (!cn || !k->fname) continue;
+        f = strrchr(cn, 'f');
+        if (!f || !psAllDigits(f + 1, strlen(f + 1)) || (f > cn && f[-1] != '_')) continue;
+        if (sorted->count == 0) { nm.px = fcStrN(c, cn, (size_t)(f - cn)); nm.pxLen = strlen(nm.px); }
+        else if ((size_t)(f - cn) != nm.pxLen || strncmp(cn, nm.px, nm.pxLen) != 0) continue;
+        k->order = i;
+        fcListAdd(c, sorted, k);
+    }
+    if (sorted->count == 0) {
+        /* (a library whose functions are all exported: the prefix from its first string) */
+        const char* at = strstr(text, "\nstatic const fire_char16 ");
+        if (at) {
+            const char* id = at + strlen("\nstatic const fire_char16 ");
+            const char* e = id;
+            while (psIdChar(*e)) e++;
+            if (e - id >= 4 && strncmp(e - 2, "_d", 2) == 0) {
+                const char* k = e - 3;
+                while (k > id && *k >= '0' && *k <= '9') k--;
+                if (*k == 'K' && k < e - 3) { nm.px = fcStrN(c, id, (size_t)(k - id)); nm.pxLen = strlen(nm.px); }
+            }
+        }
+    }
+    if (sorted->count > 1) qsort(sorted->items, (size_t)sorted->count, sizeof(void*), psCmpKeyAt);
+    {
+        FcDict* count = fcDictNew(c, FC_KEY_STR);
+        taken = fcDictNew(c, FC_KEY_STR);
+        for (i = 0; i < sorted->count; i++) {
+            FgFuncKey* k = (FgFuncKey*)sorted->items[i];
+            const char* base = psStableBase(g, k);
+            int n = FC_VALI(fcDictGet(count, base) ? fcDictGet(count, base) : FC_IVAL(0));
+            const char* name;
+            fcDictPut(count, base, FC_IVAL(n + 1));
+            name = fcFmt(c, "%s_%d", base, n);
+            while (!fcSetAdd(taken, name)) name = fcFmt(c, "%s_", name);
+            fcDictPut(nm.fn, strrchr(k->cname, 'f') + 1, (void*)name);
+        }
+    }
+    /* the strings, the type arguments: by their definitions (a line each) */
+    taken = fcDictNew(c, FC_KEY_STR);
+    tahBody = fcDictNew(c, FC_KEY_STR);
+    for (s = text; *s;) {
+        const char* e = strchr(s, '\n');
+        const char* num; const char* rest;
+        size_t numLen;
+        if (!e) e = s + strlen(s);
+        if (psDefLine(s, e, "static const fire_char16 ", &nm, "K", &num, &numLen, &rest) && strncmp(rest, "_d[] = {", 8) == 0)
+            psNamePut(&nm, nm.k, taken, fcStrN(c, num, numLen), psHashName(c, "_", rest, (size_t)(e - rest)));
+        else if (psDefLine(s, e, "static bool ", &nm, "tah_", &num, &numLen, &rest))
+            fcDictPut(tahBody, fcStrN(c, num, numLen), (void*)fcStrN(c, rest, (size_t)(e - rest)));
+        s = *e ? e + 1 : e;
+    }
+    for (s = text; *s;) {
+        const char* e = strchr(s, '\n');
+        const char* num; const char* rest;
+        size_t numLen;
+        if (!e) e = s + strlen(s);
+        if (psDefLine(s, e, "static const TArg ", &nm, "ta_", &num, &numLen, &rest) && strncmp(rest, " = {\"", 5) == 0) {
+            /* (the type's text as the program shows it, and what holds it) */
+            const char* n = fcStrN(c, num, numLen);
+            const char* q = rest + 5;
+            const char* body = (const char*)fcDictGet(tahBody, n);
+            FcBuf kb = {0};
+            while (q < e && *q != '"') q += *q == '\\' && q + 1 < e ? 2 : 1;
+            fcBufPut(&kb, rest + 5, (size_t)(q - rest - 5));
+            fcBufChar(&kb, '\x01');
+            if (body) fcBufStr(&kb, body);
+            fcBufChar(&kb, 0);
+            psNamePut(&nm, nm.ta, taken, n, psHashName(c, "h", kb.p, kb.len - 1));
+            fcBufFree(&kb);
+        }
+        s = *e ? e + 1 : e;
+    }
+    for (s = text; *s;) {
+        const char* e = strchr(s, '\n');
+        const char* num; const char* rest;
+        size_t numLen;
+        if (!e) e = s + strlen(s);
+        if (psDefLine(s, e, "static const char* const ", &nm, "tio_", &num, &numLen, &rest))
+            psNamePut(&nm, nm.tio, taken, fcStrN(c, num, numLen), psHashName(c, "h", rest, (size_t)(e - rest)));
+        else if (psDefLine(s, e, "static const TArg* const ", &nm, "tl_", &num, &numLen, &rest)) {
+            /* (the list of the type arguments by their new names) */
+            FcBuf kb = {0};
+            const char* q = rest;
+            const char* pre = fcFmt(c, "&%sta_", nm.px);
+            size_t pl = strlen(pre);
+            while (q < e) {
+                if ((size_t)(e - q) > pl && strncmp(q, pre, pl) == 0 && psIdChar(q[pl])) {
+                    const char* d = q + pl;
+                    const char* to;
+                    while (d < e && *d >= '0' && *d <= '9') d++;
+                    to = psMapOr(nm.ta, q + pl, (size_t)(d - q - pl), c);
+                    fcBufStr(&kb, to ? to : fcStrN(c, q + pl, (size_t)(d - q - pl)));
+                    q = d;
+                    continue;
+                }
+                fcBufChar(&kb, *q++);
+            }
+            fcBufChar(&kb, 0);
+            psNamePut(&nm, nm.tl, taken, fcStrN(c, num, numLen), psHashName(c, "h", kb.p, kb.len - 1));
+            fcBufFree(&kb);
+        }
+        s = *e ? e + 1 : e;
+    }
+    if (fcDictCount(nm.fn) + fcDictCount(nm.k) + fcDictCount(nm.ta) + fcDictCount(nm.tl) + fcDictCount(nm.tio) == 0) return NULL;
+    /* the rename: identifiers outside strings, character constants and comments; the natives as they are */
+    fcBufStr(&out, "");
+    for (s = text; *s;) {
+        bool lineStart = s == text || s[-1] == '\n';
+        if (lineStart && strncmp(s, PS_MarkPrefix, ml) == 0) {
+            const char* e = strchr(s, '\n');
+            const char* w = s + ml;
+            size_t wl = 0;
+            if (!e) e = s + strlen(s);
+            while (psIdChar(w[wl]) || w[wl] == '-') wl++;
+            section = fcStrN(c, w, wl);
+            fcBufPut(&out, s, (size_t)(e - s));
+            s = e;
+            continue;
+        }
+        if (streq0(section, "natives")) {
+            const char* e = strchr(s, '\n');
+            e = e ? e + 1 : s + strlen(s);
+            fcBufPut(&out, s, (size_t)(e - s));
+            s = e;
+            continue;
+        }
+        if (*s == '"' || *s == '\'') {
+            char q = *s;
+            const char* p = s + 1;
+            while (*p && *p != q && *p != '\n') p += *p == '\\' && p[1] ? 2 : 1;
+            if (*p == q) p++;
+            fcBufPut(&out, s, (size_t)(p - s));
+            s = p;
+            continue;
+        }
+        if (s[0] == '/' && s[1] == '/') { const char* e = strchr(s, '\n'); if (!e) e = s + strlen(s); fcBufPut(&out, s, (size_t)(e - s)); s = e; continue; }
+        if (s[0] == '/' && s[1] == '*') { const char* e = strstr(s + 2, "*/"); e = e ? e + 2 : s + strlen(s); fcBufPut(&out, s, (size_t)(e - s)); s = e; continue; }
+        if (*s >= '0' && *s <= '9') { const char* p = s; while (psIdChar(*p) || *p == '.') p++; fcBufPut(&out, s, (size_t)(p - s)); s = p; continue; }
+        if (psIdStart(*s)) {
+            const char* p = s;
+            const char* to;
+            while (psIdChar(*p)) p++;
+            to = psRenameToken(&nm, s, (size_t)(p - s));
+            if (to) fcBufStr(&out, to); else fcBufPut(&out, s, (size_t)(p - s));
+            s = p;
+            continue;
+        }
+        fcBufChar(&out, *s++);
+    }
+    return out.p;
+}
+
+/* The name of a unit: prefix, then the name it is called after (a class, a helper) and maybe a part, as an identifier; a long one shortened with a hash;
+ * one taken twice gets a number (`_2`, ...). */
+static const char* psUnitName(FcCtx* c, FcDict* taken, const char* prefix, const char* name, const char* part) {
+    FcBuf b = {0};
+    const char* s;
+    const char* full = *part ? fcFmt(c, "%s__%s", name, part) : name;
+    const char* base;
+    const char* result;
+    int n;
+    for (s = prefix; *s; s++) fcBufChar(&b, psIdChar(*s) ? *s : '_');
+    for (s = full; *s; s++) fcBufChar(&b, psIdChar(*s) ? *s : '_');
+    fcBufChar(&b, 0);
+    if (b.len - 1 > 64) base = fcFmt(c, "%.*s_%08llx", 52, b.p, (unsigned long long)(psFnv(b.p, b.len - 1, 1469598103934665603ULL) & 0xFFFFFFFFULL));
+    else base = fcStr(c, b.p);
+    fcBufFree(&b);
+    result = fcFmt(c, "%s.c", base);
+    for (n = 2; !fcSetAdd(taken, result); n++) result = fcFmt(c, "%s_%d.c", base, n);
+    return result;
+}
+
+/* The cost of the static inline helpers an item uses (and they use) that `in` does not have yet; they go into `in`. */
+static int64_t psInlineCost(FcCtx* c, const PsItem* item, FcDict* inlineByName, FcDict* in) {
+    FcList* pending = fcListNew(c);
+    int64_t cost = 0;
+    int head = 0;
+    fcListAdd(c, pending, (void*)item);
+    while (head < pending->count) {
+        const PsItem* it = (const PsItem*)pending->items[head++];
+        FC_DICT_EACH(it->uses, e) {
+            PsItem* used = (PsItem*)fcDictGet(inlineByName, (const char*)e->key);
+            if (used && fcSetAdd(in, used)) { cost += used->cost; fcListAdd(c, pending, used); }
+        }
+    }
+    return cost;
+}
+
+/* fgSplit: the units of the text (the marks in it). funcs: the key of each `func N` mark (FgFuncKey*); natives: the natives in C the code may
+ * call (FgNativeFn*); the last step on each file is ResolveLineResets with its name. */
+/* (`text` is the program's own buffer: its parts are cut out of it in place - a 0 where a mark begins - instead of copied; it lives until the units are made) */
+static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* natives, int64_t unitCost) {
+    FcCtx* c = g->c;
+    char* stable = psStableNames(g, text, funcs);
     const char* head = NULL; const char* p1 = NULL; const char* tail = NULL;
     FcList* nativeBlocks = fcListNew(c);   /* PsBlock* */
     FcList* regions = fcListNew(c);        /* (int, text) as PsBlock with group = the number */
@@ -551,26 +950,27 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
     PsPlace *header, *unit0;
     FcList *helperUnits, *funcUnits, *nativesUnits, *headLines, *p1Items, *helperFuncs, *headerItems, *atomicItems, *regionItems, *units, *movedTypes, *calledNatives, *result;
     const char* headText;
-    bool rtImpl = false, json = false;
+    bool rtImpl = false, json = false, jsonImpl = false;   /* (jsonImpl: the engine is in the program - linkage static/shared: maybe in a library) */
     PsItem* atomicItem = NULL;
-    FcDict *typeIn, *programUses;
+    FcDict *typeIn, *programUses, *unitNames;
     int i, k;
     int64_t inlineCost = 0;
     const char* inlineHome;
     PsState st;
     FcBuf h = {0};
     size_t ml = strlen(PS_MarkPrefix);
+    if (stable) text = stable;
     /* ---- the parts between the marks */
     {
-        const char* pos = text;
+        char* pos = text;
+        char* partStart = text;   /* (the lines since the last mark: the part, ended by a 0 where the next mark begins) */
         const char* current = "head";
         const char* arg = NULL;
-        FcBuf buffer = {0};
         FcBuf p1Parts = {0};
         fcBufStr(&p1Parts, "");
-#define PS_FLUSH() do { \
-            const char* t_ = buffer.len ? fcStrN(c, buffer.p, buffer.len) : ""; \
-            buffer.len = 0; \
+#define PS_FLUSH(end) do { \
+            const char* t_ = (end) > partStart ? partStart : ""; \
+            *(end) = 0; \
             if (streq0(current, "head")) head = t_; \
             else if (streq0(current, "natives")) { PsBlock* b_ = (PsBlock*)fcAlloc(c, sizeof *b_); b_->group = arg; b_->text = t_; fcListAdd(c, nativeBlocks, b_); } \
             else if (streq0(current, "program")) fcBufStr(&p1Parts, t_); \
@@ -579,8 +979,8 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
             else if (streq0(current, "tail")) tail = t_; \
         } while (0)
         while (*pos) {
-            const char* e = strchr(pos, '\n');
-            const char* next = e ? e + 1 : pos + strlen(pos);
+            char* e = strchr(pos, '\n');
+            char* next = e ? e + 1 : pos + strlen(pos);
             if (strncmp(pos, PS_MarkPrefix, ml) == 0) {
                 const char* m = pos + ml;
                 size_t mlen = (size_t)(next - m);
@@ -589,7 +989,8 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
                 while (mlen > 0 && (m[mlen - 1] == '\n' || m[mlen - 1] == '\r')) mlen--;
                 if (mlen >= 2 && m[mlen - 2] == '@' && m[mlen - 1] == '@') mlen -= 2;
                 mark = fcStrN(c, m, mlen);
-                PS_FLUSH();
+                PS_FLUSH(pos);
+                partStart = next;
                 sp = strchr(mark, ' ');
                 arg = sp ? sp + 1 : NULL;
                 {
@@ -599,12 +1000,10 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
                 pos = next;
                 continue;
             }
-            fcBufPut(&buffer, pos, (size_t)(next - pos));
             pos = next;
         }
-        PS_FLUSH();
+        PS_FLUSH(pos);
 #undef PS_FLUSH
-        fcBufFree(&buffer);
         p1 = fcBufDone(c, &p1Parts);
     }
     if (!head) head = "";
@@ -621,6 +1020,8 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
     headLines = fgSplit(c, head, '\n');
     for (i = headLines->count - 1; i >= 0; i--)
         if (fcStartsWith((const char*)headLines->items[i], "#define FIRE_RT_IMPLEMENTATION 1")) { fcListRemoveAt(headLines, i); rtImpl = true; }
+        /* (a library module whose code calls the JSON engine has it in its head - GenerateStatic: in unit 0 only, as the runtime's state) */
+        else if (fcStartsWith((const char*)headLines->items[i], "#define FIRE_JSON_IMPLEMENTATION 1")) { fcListRemoveAt(headLines, i); json = jsonImpl = true; }
     headText = fgJoin(c, headLines, "\n");
 
     /* ---- the program before the functions */
@@ -635,7 +1036,7 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
         if (item->kind == PS_Pre) {
             const char* line = fcStrN(c, p1 + item->start, (size_t)(item->end - item->start));
             const char* trimmed = line;
-            if (strstr(line, "#define FIRE_JSON_IMPLEMENTATION 1")) { json = true; continue; }
+            if (strstr(line, "#define FIRE_JSON_IMPLEMENTATION 1")) { json = jsonImpl = true; continue; }
             if (strstr(line, "#include \"fire_json.h\"")) { json = true; continue; }
             while (*trimmed && isspace((unsigned char)*trimmed)) trimmed++;
             if (fcStartsWith(trimmed, PS_MarkPrefix "atomic ")) {
@@ -682,19 +1083,31 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
         atomicItem->src = "";
     }
 
-    /* helper units: the helper functions in their order, cut by cost (the inline c of the program in the first, all of it together) */
+    /* helper units: the helper functions in their order, cut where the name of a helper says so (a hash of it, once the unit has the cost of a unit) or at
+     * three times the cost - a new helper changes its unit, not the cuts of all after it; each unit called after its first helper (the inline c of the program
+     * in the first, all of it together). (Fewer, larger units than the functions: each unit compiles the static inline helpers it uses once more.) */
+    unitNames = fcDictNew(c, FC_KEY_STR);
     {
         PsPlace* current = NULL;
+        FcDict* inlineByName = fcDictNew(c, FC_KEY_STR);   /* the static inline helpers by name (PsItem*) */
+        FcDict* inlineIn = NULL;                            /* those the current unit compiles already (a set) */
+        for (i = 0; i < headerItems->count; i++) {
+            const PsHeaderItem* hi = (const PsHeaderItem*)headerItems->items[i];
+            if (hi->mode == 1) for (k = 0; k < hi->item->names->count; k++) fcDictPut(inlineByName, hi->item->names->items[k], hi->item);
+        }
         for (i = 0; i < helperFuncs->count; i++) {
             PsItem* item = (PsItem*)helperFuncs->items[i];
-            if (!current || current->cost >= unitCost) { current = psPlaceNew(c, fcFmt(c, "fire_program_h%d.c", helperUnits->count + 1), SUK_Helpers); fcListAdd(c, helperUnits, current); }
+            const char* first = item->names->count > 0 ? (const char*)item->names->items[0] : "";
+            if (!current) { current = psPlaceNew(c, psUnitName(c, unitNames, "fire_program_h_", first, ""), SUK_Helpers); fcListAdd(c, helperUnits, current); inlineIn = fcDictNew(c, FC_KEY_PTR); }
             fcListAdd(c, current->items, item);
-            /* (a helper costs about twice what a fire function of the same size costs) */
-            current->cost += item->cost * PS_HelperWeight;
+            /* (a helper costs about twice what a fire function of the same size costs - with the static inline helpers it uses that its unit does not
+             * compile yet: a small function that reads a field by name - `rfa_`, reflection.c - is mostly the `gf_`/`sf_` it inlines) */
+            current->cost += (item->cost + psInlineCost(c, item, inlineByName, inlineIn)) * PS_HelperWeight;
+            if (current->cost >= 3 * unitCost || (current->cost >= unitCost && psFnv(first, strlen(first), 1469598103934665603ULL) % 8 == 0)) current = NULL;
         }
         if (atomicItem) {
             PsPlace* first;
-            if (helperUnits->count == 0) fcListAdd(c, helperUnits, psPlaceNew(c, "fire_program_h1.c", SUK_Helpers));
+            if (helperUnits->count == 0) fcListAdd(c, helperUnits, psPlaceNew(c, psUnitName(c, unitNames, "fire_program_h_", "atomic", ""), SUK_Helpers));
             first = (PsPlace*)helperUnits->items[0];
             for (k = atomicItem->children->count - 1; k >= 0; k--) fcListInsert(c, first->items, 0, atomicItem->children->items[k]);
             first->cost += psCostOf(atomicItem->children);
@@ -714,20 +1127,49 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
         fcListAdd(c, regionItems, r);
     }
     if (regionItems->count > 1) qsort(regionItems->items, (size_t)regionItems->count, sizeof(void*), psCmpRegion);
+    /* (class by class - the functions of a class, its lambdas and copies are together in the order of the keys: a unit is a class, a large one (the cost of a
+     * unit) alone - a very large one in pieces cut after a member whose name says so -, small ones together from half the cost on until the name of one says
+     * so; a module begins a unit once the unit has half the cost (the program of linkage shared has bits of many modules); a unit is called after the
+     * module and the first class in it - what changes in one class changes its unit) */
     {
         PsPlace* current = NULL;
-        const char* module = NULL;
-        for (i = 0; i < regionItems->count; i++) {
+        for (i = 0; i < regionItems->count;) {
             PsRegion* r = (PsRegion*)regionItems->items[i];
-            int64_t cost = psCostOf(r->items);
-            bool newModule = module && !streq0(r->key->module, module);
-            if (!current || current->cost >= unitCost || (newModule && current->cost >= unitCost / 2)) {
-                current = psPlaceNew(c, fcFmt(c, "fire_program_%d.c", funcUnits->count + 1), SUK_Functions);
-                fcListAdd(c, funcUnits, current);
+            const char* module = r->key->module;
+            const char* cls = r->key->cls ? r->key->cls : "";
+            const char* clsName = *cls ? cls : "main";
+            int64_t runCost = 0;
+            int end = i, j;
+            while (end < regionItems->count) {
+                PsRegion* q = (PsRegion*)regionItems->items[end];
+                if (!streq0(q->key->module, module) || !streq0(q->key->cls ? q->key->cls : "", cls)) break;
+                runCost += psCostOf(q->items);
+                end++;
             }
-            module = r->key->module;
-            for (k = 0; k < r->items->count; k++) fcListAdd(c, current->items, r->items->items[k]);
-            current->cost += cost;
+            if (current && ((!streq0(current->group, module) && current->cost >= unitCost / 2) || runCost >= unitCost || current->cost >= unitCost)) current = NULL;
+            if (runCost >= unitCost) {
+                /* a large class alone, a very large one in pieces */
+                PsPlace* piece = NULL;
+                for (j = i; j < end; j++) {
+                    PsRegion* q = (PsRegion*)regionItems->items[j];
+                    const char* member = q->key->fname ? q->key->fname : "";
+                    if (*cls && fcStartsWith(member, cls) && member[strlen(cls)] == '.') member += strlen(cls) + 1;
+                    if (!piece) { piece = psPlaceNew(c, psUnitName(c, unitNames, fcFmt(c, "fire_program_%s_", module), clsName, j == i ? "" : member), SUK_Functions); piece->group = module; fcListAdd(c, funcUnits, piece); }
+                    for (k = 0; k < q->items->count; k++) fcListAdd(c, piece->items, q->items->items[k]);
+                    piece->cost += psCostOf(q->items);
+                    if (piece->cost >= 2 * unitCost || (piece->cost >= unitCost && psFnv(member, strlen(member), 1469598103934665603ULL) % 4 == 0)) piece = NULL;
+                }
+                i = end;
+                continue;
+            }
+            if (!current) { current = psPlaceNew(c, psUnitName(c, unitNames, fcFmt(c, "fire_program_%s_", module), clsName, ""), SUK_Functions); current->group = module; fcListAdd(c, funcUnits, current); }
+            for (j = i; j < end; j++) {
+                PsRegion* q = (PsRegion*)regionItems->items[j];
+                for (k = 0; k < q->items->count; k++) fcListAdd(c, current->items, q->items->items[k]);
+            }
+            current->cost += runCost;
+            if (current->cost >= unitCost / 2 && psFnv(cls, strlen(cls), psFnv(module, strlen(module), 1469598103934665603ULL)) % 4 == 0) current = NULL;
+            i = end;
         }
     }
 
@@ -760,7 +1202,7 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
     /* ---- who defines what, who uses what */
     /* (the static inline helpers once, for a build without optimization: in the last helper unit - the smallest -, which counts their cost) */
     for (i = 0; i < headerItems->count; i++) { PsHeaderItem* x = (PsHeaderItem*)headerItems->items[i]; if (x->mode == 1) inlineCost += x->item->cost; }
-    if (inlineCost > 0 && helperUnits->count == 0) fcListAdd(c, helperUnits, psPlaceNew(c, "fire_program_h1.c", SUK_Helpers));
+    if (inlineCost > 0 && helperUnits->count == 0) fcListAdd(c, helperUnits, psPlaceNew(c, psUnitName(c, unitNames, "fire_program_h_", "inline", ""), SUK_Helpers));
     if (inlineCost > 0) ((PsPlace*)helperUnits->items[helperUnits->count - 1])->cost += inlineCost;
     units = fcListNew(c);
     fcListAdd(c, units, unit0);
@@ -773,6 +1215,7 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
     st.declared = fcDictNew(c, FC_KEY_STR);
     st.exported = fcDictNew(c, FC_KEY_STR);
     st.inlineDefs = fcDictNew(c, FC_KEY_STR);
+    st.decls = fcListNew(c);
     for (i = 0; i < units->count; i++) {
         PsPlace* u = (PsPlace*)units->items[i];
         for (k = 0; k < u->items->count; k++) { psDefines(&st, u, (PsItem*)u->items->items[k]); psUsesOf(u, (PsItem*)u->items->items[k]); }
@@ -850,31 +1293,28 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
     fcBufStr(&h, headText);
     if (!fcEndsWith(headText, "\n")) fcBufChar(&h, '\n');
     fcBufStr(&h, "/* a symbol of the program that other units of it use: visible in the program, not exported (also not with -rdynamic) */\n");
-    fcBufStr(&h, "#if defined(__GNUC__) || defined(__clang__)\n#pragma GCC diagnostic ignored \"-Wmisleading-indentation\"\n#endif\n");
+    fcBufStr(&h, "#if defined(__GNUC__) || defined(__clang__)\n#pragma GCC diagnostic ignored \"-Wmisleading-indentation\"\n#pragma GCC diagnostic ignored \"-Wmissing-field-initializers\"\n#endif\n");
     fcBufStr(&h, "#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32) && !defined(__CYGWIN__)\n#define FIRE_PS __attribute__((visibility(\"hidden\")))\n#else\n#define FIRE_PS\n#endif\n");
-    fcBufStr(&h, "#if defined(__OPTIMIZE__) && !defined(FIRE_SPLIT_NO_INLINE)\n#define FIRE_SPLIT_INLINE 1\n#else\n#define FIRE_SPLIT_INLINE 0\n#endif\n");
+    /* (msvc says nothing about its optimisation: the builder defines FIRE_SPLIT_OPTIMIZE for the units of an optimising build) */
+    fcBufStr(&h, "#if (defined(__OPTIMIZE__) || defined(FIRE_SPLIT_OPTIMIZE)) && !defined(FIRE_SPLIT_NO_INLINE)\n#define FIRE_SPLIT_INLINE 1\n#else\n#define FIRE_SPLIT_INLINE 0\n#endif\n");
     fcBufStr(&h, "#ifndef FIRE_NATIVES_UNIT\n");
     if (json) fcBufStr(&h, "#include \"fire_json.h\"\n");
     if (calledNatives->count > 0) {
         fcBufStr(&h, "/* the natives in C, in units of their own (fire_natives_*.c): called through these */\n");
         for (i = 0; i < calledNatives->count; i++) {
             FgNativeFn* nf = (FgNativeFn*)calledNatives->items[i];
-            fcBufFmt(&h, "FIRE_PS %s fire_cn_%s(%s);\n#define %s fire_cn_%s\n", nf->ret, nf->function, nf->params->count == 0 ? "void" : fgJoin(c, nf->params, ", "), nf->function, nf->function);
+            fcBufFmt(&h, "FIRE_PS %s %s%s(%s);\n#define %s %s%s\n", nf->ret, PS_CallPrefix, nf->function, nf->params->count == 0 ? "void" : fgJoin(c, nf->params, ", "), nf->function, PS_CallPrefix, nf->function);
         }
     }
+    /* (the prototypes and the declarations of the data: each unit those it uses - a new function or string changes the units that use it, not the header;
+     * the static inline helpers: each unit those it uses, once in %s without optimization) */
+    st.collect = true;
     for (i = 0; i < headerItems->count; i++) {
         PsHeaderItem* x = (PsHeaderItem*)headerItems->items[i];
         if (x->mode == 2) psDeclare(&st, x->item);
         else psHeaderItem(&st, x->item, x->mode == 1);
     }
     fcBufChar(&h, '\n');
-    if (fcDictCount(st.inlineDefs) > 0) {
-        fcBufFmt(&h, "/* the static inline helpers of the program (FIRE_SPLIT_INLINE: in every unit that uses them; else once, in %s) */\n#if FIRE_SPLIT_INLINE\n", inlineHome);
-        for (i = 0; i < headerItems->count; i++) { PsHeaderItem* x = (PsHeaderItem*)headerItems->items[i]; if (x->mode == 1) { psNewLine(&st); fcBufStr(&h, psDeclaration(c, x->item, false)); fcBufChar(&h, '\n'); } }
-        fcBufStr(&h, "#else\n");
-        for (i = 0; i < headerItems->count; i++) { PsHeaderItem* x = (PsHeaderItem*)headerItems->items[i]; if (x->mode == 1) { psNewLine(&st); fcBufStr(&h, psDeclaration(c, x->item, true)); fcBufChar(&h, '\n'); } }
-        fcBufStr(&h, "#endif\n");
-    }
     if (movedTypes->count > 0) {
         fcBufStr(&h, "/* types of the functions that other units use */\n");
         for (i = 0; i < movedTypes->count; i++) { PsItem* t = (PsItem*)movedTypes->items[i]; fcBufPut(&h, t->src + t->start, (size_t)(t->end - t->start)); fcBufChar(&h, '\n'); }
@@ -885,11 +1325,41 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
         PsPlace* u = (PsPlace*)units->items[i];
         for (k = 0; k < u->items->count; k++) psDeclare(&st, (PsItem*)u->items->items[k]);
     }
+    st.collect = false;
+    /* (what the header itself names - a macro of the program, a table in a type - stays in it) */
+    {
+        FcDict* named = fcDictNew(c, FC_KEY_STR);
+        size_t at = 0;
+        while (at < h.len) {
+            if (psIdStart(h.p[at]) && (at == 0 || !psIdChar(h.p[at - 1]))) {
+                size_t e = at;
+                while (e < h.len && psIdChar(h.p[e])) e++;
+                fcSetAdd(named, fcStrN(c, h.p + at, e - at));
+                at = e;
+            } else at++;
+        }
+        for (i = 0; i < st.decls->count; i++) {
+            PsDecl* d = (PsDecl*)st.decls->items[i];
+            for (k = 0; k < d->names->count; k++) if (fcDictHas(named, d->names->items[k])) { d->inHeader = true; break; }
+            if (!d->inHeader) continue;
+            psNewLine(&st);
+            fcBufStr(&h, d->text);
+            psNewLine(&st);
+        }
+    }
     fcBufStr(&h, "#endif /* FIRE_NATIVES_UNIT */\n#endif /* FIRE_PROGRAM_H */\n");
 
+    /* (the names that are visible outside their unit only because of the split: a DLL does not export them - nbLinkDlls) */
+    if (g->dll) {
+        g->splitHidden = FG_PERM(FcList*, fcListNew(c));
+        for (i = 0; i < units->count; i++) psHiddenNames(g, &st, ((PsPlace*)units->items[i])->items);
+        FC_DICT_EACH(st.inlineDefs, e) FG_PERM_DO(fcListAdd(c, g->splitHidden, (void*)fcStr(c, (const char*)e->key)));
+    }
+
     /* ---- the units */
-    result = fcListNew(c);
-    fcListAdd(c, result, psUnit(c, PS_HeaderName, ResolveLineResets(g, fcBufDone(c, &h), PS_HeaderName), SUK_Header, 0));
+    /* (the units are what stays of the split: in the context's arena - the rest is in the scratch, ProgramSplitSplit) */
+    result = FG_PERM(FcList*, fcListNew(c));
+    FG_PERM_DO(fcListAdd(c, result, psUnitOf(g, PS_HeaderName, &h, SUK_Header, 0)));
     for (i = 0; i < units->count; i++) {
         PsPlace* p = (PsPlace*)units->items[i];
         FcBuf sb = {0};
@@ -904,7 +1374,8 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
                 if (fcStartsWith(line, "// ") || fcStartsWith(line, "#define ")) fcBufFmt(&sb, "%s\n", line);
             }
             if (rtImpl) fcBufStr(&sb, "#define FIRE_RT_IMPLEMENTATION 1   // the runtime's global state lives in this file\n");
-            if (json) fcBufStr(&sb, "#define FIRE_JSON_IMPLEMENTATION 1   // the JSON engine too\n");
+            if (jsonImpl) fcBufStr(&sb, "#define FIRE_JSON_IMPLEMENTATION 1   // the JSON engine too\n");
+            if (g->dll) fcBufStr(&sb, "#define FIRE_SPLIT_HOME 1   // (the runtime is a DLL of its own) what this one keeps once, its pointers to the program\n");
         }
         fcBufFmt(&sb, "#include \"%s\"\n", PS_HeaderName);
         /* the static inline helpers this unit uses (and those they use), in the order of the program */
@@ -919,19 +1390,57 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
                 if (d && fcSetAdd(need, d)) fcListAdd(c, work, d);
             }
         }
+        /* the declarations of what it uses (its helpers, too; the home of the helpers: all of theirs), sorted */
+        {
+            FcDict* uses = fcDictNew(c, FC_KEY_STR);
+            FcList* mine = fcListNew(c);
+            bool home = streq0(p->name, inlineHome);
+            psUnion(uses, p->uses);
+            for (k = 0; k < headerItems->count; k++) {
+                PsHeaderItem* x = (PsHeaderItem*)headerItems->items[k];
+                if (x->mode == 1 && (home || fcDictHas(need, x->item))) psUnion(uses, x->item->uses);
+            }
+            for (k = 0; k < st.decls->count; k++) {
+                PsDecl* d = (PsDecl*)st.decls->items[k];
+                int n;
+                if (d->inHeader) continue;
+                for (n = 0; n < d->names->count; n++) if (fcDictHas(uses, d->names->items[n])) { fcListAdd(c, mine, d); break; }
+            }
+            if (mine->count > 1) qsort(mine->items, (size_t)mine->count, sizeof(void*), psCmpDecl);
+            for (k = 0; k < mine->count; k++) {
+                const char* t = ((PsDecl*)mine->items[k])->text;
+                if (k > 0 && streq0(t, ((PsDecl*)mine->items[k - 1])->text)) continue;
+                while (*t == '\n') t++;
+                fcBufStr(&sb, t);
+                if (!fcEndsWith(t, "\n")) fcBufChar(&sb, '\n');
+            }
+        }
         if (fcDictCount(need) > 0) {
-            fcBufStr(&sb, "#if FIRE_SPLIT_INLINE   /* the helpers of the program that this unit uses */");
+            fcBufStr(&sb, "#if FIRE_SPLIT_INLINE   /* the helpers of the program that this unit uses */\n");
+            for (k = 0; k < headerItems->count; k++) {
+                PsHeaderItem* x = (PsHeaderItem*)headerItems->items[k];
+                if (x->mode == 1 && fcDictHas(need, x->item)) { fcBufStr(&sb, psDeclaration(c, x->item, false)); fcBufChar(&sb, '\n'); }
+            }
             for (k = 0; k < headerItems->count; k++) {
                 PsHeaderItem* x = (PsHeaderItem*)headerItems->items[k];
                 if (x->mode == 1 && fcDictHas(need, x->item)) { if (x->item->src[x->item->start] != '\n') fcBufChar(&sb, '\n'); fcBufPut(&sb, x->item->src + x->item->start, (size_t)(x->item->end - x->item->start)); }
             }
-            fcBufStr(&sb, "\n#endif\n");
+            fcBufStr(&sb, "\n#else\n");
+            for (k = 0; k < headerItems->count; k++) {
+                PsHeaderItem* x = (PsHeaderItem*)headerItems->items[k];
+                if (x->mode == 1 && fcDictHas(need, x->item)) { fcBufStr(&sb, psDeclaration(c, x->item, true)); fcBufChar(&sb, '\n'); }
+            }
+            fcBufStr(&sb, "#endif\n");
         }
         uc.st = &st;
         uc.sb = &sb;
         for (k = 0; k < p->items->count; k++) psWrite(&uc, (PsItem*)p->items->items[k]);
         if (streq0(p->name, inlineHome) && fcDictCount(st.inlineDefs) > 0) {
             fcBufStr(&sb, "\n#if !FIRE_SPLIT_INLINE   /* the static inline helpers of the program, once (a build without optimization) */\n");
+            for (k = 0; k < headerItems->count; k++) {
+                PsHeaderItem* x = (PsHeaderItem*)headerItems->items[k];
+                if (x->mode == 1) { fcBufStr(&sb, psDeclaration(c, x->item, true)); fcBufChar(&sb, '\n'); }
+            }
             for (k = 0; k < headerItems->count; k++) {
                 PsHeaderItem* x = (PsHeaderItem*)headerItems->items[k];
                 if (x->mode != 1) continue;
@@ -942,7 +1451,7 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
             fcBufStr(&sb, "#endif\n");
         }
         fcBufChar(&sb, '\n');
-        fcListAdd(c, result, psUnit(c, p->name, ResolveLineResets(g, fcBufDone(c, &sb), p->name), p->kind, p == unit0 ? psCostOf(unit0->items) : p->cost));
+        FG_PERM_DO(fcListAdd(c, result, psUnitOf(g, p->name, &sb, p->kind, p == unit0 ? psCostOf(unit0->items) : p->cost)));
     }
     for (i = 0; i < nativesUnits->count; i++) {
         PsPlace* p = (PsPlace*)nativesUnits->items[i];
@@ -966,14 +1475,15 @@ static FcList* fgProgramSplit(FgGen* g, const char* text, FcList* funcs, FcList*
                 fcListAdd(c, ps, (void*)(list ? fcFmt(c, "%s list", t) : fcFmt(c, "%s a%d", t, a)));
                 fcListAdd(c, args, (void*)(list ? "list" : fcFmt(c, "a%d", a)));
             }
-            fcBufFmt(&sb, "FIRE_PS %s fire_cn_%s(%s) { %s%s(%s); }\n", nf->ret, nf->function, ps->count == 0 ? "void" : fgJoin(c, ps, ", "), streq0(nf->ret, "void") ? "" : "return ", nf->function, fgJoin(c, args, ", "));
+            fcBufFmt(&sb, "FIRE_PS %s %s%s(%s) { %s%s(%s); }\n", nf->ret, PS_CallPrefix, nf->function, ps->count == 0 ? "void" : fgJoin(c, ps, ", "), streq0(nf->ret, "void") ? "" : "return ", nf->function, fgJoin(c, args, ", "));
         }
-        fcListAdd(c, result, psUnit(c, p->name, fcBufDone(c, &sb), SUK_Natives, p->cost));
+        FG_PERM_DO(fcListAdd(c, result, psUnitOf(g, p->name, &sb, SUK_Natives, p->cost)));
     }
+    free(stable);
     return result;
 }
 
-/* ---- CppGenerator.Stats.cs: ModuleOfStat ---- */
+/* ---- `--stats`: the module of a function ---- */
 static const char* ModuleOfStat(FgGen* g, FgFunc* f) {
     int i;
     const char* m;
@@ -985,17 +1495,35 @@ static const char* ModuleOfStat(FgGen* g, FgFunc* f) {
     return m ? m : "core";
 }
 
-/* ---- CppGenerator.Split.cs ---- */
+/* ---- which unit a function goes into ---- */
 /* The key a function is grouped by: its module, then its source and first line, its class and its kind. */
 static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f) {
     FgFuncKey* k = (FgFuncKey*)fcAlloc(g->c, sizeof *k);
     int source = f->chunk->lineCount > 0 ? f->chunk->lines[0].source : 0, line = f->chunk->lineCount > 0 ? f->chunk->lines[0].line : 0;
     k->module = ModuleOfStat(g, f);
     k->key = fcFmt(g->c, "%05d:%07d:%s:%d", source, line, f->chunk->ownerClass ? f->chunk->ownerClass->name : "", (int)f->kind);
+    /* (the stable name, psStableNames: the class and member - a lambda, a fire body, ...: by its kind in its class -, a specialized copy with its arguments) */
+    k->cname = f->name;
+    k->cls = f->chunk->ownerClass ? f->chunk->ownerClass->name : "";
+    {
+        const char* name = f->kind == FK_Main ? "<main>" : DebugFunctionName(g, f);
+        if (name[0] == '<') name = fcFmt(g->c, "%s.%s", f->chunk->ownerClass ? f->chunk->ownerClass->name : "", fgKindLower(f->kind));
+        if (f->specTArgs || f->specClassArgs || f->specParams) {
+            FcBuf b = {0};
+            int i;
+            fcBufFmt(&b, "%s|%s|", f->specTArgs ? f->specTArgs : "", f->specClassOwner ? f->specClassOwner : "");
+            if (f->specClassArgs) for (i = 0; i < f->specClassArgs->count; i++) fcBufFmt(&b, "%s,", (const char*)f->specClassArgs->items[i]);
+            if (f->specParams) for (i = 0; i < f->specParams->count; i++) { const FgSpecParam* sp = (const FgSpecParam*)f->specParams->items[i]; fcBufFmt(&b, "%d:%d:%d;", sp->slot, sp->kind, sp->unit); if (f->numberCopy) fcBufChar(&b, 'n'); }
+            fcBufChar(&b, 0);
+            name = fcFmt(g->c, "%s.s%08llx", name, (unsigned long long)(psFnv(b.p, b.len - 1, 1469598103934665603ULL) & 0xFFFFFFFFULL));
+            fcBufFree(&b);
+        }
+        k->fname = name;
+    }
     return k;
 }
 
-/* ---- StaticLinkage.cs: whether the natives in C of an import stand alone ---- */
+/* ---- whether the natives in C of an import stand alone ---- */
 /* The C of the natives of an import (empty: none). */
 static const char* fgNativeCText(FgGen* g, const char* import) {
     const char* key = fcFmt(g->c, "ctext\x01%s", fcAsciiLower(g->c, import));
@@ -1005,6 +1533,7 @@ static const char* fgNativeCText(FgGen* g, const char* import) {
     FcList* texts;
     int i;
     if (known) return known;
+    fgPermIn(g);   /* (a cache of the whole generation: the first call can come from a round on the scratch arena) */
     if (fcStartsWith(import, "pkg:")) {
         FcPkgImport* pi = fcStoreFindKey(g->c, g->store, import);
         if (pi) found = fgInstalledImport(g->c, g->instImports, pi);
@@ -1025,6 +1554,7 @@ static const char* fgNativeCText(FgGen* g, const char* import) {
     }
     known = fcBufDone(g->c, &b);
     fcDictPut(g->bridgeCache, key, (void*)known);
+    fgPermOut(g);
     return known;
 }
 /* The prefix of the C functions of an import's natives (`fire_hash_`, `fire_gfx_`, `fire_win_`). */
@@ -1068,8 +1598,7 @@ static FcList* fgNativeCImports(FgGen* g) {
     }
     return result;
 }
-static bool NativesStandAlone(FgGen* g, const char* import) {
-    FcList* imports = fgNativeCImports(g);
+static bool fgNativesApart(FgGen* g, const char* import, FcList* imports) {
     const char *own, *ownPrefix;
     bool has = false;
     int i;
@@ -1086,6 +1615,21 @@ static bool NativesStandAlone(FgGen* g, const char* import) {
         if (*ownPrefix && strstr(fgNativeCText(g, other), ownPrefix)) return false;
     }
     return true;
+}
+static bool NativesStandAlone(FgGen* g, const char* import) {   /* (it searches the texts of all natives: asked for every call of one, answered once) */
+    FcList* imports = fgNativeCImports(g);
+    FcBuf key = {0};
+    const char* k;
+    void* known;
+    bool apart;
+    int i;
+    fcBufStr(&key, import);
+    for (i = 0; i < imports->count; i++) fcBufFmt(&key, "\n%s", (const char*)imports->items[i]);
+    k = fcBufDone(g->c, &key);
+    if (fcDictTry(g->standAlone, k, &known)) return known == (void*)2;
+    apart = fgNativesApart(g, import, imports);
+    fcDictPut(g->standAlone, k, apart ? (void*)2 : (void*)1);
+    return apart;
 }
 
 /* The unit the natives in C of an import go to: their own when they stand alone, else the one they share with the others. */
@@ -1154,6 +1698,12 @@ static int64_t fgSplitUnitCost(void) {
     long long k = kb ? atoll(kb) : 0;
     return k > 0 ? (int64_t)k * 1024 : 600 * 1024;
 }
-static FcList* ProgramSplitSplit(FgGen* g, const char* programText, FcList* splitKeys) {
-    return fgProgramSplit(g, programText, splitKeys, SplitNatives(g), fgSplitUnitCost());
+typedef struct FgSplitRun { char* text; FcList* keys; FcList* units; } FgSplitRun;
+static void fgSplitOn(FgGen* g, void* arg) { FgSplitRun* r = (FgSplitRun*)arg; r->units = fgProgramSplit(g, r->text, r->keys, SplitNatives(g), fgSplitUnitCost()); }
+static FcList* ProgramSplitSplit(FgGen* g, char* programText, FcList* splitKeys) {
+    /* (the work of the split in the scratch: only the units stay) */
+    FgSplitRun r;
+    r.text = programText; r.keys = splitKeys; r.units = NULL;
+    fgOnScratch(g, fgSplitOn, &r);
+    return r.units;
 }

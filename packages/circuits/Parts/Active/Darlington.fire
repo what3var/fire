@@ -1,0 +1,27 @@
+namespace Circuits {
+    /// <summary>A Darlington pair: two transistors of `model`, the emitter of the first on the base of the second; ports C, B, E.</summary>
+    class Darlington : Circuit {
+        Circuits.Transistor q1
+        Circuits.Transistor q2
+
+        construct(any model = "npn") : base("darlington") {
+            var c = this.AddPort("c")
+            var b = this.AddPort("b")
+            var e = this.AddPort("e")
+            var a = this.Add(new Circuits.Transistor(model))!Circuits.Transistor
+            var z = this.Add(new Circuits.Transistor(model))!Circuits.Transistor
+            c.Connect(a.C)
+            c.Connect(z.C)
+            b.Connect(a.B)
+            a.E.Connect(z.B)
+            z.E.Connect(e)
+            this.q1 = a
+            this.q2 = z
+        }
+
+        public Port C { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
+        public Port E { get { return this.ports[2] } }
+        public override defined float CurrentRaw() { return this.q1.CurrentRaw() + this.q2.CurrentRaw() }
+    }
+}

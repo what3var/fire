@@ -1,0 +1,40 @@
+class Dog { public string name = "x" }
+class C<T> {
+    defined T a[]
+    undefined T u
+    public C<T> Fill(T v) { this.a = new T[2]
+        this.a[0] = v
+        return this }
+    public T At(int i) { return this.a[i] }
+    public undefined T U { get { return this.u } }
+    public undefined T Try(undefined T x) { undefined T y = x
+        return y }
+    public List<undefined T> All() { return new List<undefined T>() }
+}
+var c = new C<defined int>()
+print(c.Fill(3).At(0))
+try { print(c.At(1)) } catch (e) { print(e.Message) }
+print(c.U)
+int n
+print(c.Try(n))
+print(c.All() is of List<int>)
+print(c.All() is of List<defined int>)
+var d = new Dictionary<string, defined int>()
+d["a"] = 1
+print(d.Get("a"))
+print(d.Get("b"))
+print(d.Get("b", 7))
+int m = d.Get("b")
+print(m)
+var ch = new Channel<defined int>(4)
+ch.Send(5)
+ch.Send(6)
+ch.Close()
+foreach (x in ch) { print(x) }
+print(ch.TryReceive())
+print(ch.Receive())
+var cd = new Channel<defined Dog>(4)
+cd.Send(new Dog())
+cd.Close()
+foreach (x in cd) { print(x.name) }
+//# name: undefined T: a field, a property, a parameter, a result, a type argument; Dictionary.Get, a Channel of defined values

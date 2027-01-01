@@ -1,0 +1,29 @@
+// SPEC 4.1.1 "Color Color" for locals and parameters: a parameter Color of the type Color and a local Mode of the enum Mode - a member of the type
+// (static method, enum value) names the type, the rest the variable.
+enum Mode { Off, On }
+
+class Color {
+    public int value = 0
+    construct(int v) { this.value = v }
+    public static Color Of(int v) { return new Color(v) }
+    public int Plus(int n) { return this.value + n }
+}
+
+class Use {
+    public static int Mix(Color Color) {
+        Color other = Color.Of(10)
+        return Color.Plus(other.value)
+    }
+    public static string Toggle(Mode Mode) {
+        if (Mode == Mode.Off) { return "was off" }
+        return Mode.Name(Mode)
+    }
+}
+
+print(Use.Mix(new Color(5)))
+print(Use.Toggle(Mode.Off))
+print(Use.Toggle(Mode.On))
+Mode Mode = Mode.On
+print(Mode == Mode.On)
+//# modes: Release
+//# name: types: Color Color - parameters and locals of the type with its name

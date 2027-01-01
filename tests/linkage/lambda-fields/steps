@@ -1,0 +1,23 @@
+title: Felder mit einem Lambda, wie eine Methode gerufen (`p.Done(r)`), ueber den Dispatcher eines Moduls (eine andere Klasse hat eine Methode desselben Namens): in der Bibliothek, ein Feld einer Klasse des Programms aus der Bibliothek, ein Programm aus Modulen (static, shared, FIRE_MODULES=1)
+# (der Dispatcher eines Moduls kannte das Feld nicht: "Method 'Done' not found on 'Spark.Services.DebugPending'" - die Antworten des Debuggers kamen in spark nativ nie an)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared $OUT/modules && cp -r $CASE/sln $OUT/sln
+forge bytecode fields.fire -o $OUT/fields.fbc
+vm $OUT/fields.fbc
+expect-text "done 7\n1\n"
+env FIRE_MODULES=1
+forge build fields.fire --engine native --toolchain gcc -o $OUT/modules/fields
+unenv FIRE_MODULES
+run $OUT/modules/fields
+expect-text "done 7\n1\n"
+cd $OUT/sln
+forge bytecode All.firesln -p App -o $OUT/app.fbc
+vm $OUT/app.fbc
+expect-text "done 7\n1\nping 3\n"
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect-text "done 7\n1\nping 3\n"
+forge build All.firesln -p App --engine native --toolchain gcc --linkage shared -o $OUT/shared/app
+run $OUT/shared/app
+expect-text "done 7\n1\nping 3\n"

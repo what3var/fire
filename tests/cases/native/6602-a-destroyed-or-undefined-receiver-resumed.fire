@@ -1,0 +1,69 @@
+class P { public int id = 5
+  public int arr[] = [1, 2]
+  public int Get() { return this.id }
+  public int Prop { get { return this.id } set { this.id = value } }
+  public P Me() { return this }
+  public undefined Kill() { delete this; }
+  public int After() { this.Kill(); return this.id }
+  public int AfterCall() { this.Kill(); return this.Get() } 
+  public undefined AfterStore() { this.Kill(); this.id = 3; print("stored") }
+  public undefined AfterInc() { this.Kill(); this.id++; print("inc") } }
+class Gen<T> { public T v
+  construct(T x) { this.v = x }
+  public T Value() { return this.v } }
+class Num { public float f = 1.5
+  public word w = 7
+  public bool b = true
+  public int[8] s = 3
+  public defined P p = new P()
+  public defined string t = "t"
+  public Num operator+(Num o) { return this } }
+any astr = "text"
+P dead = new P()
+delete dead
+Gen<int> dg = new Gen<int>(3)
+delete dg
+Num nn = undefined
+Num dn = new Num()
+delete dn
+any nc = undefined
+class T {
+    public static undefined N(string at, Exception e) { print(at + ": " + e.Message) }
+    public static int Deep(int n) { return T.Deep(n + 1) + 1 }
+    public static undefined Go() {
+        try { P p = new P(); print("1 " + p.After()) } catch (Exception e) { T.N("1", e); e.resume() }
+        try { P p = new P(); print("2 " + p.AfterCall()) } catch (Exception e) { T.N("2", e); e.resume() }
+        try { P p = new P(); p.AfterStore() } catch (Exception e) { T.N("3", e); e.resume() }
+        try { P p = new P(); p.AfterInc() } catch (Exception e) { T.N("4", e); e.resume() }
+        try { print("5 " + dead.Prop) } catch (Exception e) { T.N("5", e); e.resume() }
+        try { dead.Prop = 3; print("6") } catch (Exception e) { T.N("6", e); e.resume() }
+        try { dead.Prop += 3; print("7") } catch (Exception e) { T.N("7", e); e.resume() }
+        try { dead.id += 3; print("8") } catch (Exception e) { T.N("8", e); e.resume() }
+        try { dead.id++; print("9") } catch (Exception e) { T.N("9", e); e.resume() }
+        try { print("10 " + dead.arr[1]) } catch (Exception e) { T.N("10", e); e.resume() }
+        try { print("11 " + dg.Value()) } catch (Exception e) { T.N("11", e); e.resume() }
+        try { int a = dg.v; print("12 " + a) } catch (Exception e) { T.N("12", e); e.resume() }
+        try { float f = nn.f; print("13 " + f * 2.0) } catch (Exception e) { T.N("13", e); e.resume() }
+        try { word f = nn.w; print("14 " + f) } catch (Exception e) { T.N("14", e); e.resume() }
+        try { if (nn.b) print("15 t"); else print("15 f") } catch (Exception e) { T.N("15", e); e.resume() }
+        try { int f = nn.s; print("16 " + f) } catch (Exception e) { T.N("16", e); e.resume() }
+        try { try { defined P f = nn.p; print("17 " + f.id) } catch (Exception e) { T.N("17", e); e.resume() } } catch (ResumeException r) { print("17 has no value") }
+        try { defined string f = nn.t; print("18 " + f.Length) } catch (Exception e) { T.N("18", e); e.resume() }
+        try { float f = dn.f; print("19 " + f * 2.0) } catch (Exception e) { T.N("19", e); e.resume() }
+        try { dn.f = 3.0; print("20") } catch (Exception e) { T.N("20", e); e.resume() }
+        try { while (nn.s < 10) { print("21"); break } } catch (Exception e) { T.N("21", e); e.resume() }
+        try { Num q = nn + dn; print("22 " + (q == undefined)) } catch (Exception e) { T.N("22", e); e.resume() }
+        try { try { print("23 " + nn.p.id) } catch (Exception e) { T.N("23", e); e.resume() } } catch (ResumeException r) { print("23 has no value") }
+        try { try { print("24 " + nn.p.Me().Get()) } catch (Exception e) { T.N("24", e); e.resume() } } catch (ResumeException r) { print("24 has no value") }
+        try { print("25 " + (nn.b && throw new Exception("and"))) } catch (Exception e) { T.N("25", e); e.resume() }
+        try { int z = nn.b ? 1 : throw new Exception("no"); print("26 " + z) } catch (Exception e) { T.N("26", e); e.resume() }
+        try { string z = "a" + nn.t; print("27 " + z) } catch (Exception e) { T.N("27", e); e.resume() }
+        try { int z = (() => dead.id)(); print("28 " + z) } catch (Exception e) { T.N("28", e); e.resume() }
+        try { int lambda<int> l = (int a) => throw new Exception("l"); int z = l(3); print("29 " + z) } catch (Exception e) { T.N("29", e); e.resume() }
+        try { print("30 " + nc()) } catch (Exception e) { T.N("30", e); e.resume() }
+        try { string z = $"{dead.id} {nn.f}"; print("31 " + z) } catch (Exception e) { T.N("31", e); e.resume() }
+    }
+}
+T.Go()
+print("end")
+//# name: Exceptions: a member of a destroyed or undefined receiver that is resumed leaves the whole statement: a variable it declares is undefined or has the first value of its type, in this method and behind it

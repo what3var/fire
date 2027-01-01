@@ -1,0 +1,13 @@
+the middle: box at 4 m, point 0 0 -4, normal 0 0 1
+a corner of the picture: nothing
+turned: box at 3.59 m, point -0.01 0 -3.59, normal -0.71 0 0.71
+something before it: ball at 2.75 m, point 0 0 -2.75, normal 0.1 0.1 0.99
+invisible: box at 4 m, point 0 0 -4, normal 0 0 1
+behind the camera: box at 4 m, point 0 0 -4, normal 0 0 1
+nearer than Near, the back of the box is no surface: nothing
+two-sided: box at 6 m, point 0 0 -6, normal 0 0 1
+from the side: box at 4 m, point -1 0 -5, normal -1 0 0
+a backdrop is not met: nothing
+a part: part at 2.9 m, point -2.1 0 -5, normal -1 0 0
+drawn no more in the distance: nothing
+pixels with an object: True, other than drawn: 0

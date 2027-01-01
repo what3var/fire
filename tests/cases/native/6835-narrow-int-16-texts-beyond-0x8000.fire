@@ -1,0 +1,7 @@
+// A character from 0x8000 on is a negative int of 16 bits: JSON and the hash of a text do not take it for another one
+#intwidth 16
+#import "json"
+var s = "a" + 0xD83D!int[64]$char + 0xDE00!int[64]$char + 0x8A9E!int[64]$char + "z"
+print(Json.Serialize(s))
+print(Json.Deserialize<string>(Json.Serialize(s)) == s)
+//# name: #intwidth 16: characters from 0x8000 on and surrogates in packages

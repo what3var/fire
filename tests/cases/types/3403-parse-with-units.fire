@@ -1,0 +1,14 @@
+// SPEC 8.12: Parse and TryParse of int and float give the unit of the text; uses without a unit go on without a word
+defined int n = int.Parse("5")
+int m = int.TryParse("6")
+defined float g = float.Parse("2.5")
+int:cm w = int.Parse("50mm")
+int lambda<string> f = int.Parse
+float lambda<string> h = float.TryParse
+class K { public static int Of(string s) { return int.Parse(s) }  public static undefined Take(defined int q) { } }
+K.Take(int.Parse("9"))
+int a[] = new int[int.Parse("2")]
+a[0] = int.Parse("1") * 2 + n
+for (int i = 0; i < int.Parse("2"); i++) { }
+string s = int.Parse("5")
+//# name: types: int.Parse with and without a unit

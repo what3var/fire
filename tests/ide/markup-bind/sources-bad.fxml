@@ -1,0 +1,19 @@
+<Window Class="Sources" Title="x" Width="300" Height="200">
+  <Resources>
+    <DataTemplate Key="Row"><Label Text="{Binding DataContext.Title, RelativeSource=Ancestor:ListBox}"/></DataTemplate>
+    <DataTemplate Key="NoName"><Label Text="{Binding Name, ElementName=nothing}"/></DataTemplate>
+    <DataTemplate Key="NoType"><Label Text="{Binding Width, RelativeSource=Ancestor:Nothing}"/></DataTemplate>
+    <DataTemplate Key="Templ"><Label Text="{Binding Text, RelativeSource=TemplatedParent}"/></DataTemplate>
+  </Resources>
+  <Stack>
+    <Label Name="a" Text="{Binding Text, ElementName=b, RelativeSource=Self}"/>
+    <Label Name="b" Text="{Binding Text, RelativeSource=Fortune}"/>
+    <Label Text="{Binding Text, RelativeSource=Ancestor:Stack:0}"/>
+    <Label Text="{Binding Text, RelativeSource=Ancestor:Button}"/>
+    <Label Text="{Binding Texxt, RelativeSource=Self}"/>
+    <Label Text="{Binding Text, RelativeSource=Ancestor:Stack}"/>
+    <Label Text="{Binding Texxt, ElementName=a}"/>
+    <Label Text="{Binding RelativeSource=Self}"/>
+    <ListBox Name="list" ItemTemplate="Row"/>
+  </Stack>
+</Window>

@@ -1,0 +1,38 @@
+title: forge serve - jede Methode mit fehlenden, falsch getypten und unsinnigen Parametern: jede Anfrage bekommt ihren Fehler (params, document, internal, method, parse), der Server laeuft weiter; ein fataler Zustand (stdout zu) endet mit Meldung und Code 70, nie mit einem Signal
+# requests.jsonl: fuer jede Methode ohne params, mit params als Array, mit Feldern falschen Typs; die Methoden an einer Stelle mit einem Offset < 0, zu gross,
+# kein Zahl und an einem nicht offenen Dokument; ein unbekannter key, Dateien, die fehlen; eine id, die keine ganze Zahl >= 0 ist; keine JSON-Zeile; JSON
+# 5000 Ebenen tief; danach antwortet hover auf dem offenen Dokument und shutdown
+sh $FORGE serve < $CASE/requests.jsonl 2> $OUT/serve.err
+save serve
+contains "{\"id\":10,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"
+contains "{\"id\":11,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"
+contains "{\"id\":49,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"
+contains "{\"id\":51,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"
+contains "{\"id\":55,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"
+contains "{\"id\":67,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"
+contains "{\"id\":68,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"
+contains "{\"id\":69,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"
+contains "{\"id\":70,\"error\":{\"code\":\"document\",\"message\":\"document\"}}"
+contains "{\"id\":80,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"
+contains "{\"id\":200,\"error\":{\"code\":\"document\",\"message\":\"document\"}}"
+contains "{\"id\":202,\"error\":{\"code\":\"internal\",\"message\":\"project\"}}"
+contains "{\"id\":203,\"error\":{\"code\":\"document\",\"message\":\"document\"}}"
+contains "{\"id\":204,\"result\":{\"tests\":[],\"problems\":[\"missing.fire: cannot read the file\"]}}"
+contains "{\"id\":205,\"error\":{\"code\":\"method\",\"message\":\"unknown method 'nosuchmethod'\"}}"
+contains "{\"id\":206,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"
+contains "{\"id\":null,\"error\":{\"code\":\"params\",\"message\":\"id\"}}"
+contains "{\"id\":207,\"error\":{\"code\":\"parse\",\"message\":\"not a JSON object\"}}"
+count "\"error\":{" >=95
+# der Server lebt: hover auf dem offenen Dokument, shutdown; Code 0 nach shutdown/exit, stderr leer
+contains "{\"id\":300,\"result\":{\"header\":\"class A\",\"kind\":\"class\""
+contains "{\"id\":301,\"result\":null}"
+sh test ! -s $OUT/serve.err
+# fatal: stdout geschlossen - eine Zeile auf stderr, Code 70 (kein SIGPIPE)
+sh $FORGE serve < $CASE/requests.jsonl >&- 2> $OUT/fatal.err; test $? -eq 70 && grep -q "^forge serve: fatal: the answers cannot be written" $OUT/fatal.err
+# inactive mit den Symbolen eines Ziels, den Defines eines Projekts oder genau den gegebenen Symbolen; ein unbekanntes Ziel ist params
+sh printf '%s\n' '{"method":"open","params":{"path":"/i/a.fire","version":1,"text":"#if native\nprint(1)\n#endif\n#if FAST\nprint(2)\n#endif\n#if windows\nprint(3)\n#endif\n"}}' '{"id":1,"method":"inactive","params":{"path":"/i/a.fire"}}' '{"id":2,"method":"inactive","params":{"path":"/i/a.fire","target":"windows","defines":["FAST"]}}' '{"id":3,"method":"inactive","params":{"path":"/i/a.fire","symbols":["native","fast"]}}' '{"id":4,"method":"inactive","params":{"path":"/i/a.fire","target":"nope"}}' '{"id":5,"method":"inactive","params":{"path":"/i/a.fire","symbols":[5]}}' '{"id":6,"method":"shutdown"}' '{"method":"exit"}' > $OUT/inactive.in
+sh $FORGE serve < $OUT/inactive.in
+contains "{\"id\":2,\"result\":[]}"
+contains "{\"id\":3,\"result\":[{\"start\":8,\"end\":8}]}"
+contains "{\"id\":4,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"
+contains "{\"id\":5,\"error\":{\"code\":\"params\",\"message\":\"params\"}}"

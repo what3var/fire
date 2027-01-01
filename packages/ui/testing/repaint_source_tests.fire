@@ -1,0 +1,68 @@
+// What asks for a repaint (UI.Root.OnInvalidate: the trace of a program names the sources), and what an update reports: painted, or only arranged.
+#import "testing"
+
+class RepaintSourceProbe {
+    public List<string> Names
+    construct() { this.Names = new List<string>() }
+}
+
+class RepaintSourceTests {
+    static UI.Root Root() {
+        var root = new UI.Root(new Framebuffer(200, 100), systemScale: false)
+        root.Theme.Font = ""
+        root.Transparency = false
+        root.Glass = false
+        root.Dark = false
+        return root
+    }
+
+    // A change of an element and an explicit Invalidate are told to the hook with what changed; an interface at rest tells nothing.
+    [Test]
+    undefined TheHookHearsWhatAsksForARepaint() {
+        var ui = RepaintSourceTests.Root()
+        var b = new UI.Button("a", 0, 0, 80, 24)
+        ui.Add(b)
+        ui.Draw()
+        var probe = new RepaintSourceProbe()
+        ui.OnInvalidate = func (any source, string what) on probe => { this.Names.Add(what) }
+        ui.Update()
+        ui.Update()
+        Testing.Assert.AreEqual(0, probe.Names.Count, "an interface at rest asked for a repaint: " + ", ".Join(probe.Names))
+        b.Invalidate()
+        Testing.Assert.AreEqual("Invalidate", ", ".Join(probe.Names))
+        ui.Update()
+        ui.Invalidate()
+        Testing.Assert.AreEqual("Invalidate, Root.Invalidate", ", ".Join(probe.Names))
+    }
+
+    // An update that arranged but had nothing to paint says so (the window then hands over no frame); one that painted says so as well.
+    [Test]
+    undefined AnUpdateTellsWhetherItPainted() {
+        var ui = RepaintSourceTests.Root()
+        var b = new UI.Button("a", 0, 0, 80, 24)
+        ui.Add(b)
+        ui.Draw()
+        Testing.Assert.IsTrue(!ui.Update(), "nothing changed, but the update painted")
+        ui.Dirty = true
+        Testing.Assert.IsTrue(!ui.Update(), "a layout without anything to repaint painted")
+        Testing.Assert.IsTrue(!ui.Dirty, "the layout pass left the interface dirty")
+        b.Invalidate()
+        Testing.Assert.IsTrue(ui.Update(), "the update did not paint what was invalidated")
+        ui.Invalidate()
+        Testing.Assert.IsTrue(ui.Update(), "the update did not paint the whole interface")
+        Testing.Assert.IsTrue(!ui.Update(), "the update painted again")
+    }
+
+    // The tree is counted for a trace that asks whether it grows.
+    [Test]
+    undefined TheElementsAreCounted() {
+        var ui = RepaintSourceTests.Root()
+        var before = ui.ElementCount()
+        ui.Add(new UI.Button("a", 0, 0, 80, 24))
+        ui.Add(new UI.Button("b", 0, 30, 80, 24))
+        ui.Draw()
+        Testing.Assert.AreEqual(before + 2, ui.ElementCount())
+        ui.Update()
+        Testing.Assert.AreEqual(before + 2, ui.ElementCount())
+    }
+}

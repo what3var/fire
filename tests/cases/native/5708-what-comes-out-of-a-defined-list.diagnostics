@@ -1,0 +1,3 @@
+warning TC022: The value may be undefined, but 'z' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 20)
+warning TC022: The value may be undefined, but 'z' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 31)
+warning TC022: The value may be undefined, but 'z' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 33)

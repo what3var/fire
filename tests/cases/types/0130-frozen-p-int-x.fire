@@ -1,0 +1,5 @@
+frozen P { public int x }
+class C : P { }
+print(1)
+//# modes: Release
+//# name: types 13: frozen P { int x }

@@ -1,0 +1,42 @@
+// KillTree and the children no record names (Linux): a tool that is no fire program - a shell script, a compiler driver - records nothing, its
+// children are known by their parent only (/proc). `forge test packages/process/process.fireproj`.
+#import "testing"
+#import "io"
+#import "filesystem"
+
+class KillTreeChildrenTests {
+    static bool Gone(int pid) {
+        var end = DateTime.UtcNow.Ticks / 10000 + 5000
+        while (Process.IsAlive(pid) && DateTime.UtcNow.Ticks / 10000 < end) { Sleep(20) }
+        return !Process.IsAlive(pid)
+    }
+
+    [Test "KillTree on Linux ends what a script started and recorded nowhere - its child and the child of that child -, so the pipe of the process ends; a process of its own that is no child stays"]
+    undefined UnrecordedChildren() {
+        if (Environment.Platform != "linux") { return }
+        var options = new ProcessOptions()
+        options.Owned = true
+        options.RedirectOutput = true
+        // a shell that starts a shell that starts sleep: the pids of the child and the grandchild on its output; nothing is recorded
+        var p = Process.Start("sh", ["-c", "sh -c 'sleep 600 & echo $!; wait' & echo $!; wait"], options)
+        var reader = new IO.TextReader(p.StandardOutput)
+        defined int a = reader.ReadLine().Trim().ToInt()
+        defined int b = reader.ReadLine().Trim().ToInt()
+        Testing.Assert.IsTrue(a > 1 && b > 1 && a != b, a + " " + b)
+        Testing.Assert.AreEqual(0, p.TreeIds.Count, "nothing recorded")
+        // another process of this program: no child of p
+        var other = Process.Start("sleep", ["600"], new ProcessOptions())
+        Testing.Assert.IsTrue(Process.IsAlive(a) && Process.IsAlive(b) && Process.IsAlive(other.Id))
+        p.KillTree()
+        Testing.Assert.IsTrue(p.WaitForExit(10000))
+        Testing.Assert.IsTrue(KillTreeChildrenTests.Gone(a), "the child of the script")
+        Testing.Assert.IsTrue(KillTreeChildrenTests.Gone(b), "the child of the child")
+        // the pipe ends: nobody holds its other end any more
+        Testing.Assert.IsTrue(reader.ReadLine() == undefined, "the output of the process ends")
+        Testing.Assert.IsTrue(Process.IsAlive(other.Id), "a process that is no child stays")
+        other.Kill()
+        other.WaitForExit(10000)
+        other.Close()
+        p.Close()
+    }
+}

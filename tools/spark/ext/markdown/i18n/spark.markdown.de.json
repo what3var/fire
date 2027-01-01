@@ -1,0 +1,110 @@
+{
+  "title": "Markdown",
+  "editor": "Markdown-Editor",
+  "command": {
+    "help": "Dokumentation"
+  },
+  "setting": {
+    "mode": "Wie Markdown-Dateien öffnen"
+  },
+  "help": {
+    "missing": "Die Dokumentation von fire wurde nicht gefunden (FIRE_DOCS oder docs/ neben spark)."
+  },
+  "tool": {
+    "mode": "Ansicht",
+    "back": "Zurück",
+    "back.tip": "Zurück zur Seite davor (Alt+Links)",
+    "forward": "Vor",
+    "forward.tip": "Vor zur nächsten Seite",
+    "help": "Hilfe",
+    "help.tip": "Die Dokumentation von fire (Ctrl+F1)"
+  },
+  "mode": {
+    "edit": "Text",
+    "split": "Text und Vorschau",
+    "preview": "Vorschau",
+    "surface": "Fläche"
+  },
+  "link": {
+    "missing": "Der Link führt ins Leere: {file}"
+  },
+  "status": {
+    "preview": "Vorschau",
+    "position": "Z {line}, Sp {column}",
+    "zoom": "{zoom} %"
+  },
+  "canvas": {
+    "tool": "Werkzeug",
+    "select": "Auswählen",
+    "container": "Container",
+    "rect": "Rechteck",
+    "ellipse": "Ellipse",
+    "arrow": "Pfeil",
+    "pen": "Stift",
+    "connect": "Verbinden",
+    "text": "Text",
+    "embed": "Einbetten...",
+    "embed.tip": "Eine Datei einbetten: ein Container, der sie zeigt",
+    "embed.title": "Datei einbetten",
+    "color": "Farbe",
+    "color.tip": "Farbe des nächsten Elements (und der gewählten Form oder Linie)",
+    "fill": "Füllung",
+    "fill.tip": "Füllung des nächsten Rechtecks oder der nächsten Ellipse (und der gewählten)",
+    "default": "Standard",
+    "red": "Rot",
+    "orange": "Orange",
+    "yellow": "Gelb",
+    "green": "Grün",
+    "blue": "Blau",
+    "purple": "Violett",
+    "gray": "Grau",
+    "white": "Weiß",
+    "save.hint": "Das ist ein Canvas: Es wird als .xmd gespeichert, eine Markdown-Datei, die spark als Canvas öffnet.",
+    "embed.done": "{file} eingebettet.",
+    "task.changed": "{file} wurde inzwischen geändert: neu gelesen.",
+    "task.gone": "Die Aufgabe in {file} ist nicht mehr so, wie dieser Canvas sie hinterlassen hat: Es wurde nichts geändert.",
+    "delete": "Löschen",
+    "delete.tip": "Das Gewählte löschen (Entf)",
+    "fit": "Einpassen",
+    "fit.tip": "Alles in das Fenster einpassen",
+    "missing": "Datei fehlt",
+    "convert.title": "Canvas",
+    "convert.text": "Erweiterte Zeichenfunktionen machen das Dokument zu einem Canvas. Nicht alle Elemente sind abwärtskompatibel zu Markdown.\n\nMöchtest du die Dateierweiterung von .md in .xmd ändern?",
+    "convert.done": "Umbenannt in {file}: es ist jetzt ein Canvas.",
+    "convert.failed": "\"{file}\" lässt sich nicht umbenennen: {reason}",
+    "position": "Z {line}, Sp {column}"
+  },
+  "format": {
+    "bold": "Fett",
+    "bold.tip": "Fett (Strg+B)",
+    "italic": "Kursiv",
+    "italic.tip": "Kursiv (Strg+I)",
+    "strike": "Durchgestrichen",
+    "strike.tip": "Durchgestrichen (Strg+Umschalt+X)",
+    "code": "Code",
+    "code.tip": "Code im Text (Strg+<)",
+    "heading": "Überschrift",
+    "heading.tip": "Überschriftenebene (Strg+1 bis Strg+6, Strg+0 für einen Absatz)",
+    "paragraph": "Absatz",
+    "level": "Überschrift {level}",
+    "bullets": "Aufzählung",
+    "bullets.tip": "Aufzählung (Strg+Umschalt+8)",
+    "numbers": "Nummerierte Liste",
+    "numbers.tip": "Nummerierte Liste (Strg+Umschalt+7)",
+    "tasks": "Aufgabenliste",
+    "tasks.tip": "Aufgabenliste (Strg+Umschalt+L)",
+    "quote": "Zitat",
+    "quote.tip": "Zitat (Strg+Umschalt+Q)",
+    "outdent": "Ausrücken",
+    "outdent.tip": "Ausrücken (Umschalt+Tab in einer Liste, Strg+[)",
+    "indent": "Einrücken",
+    "indent.tip": "Einrücken (Tab in einer Liste, Strg+])",
+    "link": "Link",
+    "link.tip": "Link (Strg+K)",
+    "codeblock": "Codeblock",
+    "codeblock.tip": "Codeblock (Strg+Umschalt+K)",
+    "rule": "Trennlinie",
+    "rule.tip": "Trennlinie",
+    "menu": "Format"
+  }
+}

@@ -1,0 +1,841 @@
+// The text of TrueType fonts: shaping (kerning, ligatures, marks), fallback fonts, bidi, grapheme clusters, and pictures of drawn text compared with
+// testing/references/*.png (FIRE_UPDATE_REFERENCES=1 writes them anew; a picture that differs is written next to it as <name>.actual.png).
+// The fonts are the synthetic ones of testing/fonts (make_fonts.py), read with Fonts.FromBytes; the fallback chain is set so that no font of the machine takes part.
+#import "testing"
+#import "filesystem"
+
+class TextFonts {
+    static Font latin = undefined
+    static Font cjk = undefined
+
+    // testing/<sub> of the package: from the root of the repository or from the folder of the package
+    public static string Folder(string sub) {
+        var cwd = IO.Directory.GetCurrentDirectory()
+        var fromRepo = IO.Path.Combine(cwd, "packages", "graphics", "testing")
+        if (IO.Directory.Exists(fromRepo)) { return IO.Path.Combine(fromRepo, sub) }
+        var fromPackage = IO.Path.Combine(cwd, "testing")
+        if (IO.Directory.Exists(fromPackage)) { return IO.Path.Combine(fromPackage, sub) }
+        return IO.Path.Combine(cwd, sub)
+    }
+
+    // FireTest (the font of the text) and FireTestCJK (only a fallback): the chain is "no such font" and the added fonts, no system fonts
+    public static Font Latin() {
+        if (TextFonts.latin == undefined) {
+            TextFonts.latin = Fonts.FromBytes(IO.File.ReadAllBytes(IO.Path.Combine(TextFonts.Folder("fonts"), "FireTest.ttf")))
+            TextFonts.cjk = Fonts.FromBytes(IO.File.ReadAllBytes(IO.Path.Combine(TextFonts.Folder("fonts"), "FireTestCJK.ttf")))
+        }
+        Fonts.SetFallback("no such font", false)
+        return TextFonts.latin
+    }
+
+    // A character by its code point (a pair of surrogates above U+FFFF).
+    public static string Cp(defined int c) {
+        if (c < 0x10000) { return TextFonts.Unit(c) }
+        var v = c - 0x10000
+        return TextFonts.Unit(0xD800 + v / 1024) + TextFonts.Unit(0xDC00 + v % 1024)
+    }
+    static string Unit(defined int u) {
+        var b = new byte[2]
+        b[0] = (u % 256)!byte
+        b[1] = (u / 256)!byte
+        return b.ToUnicode()
+    }
+
+    // Compares the framebuffer with testing/references/<name>.png; a missing picture (or FIRE_UPDATE_REFERENCES=1) is written.
+    public static undefined Check(Framebuffer fb, string name) {
+        var folder = TextFonts.Folder("references")
+        var path = IO.Path.Combine(folder, name + ".png")
+        if (Environment.Get("FIRE_UPDATE_REFERENCES") == "1" || !IO.File.Exists(path)) {
+            if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            IO.File.WriteAllBytes(path, fb.ToPng())
+            print("wrote " + path)
+            return
+        }
+        var want = Framebuffer.FromFile(path)
+        Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
+        Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
+        var a = new Renderer(want)
+        var b = new Renderer(fb)
+        var differ = 0
+        for (var y = 0; y < fb.Height(); y = y + 1) {
+            for (var x = 0; x < fb.Width(); x = x + 1) {
+                if ((a.GetPixel(x, y) & 0xFFFFFF) != (b.GetPixel(x, y) & 0xFFFFFF)) { differ = differ + 1 }
+            }
+        }
+        if (differ > 0) {
+            IO.File.WriteAllBytes(IO.Path.Combine(folder, name + ".actual.png"), fb.ToPng())
+            Testing.Assert.Fail(name + ": " + differ + " pixels differ from the reference (" + name + ".actual.png written)")
+        }
+    }
+
+    // the glyph ids of a shaped text ("12@0:0,0 7@1:..." -> "12 7")
+    public static string Glyphs(string shape) {
+        var out = ""
+        var parts = shape.Split(";")
+        for (var i = 0; i < parts.Length; i = i + 1) {
+            var p = parts[i]
+            if (out != "") { out = out + " " }
+            out = out + p.Substring(0, p.IndexOf("@"))
+        }
+        return out
+    }
+}
+
+class ShapingTests {
+    [Test "kerning: AV and To come closer, the width shrinks; off they do not"]
+    undefined Kerning() {
+        var f = TextFonts.Latin()
+        var r = new Renderer(new Framebuffer(10, 10))
+        // at 100 px the advances are A 66, V 66, T 60, o 50; the pairs AV and To are kerned by -8 and -7
+        Testing.Assert.AreEqual(124, r.TextWidth("AV", f, 100))
+        Testing.Assert.AreEqual(103, r.TextWidth("To", f, 100))
+        r.TextKerning = false
+        Testing.Assert.AreEqual(132, r.TextWidth("AV", f, 100))
+        Testing.Assert.AreEqual(110, r.TextWidth("To", f, 100))
+        Testing.Assert.AreEqual("6@0:0,0;7@1:3712,0", f.Shape("AV", 100))
+    }
+
+    [Test "ligatures: f i become one glyph, unless they are off"]
+    undefined Ligatures() {
+        var f = TextFonts.Latin()
+        Testing.Assert.AreEqual("12", TextFonts.Glyphs(f.Shape("fi", 20)))
+        Testing.Assert.AreEqual("9 10", TextFonts.Glyphs(f.Shape("fi", 20, false)))
+        Testing.Assert.AreEqual("12 1 12", TextFonts.Glyphs(f.Shape("fi fi", 20)))
+        var r = new Renderer(new Framebuffer(10, 10))
+        Testing.Assert.AreEqual(60, r.TextWidth("fi", f, 100))
+        r.TextLigatures = false
+        Testing.Assert.AreEqual(62, r.TextWidth("fi", f, 100))
+    }
+
+    [Test "a combining mark sits on its base (GPOS mark-to-base) and takes no room"]
+    undefined Marks() {
+        var f = TextFonts.Latin()
+        var acute = TextFonts.Cp(0x301)
+        // A: anchor (330, 700), the mark's (-145, 560): 4.75 px right, 1.4 px up at 1 em = 1000 units = 10 px ... at 100 px: 47.5 and 14
+        Testing.Assert.AreEqual("6@0:0,0;14@1:3040,896", f.Shape("A" + acute, 100))
+        var r = new Renderer(new Framebuffer(10, 10))
+        Testing.Assert.AreEqual(r.TextWidth("A", f, 100), r.TextWidth("A" + acute, f, 100))
+    }
+
+    [Test "fallback: a character the font lacks comes from the chain, kept per character; without fallback glyph 0"]
+    undefined Fallback() {
+        var f = TextFonts.Latin()
+        Testing.Assert.AreEqual("Fire Test", f.FontFor("A"))
+        Testing.Assert.AreEqual("Fire Test CJK", f.FontFor("中"))
+        Testing.Assert.AreEqual("", f.FontFor(TextFonts.Cp(0x1F600)))
+        Testing.Assert.AreEqual("Fire Test CJK/2@1:845,0", f.Shape("A中", 20).Split(";")[1])
+        var r = new Renderer(new Framebuffer(10, 10))
+        Testing.Assert.AreEqual(66 + 100, r.TextWidth("A中", f, 100))
+        Fonts.SetFallback("", false, false)
+        Testing.Assert.AreEqual("", f.FontFor("中"))
+        Testing.Assert.AreEqual("6 0", TextFonts.Glyphs(f.Shape("A中", 20)))
+        Fonts.SetFallback("Fire Test CJK", false)
+        Testing.Assert.AreEqual("Fire Test CJK", f.FontFor("文"))
+        Fonts.SetFallback("no such font", false)
+    }
+
+    [Test "bidi: a Hebrew word in a Latin line is drawn right to left, brackets around Latin text in a Hebrew line pair up"]
+    undefined Bidi() {
+        var f = TextFonts.Latin()
+        var alef = TextFonts.Cp(0x5D0)
+        var bet = TextFonts.Cp(0x5D1)
+        var gimel = TextFonts.Cp(0x5D2)
+        // logical: H alef bet gimel o - visual: H gimel bet alef o
+        var shape = f.Shape("H" + alef + bet + gimel + "o", 10)
+        var parts = shape.Split(";")
+        Testing.Assert.AreEqual(5, parts.Length)
+        Testing.Assert.IsTrue(parts[1].IndexOf("@3:") > 0, parts[1])
+        Testing.Assert.IsTrue(parts[3].IndexOf("@1:") > 0, parts[3])
+        // a Hebrew paragraph: "alef (Ho)" shows as "(Ho) alef" - the Latin run on the left, the brackets around it
+        var rtl = f.Shape(alef + " (Ho)", 10).Split(";")
+        Testing.Assert.AreEqual(6, rtl.Length)
+        Testing.Assert.IsTrue(rtl[0].IndexOf("@5:") > 0, rtl[0])
+        Testing.Assert.IsTrue(rtl[1].IndexOf("@3:") > 0, rtl[1])
+        Testing.Assert.IsTrue(rtl[rtl.Length - 1].IndexOf("@0:") > 0, rtl[rtl.Length - 1])
+    }
+
+    [Test "grapheme clusters: marks, surrogates, emoji sequences, flags, CR LF are one step"]
+    undefined Clusters() {
+        var acute = TextFonts.Cp(0x301)
+        var text = "e" + acute + "x"
+        Testing.Assert.AreEqual(2, Graphemes.Next(text, 0))
+        Testing.Assert.AreEqual(3, Graphemes.Next(text, 2))
+        Testing.Assert.AreEqual(0, Graphemes.Previous(text, 2))
+        Testing.Assert.AreEqual(2, Graphemes.Previous(text, 3))
+        var smile = TextFonts.Cp(0x1F600)
+        Testing.Assert.AreEqual(2, Graphemes.Next(smile + "a", 0))
+        Testing.Assert.AreEqual(0, Graphemes.Previous(smile + "a", 2))
+        // a family: man ZWJ woman ZWJ girl - one cluster of 8 units
+        var family = TextFonts.Cp(0x1F468) + TextFonts.Cp(0x200D) + TextFonts.Cp(0x1F469) + TextFonts.Cp(0x200D) + TextFonts.Cp(0x1F467)
+        Testing.Assert.AreEqual(8, Graphemes.Next(family + "b", 0))
+        Testing.Assert.AreEqual(0, Graphemes.Previous(family + "b", 8))
+        // two flags (regional indicators in pairs)
+        var flags = TextFonts.Cp(0x1F1E9) + TextFonts.Cp(0x1F1EA) + TextFonts.Cp(0x1F1EB) + TextFonts.Cp(0x1F1F7)
+        Testing.Assert.AreEqual(4, Graphemes.Next(flags, 0))
+        Testing.Assert.AreEqual(4, Graphemes.Previous(flags, 8))
+        Testing.Assert.AreEqual(2, Graphemes.Next("\r\nx", 0))
+        Testing.Assert.AreEqual(0, Graphemes.Previous("\r\nx", 2))
+        // a thumb with a skin tone
+        Testing.Assert.AreEqual(4, Graphemes.Next(TextFonts.Cp(0x1F44D) + TextFonts.Cp(0x1F3FD), 0))
+        Testing.Assert.AreEqual(1, Graphemes.Next("ab", 0))
+        Testing.Assert.AreEqual(2, Graphemes.Next("ab", 5))
+    }
+}
+
+class TextPictureTests {
+    static Framebuffer Page(defined int w, defined int h) {
+        var fb = new Framebuffer(w, h)
+        var r = new Renderer(fb)
+        r.ClearTo(0xFFFFFFFF)
+        r.FillRect(w / 2, 0, w - w / 2, h, new SolidBrush(0xFF202020))
+        return fb
+    }
+
+    [Test "pictures: small and large sizes, dark on light and light on dark"]
+    undefined Sizes() {
+        var f = TextFonts.Latin()
+        var fb = TextPictureTests.Page(360, 150)
+        var r = new Renderer(fb)
+        var dark = new SolidBrush(0xFF202020)
+        var light = new SolidBrush(0xFFE8E8E8)
+        var sizes = [9, 11, 13, 16, 24, 40]
+        var y = 2
+        for (var i = 0; i < sizes.length; i = i + 1) {
+            r.DrawText(2, y, "HxoeAV To fi.", dark, undefined, f, sizes[i])
+            r.DrawText(182, y, "HxoeAV To fi.", light, undefined, f, sizes[i])
+            y = y + r.TextHeight(f, sizes[i])
+        }
+        TextFonts.Check(fb, "text-sizes")
+    }
+
+    [Test "pictures: the options - plain (no hinting, gamma, kerning, ligatures), each on its own, all, LCD"]
+    undefined Options() {
+        var f = TextFonts.Latin()
+        var fb = TextPictureTests.Page(300, 130)
+        var r = new Renderer(fb)
+        var dark = new SolidBrush(0xFF202020)
+        var light = new SolidBrush(0xFFE8E8E8)
+        var y = 2
+        for (var k = 0; k < 6; k = k + 1) {
+            r.TextHinting = k == 1 || k >= 4
+            r.TextGamma = k == 2 || k >= 4
+            r.TextKerning = k == 3 || k >= 4
+            r.TextLigatures = k == 3 || k >= 4
+            if (k == 5) { r.TextSubpixel = 1 } else { r.TextSubpixel = 0 }
+            r.DrawText(2, y, "AV To fi Hxo", dark, undefined, f, 13)
+            r.DrawText(152, y, "AV To fi Hxo", light, undefined, f, 13)
+            y = y + 20
+        }
+        TextFonts.Check(fb, "text-options")
+    }
+
+    [Test "pictures: marks, the CJK fallback, a mixed line with Hebrew"]
+    undefined Mixed() {
+        var f = TextFonts.Latin()
+        var acute = TextFonts.Cp(0x301)
+        var fb = TextPictureTests.Page(320, 90)
+        var r = new Renderer(fb)
+        var dark = new SolidBrush(0xFF202020)
+        var light = new SolidBrush(0xFFE8E8E8)
+        r.DrawText(2, 2, "A" + acute + "o" + acute + "e" + acute + "x" + acute, dark, undefined, f, 24)
+        r.DrawText(162, 2, "A" + acute + "o" + acute + "e" + acute + "x" + acute, light, undefined, f, 24)
+        r.DrawText(2, 34, "Hx 中文 oe", dark, undefined, f, 20)
+        r.DrawText(162, 34, "Hx 中文 oe", light, undefined, f, 20)
+        var hebrew = TextFonts.Cp(0x5D0) + TextFonts.Cp(0x5D1) + TextFonts.Cp(0x5D2)
+        r.DrawText(2, 62, "To " + hebrew + " fi (Ho)", dark, undefined, f, 18)
+        r.DrawText(162, 62, hebrew + " (Ho) Ax", light, undefined, f, 18)
+        TextFonts.Check(fb, "text-mixed")
+    }
+}
+
+// Renderer.TextBold: synthetic bold made in the rasterizer - one coverage image smeared to the right, not the text drawn twice one pixel apart.
+class BoldTextTests {
+    // The darkness (0 .. 255) of the pixel in black text on white, without gamma, so that coverage and darkness are the same number
+    static defined int Dark(Renderer r, defined int x, defined int y) { return 255 - (r.GetPixel(x, y) & 0xFF) }
+
+    public static Renderer Page(Framebuffer fb) {
+        var r = new Renderer(fb)
+        r.FillRect(0, 0, fb.Width(), fb.Height(), new SolidBrush(0xFFFFFFFF))
+        r.TextGamma = false
+        return r
+    }
+
+    // The smear of a font size in quarter pixels: size / 14 pixels, at least one (the same numbers as fire_gfx_boldQuarters in the C source)
+    static defined int Quarters(defined int size) {
+        var q = size * 4 / 14
+        if (q < 4) { q = 4 }
+        return q
+    }
+
+    [Test "bold: every row of a glyph is the sum of the plain row and the plain rows before it up to the smear (size / 14 pixels, at least 1) with the fraction as the weight of the last, cut at full coverage - no edge is blended twice"]
+    undefined SmearIsTheSum() {
+        var f = TextFonts.Latin()
+        var sizes = [8, 11, 17, 24, 36]
+        var count = 5
+        for (var s = 0; s < count; s = s + 1) {
+            var size = sizes[s]
+            var q = BoldTextTests.Quarters(size)
+            var whole = q / 4
+            var part = (q % 4) / 4.0
+            var plain = BoldTextTests.Page(new Framebuffer(200, 56))
+            var bold = BoldTextTests.Page(new Framebuffer(200, 56))
+            var rp = plain
+            var rb = bold
+            rp.DrawText(4, 4, "H H H H", new SolidBrush(0xFF000000), undefined, f, size)
+            rb.TextBold = true
+            rb.DrawText(4, 4, "H H H H", new SolidBrush(0xFF000000), undefined, f, size)
+            var checked = 0
+            var wider = 0
+            for (var y = 0; y < 56; y = y + 1) {
+                for (var x = 0; x < 200; x = x + 1) {
+                    var sum = 0.0
+                    for (var k = 0; k <= whole; k = k + 1) {
+                        if (x - k >= 0) { sum = sum + BoldTextTests.Dark(rp, x - k, y) }
+                    }
+                    if (part > 0 && x - whole - 1 >= 0) { sum = sum + part * BoldTextTests.Dark(rp, x - whole - 1, y) }
+                    if (sum > 255) { sum = 255 }
+                    var got = BoldTextTests.Dark(rb, x, y)
+                    Testing.Assert.IsTrue(got >= sum - 3 && got <= sum + 3, "size " + size + " at " + x + "," + y + ": " + got + " instead of " + sum)
+                    if (got > 0) { checked = checked + 1 }
+                    if (got > BoldTextTests.Dark(rp, x, y) + 40) { wider = wider + 1 }
+                }
+            }
+            Testing.Assert.IsTrue(checked > 20, "something is drawn")
+            Testing.Assert.IsTrue(wider > 0, "the stems are thicker")
+        }
+    }
+
+    [Test "bold: drawn once the narrow stems are as dark as the plain ones are at their darkest pixel - the text drawn twice leaves a lighter column inside them"]
+    undefined NoLightColumnInsideAStem() {
+        var f = TextFonts.Latin()
+        // "H H H H" at 8 px: the stems are 0.8 px wide and the glyphs sit at four sub-pixel positions (5.6 px advance) - a stem of two partly covered pixels (0.4 + 0.4) is
+        // 1 - 0.6 * 0.6 = 0.64 in its middle when the text is drawn twice, one pixel apart, and 0.8 as one bold image
+        var worse = 0
+        var once = BoldTextTests.Page(new Framebuffer(60, 20))
+        var twice = BoldTextTests.Page(new Framebuffer(60, 20))
+        once.TextBold = true
+        once.DrawText(4, 4, "H H H H", new SolidBrush(0xFF000000), undefined, f, 8)
+        twice.DrawText(4, 4, "H H H H", new SolidBrush(0xFF000000), undefined, f, 8)
+        twice.DrawText(5, 4, "H H H H", new SolidBrush(0xFF000000), undefined, f, 8)
+        for (var y = 0; y < 20; y = y + 1) {
+            for (var x = 0; x < 60; x = x + 1) {
+                var a = BoldTextTests.Dark(once, x, y)
+                var b = BoldTextTests.Dark(twice, x, y)
+                Testing.Assert.IsTrue(a >= b - 2, "the bold image is never lighter than the text drawn twice")
+                if (a > b + 20) { worse = worse + 1 }
+            }
+        }
+        Testing.Assert.IsTrue(worse > 0, "somewhere the text drawn twice is visibly lighter")
+    }
+
+    [Test "bold: the text is wider by what it is smeared (TrueType: size / 14 pixels, at least 1, rounded with the width; the bitmap fonts 1 px), DrawText of a bitmap font draws it twice, and the option is off again afterwards"]
+    undefined WidthAndBitmap() {
+        var f = TextFonts.Latin()
+        var fb = new Framebuffer(80, 30)
+        var r = new Renderer(fb)
+        var plain = r.TextWidth("Hxo", f, 16)
+        var plainBig = r.TextWidth("Hxo", f, 28)
+        var plainBigger = r.TextWidth("Hxo", f, 56)
+        var plain13 = r.TextWidth("Hxo", f, 13)
+        r.TextBold = true
+        Testing.Assert.AreEqual(plain + 1, r.TextWidth("Hxo", f, 16))
+        Testing.Assert.AreEqual(plain13 + 1, r.TextWidth("Hxo", f, 13))
+        Testing.Assert.AreEqual(plainBig + 2, r.TextWidth("Hxo", f, 28))
+        Testing.Assert.AreEqual(plainBigger + 4, r.TextWidth("Hxo", f, 56))
+        var console = Fonts.Console()
+        var wide = r.TextWidth("abc", console, 14)
+        r.TextBold = false
+        Testing.Assert.AreEqual(wide - 1, r.TextWidth("abc", console, 14))
+        Testing.Assert.IsFalse(r.TextBold)
+        // the bitmap font: the second copy is one pixel to the right of the first
+        var white = new SolidBrush(0xFFFFFFFF)
+        var once = new List<int>(Owns.Values)
+        r.FillRect(0, 0, 80, 30, new SolidBrush(0xFF000000))
+        r.DrawText(0, 0, "I", white, undefined, console, 14)
+        for (var x = 0; x < 12; x = x + 1) { once.Add(r.GetPixel(x, 6) & 0xFFFFFF) }
+        r.FillRect(0, 0, 80, 30, new SolidBrush(0xFF000000))
+        r.TextBold = true
+        r.DrawText(0, 0, "I", white, undefined, console, 14)
+        r.TextBold = false
+        for (var x = 1; x < 12; x = x + 1) {
+            var lit = (r.GetPixel(x, 6) & 0xFFFFFF) != 0
+            Testing.Assert.AreEqual(lit, (once[x] != 0) || (once[x - 1] != 0), "column " + x)
+        }
+    }
+
+    // The width of the ink of a row (the sum of the coverage of its pixels, in pixels): on one channel, or the mean of the three (the sub-pixel text has a different coverage in each)
+    public static defined float RowInk(Renderer r, defined int y, defined int width, bool channels) {
+        var sum = 0.0
+        for (var x = 0; x < width; x = x + 1) {
+            var p = r.GetPixel(x, y)
+            var d = 255.0 - (p & 0xFF)
+            if (channels) { d = (3 * 255 - (p & 0xFF) - ((p >> 8) & 0xFF) - ((p >> 16) & 0xFF)) / 3.0 }
+            sum = sum + d / 255.0
+        }
+        return sum
+    }
+
+    // The ink of the widest row of "T" (the bar, as dark as it gets) of a bold text minus that of the plain one: the smear
+    static defined float Smear(defined int size, defined int subpixel) {
+        var f = TextFonts.Latin()
+        var plain = BoldTextTests.Page(new Framebuffer(120, 100))
+        var bold = BoldTextTests.Page(new Framebuffer(120, 100))
+        var rp = plain
+        var rb = bold
+        rp.TextSubpixel = subpixel
+        rb.TextSubpixel = subpixel
+        rb.TextBold = true
+        rp.DrawText(10, 4, "T", new SolidBrush(0xFF000000), undefined, f, size)
+        rb.DrawText(10, 4, "T", new SolidBrush(0xFF000000), undefined, f, size)
+        var best = 0.0
+        var bestBold = 0.0
+        for (var y = 0; y < 100; y = y + 1) {
+            var a = BoldTextTests.RowInk(rp, y, 120, subpixel != 0)
+            if (a > best) {
+                best = a
+                bestBold = BoldTextTests.RowInk(rb, y, 120, subpixel != 0)
+            }
+        }
+        return bestBold - best
+    }
+
+    [Test "bold: the smear grows with the font size - a bar of the text is about size / 14 pixels wider (1 px up to 17 px), also with sub-pixel text, continuously and not in steps of whole pixels"]
+    undefined SmearGrowsWithTheSize() {
+        var sizes = [24, 32, 40, 48, 64]
+        for (var i = 0; i < 5; i = i + 1) {
+            var size = sizes[i]
+            var want = BoldTextTests.Quarters(size) / 4.0
+            var grey = BoldTextTests.Smear(size, 0)
+            var lcd = BoldTextTests.Smear(size, 1)
+            // (the weighted last tap and a bar end that is not on a pixel edge make the gain up to half a pixel more than the smear)
+            Testing.Assert.IsTrue(grey > want - 0.1 && grey < want + 0.6, "size " + size + ": the bar is " + grey + " px wider instead of " + want)
+            Testing.Assert.IsTrue(lcd > want - 0.2 && lcd < want + 0.7, "size " + size + " sub-pixel: the bar is " + lcd + " px wider instead of " + want)
+        }
+        // 24 px: 1.5, 48 px: 3.25, 64 px: 4.5 - the growth is proportional
+        var g24 = BoldTextTests.Smear(24, 0)
+        var g48 = BoldTextTests.Smear(48, 0)
+        var g64 = BoldTextTests.Smear(64, 0)
+        Testing.Assert.IsTrue(g48 - g24 > 1.3, "48 px against 24 px: " + g48 + " against " + g24)
+        Testing.Assert.IsTrue(g64 - g48 > 0.7, "64 px against 48 px: " + g64 + " against " + g48)
+    }
+
+    [Test "bold: TextWidth counts the smear (rounded with the width), grows with the size, and is the same for sub-pixel text"]
+    undefined WidthGrowsWithTheSize() {
+        var f = TextFonts.Latin()
+        var r = new Renderer(new Framebuffer(20, 20))
+        var last = 0
+        for (var size = 12; size <= 96; size = size + 6) {
+            r.TextBold = false
+            var plain = r.TextWidth("Hxo To fi", f, size)
+            r.TextBold = true
+            var extra = r.TextWidth("Hxo To fi", f, size) - plain
+            var s = BoldTextTests.Quarters(size) / 4.0
+            Testing.Assert.IsTrue(extra >= s - 1 && extra <= s + 1 && extra >= 1, "size " + size + ": " + extra + " wider for a smear of " + s)
+            last = extra
+            r.TextSubpixel = 1
+            Testing.Assert.AreEqual(plain + extra, r.TextWidth("Hxo To fi", f, size), "size " + size + " sub-pixel")
+            r.TextSubpixel = 0
+        }
+        Testing.Assert.IsTrue(last >= 6, "96 px: the smear is 6 px or more")
+    }
+}
+
+// The built-in bitmap fonts in other sizes than their own (fire_gfx_fontscale.h, fire_gfx_fontfit.h): the cell, that no size loses a bar of a letter, that strokes are
+// equally wide, a picture.
+class BitmapScaleTests {
+    // the rows of `text` in the size `size` as strings of # and .
+    static List<string> Rows(string text, any font, defined int size) {
+        var measure = new Renderer(new Framebuffer(1, 1))
+        var fb = new Framebuffer(measure.TextWidth(text, font, size) + 2, size + 2)
+        var r = new Renderer(fb)
+        r.ClearTo(0xFF000000)
+        r.DrawText(0, 0, text, new SolidBrush(0xFFFFFFFF), undefined, font, size)
+        var rows = new List<string>()
+        for (var y = 0; y < r.TextHeight(font, size); y = y + 1) {
+            var row = ""
+            for (var x = 0; x < r.TextWidth(text, font, size); x = x + 1) { row = row + ((r.GetPixel(x, y) & 0xFFFFFF) == 0 ? "." : "#") }
+            rows.Add(row)
+        }
+        return rows
+    }
+
+    // How many different rows follow each other in the picture, with an empty one before and after it (the strokes across are still there when none is lost).
+    static defined int Steps(List<string> rows) {
+        var n = 0
+        var before = ""
+        foreach (row in rows) {
+            var now = row.IndexOf("#") < 0 ? "" : row
+            if (now != before) { n = n + 1 }
+            before = now
+        }
+        return before == "" ? n : n + 1
+    }
+
+    [Test]
+    undefined Cells() {
+        var r = new Renderer(new Framebuffer(200, 60))
+        var big = Fonts.Get("8x14")
+        var small = Fonts.Get("8x8")
+        Testing.Assert.AreEqual(14, r.TextHeight())
+        Testing.Assert.AreEqual(14, r.TextHeight(big))
+        Testing.Assert.AreEqual(8, r.TextHeight(small))
+        Testing.Assert.AreEqual(24, r.TextWidth("abc", small))
+        Testing.Assert.AreEqual(16, r.TextHeight(Fonts.Get("8x16")))
+        Testing.Assert.AreEqual(24, r.TextWidth("abc", Fonts.Get("8x16")))
+        Testing.Assert.AreEqual(48, r.TextHeight(Fonts.Get("8x16"), 48))
+        Testing.Assert.IsTrue(Fonts.Has("8x16") && Fonts.Has("8x14") && Fonts.Has("8x8") && !Fonts.Has("12x23"))
+        foreach (font in [undefined, big]) {
+            Testing.Assert.AreEqual(28, r.TextHeight(font, 28))
+            Testing.Assert.AreEqual(48, r.TextWidth("abc", font, 28))
+            Testing.Assert.AreEqual(21, r.TextWidth("abc", font, 12))
+        }
+        Testing.Assert.AreEqual(72, r.TextWidth("abc", small, 24))
+        r.Scale = 1.5
+        Testing.Assert.AreEqual(14, r.TextHeight())
+        Testing.Assert.AreEqual(8, r.TextWidth("a"))
+        Testing.Assert.AreEqual(8, r.TextHeight(small))
+    }
+
+    [Test]
+    undefined WholeSizesRepeatEveryPixel() {
+        var own = BitmapScaleTests.Rows("Rg", undefined, 14)
+        var twice = BitmapScaleTests.Rows("Rg", undefined, 28)
+        Testing.Assert.AreEqual(28, twice.Count)
+        for (var y = 0; y < 28; y = y + 1) {
+            for (var x = 0; x < 32; x = x + 1) { Testing.Assert.AreEqual(own[y / 2][x / 2], twice[y][x], x + "," + y) }
+        }
+    }
+
+    static string Pixels(string text, string font, defined int size) {
+        var all = ""
+        foreach (row in BitmapScaleTests.Rows(text, Fonts.Get(font), size)) { all = all + row + "\n" }
+        return all
+    }
+
+    [Test "the console font is drawn from the built-in font whose size or multiple it has, pixel for pixel"]
+    undefined ConsoleSources() {
+        var text = "Rag#@8│"
+        foreach (size in [14, 28, 42, 56]) { Testing.Assert.AreEqual(BitmapScaleTests.Pixels(text, "8x14", size), BitmapScaleTests.Pixels(text, "", size), "size " + size) }
+        foreach (size in [16, 32, 48]) { Testing.Assert.AreEqual(BitmapScaleTests.Pixels(text, "8x16", size), BitmapScaleTests.Pixels(text, "", size), "size " + size) }
+    }
+
+    [Test "the console font from size to size: the cells never get narrower, the baseline moves evenly although the fonts it is drawn from have theirs at different heights"]
+    undefined ConsoleSteps() {
+        var r = new Renderer(new Framebuffer(8, 8))
+        var width = 0
+        var line = 0
+        for (var size = 8; size <= 64; size = size + 1) {
+            var w = r.TextWidth("H", undefined, size)
+            Testing.Assert.IsTrue(w >= width, "the width at " + size)
+            width = w
+            var rows = BitmapScaleTests.Rows("H", undefined, size)
+            Testing.Assert.AreEqual(size, rows.Count)
+            var last = size
+            while (last > 0 && rows[last - 1].IndexOf("#") < 0) { last = last - 1 }
+            if (line > 0) { Testing.Assert.IsTrue(last >= line && last <= line + 1, "the baseline at " + size + ": " + line + " to " + last) }
+            line = last
+        }
+    }
+
+    // From 10 pixels on these letters keep all their strokes across: as many changes from row to row as in the font's own size, larger ones exactly as many.
+    [Test]
+    undefined BarsStay() {
+        var font = Fonts.Get("8x14")
+        foreach (letter in ["e", "E", "F", "B", "H", "o"]) {
+            var own = BitmapScaleTests.Steps(BitmapScaleTests.Rows(letter, font, 14))
+            Testing.Assert.IsTrue(own >= 4, letter + ": " + own)
+            for (var size = 10; size <= 40; size = size + 1) {
+                var rows = BitmapScaleTests.Rows(letter, font, size)
+                Testing.Assert.AreEqual(size, rows.Count)
+                var steps = BitmapScaleTests.Steps(rows)
+                if (size > 14) { Testing.Assert.AreEqual(own, steps, letter + " at " + size) }
+                Testing.Assert.IsTrue(steps >= 4, letter + " at " + size + ": " + steps + " of " + own)
+            }
+        }
+    }
+
+    // The strokes of a row: where they begin and how wide they are, one after the other.
+    static List<int> Strokes(string row) {
+        var out = new List<int>(Owns.Values)
+        var x = 0
+        while (x < row.Length) {
+            var from = x
+            while (x < row.Length && row[x] == '#') { x = x + 1 }
+            if (x > from) {
+                out.Add(from)
+                out.Add(x - from)
+            }
+            x = x + 1
+        }
+        return out
+    }
+
+    // The rows without those that are like the one before.
+    static List<string> Different(List<string> rows) {
+        var out = new List<string>()
+        foreach (row in rows) { if (out.Count == 0 || out[out.Count - 1] != row) { out.Add(row) } }
+        return out
+    }
+
+    // Above the font's own size no row is lost, so the rows of a character can be compared one by one: as many strokes in each (none have grown together), and what is
+    // 2 pixels wide in the font is equally wide in all characters, also what is 1 pixel wide (not the tips of A, V, ^ and the like: they are as wide as the middle of the character asks).
+    static undefined Even(any font, defined int own, defined int size, string letters) {
+        var width = new Renderer(new Framebuffer(8, 8)).TextWidth("i", font, size)
+        // (2 and 1 of the 8 columns, rounded, a half down)
+        var stem = Math.Max(1, (4 * width + 7) / 16)
+        var thin = Math.Max(1, (2 * width + 7) / 16)
+        for (var k = 0; k < letters.Length; k = k + 1) {
+            var letter = letters.Substring(k, 1)
+            var tips = BitmapScaleTests.Tips.IndexOf(letter) >= 0
+            var was = BitmapScaleTests.Different(BitmapScaleTests.Rows(letter, font, own))
+            var now = BitmapScaleTests.Different(BitmapScaleTests.Rows(letter, font, size))
+            Testing.Assert.AreEqual(was.Count, now.Count, letter + " at " + size + ": rows")
+            for (var y = 0; y < was.Count; y = y + 1) {
+                var a = BitmapScaleTests.Strokes(was[y])
+                var b = BitmapScaleTests.Strokes(now[y])
+                Testing.Assert.AreEqual(a.Count, b.Count, letter + " at " + size + ": " + was[y] + " became " + now[y])
+                for (var i = 1; i < a.Count; i = i + 2) {
+                    if (a[i] == 2) { Testing.Assert.AreEqual(stem, b[i], letter + " at " + size + ": " + was[y] + " became " + now[y]) }
+                    if (a[i] == 1 && !tips) { Testing.Assert.AreEqual(thin, b[i], letter + " at " + size + ": " + was[y] + " became " + now[y]) }
+                }
+            }
+        }
+    }
+
+    [Test "all strokes along that are equally wide in the font are equally wide in a larger size, in every character"]
+    undefined EvenStrokes() {
+        var ascii = ""
+        for (var c = 33; c < 127; c = c + 1) { ascii = ascii + TextFonts.Cp(c) }
+        foreach (letters in [ascii, BitmapScaleTests.Letters]) {
+            foreach (size in [15, 17, 19, 22, 26]) { BitmapScaleTests.Even(Fonts.Get("8x14"), 14, size, letters) }
+            foreach (size in [9, 11, 13]) { BitmapScaleTests.Even(Fonts.Get("8x8"), 8, size, letters) }
+            foreach (size in [17, 19, 22, 26]) { BitmapScaleTests.Even(Fonts.Get("8x16"), 16, size, letters) }
+        }
+    }
+
+    // Polish, Turkish, Czech, Hungarian, Romanian, Russian, Ukrainian, Greek: letters code page 437 does not have or draws as signs (of those that look the same, one)
+    static string Letters = "ĄĆĘŁŃŚŹŻąćęłńśźżĞİŞğışČĎĚŇŘŠŤŮŽčďěňřšťůžŐŰőűȘȚșțБДЖЗИЙЛУЦЧШЩЪЫЬЭЮЯЁбвгджзийклмнтфцчшщъыьэюяёЄЇҐєїґΔΛΞΠΨάέήίγηλμξρψως€αδεπστφΓΘΣΦΩ"
+    // (letters with a single pixel in the middle)
+    static string Tips = "AV^ΔΛ"
+
+    [Test "the letters beyond code page 437 are there in all built-in fonts, and what is not there falls back to the letter without its accent"]
+    undefined Characters() {
+        foreach (font in ["8x8", "8x14", "8x16", ""]) {
+            var none = BitmapScaleTests.Pixels("?", font, 16)
+            var seen = new HashSet<string>()
+            for (var i = 0; i < BitmapScaleTests.Letters.Length; i = i + 1) {
+                var letter = BitmapScaleTests.Letters.Substring(i, 1)
+                var pixels = BitmapScaleTests.Pixels(letter, font, 16)
+                Testing.Assert.IsTrue(pixels != none, letter)
+                Testing.Assert.IsFalse(seen.Contains(pixels), letter + " looks like another one")
+                seen.Add(pixels)
+            }
+            foreach (pair in ["ảa", "ếe", "ǒo", "ƯU", "ǎa", "ẞß", "АA", "中?", "⑦?"]) {
+                Testing.Assert.AreEqual(BitmapScaleTests.Pixels(pair.Substring(1, 1), font, 16), BitmapScaleTests.Pixels(pair.Substring(0, 1), font, 16), pair)
+            }
+        }
+    }
+
+    [Test "the Greek letters are not the signs of code page 437: a sign with its own code point keeps its shape"]
+    undefined LettersAndSigns() {
+        foreach (font in ["8x8", "8x14", "8x16", ""]) {
+            foreach (pair in ["Σ\u2211", "Ω\u2126", "ε\u2208"]) {
+                Testing.Assert.IsTrue(BitmapScaleTests.Pixels(pair.Substring(0, 1), font, 16) != BitmapScaleTests.Pixels(pair.Substring(1, 1), font, 16), pair + " in " + font)
+            }
+        }
+    }
+
+    [Test "an accent is there in every size"]
+    undefined AccentsStay() {
+        foreach (pair in ["ĆC", "ŃN", "ŚS", "ŹZ", "ŻZ", "ĞG", "İI", "ŘR", "ŠS", "ŽZ", "ŮU", "ŐO", "ŰU", "ЁE", "ЙИ", "ЇI", "ŞS", "ĄA", "ĘE", "ćc", "śs", "żz", "ğg", "şs", "ąa", "ęe", "čc", "ůu", "őo", "йи"]) {
+            // (what hangs below the letters has no row at 8 and 9, no more than the lower half of g and p)
+            var first = "ŞĄĘşąę".IndexOf(pair.Substring(0, 1)) >= 0 ? 10 : 8
+            for (var size = first; size <= 40; size = size + 1) {
+                Testing.Assert.IsTrue(BitmapScaleTests.Pixels(pair.Substring(0, 1), "", size) != BitmapScaleTests.Pixels(pair.Substring(1, 1), "", size), pair + " at " + size)
+            }
+        }
+    }
+
+    [Test "smaller sizes: 7 pixels wide every stroke of 2 pixels keeps them, 6 pixels wide it has one"]
+    undefined EvenStrokesSmall() {
+        foreach (letter in ["i", "l", "t", "I", "T", "H", "n", "h", "r", "u", "L", "U", "d"]) {
+            foreach (size in [10, 11, 12, 13]) {
+                // (a row in the middle of the small letters: stems only)
+                var strokes = BitmapScaleTests.Strokes(BitmapScaleTests.Rows(letter, undefined, size)[size / 2 + 1])
+                Testing.Assert.IsTrue(strokes.Count > 0, letter)
+                Testing.Assert.AreEqual(size < 12 ? 1 : 2, strokes[1], letter + " at " + size)
+            }
+        }
+        // (what has only strokes of 2 pixels and more in the font has no thinner one at 13; m, w, M, W and # do not fit with those in 7 pixels)
+        foreach (letter in ["i", "l", "1", "j", "r", "h", "n", "u", "b", "d", "p", "q", "k", "H", "N", "U", "K", "R", "B", "D", "P", "0", "8", "3", "6", "9"]) {
+            foreach (row in BitmapScaleTests.Rows(letter, undefined, 13)) {
+                var strokes = BitmapScaleTests.Strokes(row)
+                for (var i = 1; i < strokes.Count; i = i + 2) { Testing.Assert.IsTrue(strokes[i] >= 2, letter + ": " + row) }
+            }
+        }
+    }
+
+    static undefined Mirrored(string letter, any font, defined int size) {
+        var sum = -1
+        foreach (row in BitmapScaleTests.Rows(letter, font, size)) {
+            var strokes = BitmapScaleTests.Strokes(row)
+            var n = strokes.Count
+            for (var i = 0; i < n; i = i + 2) {
+                // (the stroke and its image: the n - 2 - i entry)
+                var both = 2 * strokes[i] + strokes[i + 1] + 2 * strokes[n - 2 - i] + strokes[n - 1 - i]
+                if (sum < 0) { sum = both }
+                Testing.Assert.AreEqual(sum, both, letter + " at " + size + ": " + row)
+            }
+        }
+    }
+
+    [Test "characters that are their own mirror image stay so in every size"]
+    undefined Symmetric() {
+        foreach (letter in ["A", "H", "I", "M", "O", "T", "U", "V", "W", "X", "Y", "o", "v", "w", "x", "8", "#", "=", "!", "|"]) {
+            for (var size = 10; size <= 30; size = size + 1) {
+                BitmapScaleTests.Mirrored(letter, undefined, size)
+                BitmapScaleTests.Mirrored(letter, Fonts.Get("8x14"), size)
+            }
+            foreach (size in [11, 13, 17, 21, 24]) { BitmapScaleTests.Mirrored(letter, Fonts.Get("8x16"), size) }
+        }
+    }
+
+    [Test "the lines of frames join in every size: to the left and right edge, and one below the other"]
+    undefined FramesJoin() {
+        foreach (name in ["", "8x14", "8x16"]) {
+            var font = Fonts.Get(name)
+            for (var size = 10; size <= 30; size = size + 1) {
+                var h = BitmapScaleTests.Rows("─", font, size)
+                var full = 0
+                foreach (row in h) { if (row.IndexOf("#") >= 0 && row.IndexOf(".") < 0) { full = full + 1 } }
+                Testing.Assert.IsTrue(full > 0, "size " + size + " of " + name)
+                var line = BitmapScaleTests.Rows("│", font, size)
+                var corner = BitmapScaleTests.Rows("┌", font, size)
+                Testing.Assert.AreEqual(line[0], corner[size - 1], "size " + size + " of " + name)
+                var twice = BitmapScaleTests.Rows("║", font, size)
+                Testing.Assert.AreEqual(4, BitmapScaleTests.Strokes(twice[0]).Count, "size " + size + " of " + name)
+                Testing.Assert.AreEqual(twice[0], BitmapScaleTests.Rows("╔", font, size)[size - 1], "size " + size + " of " + name)
+                Testing.Assert.AreEqual(twice[0], BitmapScaleTests.Rows("╝", font, size)[0], "size " + size + " of " + name)
+                foreach (row in BitmapScaleTests.Rows("█", font, size)) { Testing.Assert.IsTrue(row.IndexOf(".") < 0, "size " + size + " of " + name) }
+            }
+        }
+    }
+
+    [Test]
+    undefined Picture() {
+        var fb = new Framebuffer(480, 440)
+        var r = new Renderer(fb)
+        r.ClearTo(0xFFFFFFFF)
+        var ink = new SolidBrush(0xFF000000)
+        var y = 4
+        foreach (size in [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 21, 23, 24, 26, 34]) {
+            r.TextBold = size == 34
+            r.DrawText(4, y, size + " The bars stay: eEFs 0123", ink, undefined, undefined, size)
+            y = y + size + 4
+        }
+        r.TextBold = false
+        foreach (size in [6, 8, 12]) {
+            r.DrawText(4, y, size + " and the small font", ink, undefined, Fonts.Get("8x8"), size)
+            y = y + size + 4
+        }
+        foreach (name in ["8x14", "8x16"]) {
+            r.DrawText(4, y, name + " ┌─╥╗ in 16", ink, undefined, Fonts.Get(name), 16)
+            r.DrawText(180, y, name + " ┌─╥╗ in 23", ink, undefined, Fonts.Get(name), 23)
+            y = y + 27
+        }
+        TextFonts.Check(fb, "bitmap-sizes")
+    }
+
+    [Test]
+    undefined PictureOfScripts() {
+        var fb = new Framebuffer(640, 580)
+        var r = new Renderer(fb)
+        r.ClearTo(0xFFFFFFFF)
+        var ink = new SolidBrush(0xFF000000)
+        var y = 4
+        foreach (size in [8, 10, 12, 14, 16, 18, 23, 26]) {
+            foreach (line in ["Zażółć gęślą jaźń ŁĆŚŻ Příliš žluťoučký", "Şişli ğıİĞ Őszi țâșni Ÿ ế € „a“ … ™", "Съешь ещё булок ЁЙЩ Їжак ґава Ћљ", "Ξενοδοχείο ψυχή ΆΈΏ ΐ ½⅓ ≠ → ■"]) {
+                r.DrawText(4, y, line, ink, undefined, undefined, size)
+                y = y + size + 1
+            }
+            y = y + 2
+        }
+        r.DrawText(4, y, "8x8: Zażółć gęślą ŁĆŚŻ Şğı Съешь ещё ЁЙЩ ψυχή ΆΈΏ €", ink, undefined, Fonts.Get("8x8"))
+        TextFonts.Check(fb, "bitmap-scripts")
+    }
+}
+
+// A window that goes away: the destructor of one part measures a text with the renderer of another one whose destructor ran already.
+class LateMeasure {
+    Renderer renderer
+    List<int> seen
+    construct(Renderer renderer, List<int> seen) {
+        this.renderer = renderer
+        this.seen = seen
+    }
+    destruct() {
+        this.renderer.TextLigatures = !this.renderer.TextLigatures
+        this.seen.Add(this.renderer.TextWidth("Late"))
+        this.seen.Add(this.renderer.TextHeight())
+        this.seen.Add(this.renderer.TextAscent(undefined, 20))
+    }
+}
+class LateWindow {
+    LateMeasure early
+    Framebuffer target
+    Renderer renderer
+    LateMeasure late
+    construct(List<int> seen) {
+        this.target = new Framebuffer(32, 32)
+        this.renderer = new Renderer(this.target)
+        this.renderer.Scale = 1.5
+        this.early = new LateMeasure(this.renderer, seen)
+        this.late = new LateMeasure(this.renderer, seen)
+    }
+}
+class LateMeasureTests {
+    [Test]
+    undefined MeasuringWithARendererThatEndedGivesZero() {
+        var seen = new List<int>()
+        var window = new LateWindow(seen)
+        delete window
+        Testing.Assert.AreEqual(6, seen.Count)
+        // (what is destroyed after the renderer)
+        Testing.Assert.AreEqual(0, seen[3] + seen[4] + seen[5])
+    }
+}
+
+// A family of the system by its name: the regular face, whatever the first file of the folder holds.
+class FamilyTests {
+    // FireTest.ttf with another style name and half the units per em (every character twice as wide), so that the two faces tell apart
+    static byte[] Heavy(byte font[]) {
+        for (var i = 0; i + 14 < font.length; i++) {
+            // "Regular" of the name table: as Roman text (every character a byte) and as UTF-16
+            if (font[i] == 'R' && font[i + 1] == 'e' && font[i + 2] == 'g') { font[i + 1] = 'x'!byte }
+            if (font[i] == 'R' && font[i + 2] == 'e' && font[i + 4] == 'g') { font[i + 2] = 'x'!byte }
+        }
+        // (the table head at 220, its unitsPerEm: 1000 -> 500)
+        Testing.Assert.AreEqual(1000, font[238] * 256 + font[239])
+        font[238] = 1
+        font[239] = 244
+        return font
+    }
+
+    [Test "Fonts.Get with the name of a family takes its regular face, not the first file of the folder - as the fallback chain does"]
+    undefined RegularFace() {
+        var folder = IO.Path.Combine(IO.Path.GetTempPath(), "fire-family-test")
+        if (IO.Directory.Exists(folder)) { IO.Directory.Delete(folder, true) }
+        IO.Directory.CreateDirectory(folder)
+        var file = IO.Path.Combine(TextFonts.Folder("fonts"), "FireTest.ttf")
+        IO.File.WriteAllBytes(IO.Path.Combine(folder, "Aaa-Heavy.ttf"), FamilyTests.Heavy(IO.File.ReadAllBytes(file)))
+        IO.File.WriteAllBytes(IO.Path.Combine(folder, "Zzz.ttf"), IO.File.ReadAllBytes(file))
+        var before = Environment.Get("FIRE_FONT_DIRS")
+        Environment.Set("FIRE_FONT_DIRS", folder)
+        var r = new Renderer(new Framebuffer(8, 8))
+        defined int regular = r.TextWidth("HHHH", TextFonts.Latin(), 20)
+        Testing.Assert.AreEqual(regular, r.TextWidth("HHHH", Fonts.Get("Fire Test"), 20))
+        Testing.Assert.IsTrue(r.TextWidth("HHHH", Fonts.Get("Aaa-Heavy"), 20) > regular, "the other face is wider")
+        Environment.Set("FIRE_FONT_DIRS", before ?? "")
+        IO.Directory.Delete(folder, true)
+    }
+}

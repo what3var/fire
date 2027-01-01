@@ -1,4 +1,4 @@
-/* native/forge/embed.c - libforge: the compiler behind native/abi/fire_embed.h (docs/spec/EMBED.md, ROADMAP_C_PORT L6, Phase D 7).
+/* native/forge/embed.c - libforge: the compiler behind native/abi/fire_embed.h (docs/spec/EMBED.md).
  *
  * forge.c with FIRE_FORGE_LIBRARY is the library (no main); without it this file is in forge-c as well (main is a thin program over fcCliMain). A
  * translation is what `forge run` does before it starts the VM (tools/commands.c tcRun): the plan of the file or the project (tcFilesPlan, pjWorkspaceOpen),
@@ -91,6 +91,7 @@ static void feSettings(FireForge* f) {
     nbNativeRoot = f->native;
     nbBaseDirectory = f->base;
     nvStoreRoot = f->store;
+    gxSetFolders(f->prelude, f->store);   /* (the generators of the installed packages: tools/generate.c) */
 }
 
 static void feAddDiag(FireCompilation* r, FcCtx* c, const FcDiagnostic* d) {
@@ -193,7 +194,7 @@ FIRE_EMBED_API FireCompilation* fire_forge_compile(FireForge* f, const char* pat
             const char* m = step.err.message ? step.err.message : "the translation failed";
             memset(&d, 0, sizeof d);
             d.severity = FC_SEV_ERROR; d.code = "";
-            if (step.err.kind == FC_ERR_INTERNAL && fcStartsWith(m, "unported: ")) m += 10;
+            if (step.err.kind == FC_ERR_INTERNAL && fcStartsWith(m, "failed: ")) m += 8;
             else if (step.err.kind == FC_ERR_INTERNAL && fcStartsWith(m, "vm: ")) m += 4;
             else if (step.err.kind == FC_ERR_INTERNAL) m = fcFmt(&step, "internal: %s", m);
             d.message = m;
@@ -320,7 +321,7 @@ FIRE_EMBED_API int fire_forge_main(FireForge* f, int argc, char** argv) {
     outMode = _setmode(_fileno(stdout), _O_BINARY);
     errMode = _setmode(_fileno(stderr), _O_BINARY);
 #endif
-    if (argc >= 2 && strcmp(argv[1], "serve") == 0) { fputs("forge: serve runs only as a program of its own (forge-c serve)\n", stderr); r = 2; }
+    if (argc >= 2 && strcmp(argv[1], "serve") == 0) { fputs("forge: serve runs only as a program of its own (forge serve)\n", stderr); r = 2; }
     else {
         feSettings(f);
         r = fcCliMain(argc, argv, f->prelude, f->store);

@@ -1,0 +1,71 @@
+// `catch Type expr` (SPEC 7.7): only that class and the ones derived from it, or an interface derived from IException; everything else goes on.
+interface ILate : IException { }
+class IOError : Exception { construct(string m) : base(m) { } }
+class LateError : IOError, ILate { construct(string m) : base(m) { } }
+class Other : Exception { construct(string m) : base(m) { } }
+namespace Net {
+    class Timeout : Exception { construct(string m) : base(m) { } }
+    namespace Deep { class Lost : Net.Timeout { construct(string m) : base(m) { } } }
+    class Client {
+        public int Read(int n) { if (n == 1) { throw new Timeout("t") } if (n == 2) { throw new Deep.Lost("l") } return catch Timeout T.Fail(n) ?? n }
+    }
+}
+class T {
+    public static int Fail(int n) {
+        if (n == 10) { throw new IOError("io") }
+        if (n == 11) { throw new LateError("late") }
+        if (n == 12) { throw new Other("other") }
+        if (n == 13) { throw new Net.Timeout("net") }
+        return n
+    }
+    public static undefined Try(string name, int lambda<> f) {
+        try { int r = f(); print(name + ": " + r) } catch (e) { print(name + ": passed " + e.Message) }
+    }
+    public static int lambda<int> Maker(int n) { if (n == 12) { throw new Other("maker") } return x => Fail(x) }
+}
+for (int i = 10; i <= 14; i++) {
+    int n = i
+    T.Try("io " + i, () => catch IOError T.Fail(taking n) ?? 1)
+    T.Try("late " + i, () => catch ILate T.Fail(taking n) ?? 2)
+    T.Try("any " + i, () => catch Exception T.Fail(taking n) ?? 3)
+    T.Try("iex " + i, () => catch IException T.Fail(taking n) ?? 4)
+    T.Try("both " + i, () => catch Other catch IOError T.Fail(taking n) ?? 5)
+}
+var c = new Net.Client()
+T.Try("net", () => catch Net.Timeout c.Read(1) ?? 20)
+T.Try("deep", () => catch Net.Timeout c.Read(2) ?? 21)
+T.Try("deep only", () => catch Net.Deep.Lost c.Read(1) ?? 22)
+T.Try("inside", () => catch Net.Timeout c.Read(13) ?? 23)
+T.Try("inside passes", () => catch Net.Timeout c.Read(12) ?? 23)
+
+// a type and an expression that could be a call, an index or a subtraction: the name is a class of exceptions
+print(catch IOError (T.Fail(3) + 1) ?? 0)
+print(catch IOError (T.Fail(10) + 1) ?? 0)
+print(catch IOError [1, T.Fail(2)][1] ?? 0)
+print(catch IOError [1, T.Fail(10)][1] ?? 0)
+print(catch IOError -T.Fail(7) ?? 0)
+print(catch IOError -T.Fail(10) ?? 0)
+print(catch Net.Timeout (T.Fail(13)) ?? 30)
+print(catch IOError !(T.Fail(10) > 0))
+// the same with names that are none: a call, an index, a subtraction
+int lambda<int> f = T.Maker(1)
+int b[] = [4, 5]
+int k = 9
+print(catch f(10) ?? 40)
+print(catch (f)(3) ?? 40)
+print(catch b [1] ?? 41)
+print(catch b [5] ?? 41)
+print(catch k -2 ?? 42)
+print(catch (f(1) + f(2)) ?? 43)
+print(catch (T.Maker(1))(6) ?? 44)
+print(catch (T.Maker(12))(6) ?? 44)
+// other starts of an expression
+int five = catch IOError 5
+print(five)
+print(catch IOError "text")
+print((catch IOError new IOError("made")).Message)
+print(catch IOError int.Parse("12"))
+print($"{catch IOError (T.Fail(10))} {catch IOError T.Fail(11)} {catch IOError -T.Fail(6)}")
+// the operand may go on in the next line where an expression may
+print(catch IOError
+    T.Fail(10) ?? 50)

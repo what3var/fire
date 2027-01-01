@@ -1,0 +1,56 @@
+#lax
+class Gen<T> {
+  public T Cast(any x) { return x!T }
+  public T Ret(any x) { return x }
+  public any Loc(any x) { T t = x
+    any r = t
+    return r }
+  public any Chain(any x) { any r = (this.f = x)
+    return r }
+  public T f
+  public any Arr(any x) { T a[] = new T[1]
+    any r = (a[0] = x)
+    return r }
+  public any Lst(any x) { List<T> a = new List<T>()
+    a.Add(1!T)
+    any r = (a[0] = x)
+    return r }
+}
+class W<T> : Gen<T> { public T Up(any x) { return this.Ret(x) } }
+class K { public static string Of(any v) { return "" + v + " " + (v is of int) + (v is of float) + (v is of string) + (v is of word) + (v is of char) } }
+class C { public static undefined All<T>(any x) {
+  W<T> g = new W<T>()
+  try { print("cast " + K.Of(g.Cast(x))) } catch (e) { print(e.Message) }
+  try { print("ret " + K.Of(g.Ret(x))) } catch (e) { print(e.Message) }
+  try { print("loc " + K.Of(g.Loc(x))) } catch (e) { print(e.Message) }
+  try { print("chain " + K.Of(g.Chain(x))) } catch (e) { print(e.Message) }
+  try { print("arr " + K.Of(g.Arr(x))) } catch (e) { print(e.Message) }
+  try { print("lst " + K.Of(g.Lst(x))) } catch (e) { print(e.Message) }
+  try { print("up " + K.Of(g.Up(x))) } catch (e) { print(e.Message) }
+} }
+C.All<float>(3)
+C.All<string>(3)
+C.All<int>(3)
+C.All<any>(3)
+C.All<word>(3)
+C.All<float>(300)
+C.All<string>(2.5)
+C.All<int>('a')
+C.All<string>(true)
+W<float> wf = new W<float>()
+print(K.Of(wf.Cast(3)))
+print(K.Of(wf.Ret(3)))
+print(K.Of(wf.Loc(3)))
+print(K.Of(wf.Chain(3)))
+print(K.Of(wf.Arr(3)))
+print(K.Of(wf.Lst(3)))
+print(K.Of(wf.Up(3)))
+W<float:m> wm = new W<float:m>()
+try { print(K.Of(wm.Cast(3m))) } catch (e) { print(e.Message) }
+try { print(K.Of(wm.Ret(3m))) } catch (e) { print(e.Message) }
+W<string> ws = new W<string>()
+print(K.Of(ws.Chain(3)))
+print(K.Of(ws.Arr(3)))
+print(K.Of(ws.Lst(3)))
+print(K.Of(ws.Up(3)))
+//# name: a type parameter takes numbers, texts, words and units: the value has the type of the argument

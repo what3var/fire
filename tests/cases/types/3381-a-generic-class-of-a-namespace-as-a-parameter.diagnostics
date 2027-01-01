@@ -1,0 +1,2 @@
+error TC001: Cannot assign a value of type 'Dog' to 'c' of type 'Cat': 'Dog' does not derive from 'Cat' (line 9)
+error TC002: Cannot assign a value of type 'Reader.Shelf<Dog>' to parameter 's' of 'First' of type 'Reader.Shelf<Cat>': its type argument 'Dog' is no 'Cat' - the type arguments of 'Reader.Shelf' are invariant (line 10)

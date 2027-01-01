@@ -1,0 +1,3 @@
+<Window Class="Use" namespace="App">
+  <local:Plain/>
+</Window>

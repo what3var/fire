@@ -1,0 +1,8 @@
+<!-- Binding="strict": a typo in the DataContext of an inner element. -->
+<Window Class="StrictContext4860" Binding="strict" Title="Strict" Width="200" Height="150">
+  <Stack>
+    <Stack DataContext="{Binding Chlid}">
+      <Label Name="a" Text="{Binding Name}"/>
+    </Stack>
+  </Stack>
+</Window>

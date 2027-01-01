@@ -1,0 +1,15 @@
+put: put 1
+rex
+call: called
+cats: An array of (undefined lambda<Cat>) cannot be stored where an array of (undefined lambda<Dog>) is declared.
+two: An array of (undefined lambda<Dog,Dog>) cannot be stored where an array of (undefined lambda<Dog>) is declared.
+literal: put 1
+two ok: two
+rex
+run: ran 1
+run any: An array of (undefined lambda<Dog,Dog>) cannot be stored where an array of lambda with 1 parameter(s) is declared.
+ints: An element of an array of (undefined lambda<Dog>) must be of type (undefined lambda<Dog>) (or undefined), not Int.
+new: dogs
+list: ldogs
+ret: ret 1
+still typed: An element of an array of (undefined lambda<Dog>) must be of type (undefined lambda<Dog>) (or undefined), not a lambda with 1 parameter(s).

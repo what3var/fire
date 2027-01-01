@@ -15,5 +15,5 @@ class Cleanup {
     print(1)
 }
 print(2)
-//# note: what the test program said to expect (for a reader, it was not checked): 1 / cleanup-ran / 2
+//# note: what to expect, for a reader (not checked): 1 / cleanup-ran / 2
 //# name: Bytecode-Test: Destruktor-Ausführung bei Kaskadenlöschung (SPEC 2.3)

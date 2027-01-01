@@ -1,0 +1,76 @@
+#import "gpio"
+var led = new Gpio.Pin("sim", 1).Pwm()
+print("start " + led.IsPwm + " " + led.IsOutput + " " + led.Range + " " + led.Duty + " " + led.Frequency + " " + led.Read())
+led.Value = 0.25
+print("float " + led.Duty)
+led.Value = 51
+print("int " + led.Duty)
+led.Value = 1
+print("one " + (led.Duty * 255))
+led.Value = 1.0
+print("full " + led.Duty)
+led.Value = true
+print("true " + led.Duty)
+led.Value = false
+print("false " + led.Duty)
+led.Duty = 1
+print("duty " + led.Duty)
+led.Value = 7.5
+print("above " + led.Duty)
+led.Value = -0.5
+print("below " + led.Duty)
+led.Value = 256
+print("above " + led.Duty)
+led.Value = -1
+print("below " + led.Duty)
+led.Write(true)
+print("write " + led.Duty)
+led.Write(false)
+print("write " + led.Duty)
+
+var servo = new Gpio.Pin("sim", 2).Pwm(50Hz, 1000)
+servo.Value = 75
+print("servo " + servo.Duty + " " + servo.Range + " " + servo.Frequency)
+var percent = new Gpio.Pin("sim", 3).Pwm(range: 100)
+percent.Value = 60
+print("percent " + percent.Duty + " " + percent.Frequency)
+
+float nan = 0.0 / 0.0
+try { led.Value = nan } catch (ArgumentException e) { print(e.Message) }
+try { led.Value = undefined } catch (ArgumentException e) { print(e.Message) }
+try { led.Value = 5mm } catch (ArgumentException e) { print(e.Message) }
+try { led.Value = "1" } catch (ArgumentException e) { print(e.Message) }
+try { led.Duty = nan } catch (ArgumentException e) { print(e.Message) }
+try { led.Pwm(range: 0) } catch (ArgumentException e) { print(e.Message) }
+try { led.Pwm(5001Hz) } catch (ArgumentException e) { print(e.Message) }
+try { led.Frequency = 0.5Hz } catch (ArgumentException e) { print(e.Message) }
+try { led.Toggle() } catch (Gpio.GpioException e) { print("toggle " + e.Code) }
+print("still " + led.Duty + " " + led.Frequency)
+
+// no PWM: a plain output, an input, a line nobody set up
+var plain = new Gpio.Pin("sim", 4).Output(true)
+print("plain " + plain.IsPwm + " " + plain.Range)
+try { plain.Value = 0.5 } catch (Gpio.GpioException e) { print("value " + e.Code + " " + e.Message) }
+try { plain.Duty = 0.5 } catch (Gpio.GpioException e) { print("duty " + e.Code) }
+try { print(plain.Duty) } catch (Gpio.GpioException e) { print("duty " + e.Code) }
+try { plain.Frequency = 100Hz } catch (Gpio.GpioException e) { print("frequency " + e.Code) }
+try { print(plain.Frequency) } catch (Gpio.GpioException e) { print("frequency " + e.Code) }
+
+// Pwm again starts at 0 with the new range; Input and Output end it, and the line is low
+led.Value = 255
+print("on " + led.Pwm(range: 10).Duty + " " + led.Range)
+led.Value = true
+print("high " + led.Read())
+led.Input()
+print("input " + led.IsPwm + " " + led.Read() + " " + Gpio.Sim.Duty(1))
+try { led.Value = 0.5 } catch (Gpio.GpioException e) { print("input " + e.Code) }
+led.Pwm().Value = true
+led.Output()
+print("output " + led.IsPwm + " " + led.Read())
+led.Pwm().Value = true
+print("line " + Gpio.Sim.Level(1))
+led.Close()
+print("closed " + Gpio.Sim.Level(1) + " " + Gpio.Sim.Duty(1))
+try { led.Value = 0.5 } catch (Gpio.GpioException e) { print("closed " + e.Code) }
+try { print(led.Frequency) } catch (Gpio.GpioException e) { print("closed " + e.Code) }
+//# name: Gpio: SoftPWM - Value nach dem Typ (int Stufe, float Verhaeltnis, bool), Bereich je Pin, Klemmen, Duty; Fehler ohne PWM, NaN, undefined, Einheiten, Frequenz

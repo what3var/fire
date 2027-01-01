@@ -1,5 +1,5 @@
 class Vec {
-    float x
+    public float x
     float y
     construct(float x, float y) { this.x = x; this.y = y }
     operator+(class o) { return new Vec(this.x + o.x, this.y + o.y) }
@@ -8,7 +8,7 @@ class Vec {
     operator==(class o) { return this.x == o.x && this.y == o.y }
     operator<(class o) { return this.x * this.x + this.y * this.y < o.x * o.x + o.y * o.y }
     operator>(class o) { return o < this }
-    string ToString() { return "(" + this.x + "," + this.y + ")" }
+    public string ToString() { return "(" + this.x + "," + this.y + ")" }
 }
 class Money {
     int cents
@@ -17,9 +17,9 @@ class Money {
     operator!=(class o) { return this.cents != o.cents }
     operator<<(int n) { return new Money(this.cents << n) }
     operator%(int n) { return this.cents % n }
-    string ToString() { return "$" + this.cents }
+    public string ToString() { return "$" + this.cents }
 }
-class Plain { int v; construct(int v) { this.v = v } }
+class Plain { public int v; construct(int v) { this.v = v } }
 var a = new Vec(1.0, 2.0)
 var b = new Vec(3.0, 4.0)
 print((a + b).ToString())

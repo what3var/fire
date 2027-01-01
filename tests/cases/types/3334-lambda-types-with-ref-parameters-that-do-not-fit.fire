@@ -1,0 +1,36 @@
+class Animal { }
+class Dog : Animal { }
+interface I { undefined Each(undefined lambda<ref int> f) }
+class A : I { public undefined Each(undefined lambda<int> f) { } }
+class A2 : I { public undefined Each(undefined lambda<ref float> f) { } }
+class M {
+    public static undefined Up(ref int x) { x++ }
+    public static undefined Val(int x) { }
+    public static undefined Animals(ref Animal x) { }
+    public static undefined Loose(ref any x) { }
+}
+interface P<out T> { undefined Get(undefined lambda<ref T> f) }
+undefined lambda<ref int> a = x => { x++ }
+undefined lambda<ref int> b = (int x) => { x++ }
+undefined lambda<int> c = (ref int x) => { x++ }
+undefined lambda<ref int> d = (ref float x) => { }
+undefined lambda<ref int> e = (ref any x) => { }
+undefined lambda<ref any> f = (ref int x) => { }
+undefined lambda<ref Dog> g = (ref Animal x) => { }
+undefined lambda<ref int> h = M.Val
+undefined lambda<int> i = M.Up
+undefined lambda<ref Dog> j = M.Animals
+undefined lambda<ref int> k = M.Loose
+undefined lambda<ref int> ok = (ref int x) => { x++ }
+undefined lambda<int> l = ok
+undefined lambda<ref float> m = ok
+undefined lambda<ref any> n = ok
+float fl = 1.5
+ok(fl)
+ok("text")
+ok(3)
+string s = "s"
+ok(s)
+undefined lambda<ref int[8]> w = (ref x) => { x = 3 }
+undefined lambda<undefined lambda<ref int>> deep = (undefined lambda<int> q) => { }
+//# name: types: ref in lambda types stands on both sides, the type of a ref parameter is the same (TC001, TC002, TC038, TC041)

@@ -1,0 +1,62 @@
+#import "time"
+// (SPEC 5.4.2: a static field is a variable like any other - by its class, by its bare name in the class, through a derived class)
+class U {
+    public static undefined Add(ref int x) { x = x + 10 }
+    public static undefined Addd(ref defined int x) { x = x + 10 }
+    public static undefined Swap<T>(ref T a, ref T b) { T t = a; a = b; b = t }
+    public static undefined Text(ref string s) { s = s + "!" }
+    public static undefined Len(ref float x : m) { x = x + 1.5m }
+    public static undefined Small(ref int[8] x) { x = (x + 100)!int[8] }
+    public static undefined Loose(ref any x) { x = "loose" }
+    public static undefined Gone(ref int x) { x = undefined }
+    public undefined Give(ref List<int> l) { l.Add(4) }
+    public int Twice(ref int x) { U.Add(x); U.Add(x); return x }
+}
+class G {
+    public static int n = 1
+    public static defined int d = 2
+    public static int other = 7
+    public static string s = "text"
+    public static float len : m = 2.0m
+    public static int[8] small = 100
+    public static any a = 5
+    public static List<int> list = new List<int>()
+    static int hidden = 3
+    public static int Bare() { U.Add(hidden); U.Add(G.hidden); return hidden }
+}
+class H : G { }
+
+U.Add(G.n)
+U.Addd(G.d)
+print(G.n + " " + G.d)
+U.Swap(G.n, G.other)
+print(G.n + " " + G.other)
+U.Text(G.s)
+print(G.s)
+U.Len(G.len)
+print(G.len)
+try { U.Small(G.small) } catch (OverflowException e) { print("overflow, still " + G.small) }
+U.Loose(G.a)
+print(G.a)
+U.Add(H.n)
+print(G.n + " " + H.n)
+print(G.Bare())
+var u = new U()
+print(u.Twice(G.n) + " " + G.n)
+u.Give(G.list)
+print(G.list.Count)
+U.Gone(G.n)
+print(G.n == undefined)
+// a receiver of unknown type, a lambda, a loop
+any o = u
+G.n = 1
+print(o.Twice(G.n) + " " + G.n)
+try { o.Twice(G.s) } catch (ArgumentException e) { print(e.Message) }
+undefined lambda<ref int> up = (ref x) => { x++ }
+for (int i = 0; i < 1000; i++) { up(G.n) }
+print(G.n)
+// from a thread
+int done = 0
+fire { for (int i = 0; i < 100; i++) { U.Add(G.other); U.Addd(G.d) }; sync global { done = 1 } }
+while (done == 0) { Sleep(1ms) }
+print(G.other + " " + G.d)

@@ -1,11 +1,11 @@
-class A { protected string M() { return "a" } int P { get { return 1 } } bool operator==(any o) { return false } T Id<T>(T x) { return x } }
+class A { protected string M() { return "a" } public int P { get { return 1 } } bool operator==(any o) { return false } public T Id<T>(T x) { return x } }
 class B : A {
     [Doc "x"]
     protected override string M() { return "b" }
-    override int P { get { return 2 } }
+    public override int P { get { return 2 } }
     override bool operator==(any o) { return true }
-    override T Id<T>(T x) { return x }
-    string Show() { return this.M() + this.P + (this == 1) + this.Id(5) }
+    public override T Id<T>(T x) { return x }
+    public string Show() { return this.M() + this.P + (this == 1) + this.Id(5) }
 }
 print(new B().Show())
 //# modes: Release

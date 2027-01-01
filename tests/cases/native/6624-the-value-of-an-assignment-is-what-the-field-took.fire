@@ -1,0 +1,82 @@
+enum Col { Red, Green }
+class A { public int i = 0
+  public float f = 0.5
+  public int[8] b = 1
+  public float[16] h = 1.5
+  public string s = ""
+  public int:cm w = 1cm
+  public float:m l = 1m
+  public any o = 0
+  public int a[] = [0]
+  public defined float d = 0.5
+  public static float st = 0.5
+  float _g = 0.5
+  public any Get { get { any m = 3; return (this._g = m) } }
+  public any This(any v) { return this.i = v }
+  public any Bare(any v) { return i = v } }
+class Other { public string b = ""
+  public any h = 0 }
+class T {
+  public static string K(any v) {
+    if (v == undefined) return "undefined"
+    string k = v is of Col ? "enum" : v is of int ? "int" : v is of float ? "float" : v is of char ? "char" : v is of string ? "string" : "?"
+    return k + " " + v }
+  public static undefined Try(string n, any f) { try { print(n + ": " + K(f())) } catch (Exception e) { print(n + ": " + e.Message) } }
+  public static undefined Go(any v) {
+    print("--- " + v)
+    A a = new A()
+    A c = new A()
+    any o = a
+    Try("int", () => a.i = v)
+    Try("any", () => o.i = v)
+    Try("this", () => a.This(v))
+    Try("bare", () => a.Bare(v))
+    Try("float", () => a.f = v)
+    Try("float any", () => o.f = v)
+    Try("int[8]", () => a.b = v)
+    Try("float[16]", () => a.h = v)
+    Try("string", () => a.s = v)
+    Try("cm", () => o.w = v)
+    Try("m", () => o.l = v)
+    Try("defined", () => o.d = v)
+    Try("static", () => A.st = v)
+    Try("chain", () => a.i = c.i = v)
+    Try("chain any", () => a.o = c.i = v)
+    Try("chain float", () => a.o = o.f = v)
+    Try("local", () => { int q = 0; return q = v })
+    Try("add", () => a.i += v)
+    Try("add any", () => o.f += v)
+    Try("add cm", () => o.w += v)
+  }
+  public static undefined Typed(char c, Col e, int n, int[8] small) {
+    A a = new A()
+    any r = (a.i = c)
+    print(K(r))
+    r = (a.i = small)
+    print(K(r))
+    r = (a.f = n)
+    print(K(r) + " " + r / 2)
+    r = (a.d = n)
+    print(K(r) + " " + r / 2)
+    print(K(a.Get) + " " + a.Get / 2)
+    any last = 0
+    for (int i = 0; i < 4; i++) last = (a.d = i)
+    print(K(last) + " " + last / 2)
+    print(K(a.i++) + " " + K(++a.i) + " " + K(a.b$++) + " " + K(--a.w))
+  }
+}
+T.Go('a')
+T.Go(Col.Green)
+T.Go(3)
+T.Go(2.6)
+T.Go(7mm)
+T.Go(2m)
+T.Go(300)
+T.Typed('a', Col.Green, 3, 4)
+A k = new A()
+defined int list[] = [1, 2]
+any held = list
+any got = (k.a = held)
+got[0] = 9
+print(k.a[0] + " " + list[0])
+//# name: The value of an assignment is what the field took

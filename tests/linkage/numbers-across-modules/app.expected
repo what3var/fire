@@ -1,0 +1,20 @@
+20 1.5 1.5 True False
+52 1.5m 2m 101cm 200
+4 undefined 1 9 12
+n4 2 1
+2 -1
+too big: 3
+Cannot coerce type String to Int.
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+Parameter 'a' is an int and never undefined.
+19271 22 22 Trues undefined 300
+undefined
+Array index -1 out of range (length 27).
+destroyed
+3:30:3 4:undefined:4 4 1 -1 2 8
+5:50:7 6:60:8 4 1 2 80 mine
+227
+55 3 3 True 20 3 13 True
+five
+5 8 2 8
+135 2.5 | 10 undefined

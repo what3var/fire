@@ -1,0 +1,7 @@
+# the types of the type checker: two texts, two values of an enum, two objects are compared as what they are
+(s*.kind == s*.kind && (s*.kind == K_Undefined || strEq(s*, s*)))
+(s*.kind == s*.kind && (s*.kind == K_Undefined || s*.i == s*.i))
+(s*.kind == s*.kind && (s*.kind == K_Undefined || sameLeaf(s*, s*)))
+# the length and a char of a text at the place
+? Int(strOf(s*)->length) : gf_Length(s*
+? Char(strOf(s*)->data[s*.i]) : aget_g(s*

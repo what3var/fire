@@ -9,25 +9,24 @@
 namespace Http {
     // 1 bad URL, 2 bad message (a malformed request or response), 3 too many redirects, 4 too large, 5 not supported
     class HttpException : Exception {
-        string message
-        defined int code
+        public defined int Code
         // A message that is too large (code 4): the length its Content-Length announced, -1 when it did not say (chunked, up to the end of the connection).
-        defined int length
+        public defined int[64] Length
 
-        construct(string message, defined int code = 2, defined int length = -1) {
+        construct(string message, defined int code = 2, defined int[64] length = -1) {
             this.message = message
-            this.code = code
-            this.length = length
+            this.Code = code
+            this.Length = length
         }
     }
 
     // Numbers in text.
     class Num {
         // A whole number in decimal digits, -1 if there are none or something else is in the text.
-        static defined int Parse(string text) {
+        public static defined int[64] Parse(string text) {
             any t = text.Trim()
             if (t.Length == 0 || t.Length > 15) { return -1 }
-            var n = 0
+            int[64] n = 0
             for (var i = 0; i < t.Length; i++) {
                 int d = t.CharAt(i).ToInt() - 48
                 if (d < 0 || d > 9) { return -1 }
@@ -37,7 +36,7 @@ namespace Http {
         }
 
         // The value of a hexadecimal digit (character code), -1 if it is none.
-        static defined int HexDigit(defined int c) {
+        public static defined int HexDigit(defined int c) {
             if (c >= 48 && c <= 57) { return c - 48 }
             if (c >= 97 && c <= 102) { return c - 87 }
             if (c >= 65 && c <= 70) { return c - 55 }
@@ -45,12 +44,12 @@ namespace Http {
         }
 
         // A number in hexadecimal digits (the size of a chunk; a ";extension" after it is ignored), -1 if it is not one.
-        static defined int ParseHex(string text) {
+        public static defined int[64] ParseHex(string text) {
             any t = text.Trim()
             any semi = t.IndexOf(";")
             if (semi >= 0) { t = t.Substring(0, semi).Trim() }
             if (t.Length == 0 || t.Length > 8) { return -1 }
-            var n = 0
+            int[64] n = 0
             for (var i = 0; i < t.Length; i++) {
                 var d = Http.Num.HexDigit(t.CharAt(i).ToInt())
                 if (d < 0) { return -1 }
@@ -73,7 +72,7 @@ namespace Http {
         }
 
         // The text for use in a URL: letters, digits and - _ . ~ stay, everything else becomes %XX (a space becomes %20).
-        static string Encode(string text) {
+        public static string Encode(string text) {
             var bytes = IO.Utf8.GetBytes(text)
             var result = ""
             for (var i = 0; i < bytes.length; i++) {
@@ -86,7 +85,7 @@ namespace Http {
         }
 
         // The text of a percent encoded one (`+` is a space with `plus = true`, as in a query); a malformed %XX stays as it is.
-        static string Decode(string text, bool plus = false) {
+        public static string Decode(string text, bool plus = false) {
             var sink = new IO.MemoryStream()
             var i = 0
             while (i < text.Length) {
@@ -117,32 +116,32 @@ namespace Http {
 
     // scheme://host:port/path?query
     class Url {
-        string scheme
-        string host
-        defined int port
-        string path
+        public string Scheme
+        public string Host
+        public defined int[64] Port
+        public string Path
 
-        construct(string scheme, string host, defined int port, string path) {
-            this.scheme = scheme
-            this.host = host
-            this.port = port
-            this.path = path
+        construct(string scheme, string host, defined int[64] port, string path) {
+            this.Scheme = scheme
+            this.Host = host
+            this.Port = port
+            this.Path = path
         }
 
         // Reads an absolute http:// or https:// URL; Http.HttpException (code 1) for anything else.
-        static Http.Url Parse(string text) {
-            any t = text.Trim()
-            any sep = t.IndexOf("://")
+        public static Http.Url Parse(string text) {
+            var t = text.Trim()
+            int sep = t.IndexOf("://")
             if (sep <= 0) { throw new Http.HttpException("Not an absolute URL: '" + text + "'.", 1) }
-            any scheme = t.Substring(0, sep).ToLower()
+            var scheme = t.Substring(0, sep).ToLower()
             if (scheme != "http" && scheme != "https") { throw new Http.HttpException("Unsupported URL scheme '" + scheme + "'.", 1) }
-            any rest = t.Substring(sep + 3)
-            any hash = rest.IndexOf("#")
+            string rest = t.Substring(sep + 3)
+            int hash = rest.IndexOf("#")
             if (hash >= 0) { rest = rest.Substring(0, hash) }
-            any slash = rest.IndexOf("/")
-            any question = rest.IndexOf("?")
+            int slash = rest.IndexOf("/")
+            int question = rest.IndexOf("?")
             if (question >= 0 && (slash < 0 || question < slash)) { slash = question }
-            any authority = rest
+            string authority = rest
             var path = "/"
             if (slash >= 0) {
                 authority = rest.Substring(0, slash)
@@ -150,17 +149,17 @@ namespace Http {
                 if (path.StartsWith("?")) { path = "/" + path }
             }
             if (authority.IndexOf("@") >= 0) { authority = authority.Substring(authority.IndexOf("@") + 1) }
-            var port = 80
+            int[64] port = 80
             if (scheme == "https") { port = 443 }
             any host = authority
             if (authority.StartsWith("[")) {
-                any close = authority.IndexOf("]")
+                int close = authority.IndexOf("]")
                 if (close < 0) { throw new Http.HttpException("Bad host in '" + text + "'.", 1) }
                 host = authority.Substring(1, close - 1)
-                any after = authority.Substring(close + 1)
+                string after = authority.Substring(close + 1)
                 if (after.StartsWith(":")) { port = Http.Num.Parse(after.Substring(1)) }
             } else {
-                any colon = authority.LastIndexOf(":")
+                int colon = authority.LastIndexOf(":")
                 if (colon >= 0) {
                     host = authority.Substring(0, colon)
                     port = Http.Num.Parse(authority.Substring(colon + 1))
@@ -172,30 +171,30 @@ namespace Http {
         }
 
         // The value of the Host header.
-        string HostHeader() {
-            var h = this.host
+        public string HostHeader() {
+            var h = this.Host
             if (h.IndexOf(":") >= 0) { h = "[" + h + "]" }
             var standard = 80
-            if (this.scheme == "https") { standard = 443 }
-            if (this.port != standard) { h = h + ":" + this.port }
+            if (this.Scheme == "https") { standard = 443 }
+            if (this.Port != standard) { h = h + ":" + this.Port }
             return h
         }
 
         // A reference (a `Location` header, a link) resolved against this URL as its base, per RFC 3986 section 5.2: absolute (`https://...`),
         // `//host/...`, `/path`, relative (`a/b`, `../x`, `./y`), `?query` or `#fragment`; the dot segments (`.`, `..`) of the path are removed.
-        string Resolve(string reference) {
+        public string Resolve(string reference) {
             string r = reference
             // (the scheme and the authority of the result, and the reference's path with what follows it)
             string front = undefined
             string rest = undefined
-            any sep = r.IndexOf("://")
-            any colon = r.IndexOf(":")
-            any slash = r.IndexOf("/")
+            var sep = r.IndexOf("://")
+            var colon = r.IndexOf(":")
+            var slash = r.IndexOf("/")
             if (colon > 0 && (slash < 0 || colon < slash) && Http.Url.IsScheme(r.Substring(0, colon))) {
                 // an absolute reference: its own scheme (and authority)
                 if (sep == colon) {
-                    any start = colon + 3
-                    any end = Http.Url.PathStart(r, start)
+                    var start = colon + 3
+                    var end = Http.Url.PathStart(r, start)
                     front = r.Substring(0, end)
                     rest = r.Substring(end)
                 } else {
@@ -204,13 +203,13 @@ namespace Http {
                 }
                 return front + Http.Url.DotFree(rest)
             }
-            string origin = this.scheme + "://" + this.HostHeader()
+            string origin = this.Scheme + "://" + this.HostHeader()
             if (r.StartsWith("//")) {
-                any end = Http.Url.PathStart(r, 2)
-                return this.scheme + ":" + r.Substring(0, end) + Http.Url.DotFree(r.Substring(end))
+                var end = Http.Url.PathStart(r, 2)
+                return this.Scheme + ":" + r.Substring(0, end) + Http.Url.DotFree(r.Substring(end))
             }
             // the base: its path without the query
-            string basePath = this.path
+            string basePath = this.Path
             string baseQuery = ""
             any q = basePath.IndexOf("?")
             if (q >= 0) {
@@ -222,7 +221,7 @@ namespace Http {
             if (r.StartsWith("?")) { return origin + basePath + r }
             if (r.StartsWith("/")) { return origin + Http.Url.DotFree(r) }
             // merge (5.2.3): the base path up to its last "/", then the reference
-            any last = basePath.LastIndexOf("/")
+            var last = basePath.LastIndexOf("/")
             string dir = "/"
             if (last >= 0) { dir = basePath.Substring(0, last + 1) }
             return origin + Http.Url.DotFree(dir + r)
@@ -252,8 +251,8 @@ namespace Http {
         // A path with its query and fragment: the dot segments of the path removed, the rest as it is.
         static string DotFree(string pathAndRest) {
             any cut = pathAndRest.Length
-            any q = pathAndRest.IndexOf("?")
-            any h = pathAndRest.IndexOf("#")
+            var q = pathAndRest.IndexOf("?")
+            var h = pathAndRest.IndexOf("#")
             if (q >= 0) { cut = q }
             if (h >= 0 && h < cut) { cut = h }
             string path = Http.Url.RemoveDotSegments(pathAndRest.Substring(0, cut))
@@ -261,7 +260,7 @@ namespace Http {
         }
 
         // RFC 3986 5.2.4: "/a/b/../c/./d" is "/a/c/d"; ".." above the root stays at the root.
-        static string RemoveDotSegments(string path) {
+        public static string RemoveDotSegments(string path) {
             string input = path
             string output = ""
             while (input.Length > 0) {
@@ -271,7 +270,7 @@ namespace Http {
                 else if (input == "/.") { input = "/" }
                 else if (input.StartsWith("/../") || input == "/..") {
                     if (input == "/..") { input = "/" } else { input = input.Substring(3) }
-                    any drop = output.LastIndexOf("/")
+                    var drop = output.LastIndexOf("/")
                     if (drop >= 0) { output = output.Substring(0, drop) } else { output = "" }
                 }
                 else if (input == "." || input == "..") { input = "" }
@@ -290,79 +289,79 @@ namespace Http {
             return output
         }
 
-        string ToString() { return this.scheme + "://" + this.HostHeader() + this.path }
+        public string ToString() { return this.Scheme + "://" + this.HostHeader() + this.Path }
     }
 
     // The header fields of a message: names are compared without regard to case, the order is kept.
     class Headers {
-        List names
-        List values
+        public List<string> Names
+        public List<string> Values
 
         construct() {
-            this.names = new List()
-            this.values = new List()
+            this.Names = new List<string>()
+            this.Values = new List<string>()
         }
 
-        int Count { get { return this.names.Count } }
+        public int Count { get { return this.Names.Count } }
 
         defined int IndexOf(string name) {
             any lower = name.ToLower()
-            for (var i = 0; i < this.names.Count; i++) {
-                if (this.names[i].ToLower() == lower) { return i }
+            for (var i = 0; i < this.Names.Count; i++) {
+                if (this.Names[i].ToLower() == lower) { return i }
             }
             return -1
         }
 
-        bool Has(string name) { return this.IndexOf(name) >= 0 }
+        public bool Has(string name) { return this.IndexOf(name) >= 0 }
 
         // The first value of the field, undefined if there is none.
-        string Get(string name) {
+        public string Get(string name) {
             var i = this.IndexOf(name)
             if (i < 0) { return undefined }
-            return this.values[i]
+            return this.Values[i]
         }
 
         // Sets the field (replaces the others of that name); returns the headers for chaining.
-        Http.Headers Set(string name, string value) {
+        public Http.Headers Set(string name, string value) {
             this.Remove(name)
-            this.names.Add(name)
-            this.values.Add(value)
+            this.Names.Add(name)
+            this.Values.Add(value)
             return this
         }
 
         // Adds a field (a name can appear several times).
-        Http.Headers Add(string name, string value) {
-            this.names.Add(name)
-            this.values.Add(value)
+        public Http.Headers Add(string name, string value) {
+            this.Names.Add(name)
+            this.Values.Add(value)
             return this
         }
 
-        undefined Remove(string name) {
-            any lower = name.ToLower()
-            var i = this.names.Count - 1
+        public undefined Remove(string name) {
+            var lower = name.ToLower()
+            var i = this.Names.Count - 1
             while (i >= 0) {
-                if (this.names[i].ToLower() == lower) {
-                    this.names.RemoveAt(i)
-                    this.values.RemoveAt(i)
+                if (this.Names[i].ToLower() == lower) {
+                    this.Names.RemoveAt(i)
+                    this.Values.RemoveAt(i)
                 }
                 i = i - 1
             }
         }
 
         // Name and value of field i (0 .. Count - 1) as "Name: value".
-        string Line(defined int i) { return this.names[i] + ": " + this.values[i] }
+        string Line(defined int i) { return this.Names[i] + ": " + this.Values[i] }
 
         // All fields as "Name: value\r\n" lines.
-        string ToString() {
+        public string ToString() {
             var text = ""
-            for (var i = 0; i < this.names.Count; i++) { text = text + this.names[i] + ": " + this.values[i] + "\r\n" }
+            for (var i = 0; i < this.Names.Count; i++) { text = text + this.Names[i] + ": " + this.Values[i] + "\r\n" }
             return text
         }
     }
 
     class Status {
         // The standard reason phrase of a status code.
-        static string Reason(defined int code) {
+        public static string Reason(defined int code) {
             if (code == 100) { return "Continue" }
             if (code == 200) { return "OK" }
             if (code == 201) { return "Created" }
@@ -396,114 +395,114 @@ namespace Http {
         }
 
         // true for the codes whose message has no body (1xx, 204, 304).
-        static bool NoBody(defined int code) { return code < 200 || code == 204 || code == 304 }
+        public static bool NoBody(defined int code) { return code < 200 || code == 204 || code == 304 }
     }
 
     // A response: what the client got, and what a route returns.
     class Response {
-        defined int status
-        string reason
-        Headers headers
-        byte body[]
-        string url
+        public defined int Status
+        public string Reason
+        public Headers Headers
+        public byte Body[]
+        public string Url
         // The trailer fields after a chunked body the client got (undefined for other answers).
-        Headers trailers
+        public Headers Trailers
         // A body that is read from a stream while it is sent (Http.AppServer; instead of `body`): `streamLength` bytes, or chunked when it is -1.
-        IO.IStream stream
-        defined int streamLength
+        public IO.IStream Stream
+        public defined int[64] StreamLength
         // A 101 answer of a WebSocket handshake: after it the task of the connection gives the connection to this handler (Http.WebSockets).
-        Http.IWebSocketHandler upgrade
+        public Http.IWebSocketHandler Upgrade
         // ... and what the handler gets of the request: its header fields and its target (path and query)
-        Http.Headers upgradeHeaders
-        string upgradeTarget
+        public Http.Headers UpgradeHeaders
+        public string UpgradeTarget
 
         construct(defined int status = 200, any body = undefined) {
-            this.status = status
-            this.reason = Http.Status.Reason(status)
-            this.headers = new Http.Headers()
-            this.url = ""
-            this.trailers = undefined
-            this.body = Http.Response.Bytes(body)
+            this.Status = status
+            this.Reason = Http.Status.Reason(status)
+            this.Headers = new Http.Headers()
+            this.Url = ""
+            this.Trailers = undefined
+            this.Body = Http.Response.Bytes(body)
             // (a body that belongs to this call - `new Http.Response(202, new byte[0])`, a buffer made for it - belongs to the response; one of the
             // caller stays the caller's: the response refers to it)
-            try this.body.TakeTo(this)
-            this.stream = undefined
-            this.streamLength = -1
-            this.upgrade = undefined
-            this.upgradeHeaders = undefined
-            this.upgradeTarget = undefined
+            try this.Body.TakeTo(this)
+            this.Stream = undefined
+            this.StreamLength = -1
+            this.Upgrade = undefined
+            this.UpgradeHeaders = undefined
+            this.UpgradeTarget = undefined
         }
 
         // A response whose body is read from `stream` while it is sent (a file, a pipe); the response owns the stream and the server closes it. Without a
         // `length` the body goes chunked.
-        static Http.Response FromStream(IO.IStream stream, string contentType = "application/octet-stream", defined int length = -1, defined int status = 200) {
+        public static Http.Response FromStream(IO.IStream stream, string contentType = "application/octet-stream", defined int[64] length = -1, defined int status = 200) {
             var r = new Http.Response(status)
-            r.stream = take stream
-            r.streamLength = length
-            r.headers.Set("Content-Type", contentType)
+            r.Stream = take stream
+            r.StreamLength = length
+            r.Headers.Set("Content-Type", contentType)
             return r
         }
 
         // The body as bytes: a text becomes UTF-8, a buffer stays, undefined is empty.
-        static byte[] Bytes(any body) {
+        public static byte[] Bytes(any body) {
             if (body == undefined) { return new byte[0] }
             if (body is of string) { return IO.Utf8.GetBytes(body) }
-            return body
+            return body!byte[]
         }
 
         // A text response (default `text/plain; charset=utf-8`).
-        static Http.Response FromText(string text, defined int status = 200, string contentType = "text/plain; charset=utf-8") {
+        public static Http.Response FromText(string text, defined int status = 200, string contentType = "text/plain; charset=utf-8") {
             var r = new Http.Response(status, text)
-            r.headers.Set("Content-Type", contentType)
+            r.Headers.Set("Content-Type", contentType)
             return r
         }
 
-        static Http.Response FromHtml(string html, defined int status = 200) { return Http.Response.FromText(html, status, "text/html; charset=utf-8") }
+        public static Http.Response FromHtml(string html, defined int status = 200) { return Http.Response.FromText(html, status, "text/html; charset=utf-8") }
 
-        static Http.Response FromJson(string json, defined int status = 200) { return Http.Response.FromText(json, status, "application/json") }
+        public static Http.Response FromJson(string json, defined int status = 200) { return Http.Response.FromText(json, status, "application/json") }
 
         // A response with only a status line and an explanation as text.
-        static Http.Response Error(defined int status, string message = undefined) {
+        public static Http.Response Error(defined int status, string message = undefined) {
             if (message == undefined) { message = Http.Status.Reason(status) }
             return Http.Response.FromText(message, status)
         }
 
         // 303/302 to another address.
-        static Http.Response Redirect(string location, defined int status = 302) {
+        public static Http.Response Redirect(string location, defined int status = 302) {
             var r = new Http.Response(status)
-            r.headers.Set("Location", location)
+            r.Headers.Set("Location", location)
             return r
         }
 
-        bool Ok { get { return this.status >= 200 && this.status < 300 } }
+        public bool Ok { get { return this.Status >= 200 && this.Status < 300 } }
 
-        defined int Length { get { return this.body.length } }
+        public defined int Length { get { return this.Body.length } }
 
         // The body as text (UTF-8).
-        string Text() { return IO.Utf8.GetString(this.body, 0, this.body.length) }
+        public string Text() { return IO.Utf8.GetString(this.Body, 0, this.Body.length) }
 
         // The value of a header field, undefined if it is not there.
-        string Header(string name) { return this.headers.Get(name) }
+        public string Header(string name) { return this.Headers.Get(name) }
 
         // A response of Http.Client.Send: the body comes from `stream` - piece by piece with `stream.Read(buffer, offset, count)`, into a file with SaveTo
         // or into `body` with ReadBody. Close() closes the connection (needed when the body is not read to its end; SaveTo and ReadBody close it).
-        undefined Close() {
-            if (this.stream != undefined) { this.stream.Close() }
+        public undefined Close() {
+            if (this.Stream != undefined) { this.Stream.Close() }
         }
 
         // The (rest of the) streamed body into a file (created or replaced), a piece at a time: the number of bytes written. When it fails (too large, the
         // connection ended) the file is deleted. Then the connection is closed.
-        defined int SaveTo(string path) {
-            if (this.stream == undefined) {
-                IO.File.WriteAllBytes(path, this.body)
-                return this.body.length
+        public defined int[64] SaveTo(string path) {
+            if (this.Stream == undefined) {
+                IO.File.WriteAllBytes(path, this.Body)
+                return this.Body.length
             }
             var file = IO.File.Create(path)
-            defined int total = 0
+            defined int[64] total = 0
             try {
-                var buffer = new byte[65536]
+                var buffer = new byte[16384]
                 while (true) {
-                    var n = this.stream.Read(buffer, 0, buffer.length)
+                    var n = this.Stream.Read(buffer, 0, buffer.length)
                     if (n <= 0) { break }
                     file.Write(buffer, 0, n)
                     total = total + n
@@ -520,59 +519,59 @@ namespace Http {
         }
 
         // The (rest of the) streamed body into `body`, in memory as Http.Client.Request reads it; then the connection is closed.
-        undefined ReadBody() {
-            if (this.stream == undefined) { return }
+        public undefined ReadBody() {
+            if (this.Stream == undefined) { return }
             var sink = new IO.MemoryStream()
             try {
-                var buffer = new byte[65536]
+                var buffer = new byte[16384]
                 while (true) {
-                    var n = this.stream.Read(buffer, 0, buffer.length)
+                    var n = this.Stream.Read(buffer, 0, buffer.length)
                     if (n <= 0) { break }
                     sink.Write(buffer, 0, n)
                 }
             } finally { this.Close() }
-            this.body = sink.ToBuffer()
-            this.body.TakeTo(this)
+            this.Body = sink.ToBuffer()
+            this.Body.TakeTo(this)
             sink.Close()
-            this.stream = undefined
+            this.Stream = undefined
         }
     }
 
     // A request as the server gets it.
     class Request {
-        string method
-        string target
-        string path
+        public string Method
+        public string Target
+        public string Path
         string queryText
-        string version
-        Headers headers
-        byte body[]
-        string remoteHost
+        public string Version
+        public Headers Headers
+        public byte Body[]
+        public string RemoteHost
 
         construct(string method, string target) {
-            this.method = method
-            this.target = target
-            this.version = "HTTP/1.1"
-            this.headers = new Http.Headers()
-            this.body = new byte[0]
-            this.remoteHost = ""
-            any q = target.IndexOf("?")
+            this.Method = method
+            this.Target = target
+            this.Version = "HTTP/1.1"
+            this.Headers = new Http.Headers()
+            this.Body = new byte[0]
+            this.RemoteHost = ""
+            var q = target.IndexOf("?")
             if (q < 0) {
-                this.path = Http.Uri.Decode(target)
+                this.Path = Http.Uri.Decode(target)
                 this.queryText = ""
             } else {
-                this.path = Http.Uri.Decode(target.Substring(0, q))
+                this.Path = Http.Uri.Decode(target.Substring(0, q))
                 this.queryText = target.Substring(q + 1)
             }
         }
 
         // The value of a query parameter (`?name=value&...`, percent decoded), `fallback` if it is not there.
-        any Query(string name, any fallback = undefined) {
+        public any Query(string name, any fallback = undefined) {
             if (this.queryText.Length == 0) { return fallback }
-            any pairs = this.queryText.Split("&")
+            var pairs = this.queryText.Split("&")
             for (var i = 0; i < pairs.length; i++) {
-                any pair = pairs[i]
-                any eq = pair.IndexOf("=")
+                var pair = pairs[i]
+                var eq = pair.IndexOf("=")
                 any key = pair
                 var value = ""
                 if (eq >= 0) {
@@ -585,73 +584,73 @@ namespace Http {
         }
 
         // The body as text (UTF-8).
-        string Text() { return IO.Utf8.GetString(this.body, 0, this.body.length) }
+        public string Text() { return IO.Utf8.GetString(this.Body, 0, this.Body.length) }
 
-        string Header(string name) { return this.headers.Get(name) }
+        public string Header(string name) { return this.Headers.Get(name) }
     }
 
     // Reads from a stream with a buffer of its own: lines, exact numbers of bytes, the rest.
     class Reader {
         IO.IStream source
-        byte chunk[]
-        defined int pos
-        defined int len
-        bool eof
+        public byte Chunk[]
+        public defined int Pos
+        public defined int Len
+        public bool Eof
 
         construct(IO.IStream source) {
             this.source = try take source
-            this.chunk = new byte[4096]
-            this.pos = 0
-            this.len = 0
-            this.eof = false
+            this.Chunk = new byte[4096]
+            this.Pos = 0
+            this.Len = 0
+            this.Eof = false
         }
 
         // Makes sure chunk[pos..len) has data; false at the end of the stream.
-        bool Fill() {
-            if (this.pos < this.len) { return true }
-            if (this.eof) { return false }
-            var n = this.source.Read(this.chunk, 0, 4096)
+        public bool Fill() {
+            if (this.Pos < this.Len) { return true }
+            if (this.Eof) { return false }
+            var n = this.source.Read(this.Chunk, 0, 4096)
             if (n <= 0) {
-                this.eof = true
-                this.pos = 0
-                this.len = 0
+                this.Eof = true
+                this.Pos = 0
+                this.Len = 0
                 return false
             }
-            this.pos = 0
-            this.len = n
+            this.Pos = 0
+            this.Len = n
             return true
         }
 
         // The next line without its line break, undefined at the end of the stream (a line longer than `limit` bytes is an error, code 4).
-        string ReadLine(defined int limit = 8192) {
+        public string ReadLine(defined int limit = 8192) {
             IO.MemoryStream pending = undefined
             var total = 0
             while (this.Fill()) {
-                var nl = __IOBufferIndexOf(this.chunk, this.pos, this.len - this.pos, 10)
-                var upto = this.len
+                var nl = __IOBufferIndexOf(this.Chunk, this.Pos, this.Len - this.Pos, 10)
+                var upto = this.Len
                 if (nl >= 0) { upto = nl }
-                total = total + (upto - this.pos)
+                total = total + (upto - this.Pos)
                 if (total > limit) { throw new Http.HttpException("A line is longer than " + limit + " bytes.", 4) }
                 if (nl >= 0) {
                     string text = undefined
                     if (pending == undefined) {
-                        any count = nl - this.pos
-                        if (count > 0 && this.chunk[nl - 1] == 13) { count = count - 1 }
-                        text = IO.Utf8.GetString(this.chunk, this.pos, count)
+                        any count = nl - this.Pos
+                        if (count > 0 && this.Chunk[nl - 1] == 13) { count = count - 1 }
+                        text = IO.Utf8.GetString(this.Chunk, this.Pos, count)
                     } else {
-                        pending.Write(this.chunk, this.pos, nl - this.pos)
-                        any bytes = pending.ToBuffer()
+                        pending.Write(this.Chunk, this.Pos, nl - this.Pos)
+                        var bytes = pending.ToBuffer()
                         any count2 = bytes.length
                         if (count2 > 0 && bytes[count2 - 1] == 13) { count2 = count2 - 1 }
                         text = IO.Utf8.GetString(bytes, 0, count2)
                         pending.Close()
                     }
-                    this.pos = nl + 1
+                    this.Pos = nl + 1
                     return text
                 }
                 if (pending == undefined) { pending = new IO.MemoryStream() }
-                pending.Write(this.chunk, this.pos, this.len - this.pos)
-                this.pos = this.len
+                pending.Write(this.Chunk, this.Pos, this.Len - this.Pos)
+                this.Pos = this.Len
             }
             if (pending == undefined) { return undefined }
             var rest = pending.ToBuffer()
@@ -661,32 +660,32 @@ namespace Http {
         }
 
         // Up to `count` bytes into `buffer` at `offset`: what is buffered, else one read of the stream; 0 at the end of the stream.
-        defined int ReadSome(byte buffer[], defined int offset, defined int count) {
+        public defined int ReadSome(byte buffer[], defined int[64] offset, defined int[64] count) {
             if (count <= 0) { return 0 }
-            if (this.pos < this.len) {
-                var n = this.len - this.pos
-                if (n > count) { n = count }
-                for (var i = 0; i < n; i++) { buffer[offset + i] = this.chunk[this.pos + i] }
-                this.pos = this.pos + n
+            if (this.Pos < this.Len) {
+                var n = this.Len - this.Pos
+                if (n > count) { n = count$int }
+                for (var i = 0; i < n; i++) { buffer[offset + i] = this.Chunk[this.Pos + i] }
+                this.Pos = this.Pos + n
                 return n
             }
-            if (this.eof) { return 0 }
+            if (this.Eof) { return 0 }
             var got = this.source.Read(buffer, offset, count)
             if (got <= 0) {
-                this.eof = true
+                this.Eof = true
                 return 0
             }
             return got
         }
 
         // Exactly `count` bytes; Http.HttpException (code 2) if the stream ends first.
-        byte[] ReadExact(defined int count) {
+        public byte[] ReadExact(defined int count) {
             var result = new byte[count]
             var done = 0
-            while (done < count && this.pos < this.len) {
-                result[done] = this.chunk[this.pos]
+            while (done < count && this.Pos < this.Len) {
+                result[done] = this.Chunk[this.Pos]
                 done = done + 1
-                this.pos = this.pos + 1
+                this.Pos = this.Pos + 1
             }
             while (done < count) {
                 var n = this.source.Read(result, done, count - done)
@@ -697,16 +696,16 @@ namespace Http {
         }
 
         // Everything up to the end of the stream (an error of code 4 beyond `limit` bytes).
-        byte[] ReadToEnd(defined int limit) {
+        public byte[] ReadToEnd(defined int[64] limit) {
             var sink = new IO.MemoryStream()
-            if (this.pos < this.len) {
-                sink.Write(this.chunk, this.pos, this.len - this.pos)
-                this.pos = this.len
+            if (this.Pos < this.Len) {
+                sink.Write(this.Chunk, this.Pos, this.Len - this.Pos)
+                this.Pos = this.Len
             }
             var tmp = new byte[4096]
-            while (!this.eof) {
+            while (!this.Eof) {
                 var n = this.source.Read(tmp, 0, 4096)
-                if (n <= 0) { this.eof = true }
+                if (n <= 0) { this.Eof = true }
                 else {
                     sink.Write(tmp, 0, n)
                     if (sink.Length > limit) { throw new Http.HttpException("The message is larger than " + limit + " bytes.", 4) }
@@ -722,7 +721,7 @@ namespace Http {
     // fields and an empty line. A line may come in several reads (Http.Reader puts it together).
     class Chunked {
         // The size of the next chunk (its extensions are ignored); 0 for the last chunk.
-        static defined int ReadSize(Reader reader) {
+        public static defined int[64] ReadSize(Reader reader) {
             var line = reader.ReadLine(8192)
             if (line == undefined) { throw new Http.HttpException("The connection ended inside a chunked body (before the size of a chunk).", 2) }
             var size = Http.Num.ParseHex(line)
@@ -731,21 +730,21 @@ namespace Http {
         }
 
         // The line break after the data of a chunk.
-        static undefined ReadEnd(Reader reader) {
+        public static undefined ReadEnd(Reader reader) {
             var line = reader.ReadLine(8192)
             if (line == undefined) { throw new Http.HttpException("The connection ended inside a chunked body (after the data of a chunk).", 2) }
             if (line.Length != 0) { throw new Http.HttpException("A chunk is longer than its size says.", 2) }
         }
 
         // The trailer fields after the last chunk, up to the empty line (a connection that ends right after the last chunk is taken as its end).
-        static undefined ReadTrailers(Reader reader, Headers trailers) {
+        public static undefined ReadTrailers(Reader reader, Headers trailers) {
             var count = 0
             while (true) {
                 var line = reader.ReadLine(8192)
                 if (line == undefined || line.Length == 0) { return }
                 count = count + 1
                 if (count > 100) { throw new Http.HttpException("Too many trailer fields.", 4) }
-                any colon = line.IndexOf(":")
+                var colon = line.IndexOf(":")
                 if (colon <= 0) { throw new Http.HttpException("A trailer field without a name: '" + line + "'.", 2) }
                 trailers.Add(line.Substring(0, colon).Trim(), line.Substring(colon + 1).Trim())
             }
@@ -755,7 +754,7 @@ namespace Http {
     // The message format on the wire.
     class Wire {
         // The header fields up to the empty line.
-        static undefined ReadHeaders(Reader reader, Headers headers) {
+        public static undefined ReadHeaders(Reader reader, Headers headers) {
             var count = 0
             while (true) {
                 var line = reader.ReadLine(8192)
@@ -763,7 +762,7 @@ namespace Http {
                 if (line.Length == 0) { return }
                 count = count + 1
                 if (count > 100) { throw new Http.HttpException("Too many header fields.", 4) }
-                any colon = line.IndexOf(":")
+                var colon = line.IndexOf(":")
                 if (colon <= 0) { throw new Http.HttpException("A header field without a name: '" + line + "'.", 2) }
                 headers.Add(line.Substring(0, colon).Trim(), line.Substring(colon + 1).Trim())
             }
@@ -771,7 +770,7 @@ namespace Http {
 
         // The body of a message: chunked, with a Content-Length, or (a response only: `untilClose`) up to the end of the connection. The trailer fields
         // of a chunked body go into `trailers` (when it is given).
-        static byte[] ReadBody(Reader reader, Headers headers, bool untilClose, defined int limit, Headers trailers = undefined) {
+        public static byte[] ReadBody(Reader reader, Headers headers, bool untilClose, defined int[64] limit, Headers trailers = undefined) {
             var te = headers.Get("Transfer-Encoding")
             if (te != undefined && te.ToLower().IndexOf("chunked") >= 0) {
                 var sink = new IO.MemoryStream()
@@ -783,7 +782,7 @@ namespace Http {
                         break
                     }
                     if (sink.Length + size > limit) { throw new Http.HttpException("The message is larger than " + limit + " bytes.", 4) }
-                    var data = reader.ReadExact(size)
+                    var data = reader.ReadExact(size!int)
                     sink.Write(data, 0, data.length)
                     Http.Chunked.ReadEnd(reader)
                 }
@@ -796,22 +795,22 @@ namespace Http {
                 var n = Http.Num.Parse(cl)
                 if (n < 0) { throw new Http.HttpException("A bad Content-Length: '" + cl + "'.", 2) }
                 if (n > limit) { throw Http.Wire.TooLarge(n, limit) }
-                return reader.ReadExact(n)
+                return reader.ReadExact(n!int)
             }
             if (untilClose) { return reader.ReadToEnd(limit) }
             return new byte[0]
         }
 
         // A Content-Length above the limit: an error of code 4 that says how long the message would be.
-        static Http.HttpException TooLarge(defined int announced, defined int limit) {
+        public static Http.HttpException TooLarge(defined int[64] announced, defined int[64] limit) {
             return new Http.HttpException("The message has " + announced + " bytes, more than the limit of " + limit + " bytes.", 4, announced)
         }
 
         // Writes the start line, the header fields, the empty line and the body.
-        static undefined Write(IO.IStream stream, string startLine, Headers headers, any body) {
+        public static undefined Write(IO.IStream stream, string startLine, Headers headers, any body) {
             var head = IO.Utf8.GetBytes(startLine + "\r\n" + headers.ToString() + "\r\n")
             stream.Write(head, 0, head.length)
-            if (body != undefined && body.length > 0) { stream.Write(body, 0, body.length) }
+            if (body != undefined && body.length > 0) { stream.Write(body!byte[], 0, body.length) }
         }
     }
 
@@ -823,14 +822,14 @@ namespace Http {
         Http.Reader reader
         Http.Headers trailers
         // the bytes left of the Content-Length or of the current chunk (-1: up to the end of the connection; chunked: -1 before the size of the first chunk)
-        defined int left
+        defined int[64] left
         bool chunked
         bool done
-        defined int limit
+        defined int[64] limit
         // The bytes read so far.
-        defined int Received
+        public defined int[64] Received
 
-        construct(Net.IConnection connection, Http.Reader reader, Http.Headers headers, bool hasBody, defined int limit, Http.Headers trailers) {
+        construct(Net.IConnection connection, Http.Reader reader, Http.Headers headers, bool hasBody, defined int[64] limit, Http.Headers trailers) {
             this.connection = take connection
             this.reader = take reader
             this.trailers = trailers
@@ -855,9 +854,9 @@ namespace Http {
             }
         }
 
-        override bool CanRead { get { return true } }
+        public override bool CanRead { get { return true } }
 
-        override defined int Read(byte buffer[], defined int offset, defined int count) {
+        public override defined int Read(byte buffer[], defined int[64] offset, defined int[64] count) {
             if (this.done || count <= 0) { return 0 }
             if (this.chunked && this.left <= 0) {
                 if (this.left == 0) { Http.Chunked.ReadEnd(this.reader) }
@@ -888,7 +887,7 @@ namespace Http {
             return n
         }
 
-        override undefined Close() {
+        public override undefined Close() {
             this.done = true
             if (this.connection != undefined) { this.connection.Close() }
         }
@@ -896,25 +895,25 @@ namespace Http {
 
     // Opens the connection to a URL (the scheme decides: http is a TCP connection, https a TLS connection over it).
     class Transport {
-        static Net.IConnection Open(Url url, defined int timeout, Tls.Options tls = undefined) {
+        public static Net.IConnection Open(Url url, any timeout, Tls.Options tls = undefined) {
             any proxy = Http.Transport.ProxyFor(url)
             if (proxy != undefined) { return Http.Transport.Tunnel(proxy, url, timeout, tls) }
-            if (url.scheme == "http") {
-                var tcp = new Net.TcpClient(url.host, url.port, timeout)
+            if (url.Scheme == "http") {
+                var tcp = new Net.TcpClient(url.Host, url.Port, timeout)
                 tcp.NoDelay = true
                 return tcp
             }
-            if (url.scheme == "https") { return Tls.Stream.Connect(url.host, url.port, tls, timeout) }
-            throw new Http.HttpException("The scheme '" + url.scheme + "' is not supported.", 5)
+            if (url.Scheme == "https") { return Tls.Stream.Connect(url.Host, url.Port, tls, timeout) }
+            throw new Http.HttpException("The scheme '" + url.Scheme + "' is not supported.", 5)
         }
 
         // The proxy of a URL (docs/networking/http.md "Proxies"): HTTPS_PROXY for https, HTTP_PROXY for http (or the lower case names), not for the hosts of
         // NO_PROXY (a name, a ".suffix" or "suffix", "*" for all; localhost and 127.0.0.1 never go through one). undefined: connect directly.
-        static any ProxyFor(Url url) {
-            string host = url.host.ToLower()
+        public static any ProxyFor(Url url) {
+            string host = url.Host.ToLower()
             if (host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]") { return undefined }
             any value = undefined
-            if (url.scheme == "https") {
+            if (url.Scheme == "https") {
                 value = Environment.Get("HTTPS_PROXY")
                 if (value == undefined || value == "") { value = Environment.Get("https_proxy") }
             }
@@ -940,7 +939,7 @@ namespace Http {
         }
 
         // A connection through an HTTP proxy: CONNECT host:port, then (for https) TLS over the tunnel. `proxy` is its URL (http://user:password@host:port).
-        static Net.IConnection Tunnel(string proxy, Url url, defined int timeout, Tls.Options tls) {
+        static Net.IConnection Tunnel(string proxy, Url url, any timeout, Tls.Options tls) {
             string rest = proxy.Substring(proxy.IndexOf("://") + 3)
             string auth = ""
             int at = rest.LastIndexOf("@")
@@ -951,7 +950,7 @@ namespace Http {
             int slash = rest.IndexOf("/")
             if (slash >= 0) { rest = rest.Substring(0, slash) }
             string phost = rest
-            defined int pport = 80
+            defined int[64] pport = 80
             int colon = rest.LastIndexOf(":")
             if (colon > 0 && rest.IndexOf("]") < colon) {
                 phost = rest.Substring(0, colon)
@@ -961,8 +960,8 @@ namespace Http {
             var tcp = new Net.TcpClient(phost, pport, timeout)
             tcp.NoDelay = true
             tcp.ReadTimeout = timeout
-            string target = url.host + ":" + url.port
-            if (url.host.IndexOf(":") >= 0) { target = "[" + url.host + "]:" + url.port }
+            string target = url.Host + ":" + url.Port
+            if (url.Host.IndexOf(":") >= 0) { target = "[" + url.Host + "]:" + url.Port }
             string req = "CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n"
             if (auth != "") { req += "Proxy-Authorization: Basic " + Http.Transport.Base64(Http.Uri.Decode(auth)) + "\r\n" }
             tcp.WriteString(req + "\r\n")
@@ -981,8 +980,8 @@ namespace Http {
                 if (nl >= 0) { first = head.Substring(0, nl) }
                 throw new Http.HttpException("The proxy " + phost + ":" + pport + " refused the tunnel to " + target + ": " + first, 2)
             }
-            if (url.scheme == "http") { return tcp }
-            return new Tls.Stream(tcp, url.host, tls, timeout)
+            if (url.Scheme == "http") { return tcp }
+            return new Tls.Stream(tcp, url.Host, tls, timeout)
         }
 
         static string Base64(string text) {
@@ -1005,42 +1004,45 @@ namespace Http {
     }
 
     class Client {
-        defined int timeout
-        defined int maxRedirects
-        bool followRedirects
-        defined int maxBodyBytes
-        string userAgent
-        Headers headers
+        int[64] limit
+        // The limit of connecting and of every read and write: a time value (`5s`), a TimeSpan or milliseconds (default 30 s; undefined: no limit). It reads as
+        // milliseconds.
+        public any Timeout { get { return this.limit } set { this.limit = value == undefined ? undefined : TimeSpan.LimitOf(value) } }
+        public defined int MaxRedirects
+        public bool FollowRedirects
+        public defined int[64] MaxBodyBytes
+        public string UserAgent
+        public Headers Headers
         // The Tls.Options for https:// URLs (undefined: verify against the system's certificates).
-        Tls.Options tls
+        public Tls.Options Tls
 
         construct() {
-            this.tls = undefined
-            this.timeout = 30000
-            this.maxRedirects = 5
-            this.followRedirects = true
-            this.maxBodyBytes = 16777216
-            this.userAgent = "fire-http/1"
-            this.headers = new Http.Headers()
+            this.Tls = undefined
+            this.limit = 30000
+            this.MaxRedirects = 5
+            this.FollowRedirects = true
+            this.MaxBodyBytes = 16777216
+            this.UserAgent = "fire-http/1"
+            this.Headers = new Http.Headers()
         }
 
         // GET, POST, PUT, DELETE, HEAD: `headers` is an Http.Headers (or undefined); a body is a text (UTF-8) or a byte buffer.
-        Http.Response Get(string url, Headers headers = undefined) { return this.Request("GET", url, undefined, headers) }
-        Http.Response Head(string url, Headers headers = undefined) { return this.Request("HEAD", url, undefined, headers) }
-        Http.Response Delete(string url, Headers headers = undefined) { return this.Request("DELETE", url, undefined, headers) }
+        public Http.Response Get(string url, Headers headers = undefined) { return this.Request("GET", url, undefined, headers) }
+        public Http.Response Head(string url, Headers headers = undefined) { return this.Request("HEAD", url, undefined, headers) }
+        public Http.Response Delete(string url, Headers headers = undefined) { return this.Request("DELETE", url, undefined, headers) }
 
-        Http.Response Post(string url, any body, string contentType = undefined, Headers headers = undefined) {
+        public Http.Response Post(string url, any body, string contentType = undefined, Headers headers = undefined) {
             return this.WithType("POST", url, body, contentType, headers)
         }
 
-        Http.Response Put(string url, any body, string contentType = undefined, Headers headers = undefined) {
+        public Http.Response Put(string url, any body, string contentType = undefined, Headers headers = undefined) {
             return this.WithType("PUT", url, body, contentType, headers)
         }
 
         Http.Response WithType(string method, string url, any body, string contentType, Headers headers) {
             var h = new Http.Headers()
             if (headers != undefined) {
-                for (var i = 0; i < headers.Count; i++) { h.Add(headers.names[i], headers.values[i]) }
+                for (var i = 0; i < headers.Count; i++) { h.Add(headers.Names[i], headers.Values[i]) }
             }
             if (contentType != undefined) { h.Set("Content-Type", contentType) }
             else if (!h.Has("Content-Type")) {
@@ -1051,17 +1053,17 @@ namespace Http {
         }
 
         // Sends the request and returns the Http.Response (redirects are followed unless `followRedirects` is false).
-        Http.Response Request(string method, string url, any body, Headers headers) { return this.Follow(method, url, body, headers, false) }
+        public Http.Response Request(string method, string url, any body, Headers headers) { return this.Follow(method, url, body, headers, false) }
 
         // Like Request, but the body of the answer is not read into memory: it comes from `response.stream` (an Http.BodyStream) as it arrives - read it
         // piece by piece (`response.stream.Read(buffer, 0, n)`), into a file (`response.SaveTo(path)`) or into `body` (`response.ReadBody()`). More than
         // maxBodyBytes is an HttpException (code 4; with a Content-Length above it already here, with the length in `length`). Close() the response when its
         // body is not read to the end.
-        Http.Response Send(string method, string url, any body = undefined, Headers headers = undefined) { return this.Follow(method, url, body, headers, true) }
+        public Http.Response Send(string method, string url, any body = undefined, Headers headers = undefined) { return this.Follow(method, url, body, headers, true) }
 
         // A GET whose body goes into a file as it arrives (a 2xx answer; another one keeps its body in memory and nothing is written). The response tells
         // the status and the header fields; `Length` is 0 when the file was written.
-        Http.Response GetFile(string url, string path, Headers headers = undefined) {
+        public Http.Response GetFile(string url, string path, Headers headers = undefined) {
             var response = this.Send("GET", url, undefined, headers)
             if (response.Ok) { response.SaveTo(path) } else { response.ReadBody() }
             return response
@@ -1075,13 +1077,13 @@ namespace Http {
             while (true) {
                 var parsed = Http.Url.Parse(current)
                 var response = this.Exchange(verb, parsed, payload, headers, streamed)
-                var location = response.headers.Get("Location")
-                var s = response.status
+                var location = response.Headers.Get("Location")
+                var s = response.Status
                 var redirect = s == 301 || s == 302 || s == 303 || s == 307 || s == 308
-                if (this.followRedirects && redirect && location != undefined) {
+                if (this.FollowRedirects && redirect && location != undefined) {
                     response.Close()
                     redirects = redirects + 1
-                    if (redirects > this.maxRedirects) { throw new Http.HttpException("More than " + this.maxRedirects + " redirects.", 3) }
+                    if (redirects > this.MaxRedirects) { throw new Http.HttpException("More than " + this.MaxRedirects + " redirects.", 3) }
                     current = parsed.Resolve(location)
                     if ((s == 301 || s == 302 || s == 303) && verb != "HEAD") {
                         verb = "GET"
@@ -1089,7 +1091,7 @@ namespace Http {
                     }
                     continue
                 }
-                response.url = current
+                response.Url = current
                 return response
             }
         }
@@ -1103,55 +1105,55 @@ namespace Http {
             if (body != undefined) { bytes = Http.Response.Bytes(body) }
             var h = new Http.Headers()
             h.Set("Host", url.HostHeader())
-            h.Set("User-Agent", this.userAgent)
+            h.Set("User-Agent", this.UserAgent)
             h.Set("Accept", "*/*")
             h.Set("Connection", "close")
-            for (var i = 0; i < this.headers.Count; i++) { h.Set(this.headers.names[i], this.headers.values[i]) }
+            for (var i = 0; i < this.Headers.Count; i++) { h.Set(this.Headers.Names[i], this.Headers.Values[i]) }
             if (headers != undefined) {
-                for (var j = 0; j < headers.Count; j++) { h.Set(headers.names[j], headers.values[j]) }
+                for (var j = 0; j < headers.Count; j++) { h.Set(headers.Names[j], headers.Values[j]) }
             }
             if (bytes != undefined) { h.Set("Content-Length", "" + bytes.length) }
             else if (method == "POST" || method == "PUT") { h.Set("Content-Length", "0") }
-            var stream = Http.Transport.Open(url, this.timeout, this.tls)
+            var stream = Http.Transport.Open(url, this.Timeout, this.Tls)
             try {
-                stream.ReadTimeout = this.timeout
-                stream.WriteTimeout = this.timeout
-                Http.Wire.Write(stream, method + " " + url.path + " HTTP/1.1", h, bytes)
+                stream.ReadTimeout = this.Timeout
+                stream.WriteTimeout = this.Timeout
+                Http.Wire.Write(stream, method + " " + url.Path + " HTTP/1.1", h, bytes)
                 var reader = new Http.Reader(stream)
                 var line = reader.ReadLine(8192)
                 while (line != undefined && line.Length == 0) { line = reader.ReadLine(8192) }
                 if (line == undefined) { throw new Http.HttpException("The server closed the connection without an answer.", 2) }
-                any parts = line.Split(" ")
+                var parts = line.Split(" ")
                 if (parts.length < 2 || !parts[0].StartsWith("HTTP/")) { throw new Http.HttpException("Not an HTTP answer: '" + line + "'.", 2) }
                 var status = Http.Num.Parse(parts[1])
                 if (status < 100 || status > 599) { throw new Http.HttpException("A bad status code: '" + parts[1] + "'.", 2) }
-                var response = new Http.Response(status)
+                var response = new Http.Response(status!int)
                 var reason = ""
                 for (var k = 2; k < parts.length; k++) {
                     if (k > 2) { reason = reason + " " }
                     reason = reason + parts[k]
                 }
-                if (reason.Length > 0) { response.reason = reason }
-                Http.Wire.ReadHeaders(reader, response.headers)
-                bool hasBody = method != "HEAD" && !Http.Status.NoBody(status)
+                if (reason.Length > 0) { response.Reason = reason }
+                Http.Wire.ReadHeaders(reader, response.Headers)
+                bool hasBody = method != "HEAD" && !Http.Status.NoBody(status!int)
                 if (hasBody) {
-                    var te = response.headers.Get("Transfer-Encoding")
+                    var te = response.Headers.Get("Transfer-Encoding")
                     bool chunked = te != undefined && te.ToLower().IndexOf("chunked") >= 0
-                    if (chunked) { response.trailers = new Http.Headers() }
+                    if (chunked) { response.Trailers = new Http.Headers() }
                     if (streamed && !chunked) {
                         // (a Content-Length that is wrong or too large: refused before the body is read)
-                        var cl = response.headers.Get("Content-Length")
+                        var cl = response.Headers.Get("Content-Length")
                         if (cl != undefined) {
                             var announced = Http.Num.Parse(cl)
                             if (announced < 0) { throw new Http.HttpException("A bad Content-Length: '" + cl + "'.", 2) }
-                            if (announced > this.maxBodyBytes) { throw Http.Wire.TooLarge(announced, this.maxBodyBytes) }
+                            if (announced > this.MaxBodyBytes) { throw Http.Wire.TooLarge(announced, this.MaxBodyBytes) }
                         }
                     }
-                    if (!streamed) { response.body = Http.Wire.ReadBody(reader, response.headers, true, this.maxBodyBytes, response.trailers) }
+                    if (!streamed) { response.Body = Http.Wire.ReadBody(reader, response.Headers, true, this.MaxBodyBytes, response.Trailers) }
                 }
                 if (streamed) {
-                    var bodyStream = new Http.BodyStream(take stream, take reader, response.headers, hasBody, this.maxBodyBytes, response.trailers)
-                    response.stream = take bodyStream
+                    var bodyStream = new Http.BodyStream(take stream, take reader, response.Headers, hasBody, this.MaxBodyBytes, response.Trailers)
+                    response.Stream = take bodyStream
                     return response
                 }
                 stream.Close()
@@ -1181,42 +1183,44 @@ namespace Http {
         string path
         string Part
         // The bytes in the file so far, and all of them (-1 while the server has not said: a chunked answer, one that ends with the connection).
-        defined int Received = 0
-        defined int Total = -1
-        bool Done = false
+        public defined int[64] Received = 0
+        public defined int[64] Total = -1
+        public bool Done = false
         // Why it failed ("" while it did not).
-        string Error = ""
+        public string Error = ""
         // The URL the file came from at last (after the redirects).
-        string FinalUrl = ""
+        public string FinalUrl = ""
         // Continue a .part that is there (true); false: start from the beginning.
-        bool Resume = true
+        public bool Resume = true
         // > 0: the file comes in pieces of this many bytes, a request (Range: bytes=a-b) for each; 0: in one request.
-        defined int PieceSize = 0
+        public defined int[64] PieceSize = 0
         // Cancel() was called (or the task's token was cancelled in Run()).
-        bool Cancelled = false
+        public bool Cancelled = false
         // The last answer continued the part (206), or it came all again although a part was there (the server ignored the range, or the file changed).
-        bool Resumed = false
-        bool Restarted = false
+        public bool Resumed = false
+        public bool Restarted = false
         // The last answer is chunked; its status and header fields; the trailer fields after its last chunk.
-        bool Chunked = false
-        defined int Status = 0
-        Http.Headers ResponseHeaders = undefined
-        Http.Headers Trailers = undefined
+        public bool Chunked = false
+        public defined int Status = 0
+        public Http.Headers ResponseHeaders = undefined
+        public Http.Headers Trailers = undefined
         // What If-Range sends when the part is continued: the (strong) ETag of the file, else its Last-Modified ("" when the server sent neither).
-        string Validator = ""
-        defined int timeout = 30000
-        defined int maxRedirects = 8
-        string userAgent = "fire-http/1"
-        Tls.Options tls = undefined
+        public string Validator = ""
+        // The limit of connecting and of every read and write, as Http.Client.Timeout (default 30 s).
+        public any Timeout { get { return this.limit } set { this.limit = value == undefined ? undefined : TimeSpan.LimitOf(value) } }
+        public defined int MaxRedirects = 8
+        public string UserAgent = "fire-http/1"
+        public Tls.Options Tls = undefined
+        int[64] limit = 30000
         Net.IConnection stream = undefined
         Http.Reader reader = undefined
         IO.FileStream file = undefined
         byte buffer[]
         string meta
-        lambda<Http.Download> progress = undefined
-        defined int contentLeft = -1
-        defined int chunkLeft = -1
-        defined int pieceStart = 0
+        any lambda<Http.Download> progress = undefined
+        defined int[64] contentLeft = -1
+        defined int[64] chunkLeft = -1
+        defined int[64] pieceStart = 0
         bool started = false
         bool stepping = false
 
@@ -1225,17 +1229,17 @@ namespace Http {
             this.path = path
             this.Part = path + ".part"
             this.meta = path + ".part.etag"
-            this.buffer = new byte[65536]
+            this.buffer = new byte[16384]
         }
 
         destruct() { this.Close() }
 
         // Called after every Step that wrote something and once at the end (also after an error or Cancel): the lambda gets the download (Received,
         // Total, Done, Error) and may Cancel() it.
-        undefined OnProgress(lambda<Http.Download> handler) { this.progress = take handler }
+        public undefined OnProgress(any lambda<Http.Download> handler) { this.progress = try take handler }
 
         // Connects and reads the head of the answer; afterwards Total says how large the file is (-1: not known yet). An error is in Error (and Done is true).
-        undefined Start() {
+        public undefined Start() {
             if (this.started) { return }
             this.started = true
             if (IO.File.Exists(this.path)) {
@@ -1252,13 +1256,13 @@ namespace Http {
             try {
                 this.Connect(this.url)
             } catch (Exception e) {
-                this.Fail(e.message)
+                this.Fail(e.Message)
             }
         }
 
         // One request: from where the part ends (Range when there is a part, or for a piece), following redirects; the file opened for what comes.
         undefined Connect(string first) {
-            defined int have = 0
+            defined int[64] have = 0
             if (IO.File.Exists(this.Part)) { have = IO.File.Size(this.Part) }
             string validator = this.Validator
             if (validator == "" && have > 0 && IO.File.Exists(this.meta)) { validator = IO.File.ReadAllText(this.meta).Trim() }
@@ -1268,12 +1272,12 @@ namespace Http {
             var redirects = 0
             while (true) {
                 var parsed = Http.Url.Parse(current)
-                this.stream = Http.Transport.Open(parsed, this.timeout, this.tls)
-                this.stream.ReadTimeout = this.timeout
-                this.stream.WriteTimeout = this.timeout
+                this.stream = Http.Transport.Open(parsed, this.Timeout, this.Tls)
+                this.stream.ReadTimeout = this.Timeout
+                this.stream.WriteTimeout = this.Timeout
                 var h = new Http.Headers()
                 h.Set("Host", parsed.HostHeader())
-                h.Set("User-Agent", this.userAgent)
+                h.Set("User-Agent", this.UserAgent)
                 h.Set("Accept", "*/*")
                 // (the bytes of the file as they are: a range of a compressed body would be of no use)
                 h.Set("Accept-Encoding", "identity")
@@ -1284,30 +1288,30 @@ namespace Http {
                     h.Set("Range", range)
                     if (have > 0 && validator != "") { h.Set("If-Range", validator) }
                 }
-                Http.Wire.Write(this.stream, "GET " + parsed.path + " HTTP/1.1", h, undefined)
+                Http.Wire.Write(this.stream, "GET " + parsed.Path + " HTTP/1.1", h, undefined)
                 this.reader = new Http.Reader(this.stream)
                 var line = this.reader.ReadLine(8192)
                 while (line != undefined && line.Length == 0) { line = this.reader.ReadLine(8192) }
                 if (line == undefined) { throw new Http.HttpException("The server closed the connection without an answer.", 2) }
-                any parts = line.Split(" ")
+                var parts = line.Split(" ")
                 if (parts.length < 2 || !parts[0].StartsWith("HTTP/")) { throw new Http.HttpException("Not an HTTP answer: '" + line + "'.", 2) }
                 var status = Http.Num.Parse(parts[1])
                 this.ResponseHeaders = new Http.Headers()
                 var headers = this.ResponseHeaders
                 Http.Wire.ReadHeaders(this.reader, headers)
-                any location = headers.Get("Location")
+                var location = headers.Get("Location")
                 if ((status == 301 || status == 302 || status == 303 || status == 307 || status == 308) && location != undefined) {
                     redirects++
-                    if (redirects > this.maxRedirects) { throw new Http.HttpException("More than " + this.maxRedirects + " redirects.", 3) }
+                    if (redirects > this.MaxRedirects) { throw new Http.HttpException("More than " + this.MaxRedirects + " redirects.", 3) }
                     this.Drop()
                     current = parsed.Resolve(location)
                     continue
                 }
-                this.Status = status
+                this.Status = status!int
                 if (status == 416 && have > 0) {
                     // (nothing more from where the part ends: it is complete - unless the server says the file has another size)
                     this.Drop()
-                    defined int size = Http.Download.SizeOf(headers.Get("Content-Range"))
+                    defined int[64] size = Http.Download.SizeOf(headers.Get("Content-Range"))
                     if (size >= 0 && size != have) {
                         this.Restart()
                         have = 0
@@ -1321,21 +1325,21 @@ namespace Http {
                     return
                 }
                 if (status != 200 && status != 206) { throw new Http.HttpException("The server answered " + status + " for " + current + ".", 2) }
-                any etag = headers.Get("ETag")
-                any modified = headers.Get("Last-Modified")
+                var etag = headers.Get("ETag")
+                var modified = headers.Get("Last-Modified")
                 string fresh = ""
                 if (etag != undefined && !etag.StartsWith("W/")) { fresh = etag }
                 else if (modified != undefined) { fresh = modified }
-                any length = headers.Get("Content-Length")
-                defined int contentLength = -1
+                var length = headers.Get("Content-Length")
+                defined int[64] contentLength = -1
                 if (length != undefined) {
                     contentLength = Http.Num.Parse(length)
                     if (contentLength < 0) { throw new Http.HttpException("A bad Content-Length: '" + length + "'.", 2) }
                 }
                 if (status == 206) {
                     // (only the piece that was asked for, of the same file)
-                    any cr = headers.Get("Content-Range")
-                    defined int firstByte = Http.Download.FirstOf(cr)
+                    var cr = headers.Get("Content-Range")
+                    defined int[64] firstByte = Http.Download.FirstOf(cr)
                     bool changed = have > 0 && validator.StartsWith("\"") && etag != undefined && etag != validator
                     if (firstByte != have || changed) {
                         this.Drop()
@@ -1347,7 +1351,7 @@ namespace Http {
                     }
                     this.Total = Http.Download.SizeOf(cr)
                     if (contentLength < 0) {
-                        defined int upto = Http.Download.LastOf(cr)
+                        defined int[64] upto = Http.Download.LastOf(cr)
                         if (upto >= firstByte) { contentLength = upto - firstByte + 1 }
                     }
                     this.Resumed = have > 0
@@ -1371,7 +1375,7 @@ namespace Http {
                 }
                 this.Received = have
                 this.pieceStart = have
-                any te = headers.Get("Transfer-Encoding")
+                var te = headers.Get("Transfer-Encoding")
                 this.Chunked = te != undefined && te.ToLower().IndexOf("chunked") >= 0
                 this.chunkLeft = -1
                 this.contentLeft = contentLength
@@ -1396,7 +1400,7 @@ namespace Http {
         }
 
         // The numbers of a Content-Range "bytes first-last/size" (-1 when it is not there or not a number; the size "*" is -1).
-        static defined int FirstOf(any cr) {
+        static defined int[64] FirstOf(string cr) {
             if (cr == undefined || !cr.StartsWith("bytes ")) { return -1 }
             string rest = cr.Substring(6).Trim()
             int dash = rest.IndexOf("-")
@@ -1404,7 +1408,7 @@ namespace Http {
             return Http.Num.Parse(rest.Substring(0, dash))
         }
 
-        static defined int LastOf(any cr) {
+        static defined int[64] LastOf(string cr) {
             if (cr == undefined || !cr.StartsWith("bytes ")) { return -1 }
             string rest = cr.Substring(6).Trim()
             int dash = rest.IndexOf("-")
@@ -1413,20 +1417,22 @@ namespace Http {
             return Http.Num.Parse(rest.Substring(dash + 1, slash - dash - 1))
         }
 
-        static defined int SizeOf(any cr) {
+        static defined int[64] SizeOf(any cr) {
             if (cr == undefined) { return -1 }
             int slash = cr.IndexOf("/")
             if (slash < 0) { return -1 }
             return Http.Num.Parse(cr.Substring(slash + 1))
         }
 
-        // Writes what comes within about `maxBytes` into the file (it waits for the network at most `timeout`). True while the download goes on.
-        bool Step(defined int maxBytes = 1048576) {
+        // Writes what comes within about `maxBytes` into the file (it waits for the network at most `Timeout`). True while the download goes on.
+        public bool Step(defined int[64] maxBytes = 1048576!int[64]) {
+            // (Done first: after an error of Start, Run must not connect a second time - Retry starts again)
+            if (this.Done) { return false }
             if (!this.started) { this.Start() }
             if (this.Done) { return false }
             this.stepping = true
             try {
-                var got = 0
+                int[64] got = 0
                 while (got < maxBytes && !this.Done && !this.Cancelled) {
                     if (this.Chunked) {
                         if (this.chunkLeft == 0) {
@@ -1446,9 +1452,9 @@ namespace Http {
                     }
                     var want = this.buffer.length
                     if (this.Chunked) {
-                        if (this.chunkLeft < want) { want = this.chunkLeft }
+                        if (this.chunkLeft < want) { want = this.chunkLeft$int }
                     } else if (this.contentLeft >= 0) {
-                        if (this.contentLeft < want) { want = this.contentLeft }
+                        if (this.contentLeft < want) { want = this.contentLeft$int }
                         if (want <= 0) {
                             this.EndOfAnswer()
                             break
@@ -1470,7 +1476,7 @@ namespace Http {
                 if (got > 0 && !this.Done) { this.Report() }
             } catch (Exception e) {
                 this.stepping = false
-                this.Fail(e.message + " (Retry continues the download from the part.)")
+                this.Fail(e.Message + " (Retry continues the download from the part.)")
                 return false
             }
             this.stepping = false
@@ -1481,14 +1487,14 @@ namespace Http {
         // (at most `want` bytes into the file: first what the reader has buffered, then from the connection)
         defined int ReadSome(defined int want) {
             var r = this.reader
-            if (r.pos < r.len) {
-                var n = r.len - r.pos
+            if (r.Pos < r.Len) {
+                var n = r.Len - r.Pos
                 if (n > want) { n = want }
-                this.file.Write(r.chunk, r.pos, n)
-                r.pos += n
+                this.file.Write(r.Chunk, r.Pos, n)
+                r.Pos += n
                 return n
             }
-            if (r.eof) { return 0 }
+            if (r.Eof) { return 0 }
             var m = this.stream.Read(this.buffer, 0, want)
             if (m > 0) { this.file.Write(this.buffer, 0, m) }
             return m
@@ -1510,7 +1516,7 @@ namespace Http {
         }
 
         // Downloads it all (waits); false (and Error) when it failed. Stops when the running task's token is cancelled.
-        bool Run() {
+        public bool Run() {
             this.Start()
             var token = CancellationToken.Current()
             while (this.Step()) {
@@ -1521,17 +1527,15 @@ namespace Http {
 
         // Stops the download (from a progress lambda, between Steps, in Run when the task's token is cancelled): Error says it was cancelled, what came
         // stays in the .part file - Retry() continues it.
-        undefined Cancel() {
+        public undefined Cancel() {
             if (this.Done) { return }
             this.Cancelled = true
             if (!this.stepping) { this.Fail("The download was cancelled (Retry continues it from the part).") }
         }
 
         undefined Report() {
-            if (this.progress != undefined) {
-                var p = this.progress
-                p(this)
-            }
+            var p = Handler.Live(this.progress)
+            if (p != undefined) { p(this) }
         }
 
         undefined Finish() {
@@ -1556,13 +1560,13 @@ namespace Http {
         }
 
         // Stops it (what came stays in the .part file: Start continues it).
-        undefined Close() {
+        public undefined Close() {
             if (this.file != undefined) { this.file.Close(); this.file = undefined }
             this.Drop()
         }
 
         // Starts again after an error or Cancel (continues the .part file).
-        undefined Retry() {
+        public undefined Retry() {
             this.Error = ""
             this.Done = false
             this.started = false
@@ -1577,15 +1581,15 @@ namespace Http {
     class RouteEntry {
         string method
         string path
-        lambda<any> handler   // (lambda<Http.Request> for the routes of the server, lambda<Http.Context> for Http.Routes)
+        public any Handler   // (a lambda<Http.Request> for the routes of the server, a lambda<Http.Context> for Http.Routes - no 'lambda<any>': that passes every value, and these take only their own)
 
-        construct(string method, string path, lambda<any> handler) {
+        construct(string method, string path, any handler) {
             this.method = method
             this.path = path
-            this.handler = take handler   // (the route owns its handler - a lambda belongs to its owner like an object)
+            this.Handler = try take handler   // (the route owns its handler - a lambda belongs to its owner like an object)
         }
 
-        bool Matches(string requestMethod, string requestPath) {
+        public bool Matches(string requestMethod, string requestPath) {
             // (a HEAD request is answered by the route for GET, without the body)
             if (this.method != "*" && this.method != requestMethod && !(this.method == "GET" && requestMethod == "HEAD")) { return false }
             if (this.path.EndsWith("*")) { return requestPath.StartsWith(this.path.Substring(0, this.path.Length - 1)) }
@@ -1597,53 +1601,55 @@ namespace Http {
     // 200 text response, undefined a 204).
     class Server {
         Net.TcpListener listener
-        List routes
-        lambda<Http.Request> fallback
-        lambda<any> onError
+        List<Http.RouteEntry> routes
+        any lambda<Http.Request> fallback
+        undefined lambda<Exception> onError
         Tls.Server tlsServer
-        defined int readTimeout
-        defined int maxBodyBytes
+        int[64] readLimit
+        // The limit of every read and write inside a request: a time value, a TimeSpan or milliseconds (default 10 s; undefined: no limit).
+        public any ReadTimeout { get { return this.readLimit } set { this.readLimit = value == undefined ? undefined : TimeSpan.LimitOf(value) } }
+        public defined int[64] MaxBodyBytes
         bool stopped
 
         // new Http.Server("127.0.0.1", 8080) - host "" listens on every interface, port 0 takes a free port (see Port).
-        construct(string host, defined int port, defined int backlog = 16) {
-            this.routes = new List()
+        construct(string host, defined int[64] port, defined int backlog = 16) {
+            this.routes = new List<Http.RouteEntry>()
             this.fallback = undefined
             this.onError = undefined
             this.tlsServer = undefined
-            this.readTimeout = 10000
-            this.maxBodyBytes = 1048576
+            this.readLimit = 10000
+            this.MaxBodyBytes = 1048576
             this.stopped = false
             this.listener = new Net.TcpListener(host, port, backlog)
         }
 
-        int Port { get { return this.listener.Port } }
+        public int[64] Port { get { return this.listener.Port } }
 
-        undefined Route(string method, string path, lambda<Http.Request> handler) {
-            var entry = new Http.RouteEntry(method, path, handler)
+        public undefined Route(string method, string path, any lambda<Http.Request> handler) {
+            var entry = new Http.RouteEntry(method, path, try take handler)
             entry.TakeTo(this)
             this.routes.Add(entry)
         }
 
         // The answer to every request that no route matches (default: 404).
-        undefined Fallback(lambda<Http.Request> handler) { this.fallback = take handler }
+        public undefined Fallback(any lambda<Http.Request> handler) { this.fallback = try take handler }
 
-        // Called with the exception when a route's lambda throws (the client gets a 500).
-        undefined OnError(lambda<any> handler) { this.onError = take handler }
+        // Called with the exception when a route's lambda throws (the client gets a 500): `server.OnError((Exception e) => ...)`.
+        public undefined OnError(any lambda<Exception> handler) { this.onError = try take handler }
 
         // Serves HTTPS: the certificate (with its chain) and the private key as PEM text. Needs the tls package's support in this build (Tls.Support.Available()).
-        undefined UseTls(string certPem, string keyPem) { this.tlsServer = new Tls.Server(certPem, keyPem) }
+        public undefined UseTls(string certPem, string keyPem) { this.tlsServer = new Tls.Server(certPem, keyPem) }
 
-        undefined Stop() { this.stopped = true }
+        public undefined Stop() { this.stopped = true }
 
         // Waits up to `timeout` for a connection and answers it; true if one was served, false when the time ran out.
-        bool ServeOne(any timeout = undefined) {
+        public bool ServeOne(any timeout = undefined) {
             var tcp = this.listener.TryAccept(timeout)
             if (tcp == undefined) { return false }
             Net.IConnection connection = tcp
             if (this.tlsServer != undefined) {
                 try {
-                    connection = this.tlsServer.Accept(tcp, this.readTimeout)
+                    connection = this.tlsServer.Accept(tcp, this.ReadTimeout)
                 } catch (Net.NetException e) {
                     return true   // a client that did not complete the handshake: nothing to answer
                 }
@@ -1653,26 +1659,26 @@ namespace Http {
         }
 
         // Serves until Stop() is called (from a route, or from another fire thread through its own channel - there is no shared state).
-        undefined Run() {
+        public undefined Run() {
             while (!this.stopped) { this.ServeOne(250) }
         }
 
         // Answers one request on a connection (a Net.TcpClient, a Tls.Stream) and closes it.
-        undefined Handle(Net.IConnection connection) {
+        public undefined Handle(Net.IConnection connection) {
             try {
-                connection.ReadTimeout = this.readTimeout
-                connection.WriteTimeout = this.readTimeout
+                connection.ReadTimeout = this.ReadTimeout
+                connection.WriteTimeout = this.ReadTimeout
                 Http.Response response = undefined
                 var head = false
                 try {
                     var request = this.ReadRequest(connection)
                     if (request == undefined) { connection.Close(); return }
-                    head = request.method == "HEAD"
+                    head = request.Method == "HEAD"
                     response = this.Dispatch(request)
                 } catch (Http.HttpException e) {
                     var status = 400
-                    if (e.code == 4) { status = 413 }
-                    response = Http.Response.Error(status, e.message)
+                    if (e.Code == 4) { status = 413 }
+                    response = Http.Response.Error(status, e.Message)
                 } catch (Net.TimeoutException e) {
                     response = Http.Response.Error(408)
                 }
@@ -1689,51 +1695,51 @@ namespace Http {
             var line = reader.ReadLine(8192)
             while (line != undefined && line.Length == 0) { line = reader.ReadLine(8192) }
             if (line == undefined) { return undefined }
-            any parts = line.Split(" ")
+            var parts = line.Split(" ")
             if (parts.length != 3 || !parts[2].StartsWith("HTTP/")) { throw new Http.HttpException("A bad request line: '" + line + "'.", 2) }
             var request = new Http.Request(parts[0], parts[1])
-            request.version = parts[2]
-            request.remoteHost = connection.RemoteHost
-            Http.Wire.ReadHeaders(reader, request.headers)
-            request.body = Http.Wire.ReadBody(reader, request.headers, false, this.maxBodyBytes)
+            request.Version = parts[2]
+            request.RemoteHost = connection.RemoteHost
+            Http.Wire.ReadHeaders(reader, request.Headers)
+            request.Body = Http.Wire.ReadBody(reader, request.Headers, false, this.MaxBodyBytes)
             return request
         }
 
         Http.Response Dispatch(Http.Request request) {
             any result = undefined
             try {
-                var handler = this.fallback
+                any handler = Handler.Live(this.fallback)
                 for (var i = 0; i < this.routes.Count; i++) {
-                    any route = this.routes[i]
-                    if (route.Matches(request.method, request.path)) {
-                        handler = route.handler
+                    var route = this.routes[i]
+                    if (route.Matches(request.Method, request.Path)) {
+                        handler = route.Handler
                         break
                     }
                 }
                 if (handler == undefined) { return Http.Response.Error(404) }
                 result = handler(request)
             } catch (e) {
-                var report = this.onError
+                var report = Handler.Live(this.onError)
                 if (report != undefined) { report(e) }
                 return Http.Response.Error(500)
             }
             if (result == undefined) { return new Http.Response(204) }
             if (result is of string) { return Http.Response.FromText(result) }
-            return result
+            return result!Http.Response
         }
 
         undefined Send(IO.IStream connection, Http.Response response, bool head) {
             var h = new Http.Headers()
-            for (var i = 0; i < response.headers.Count; i++) { h.Add(response.headers.names[i], response.headers.values[i]) }
-            h.Set("Content-Length", "" + response.body.length)
+            for (var i = 0; i < response.Headers.Count; i++) { h.Add(response.Headers.Names[i], response.Headers.Values[i]) }
+            h.Set("Content-Length", "" + response.Body.length)
             h.Set("Connection", "close")
             if (!h.Has("Server")) { h.Set("Server", "fire-http/1") }
-            var body = response.body
-            if (head || Http.Status.NoBody(response.status)) { body = undefined }
-            Http.Wire.Write(connection, "HTTP/1.1 " + response.status + " " + response.reason, h, body)
+            var body = response.Body
+            if (head || Http.Status.NoBody(response.Status)) { body = undefined }
+            Http.Wire.Write(connection, "HTTP/1.1 " + response.Status + " " + response.Reason, h, body)
         }
 
-        undefined Close() {
+        public undefined Close() {
             this.listener.Close()
             if (this.tlsServer != undefined) { this.tlsServer.Close() }
         }
@@ -1748,16 +1754,16 @@ namespace Http {
 
     // The rest of the chain behind a router.
     class Next {
-        List chain
+        List<Http.IRouter> chain
         defined int index
 
-        construct(List chain, defined int index) {
+        construct(List<Http.IRouter> chain, defined int index) {
             this.chain = try take chain
             this.index = index
         }
 
         // The answer of the rest of the chain (404 when nothing is left).
-        Http.Response Invoke(Http.Context ctx) {
+        public Http.Response Invoke(Http.Context ctx) {
             if (this.index >= this.chain.Count) { return Http.Response.Error(404) }
             Http.IRouter router = this.chain[this.index]
             var rest = new Http.Next(this.chain, this.index + 1)
@@ -1777,18 +1783,18 @@ namespace Http {
             this.number = number
         }
 
-        Http.Request Request { get { return this.request } }
+        public Http.Request Request { get { return this.request } }
         // The number of the request on its connection (1 for the first).
-        defined int Number { get { return this.number } }
+        public defined int Number { get { return this.number } }
 
-        any Item(string name, any fallback = undefined) {
+        public any Item(string name, any fallback = undefined) {
             if (this.items.ContainsKey(name)) { return this.items[name] }
             return fallback
         }
-        undefined SetItem(string name, any value) { this.items[name] = value }
+        public undefined SetItem(string name, any value) { this.items[name] = value }
         // The values of the items (for the services of Http.Rpc: what the routers before it put there).
-        List ItemValues() {
-            var all = new List()
+        public List<any> ItemValues() {
+            var all = new List<any>()
             foreach (var pair in this.items) { all.Add(pair.Value) }
             return all
         }
@@ -1796,11 +1802,11 @@ namespace Http {
 
     // A router from a lambda: func (Http.Context ctx, Http.Next next) => ... returns the Http.Response.
     class LambdaRouter : IRouter {
-        lambda<Http.Context, Http.Next> handler
+        any lambda<Http.Context, Http.Next> handler
 
-        construct(lambda<Http.Context, Http.Next> handler) { this.handler = take handler }
+        construct(any lambda<Http.Context, Http.Next> handler) { this.handler = try take handler }
 
-        Http.Response Handle(Http.Context ctx, Http.Next next) {
+        public Http.Response Handle(Http.Context ctx, Http.Next next) {
             var h = this.handler
             any result = h(ctx, next)
             return Http.AppServer.AsResponse(result)
@@ -1810,22 +1816,22 @@ namespace Http {
     // The explicit routes as a link of the chain: method and path to a lambda that gets the Http.Context (a text becomes a 200 text response, undefined a
     // 204); a request that no route matches goes on to the next link.
     class Routes : IRouter {
-        List entries
+        List<Http.RouteEntry> entries
 
-        construct() { this.entries = new List() }
+        construct() { this.entries = new List<Http.RouteEntry>() }
 
-        Http.Routes Map(string method, string path, lambda<Http.Context> handler) {
-            var entry = new Http.RouteEntry(method, path, handler)
+        public Http.Routes Map(string method, string path, any lambda<Http.Context> handler) {
+            var entry = new Http.RouteEntry(method, path, try take handler)
             entry.TakeTo(this)
             this.entries.Add(entry)
             return this
         }
 
-        Http.Response Handle(Http.Context ctx, Http.Next next) {
+        public Http.Response Handle(Http.Context ctx, Http.Next next) {
             for (var i = 0; i < this.entries.Count; i++) {
                 Http.RouteEntry route = this.entries[i]
-                if (route.Matches(ctx.request.method, ctx.request.path)) {
-                    var h = route.handler
+                if (route.Matches(ctx.Request.Method, ctx.Request.Path)) {
+                    var h = route.Handler
                     any result = h(ctx)
                     return Http.AppServer.AsResponse(result)
                 }
@@ -1834,14 +1840,19 @@ namespace Http {
         }
     }
 
-    // The settings of an application server (copied to every connection).
+    // The settings of an application server (copied to every connection). The limits take a time value (`10s`), a TimeSpan or milliseconds (undefined: no
+    // limit) and read as milliseconds.
     class ServerSettings {
-        defined int readTimeout = 10000          // ms for every read and write inside a request
-        defined int keepAlive = 5000             // ms an idle connection waits for its next request
-        defined int maxRequests = 1000           // requests per connection, then it is closed
-        defined int maxBodyBytes = 1048576       // of a request
-        string serverName = "fire-http/1"
-        bool showErrors = false          // a 500 tells the class and message of what a router threw (for development)
+        int[64] readLimit = 10000
+        int[64] idleLimit = 5000
+        // for every read and write inside a request (default 10 s)
+        public any ReadTimeout { get { return this.readLimit } set { this.readLimit = value == undefined ? undefined : TimeSpan.LimitOf(value) } }
+        // how long an idle connection waits for its next request (default 5 s)
+        public any KeepAlive { get { return this.idleLimit } set { this.idleLimit = value == undefined ? undefined : TimeSpan.LimitOf(value) } }
+        public defined int MaxRequests = 1000           // requests per connection, then it is closed
+        public defined int[64] MaxBodyBytes = 1048576       // of a request
+        public string ServerName = "fire-http/1"
+        public bool ShowErrors = false          // a 500 tells the class and message of what a router threw (for development)
     }
 
     // An application server: every connection is a task of its own (natively light tasks on all cores), it serves request after request (keep-alive) and
@@ -1854,14 +1865,14 @@ namespace Http {
     //     server.Run()                       // until Stop() or the task's token is cancelled (await server.Run() until source.Token)
     class AppServer {
         Net.TcpListener listener
-        List chain
+        List<Http.IRouter> chain
         Http.ServerSettings settings
         Tls.Server tlsServer
         bool stopped
         defined int served
 
-        construct(string host, defined int port, defined int backlog = 128) {
-            this.chain = new List()
+        construct(string host, defined int[64] port, defined int backlog = 128) {
+            this.chain = new List<Http.IRouter>()
             this.settings = new Http.ServerSettings()
             this.tlsServer = undefined
             this.stopped = false
@@ -1869,29 +1880,29 @@ namespace Http {
             this.listener = new Net.TcpListener(host, port, backlog)
         }
 
-        int Port { get { return this.listener.Port } }
-        Http.ServerSettings Settings { get { return this.settings } }
+        public int[64] Port { get { return this.listener.Port } }
+        public Http.ServerSettings Settings { get { return this.settings } }
         // The connections accepted so far.
-        defined int Connections { get { return this.served } }
+        public defined int Connections { get { return this.served } }
 
         // Adds a router at the end of the chain (the server owns it); returns the server, so the calls can be chained.
-        Http.AppServer PushTo(Http.IRouter router) {
+        public Http.AppServer PushTo(Http.IRouter router) {
             router.TakeTo(this)
             this.chain.Add(router)
             return this
         }
 
         // A router from a lambda (see LambdaRouter).
-        Http.AppServer Use(lambda<Http.Context, Http.Next> handler) { return this.PushTo(new Http.LambdaRouter(take handler)) }
+        public Http.AppServer Use(any lambda<Http.Context, Http.Next> handler) { return this.PushTo(new Http.LambdaRouter(try take handler)) }
 
         // Serves HTTPS: the certificate (with its chain) and the private key as PEM text. The handshake runs in the task of the connection: a slow client
         // does not hold up the others.
-        undefined UseTls(string certPem, string keyPem) { this.tlsServer = new Tls.Server(certPem, keyPem) }
+        public undefined UseTls(string certPem, string keyPem) { this.tlsServer = new Tls.Server(certPem, keyPem) }
 
-        undefined Stop() { this.stopped = true }
+        public undefined Stop() { this.stopped = true }
 
         // Waits up to `timeout` for a connection and starts its task; true if one came.
-        bool AcceptOne(any timeout = undefined) {
+        public bool AcceptOne(any timeout = undefined) {
             var tcp = this.listener.TryAccept(timeout)
             if (tcp == undefined) { return false }
             this.served = this.served + 1
@@ -1910,13 +1921,13 @@ namespace Http {
         // (the connection as the task serves it: over TLS after the handshake with the server's context - undefined when the client did not complete it)
         static Net.IConnection Secure(Net.TcpClient tcp, int tls, Http.ServerSettings settings) {
             if (tls < 0) { return tcp }
-            try { return Tls.Server.AcceptOn(trust tls, tcp, settings.readTimeout) }
+            try { return Tls.Server.AcceptOn(trust tls, tcp, settings.ReadTimeout) }
             catch (Net.NetException e) { return undefined }
         }
 
         // The task of a connection: it owns the connection, makes the TLS handshake (when the server has a context for it) and serves it with copies of the
         // chain and the settings. False when the chain cannot be copied (nothing moved then).
-        static bool Spawn(Net.TcpClient tcp, int tls, List chain, Http.ServerSettings settings) {
+        static bool Spawn(Net.TcpClient tcp, int tls, List<Http.IRouter> chain, Http.ServerSettings settings) {
             try {
                 fire handover tcp taking chain taking settings taking tls {
                     Net.IConnection connection = Http.AppServer.Secure(tcp, tls, settings)
@@ -1929,13 +1940,13 @@ namespace Http {
         }
 
         // Accepts connections until Stop() or until the token of the running task is cancelled.
-        undefined Run() {
+        public undefined Run() {
             var token = CancellationToken.Current()
             while (!this.stopped && !token.IsCancelled) { this.AcceptOne(250) }
         }
 
         // Stops listening and closes the routers that hold something (Http.IClosable: the home of the sessions).
-        undefined Close() {
+        public undefined Close() {
             this.listener.Close()
             if (this.tlsServer != undefined) { this.tlsServer.Close() }
             for (var i = 0; i < this.chain.Count; i++) {
@@ -1950,9 +1961,9 @@ namespace Http {
         // ---- inside the task of a connection ----
 
         // Serves the requests of one connection until the client closes it, asks to close it, stays idle longer than `keepAlive` or `maxRequests` are done.
-        static undefined Serve(Net.IConnection connection, List chain, Http.ServerSettings settings, bool keepAlive) {
+        static undefined Serve(Net.IConnection connection, List<Http.IRouter> chain, Http.ServerSettings settings, bool keepAlive) {
             try {
-                connection.WriteTimeout = settings.readTimeout
+                connection.WriteTimeout = settings.ReadTimeout
                 var reader = new Http.Reader(connection)
                 var number = 0
                 var open = true
@@ -1962,29 +1973,29 @@ namespace Http {
                     var head = false
                     var keep = false
                     try {
-                        connection.ReadTimeout = settings.keepAlive
+                        connection.ReadTimeout = settings.KeepAlive
                         var request = Http.AppServer.ReadRequest(reader, connection, settings)
                         if (request == undefined) { break }
-                        head = request.method == "HEAD"
-                        keep = keepAlive && number < settings.maxRequests && Http.AppServer.WantsKeepAlive(request)
+                        head = request.Method == "HEAD"
+                        keep = keepAlive && number < settings.MaxRequests && Http.AppServer.WantsKeepAlive(request)
                         var ctx = new Http.Context(take request, number)
                         response = Http.AppServer.Dispatch(chain, ctx, settings)
                     } catch (Net.TimeoutException e) {
-                        if (number == 1 || reader.pos < reader.len) { response = Http.Response.Error(408) } else { break }   // (idle: just close)
+                        if (number == 1 || reader.Pos < reader.Len) { response = Http.Response.Error(408) } else { break }   // (idle: just close)
                     } catch (Http.HttpException e) {
                         var status = 400
-                        if (e.code == 4) { status = 413 }
-                        response = Http.Response.Error(status, e.message)
+                        if (e.Code == 4) { status = 413 }
+                        response = Http.Response.Error(status, e.Message)
                     }
-                    if (response.upgrade != undefined) {
+                    if (response.Upgrade != undefined) {
                         // (a WebSocket: the 101 goes out, then the handler has the connection until it ends)
                         Http.AppServer.Send(connection, response, false, true, settings)
                         connection.ReadTimeout = undefined
                         var ws = new Http.WebSocket(connection, reader, false)
-                        ws.deflate = response.headers.Get("Sec-WebSocket-Extensions") != undefined
-                        ws.headers = response.upgradeHeaders
-                        ws.target = response.upgradeTarget
-                        try { response.upgrade.Serve(ws) } catch (Net.NetException e) { }
+                        ws.Deflate = response.Headers.Get("Sec-WebSocket-Extensions") != undefined
+                        ws.Headers = response.UpgradeHeaders
+                        ws.Target = response.UpgradeTarget
+                        try { response.Upgrade.Serve(ws) } catch (Net.NetException e) { }
                         ws.CloseQuietly()
                         break
                     }
@@ -2002,70 +2013,70 @@ namespace Http {
             var line = reader.ReadLine(8192)
             while (line != undefined && line.Length == 0) { line = reader.ReadLine(8192) }
             if (line == undefined) { return undefined }
-            connection.ReadTimeout = settings.readTimeout
-            any parts = line.Split(" ")
+            connection.ReadTimeout = settings.ReadTimeout
+            var parts = line.Split(" ")
             if (parts.length != 3 || !parts[2].StartsWith("HTTP/")) { throw new Http.HttpException("A bad request line: '" + line + "'.", 2) }
             var request = new Http.Request(parts[0], parts[1])
-            request.version = parts[2]
-            request.remoteHost = connection.RemoteHost
-            Http.Wire.ReadHeaders(reader, request.headers)
-            request.body = Http.Wire.ReadBody(reader, request.headers, false, settings.maxBodyBytes)
+            request.Version = parts[2]
+            request.RemoteHost = connection.RemoteHost
+            Http.Wire.ReadHeaders(reader, request.Headers)
+            request.Body = Http.Wire.ReadBody(reader, request.Headers, false, settings.MaxBodyBytes)
             return request
         }
 
         static bool WantsKeepAlive(Http.Request request) {
-            var c = request.headers.Get("Connection")
+            var c = request.Headers.Get("Connection")
             if (c != undefined) {
                 string lower = c.ToLower()
                 if (lower.IndexOf("close") >= 0) { return false }
                 if (lower.IndexOf("keep-alive") >= 0) { return true }
             }
-            return request.version == "HTTP/1.1"
+            return request.Version == "HTTP/1.1"
         }
 
         // The answer of the chain; an exception of a router is a 500.
-        static Http.Response Dispatch(List chain, Http.Context ctx, Http.ServerSettings settings) {
+        static Http.Response Dispatch(List<Http.IRouter> chain, Http.Context ctx, Http.ServerSettings settings) {
             try {
                 var first = new Http.Next(chain, 0)
                 return first.Invoke(ctx)
             } catch (e) {
-                if (settings.showErrors) { return Http.Response.Error(500, "" + e.message) }
+                if (settings.ShowErrors) { return Http.Response.Error(500, "" + e.Message) }
                 return Http.Response.Error(500)
             }
         }
 
         // What a lambda returned as a response: a text is a 200 text response, undefined a 204.
-        static Http.Response AsResponse(any result) {
+        public static Http.Response AsResponse(any result) {
             if (result == undefined) { return new Http.Response(204) }
             if (result is of string) { return Http.Response.FromText(result) }
-            return result
+            return result!Http.Response
         }
 
         static undefined Send(IO.IStream connection, Http.Response response, bool head, bool keep, Http.ServerSettings settings) {
             var h = new Http.Headers()
-            for (var i = 0; i < response.headers.Count; i++) { h.Add(response.headers.names[i], response.headers.values[i]) }
-            var noBody = head || Http.Status.NoBody(response.status)
+            for (var i = 0; i < response.Headers.Count; i++) { h.Add(response.Headers.Names[i], response.Headers.Values[i]) }
+            var noBody = head || Http.Status.NoBody(response.Status)
             var chunked = false
-            if (response.stream != undefined) {
-                if (response.streamLength >= 0) { h.Set("Content-Length", "" + response.streamLength) }
+            if (response.Stream != undefined) {
+                if (response.StreamLength >= 0) { h.Set("Content-Length", "" + response.StreamLength) }
                 else if (!noBody) { h.Set("Transfer-Encoding", "chunked"); chunked = true }
             } else {
-                h.Set("Content-Length", "" + response.body.length)
+                h.Set("Content-Length", "" + response.Body.length)
             }
-            if (response.status == 101) { h.Remove("Content-Length") }
+            if (response.Status == 101) { h.Remove("Content-Length") }
             else if (keep) { h.Set("Connection", "keep-alive") } else { h.Set("Connection", "close") }
-            if (!h.Has("Server")) { h.Set("Server", settings.serverName) }
-            if (response.stream == undefined) {
-                var body = response.body
+            if (!h.Has("Server")) { h.Set("Server", settings.ServerName) }
+            if (response.Stream == undefined) {
+                var body = response.Body
                 if (noBody) { body = undefined }
-                Http.Wire.Write(connection, "HTTP/1.1 " + response.status + " " + response.reason, h, body)
+                Http.Wire.Write(connection, "HTTP/1.1 " + response.Status + " " + response.Reason, h, body)
                 return
             }
-            Http.Wire.Write(connection, "HTTP/1.1 " + response.status + " " + response.reason, h, undefined)
+            Http.Wire.Write(connection, "HTTP/1.1 " + response.Status + " " + response.Reason, h, undefined)
             if (!noBody) {
                 var buf = new byte[16384]
                 while (true) {
-                    var n = response.stream.Read(buf, 0, buf.length)
+                    var n = response.Stream.Read(buf, 0, buf.length)
                     if (n <= 0) { break }
                     if (chunked) {
                         var size = IO.Utf8.GetBytes(Http.AppServer.Hex(n) + "\r\n")
@@ -2082,7 +2093,7 @@ namespace Http {
                     connection.Write(last, 0, last.length)
                 }
             }
-            response.stream.Close()
+            response.Stream.Close()
         }
 
         static string Hex(defined int n) {
@@ -2102,16 +2113,16 @@ namespace Http {
     // At most `count` bytes of another stream (a range of a file); closing it closes the other one.
     class LimitedStream : IO.Stream {
         IO.IStream inner
-        defined int left
+        defined int[64] left
 
-        construct(IO.IStream inner, defined int count) {
+        construct(IO.IStream inner, defined int[64] count) {
             this.inner = take inner
             this.left = count
         }
 
-        override bool CanRead { get { return true } }
+        public override bool CanRead { get { return true } }
 
-        override defined int Read(byte buffer[], defined int offset, defined int count) {
+        public override defined int Read(byte buffer[], defined int[64] offset, defined int[64] count) {
             if (this.left <= 0) { return 0 }
             if (count > this.left) { count = this.left }
             var n = this.inner.Read(buffer, offset, count)
@@ -2119,12 +2130,12 @@ namespace Http {
             return n
         }
 
-        override undefined Close() { this.inner.Close() }
+        public override undefined Close() { this.inner.Close() }
     }
 
     // The media types of the usual extensions, and the dates of HTTP.
     class Mime {
-        static string Of(string path) {
+        public static string Of(string path) {
             string ext = IO.Path.GetExtension(path).ToLower()
             if (ext == ".html" || ext == ".htm") { return "text/html; charset=utf-8" }
             if (ext == ".css") { return "text/css; charset=utf-8" }
@@ -2152,7 +2163,7 @@ namespace Http {
         }
 
         // "Tue, 15 Nov 1994 08:12:31 GMT" (RFC 9110) of a point in time in UTC.
-        static string Date(DateTime utc) {
+        public static string Date(DateTime utc) {
             var days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
             var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
             return days[utc.DayOfWeek] + ", " + Http.Mime.Two(utc.Day) + " " + months[utc.Month - 1] + " " + utc.Year + " " + Http.Mime.Two(utc.Hour) + ":" + Http.Mime.Two(utc.Minute) + ":" + Http.Mime.Two(utc.Second) + " GMT"
@@ -2167,12 +2178,12 @@ namespace Http {
     // (a pattern of Http.Files.Map and its lambda)
     class FileMap {
         string pattern
-        lambda<Http.Request> file
-        construct(string pattern, lambda<Http.Request> file) {
+        public any lambda<Http.Request> File
+        construct(string pattern, any lambda<Http.Request> file) {
             this.pattern = pattern
-            this.file = take file
+            this.File = try take file
         }
-        bool Matches(string path) {
+        public bool Matches(string path) {
             if (this.pattern.EndsWith("*")) { return path.StartsWith(this.pattern.Substring(0, this.pattern.Length - 1)) }
             return this.pattern == path
         }
@@ -2185,58 +2196,64 @@ namespace Http {
     class Files : IRouter {
         string root
         string prefix
-        List defaults
+        List<string> defaults
         bool omitExtensions
         defined int maxAge
-        List maps            // Http.FileMap: a pattern and the lambda that names the file of a request
+        List<Http.FileMap> maps            // Http.FileMap: a pattern and the lambda that names the file of a request
 
         // `root` the folder, `prefix` the part of the path that maps to it ("/" or e.g. "/static"); `omitExtensions`: "/about" also finds about.html.
         construct(string root, string prefix = "/", bool omitExtensions = false) {
             this.root = IO.Path.GetFullPath(root)
             this.prefix = prefix
             if (!this.prefix.EndsWith("/")) { this.prefix = this.prefix + "/" }
-            this.defaults = new List()
+            this.defaults = new List<string>()
             this.defaults.Add("index.html")
             this.defaults.Add("index.htm")
             this.omitExtensions = omitExtensions
             this.maxAge = -1
-            this.maps = new List()
+            this.maps = new List<Http.FileMap>()
         }
 
         // A file named by a lambda for the paths of a pattern ("/docs/*", "/logo"): it gets the request and returns the path of the file under the folder
         // (or undefined: on to the next link) - `Map("/v/*", func (Http.Request r) => "releases/" + r.Query("v", "latest") + ".zip")`. The same rules as
         // for the paths of the requests: inside the folder, no hidden parts, no sources of fire. The maps come before the plain paths.
-        Http.Files Map(string pattern, lambda<Http.Request> file) {
-            var m = new Http.FileMap(pattern, take file)
+        public Http.Files Map(string pattern, any lambda<Http.Request> file) {
+            var m = new Http.FileMap(pattern, try take file)
             m.TakeTo(this)
             this.maps.Add(m)
             return this
         }
 
-        // Cache-Control: max-age for every file (seconds; -1: none).
-        Http.Files CacheFor(defined int seconds) {
-            this.maxAge = seconds
+        // Cache-Control: max-age for every file (a time value like `1h`, a TimeSpan or seconds; -1: none).
+        public Http.Files CacheFor(any seconds) {
+            this.maxAge = Http.Files.SecondsOf(seconds)
             return this
         }
 
-        Http.Response Handle(Http.Context ctx, Http.Next next) {
+        // (a plain number is seconds here, as in the header field; LimitOf refuses a text)
+        static defined int SecondsOf(any age) {
+            if (age is of TimeSpan || age is of string || age is in s) { return (TimeSpan.LimitOf(age) / 1000)!int }
+            return age!int
+        }
+
+        public Http.Response Handle(Http.Context ctx, Http.Next next) {
             var request = ctx.Request
-            if (request.method != "GET" && request.method != "HEAD") { return next.Invoke(ctx) }
+            if (request.Method != "GET" && request.Method != "HEAD") { return next.Invoke(ctx) }
             for (var i = 0; i < this.maps.Count; i++) {
                 Http.FileMap m = this.maps[i]
-                if (!m.Matches(request.path)) { continue }
-                any named = m.file(request)
+                if (!m.Matches(request.Path)) { continue }
+                any named = m.File(request)
                 if (named == undefined) { continue }
                 var mapped = this.Inside("" + named)
                 if (mapped != undefined) { return Http.Files.Serve(mapped, request, this.maxAge) }
             }
-            var file = this.Resolve(request.path)
+            var file = this.Resolve(request.Path)
             if (file == undefined) { return next.Invoke(ctx) }
             return Http.Files.Serve(file, request, this.maxAge)
         }
 
         // The file of a request path, undefined when it is not one that may be served (or not there).
-        string Resolve(string path) {
+        public string Resolve(string path) {
             var p = path
             if (p + "/" == this.prefix) { p = this.prefix }
             if (!p.StartsWith(this.prefix)) { return undefined }
@@ -2274,7 +2291,7 @@ namespace Http {
             string r = rel.Replace("\\", "/")
             while (r.StartsWith("/")) { r = r.Substring(1) }
             if (r.IndexOf(":") >= 0 || r.IndexOf("\0") >= 0) { return undefined }
-            any parts = r.Split("/")
+            var parts = r.Split("/")
             for (var i = 0; i < parts.length; i++) {
                 string part = parts[i]
                 if (part == ".." || part.StartsWith(".")) { return undefined }
@@ -2293,27 +2310,28 @@ namespace Http {
         }
 
         // The answer for a file: 200 (or 206 for a range, 304 when the client has it, 416 for a range outside the file).
-        static Http.Response Serve(string file, Http.Request request, defined int maxAge = -1) {
-            int size = IO.File.Size(file)
+        public static Http.Response Serve(string file, Http.Request request, any maxAge = -1) {
+            var age = Http.Files.SecondsOf(maxAge)
+            int[64] size = IO.File.Size(file)
             DateTime modified = IO.File.GetLastWriteTimeUtc(file)
             var tag = "\"" + size + "-" + modified.Ticks + "\""
             var lastModified = Http.Mime.Date(modified)
             var type = Http.Mime.Of(file)
-            var inm = request.headers.Get("If-None-Match")
-            var ims = request.headers.Get("If-Modified-Since")
+            var inm = request.Headers.Get("If-None-Match")
+            var ims = request.Headers.Get("If-Modified-Since")
             if ((inm != undefined && (inm == tag || inm == "*")) || (inm == undefined && ims != undefined && ims == lastModified)) {
                 var nm = new Http.Response(304)
-                Http.Files.Stamp(nm, tag, lastModified, maxAge)
+                Http.Files.Stamp(nm, tag, lastModified, age)
                 return nm
             }
             // (the ranges asked for: none - the whole file -, one - 206 with its part -, several - 206 multipart/byteranges; none of them in the file: 416)
-            List firsts = new List()
-            List uptos = new List()
+            List<int[64]> firsts = new List<int[64]>()
+            List<int[64]> uptos = new List<int[64]>()
             bool asked = false
-            var range = request.headers.Get("Range")
-            var ifRange = request.headers.Get("If-Range")
+            var range = request.Headers.Get("Range")
+            var ifRange = request.Headers.Get("If-Range")
             if (range != undefined && range.StartsWith("bytes=") && (ifRange == undefined || ifRange == tag || ifRange == lastModified)) {
-                any specs = range.Substring(6).Split(",")
+                var specs = range.Substring(6).Split(",")
                 // (more than 16 ranges: answered with the whole file, as RFC 9110 allows)
                 if (specs.length <= 16) {
                     asked = true
@@ -2324,8 +2342,8 @@ namespace Http {
                         if (dash < 0) { asked = false; break }
                         string a = spec.Substring(0, dash).Trim()
                         string b = spec.Substring(dash + 1).Trim()
-                        int first = 0
-                        int upto = size - 1
+                        int[64] first = 0
+                        int[64] upto = size - 1
                         if (a.Length == 0) {
                             // the last b bytes
                             var last = Http.Num.Parse(b)
@@ -2347,36 +2365,36 @@ namespace Http {
                     }
                     if (asked && firsts.Count == 0) {
                         var bad = Http.Response.Error(416)
-                        bad.headers.Set("Content-Range", "bytes */" + size)
+                        bad.Headers.Set("Content-Range", "bytes */" + size)
                         return bad
                     }
                 }
             }
             Http.Response r = undefined
             if (asked && firsts.Count == 1) {
-                int first = firsts[0]
-                int upto = uptos[0]
+                int[64] first = firsts[0] ?? 0
+                int[64] upto = uptos[0]
                 var stream = new IO.FileStream(file, IO.FileMode.Open, IO.FileAccess.Read)
                 stream.Seek(first)
                 var part = new Http.LimitedStream(take stream, upto - first + 1)
                 r = Http.Response.FromStream(take part, type, upto - first + 1, 206)
-                r.headers.Set("Content-Range", "bytes " + first + "-" + upto + "/" + size)
+                r.Headers.Set("Content-Range", "bytes " + first + "-" + upto + "/" + size)
             } else if (asked) {
                 // (several ranges: their parts, each with its type and range, between the lines of a boundary)
                 string boundary = "fire-" + modified.Ticks + "-" + size
                 var body = new IO.MemoryStream()
                 var stream = new IO.FileStream(file, IO.FileMode.Open, IO.FileAccess.Read)
                 for (var i = 0; i < firsts.Count; i++) {
-                    int first = firsts[i]
-                    int upto = uptos[i]
+                    int[64] first = firsts[i] ?? 0
+                    int[64] upto = uptos[i]
                     byte head[] = IO.Utf8.GetBytes("--" + boundary + "\r\nContent-Type: " + type + "\r\nContent-Range: bytes " + first + "-" + upto + "/" + size + "\r\n\r\n")
                     body.Write(head, 0, head.length)
                     stream.Seek(first)
-                    int left = upto - first + 1
+                    int[64] left = upto - first + 1
                     byte buf[] = new byte[8192]
                     while (left > 0) {
                         int want = 8192
-                        if (left < want) { want = left }
+                        if (left < want) { want = left$int }
                         int n = stream.Read(buf, 0, want)
                         if (n <= 0) { break }
                         body.Write(buf, 0, n)
@@ -2390,21 +2408,21 @@ namespace Http {
                 body.Write(close, 0, close.length)
                 byte all[] = body.ToBuffer()
                 r = new Http.Response(206)
-                r.body = take all
-                r.headers.Set("Content-Type", "multipart/byteranges; boundary=" + boundary)
+                r.Body = take all
+                r.Headers.Set("Content-Type", "multipart/byteranges; boundary=" + boundary)
             } else {
                 var stream = new IO.FileStream(file, IO.FileMode.Open, IO.FileAccess.Read)
                 r = Http.Response.FromStream(take stream, type, size)
             }
-            r.headers.Set("Accept-Ranges", "bytes")
-            Http.Files.Stamp(r, tag, lastModified, maxAge)
+            r.Headers.Set("Accept-Ranges", "bytes")
+            Http.Files.Stamp(r, tag, lastModified, age)
             return r
         }
 
         static undefined Stamp(Http.Response r, string tag, string lastModified, defined int maxAge) {
-            r.headers.Set("ETag", tag)
-            r.headers.Set("Last-Modified", lastModified)
-            if (maxAge >= 0) { r.headers.Set("Cache-Control", "max-age=" + maxAge) }
+            r.Headers.Set("ETag", tag)
+            r.Headers.Set("Last-Modified", lastModified)
+            if (maxAge >= 0) { r.Headers.Set("Cache-Control", "max-age=" + maxAge) }
         }
     }
 
@@ -2426,9 +2444,9 @@ namespace Http {
 
     // Sessions only in memory: they end with the program.
     class MemorySessionStore : ISessionStore {
-        string Load(string id) { return undefined }
-        undefined Save(string id, string data) { }
-        undefined Delete(string id) { }
+        public string Load(string id) { return undefined }
+        public undefined Save(string id, string data) { }
+        public undefined Delete(string id) { }
     }
 
     // Sessions in files: one file `<id>.session` per session in a folder (a restart of the program finds them again).
@@ -2440,46 +2458,46 @@ namespace Http {
             IO.Directory.CreateDirectory(folder)
         }
 
-        string Load(string id) {
+        public string Load(string id) {
             var path = IO.Path.Combine(this.folder, id + ".session")
             if (!IO.File.Exists(path)) { return undefined }
             return IO.File.ReadAllText(path)
         }
 
-        undefined Save(string id, string data) { IO.File.WriteAllText(IO.Path.Combine(this.folder, id + ".session"), data) }
+        public undefined Save(string id, string data) { IO.File.WriteAllText(IO.Path.Combine(this.folder, id + ".session"), data) }
 
-        undefined Delete(string id) { IO.File.Delete(IO.Path.Combine(this.folder, id + ".session")) }
+        public undefined Delete(string id) { IO.File.Delete(IO.Path.Combine(this.folder, id + ".session")) }
     }
 
     // The values of one session at its home.
     class SessionEntry {
         string id
-        Dictionary<string, string> values
-        defined int touched
+        public Dictionary<string, string> Values
+        public defined int[64] Touched
 
         construct(string id) {
             this.id = id
-            this.values = new Dictionary<string, string>()
-            this.touched = DateTime.UtcNow.Ticks
+            this.Values = new Dictionary<string, string>()
+            this.Touched = DateTime.UtcNow.Ticks
         }
 
         // name=value&... (percent encoded) - what a store keeps.
-        string Encode() {
+        public string Encode() {
             var t = ""
-            foreach (var pair in this.values) {
+            foreach (var pair in this.Values) {
                 if (t.Length > 0) { t = t + "&" }
                 t = t + Http.Uri.Encode(pair.Key) + "=" + Http.Uri.Encode(pair.Value)
             }
             return t
         }
 
-        undefined Decode(string data) {
+        public undefined Decode(string data) {
             if (data == undefined || data.Length == 0) { return }
-            any pairs = data.Split("&")
+            var pairs = data.Split("&")
             for (var i = 0; i < pairs.length; i++) {
                 string pair = pairs[i]
-                any eq = pair.IndexOf("=")
-                if (eq > 0) { this.values[Http.Uri.Decode(pair.Substring(0, eq))] = Http.Uri.Decode(pair.Substring(eq + 1)) }
+                var eq = pair.IndexOf("=")
+                if (eq > 0) { this.Values[Http.Uri.Decode(pair.Substring(0, eq))] = Http.Uri.Decode(pair.Substring(eq + 1)) }
             }
         }
     }
@@ -2489,25 +2507,25 @@ namespace Http {
     class SessionTable {
         Dictionary<string, Http.SessionEntry> entries
         Http.ISessionStore store
-        defined int timeoutTicks
-        defined int lastSweep
+        defined int[64] timeoutTicks
+        defined int[64] lastSweep
 
-        construct(Http.ISessionStore store, defined int timeoutMs) {
+        construct(Http.ISessionStore store, defined int[64] timeoutMs) {
             this.entries = new Dictionary<string, Http.SessionEntry>()
             this.store = take store
-            this.timeoutTicks = timeoutMs * 10000
+            this.timeoutTicks = timeoutMs < 0 ? 9223372036854775807 : timeoutMs * 10000   // (-1: a session never ends)
             this.lastSweep = DateTime.UtcNow.Ticks
         }
 
         // The id of a living session: `id` when it is one (touched now; from the store when it is not in memory), otherwise a new one.
-        string Open(string id) {
+        public string Open(string id) {
             this.Sweep()
             var now = DateTime.UtcNow.Ticks
             if (id != undefined && Http.SessionTable.ValidId(id)) {
                 if (this.entries.ContainsKey(id)) {
                     Http.SessionEntry e = this.entries[id]
-                    if (now - e.touched <= this.timeoutTicks) {
-                        e.touched = now
+                    if (now - e.Touched <= this.timeoutTicks) {
+                        e.Touched = now
                         return id
                     }
                     this.End(id)
@@ -2526,52 +2544,52 @@ namespace Http {
             return fresh
         }
 
-        string Get(string id, string name) {
+        public string Get(string id, string name) {
             if (!this.entries.ContainsKey(id)) { return undefined }
             Http.SessionEntry e = this.entries[id]
-            if (!e.values.ContainsKey(name)) { return undefined }
-            return e.values[name]
+            if (!e.Values.ContainsKey(name)) { return undefined }
+            return e.Values[name]
         }
 
-        bool Set(string id, string name, string value) {
+        public bool Set(string id, string name, string value) {
             if (!this.entries.ContainsKey(id)) { return false }
             Http.SessionEntry e = this.entries[id]
-            if (value == undefined) { e.values.Remove(name) } else { e.values[name] = value }
+            if (value == undefined) { e.Values.Remove(name) } else { e.Values[name] = value }
             this.store.Save(id, e.Encode())
             return true
         }
 
         // A new id for the same values (after a login: an id someone else may have seen is no longer good); the new id.
-        string Renew(string id) {
+        public string Renew(string id) {
             if (!this.entries.ContainsKey(id)) { return this.Open(undefined) }
             Http.SessionEntry old = this.entries[id]
             var fresh = Net.SecureRandom.Hex(16)
             var moved = new Http.SessionEntry(fresh)
-            foreach (var pair in old.values) { moved.values[pair.Key] = pair.Value }
+            foreach (var pair in old.Values) { moved.Values[pair.Key] = pair.Value }
             this.End(id)
             this.store.Save(fresh, moved.Encode())
             this.entries.Add(fresh, take moved)
             return fresh
         }
 
-        bool End(string id) {
+        public bool End(string id) {
             if (!this.entries.ContainsKey(id)) { return false }
             this.entries.Remove(id)
             this.store.Delete(id)
             return true
         }
 
-        defined int Count() { return this.entries.Count }
+        public defined int Count() { return this.entries.Count }
 
         // (sessions that ran out, at most once a second)
         undefined Sweep() {
             var now = DateTime.UtcNow.Ticks
-            if (now - this.lastSweep < 10000000) { return }
+            if (now - this.lastSweep < 10000000!int[64]) { return }
             this.lastSweep = now
-            var gone = new List()
+            var gone = new List<string>()
             foreach (var pair in this.entries) {
                 Http.SessionEntry e = pair.Value
-                if (now - e.touched > this.timeoutTicks) { gone.Add(pair.Key) }
+                if (now - e.Touched > this.timeoutTicks) { gone.Add(pair.Key) }
             }
             for (var i = 0; i < gone.Count; i++) { this.End(gone[i]) }
         }
@@ -2591,70 +2609,70 @@ namespace Http {
     // ms ends (and is deleted from the store).
     actor SessionHome {
         Http.SessionTable table
-        bool stopped
+        public bool Stopped
 
-        construct(Http.ISessionStore store, defined int timeoutMs) {
+        construct(Http.ISessionStore store, defined int[64] timeoutMs) {
             this.table = new Http.SessionTable(take store, timeoutMs)
-            this.stopped = false
+            this.Stopped = false
         }
 
-        string Open(string id) { return this.table.Open(id) }
-        string Get(string id, string name) { return this.table.Get(id, name) }
-        bool Set(string id, string name, string value) { return this.table.Set(id, name, value) }
-        string Renew(string id) { return this.table.Renew(id) }
-        bool End(string id) { return this.table.End(id) }
-        defined int Count() { return this.table.Count() }
-        undefined Stop() { this.stopped = true }
+        public string Open(string id) { return this.table.Open(id) }
+        public string Get(string id, string name) { return this.table.Get(id, name) }
+        public bool Set(string id, string name, string value) { return this.table.Set(id, name, value) }
+        public string Renew(string id) { return this.table.Renew(id) }
+        public bool End(string id) { return this.table.End(id) }
+        public defined int Count() { return this.table.Count() }
+        public undefined Stop() { this.Stopped = true }
     }
 
     // A session as a router sees it (ctx.Item("session")): every call is a message to the home of the sessions.
     class Session {
         Http.SessionHome home
         string id
-        bool renewed
+        public bool Renewed
         bool fresh
 
         construct(Http.SessionHome home, string id, bool fresh = false) {
             this.home = home
             this.id = id
-            this.renewed = false
+            this.Renewed = false
             this.fresh = fresh
         }
 
-        string Id { get { return this.id } }
+        public string Id { get { return this.id } }
         // True when the session began with this request (the client sent no cookie of a living session).
-        bool IsNew { get { return this.fresh } }
+        public bool IsNew { get { return this.fresh } }
 
-        string Get(string name, string fallback = undefined) {
+        public string Get(string name, string fallback = undefined) {
             var h = this.home
             string v = await h.Get(this.id, name)
             if (v == undefined) { return fallback }
             return v
         }
 
-        undefined Set(string name, any value) {
+        public undefined Set(string name, any value) {
             var h = this.home
             string text = undefined
             if (value != undefined) { text = "" + value }
             bool ok = await h.Set(this.id, name, text)
         }
 
-        undefined Remove(string name) { this.Set(name, undefined) }
+        public undefined Remove(string name) { this.Set(name, undefined) }
 
         // A new id for the same values - after a login (the cookie is set again).
-        undefined Renew() {
+        public undefined Renew() {
             var h = this.home
             string fresh = await h.Renew(this.id)
             this.id = fresh
-            this.renewed = true
+            this.Renewed = true
         }
 
         // Ends the session (the cookie is cleared).
-        undefined End() {
+        public undefined End() {
             var h = this.home
             bool ok = await h.End(this.id)
             this.id = ""
-            this.renewed = true
+            this.Renewed = true
         }
     }
 
@@ -2665,31 +2683,29 @@ namespace Http {
         Http.SessionHome home
         string cookie
         bool secure
-        defined int timeoutMs
 
-        // `timeoutMs` without a request until a session ends (default 20 min), `store` where they are kept (default: in memory).
-        construct(defined int timeoutMs = 1200000, Http.ISessionStore store = undefined, string cookie = "fire-session", bool secure = false) {
+        // `timeoutMs` without a request until a session ends (a time value like `20min`, a TimeSpan or milliseconds; default 20 min, undefined: never), `store` where they are kept (default: in memory).
+        construct(any timeoutMs = 1200000!int[64], Http.ISessionStore store = undefined, string cookie = "fire-session", bool secure = false) {
             this.cookie = cookie
             this.secure = secure
-            this.timeoutMs = timeoutMs
             if (store == undefined) { store = new Http.MemorySessionStore() }
             var ready = new Completion()
             var back = ready.Share()
-            Http.Sessions.StartHome(take store, timeoutMs, take back)
-            this.home = ready.Wait(10s)
+            Http.Sessions.StartHome(take store, TimeSpan.LimitOf(timeoutMs), take back)
+            this.home = ready.Wait(10s)!Http.SessionHome
         }
 
         // (the thread of the home: makes the actor, hands its reference back, then serves its messages until Stop)
-        static undefined StartHome(Http.ISessionStore store, defined int timeoutMs, Completion back) {
+        static undefined StartHome(Http.ISessionStore store, defined int[64] timeoutMs, Completion back) {
             fire handover store handover back taking timeoutMs {
                 var home = new Http.SessionHome(take store, timeoutMs)
                 back.Set(home)
-                while (!home.stopped) { process home }
+                while (!home.Stopped) { process home }
             }
         }
 
-        Http.Response Handle(Http.Context ctx, Http.Next next) {
-            var asked = Http.Sessions.CookieOf(ctx.request.headers.Get("Cookie"), this.cookie)
+        public Http.Response Handle(Http.Context ctx, Http.Next next) {
+            var asked = Http.Sessions.CookieOf(ctx.Request.Headers.Get("Cookie"), this.cookie)
             var h = this.home
             string id = await h.Open(asked)
             var session = new Http.Session(h, id, id != asked)
@@ -2704,34 +2720,34 @@ namespace Http {
                 throw e
             }
             ctx.SetItem("session", undefined)
-            if (session.id != asked || session.renewed) {
+            if (session.Id != asked || session.Renewed) {
                 var attrs = "; Path=/; HttpOnly; SameSite=Lax"
                 if (this.secure) { attrs = attrs + "; Secure" }
-                if (session.id.Length == 0) { r.headers.Add("Set-Cookie", this.cookie + "=; Path=/; Max-Age=0") }
-                else { r.headers.Add("Set-Cookie", this.cookie + "=" + session.id + attrs) }
+                if (session.Id.Length == 0) { r.Headers.Add("Set-Cookie", this.cookie + "=; Path=/; Max-Age=0") }
+                else { r.Headers.Add("Set-Cookie", this.cookie + "=" + session.Id + attrs) }
             }
             return r
         }
 
         // The number of living sessions.
-        defined int Count() {
+        public defined int Count() {
             var h = this.home
             int n = await h.Count()
             return n
         }
 
-        undefined Close() {
+        public undefined Close() {
             var h = this.home
             h.Stop()
         }
 
         // The value of a cookie in a Cookie header, undefined when it is not there.
-        static string CookieOf(string header, string name) {
+        public static string CookieOf(string header, string name) {
             if (header == undefined) { return undefined }
-            any parts = header.Split(";")
+            var parts = header.Split(";")
             for (var i = 0; i < parts.length; i++) {
                 string part = parts[i].Trim()
-                any eq = part.IndexOf("=")
+                var eq = part.IndexOf("=")
                 if (eq > 0 && part.Substring(0, eq).Trim() == name) { return part.Substring(eq + 1).Trim() }
             }
             return undefined
@@ -2741,21 +2757,24 @@ namespace Http {
     // ---- WebSocket (RFC 6455; docs/ROADMAP_HTTP.md step 5) -------------------------------------------------------------------------------------------
 
     class Base64 {
-        static string Encode(byte data[]) {
+        public static string Encode(byte data[]) {
             var table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
             var t = ""
             var i = 0
             while (i + 2 < data.length) {
-                int n = data[i] * 65536 + data[i + 1] * 256 + data[i + 2]
+                int[64] n = data[i]
+                n = (n * 256 + data[i + 1]) * 256 + data[i + 2]
                 t = t + table.CharAt(n / 262144) + table.CharAt((n / 4096) % 64) + table.CharAt((n / 64) % 64) + table.CharAt(n % 64)
                 i = i + 3
             }
             var rest = data.length - i
             if (rest == 1) {
-                int a = data[i] * 65536
+                int[64] a = data[i]
+                a = a * 65536
                 t = t + table.CharAt(a / 262144) + table.CharAt((a / 4096) % 64) + "=="
             } else if (rest == 2) {
-                int b = data[i] * 65536 + data[i + 1] * 256
+                int[64] b = data[i]
+                b = (b * 256 + data[i + 1]) * 256
                 t = t + table.CharAt(b / 262144) + table.CharAt((b / 4096) % 64) + table.CharAt((b / 64) % 64) + "="
             }
             return t
@@ -2769,16 +2788,16 @@ namespace Http {
 
     // One message of a WebSocket: a text or bytes.
     class WebSocketMessage {
-        bool binary
-        byte data[]
+        public bool Binary
+        public byte Data[]
 
         construct(bool binary, byte data[]) {
-            this.binary = binary
-            this.data = take data
+            this.Binary = binary
+            this.Data = take data
         }
 
-        bool IsText { get { return !this.binary } }
-        string Text() { return IO.Utf8.GetString(this.data, 0, this.data.length) }
+        public bool IsText { get { return !this.Binary } }
+        public string Text() { return IO.Utf8.GetString(this.Data, 0, this.Data.length) }
     }
 
     // A WebSocket connection (either side): `Send(text)`, `SendBytes(bytes)`, `Receive(timeout)` (the next message - pings are answered, a close is
@@ -2789,13 +2808,13 @@ namespace Http {
         bool client
         bool open
         defined int closeCode
-        defined int maxMessageBytes
+        public defined int[64] MaxMessageBytes
         // (the server side: the header fields and the target of the request that opened it)
-        Http.Headers headers
-        string target
-        // permessage-deflate (RFC 7692) was agreed: messages of at least `compressFrom` bytes go compressed (each on its own: no context takeover)
-        bool deflate
-        defined int compressFrom
+        public Http.Headers Headers
+        public string Target
+        // permessage-deflate (RFC 7692) was agreed: messages of at least `CompressFrom` bytes go compressed (each on its own: no context takeover)
+        public bool Deflate
+        public defined int CompressFrom
         // (what other tasks send through the ends of Outbox: the task that owns the socket writes it while it waits in Receive)
         Channel<string> outbox
 
@@ -2806,37 +2825,38 @@ namespace Http {
             this.client = client
             this.open = true
             this.closeCode = 0
-            this.maxMessageBytes = 16777216
-            this.deflate = false
-            this.compressFrom = 64
+            this.MaxMessageBytes = 16777216
+            this.Deflate = false
+            this.CompressFrom = 64
         }
 
-        bool IsOpen { get { return this.open } }
+        public bool IsOpen { get { return this.open } }
         // Were the messages agreed to go compressed (permessage-deflate)?
-        bool Compressed { get { return this.deflate } }
+        public bool Compressed { get { return this.Deflate } }
         // A header field of the request that opened the WebSocket (the server side; undefined on the client).
-        string Header(string name) { return this.headers?.Get(name) }
+        public string Header(string name) { return this.Headers?.Get(name) }
         // A query parameter of the request that opened it (`/ws?page=7`).
-        any Query(string name, any fallback = undefined) {
-            if (this.target == undefined) { return fallback }
-            var r = new Http.Request("GET", this.target)
+        public any Query(string name, any fallback = undefined) {
+            if (this.Target == undefined) { return fallback }
+            var r = new Http.Request("GET", this.Target)
             return r.Query(name, fallback)
         }
         // The code of the close frame of the other side (1000 normal, 1001 going away, ...; 1006 when the connection just ended), 0 while it is open.
-        defined int CloseCode { get { return this.closeCode } }
+        public defined int CloseCode { get { return this.closeCode } }
 
         // An end of the outbox of this WebSocket for another task (`fire with`, an actor's message): what it sends there, the task that owns the socket
         // writes as a text message while it waits in Receive/ReceiveText - at once, one wait for the socket and the outbox, no turns. A WebSocket is
         // written by one task only (over TLS the encryption is one state): this is how others send on it.
-        Channel<string> Outbox {
+        public Channel<string> Outbox {
             get {
                 if (this.outbox == undefined) { this.outbox = new Channel<string>(256) }
                 return this.outbox.__End()
             }
         }
 
-        // ws://host:port/path (wss:// over TLS): the handshake as a client.
-        static Http.WebSocket Connect(string url, defined int timeout = 10000, Http.Headers headers = undefined, bool compress = true) {
+        // ws://host:port/path (wss:// over TLS): the handshake as a client; `timeout` (a time value, a TimeSpan or milliseconds) for connecting and for every
+        // read and write of it.
+        public static Http.WebSocket Connect(string url, any timeout = 10000, Http.Headers headers = undefined, bool compress = true) {
             var u = Http.Url.Parse(url.Replace("ws://", "http://").Replace("wss://", "https://"))
             Net.IConnection c = Http.Transport.Open(u, timeout)
             c.ReadTimeout = timeout
@@ -2849,8 +2869,8 @@ namespace Http {
             h.Set("Sec-WebSocket-Key", key)
             h.Set("Sec-WebSocket-Version", "13")
             if (compress) { h.Set("Sec-WebSocket-Extensions", "permessage-deflate; client_no_context_takeover; server_no_context_takeover") }
-            if (headers != undefined) { for (var i = 0; i < headers.Count; i++) { h.Set(headers.names[i], headers.values[i]) } }
-            Http.Wire.Write(c, "GET " + u.path + " HTTP/1.1", h, undefined)
+            if (headers != undefined) { for (var i = 0; i < headers.Count; i++) { h.Set(headers.Names[i], headers.Values[i]) } }
+            Http.Wire.Write(c, "GET " + u.Path + " HTTP/1.1", h, undefined)
             var reader = new Http.Reader(c)
             var line = reader.ReadLine(8192)
             if (line == undefined || line.IndexOf(" 101") < 0) { c.Close(); throw new Http.HttpException("The server did not switch to WebSocket: '" + line + "'.", 2) }
@@ -2860,21 +2880,21 @@ namespace Http {
             c.ReadTimeout = undefined
             var ws = new Http.WebSocket(c, reader, true)
             var agreed = rh.Get("Sec-WebSocket-Extensions")
-            ws.deflate = agreed != undefined && agreed.IndexOf("permessage-deflate") >= 0
+            ws.Deflate = agreed != undefined && agreed.IndexOf("permessage-deflate") >= 0
             c.TakeTo(ws)
             reader.TakeTo(ws)
             return ws
         }
 
         // The answer to a key (Sec-WebSocket-Accept).
-        static string AcceptOf(string key) { return Http.Base64.Encode(Hash.Sha1.Of(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")) }
+        public static string AcceptOf(string key) { return Http.Base64.Encode(Hash.Sha1.Of(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")) }
 
-        undefined Send(string text) { this.Message(1, IO.Utf8.GetBytes(text)) }
-        undefined SendBytes(byte data[]) { this.Message(2, data) }
+        public undefined Send(string text) { this.Message(1, IO.Utf8.GetBytes(text)) }
+        public undefined SendBytes(byte data[]) { this.Message(2, data) }
         // (a message: compressed when it was agreed and it is not small - the raw DEFLATE data, an empty stored block after it as RFC 7692 7.2.3.4
         // shows, its last four bytes 00 00 FF FF taken off)
         undefined Message(defined int opcode, byte data[]) {
-            if (!this.deflate || data.length < this.compressFrom) { this.Frame(opcode, data); return }
+            if (!this.Deflate || data.length < this.CompressFrom) { this.Frame(opcode, data); return }
             byte packed[] = Compression.Deflate.Compress(data)
             var framed = new byte[packed.length + 1]
             for (var i = 0; i < packed.length; i++) { framed[i] = packed[i] }
@@ -2890,33 +2910,35 @@ namespace Http {
             whole[data.length + 4] = 3
             return Compression.Deflate.Decompress(whole)
         }
-        undefined Ping(byte data[] = undefined) {
+        public undefined Ping(byte data[] = undefined) {
             if (data == undefined) { data = new byte[0] }
             this.Frame(9, data)
         }
 
-        // The next message, undefined when the connection is closed (or `timeout` ms ran out: then IsOpen is still true). While it waits it sends what
+        // The next message, undefined when the connection is closed (or `timeout` - a time value, a TimeSpan or
+        // milliseconds; -1: no limit - ran out: then IsOpen is still true). While it waits it sends what
         // comes into the Outbox, and what `sendFrom` (a Channel or a ChannelEnd of texts) receives - one wait for the socket and the channel. A `sendFrom`
         // that is closed and empty ends the wait as well: undefined with IsOpen still true (who sent through it has ended - ask `sendFrom.IsClosed`).
-        Http.WebSocketMessage Receive(int timeout = -1, any sendFrom = undefined) {
+        public Http.WebSocketMessage Receive(any timeout = -1, any sendFrom = undefined) {
+            var limit = TimeSpan.LimitOf(timeout, -1)
             if (!this.open) { return undefined }
             any source = sendFrom
             if (source == undefined) { source = this.outbox }
             if (source != undefined) {
-                var deadline = -1
-                if (timeout >= 0) { deadline = Net.Clock.Now() + timeout * 10000 }
+                int[64] deadline = -1
+                if (limit >= 0) { deadline = Net.Clock.Now() + limit * 10000 }
                 while (true) {
                     this.SendWaiting(source)
                     if (sendFrom != undefined && this.outbox != undefined) { this.SendWaiting(this.outbox) }
                     if (!this.open) { return undefined }
-                    if (this.reader.pos < this.reader.len) { break }
+                    if (this.reader.Pos < this.reader.Len) { break }
                     any left = undefined
                     if (deadline >= 0) {
                         left = (deadline - Net.Clock.Now()) / 10000
                         if (left <= 0) { return undefined }
                     }
                     // (a channel without a node of this process is looked at every 20 ms - so is the Outbox while the wait is for `sendFrom`)
-                    int node = source.__Node()
+                    int[64] node = source.__Node()
                     if ((node == 0 || sendFrom != undefined && this.outbox != undefined) && (left == undefined || left > 20)) { left = 20 }
                     var ready = this.connection.WaitReadableOr(left, node)
                     if (ready == 1) { break }
@@ -2930,11 +2952,11 @@ namespace Http {
                     }
                 }
                 if (deadline >= 0) {
-                    timeout = (deadline - Net.Clock.Now()) / 10000
-                    if (timeout < 0) { timeout = 0 }
+                    limit = (deadline - Net.Clock.Now()) / 10000
+                    if (limit < 0) { limit = 0 }
                 }
             }
-            return this.ReceiveNow(timeout)
+            return this.ReceiveNow(limit)
         }
 
         // (what the channel has now, out as messages: a text as a text message, bytes as a binary one)
@@ -2942,13 +2964,13 @@ namespace Http {
             any m = source.TryReceive()
             while (m != undefined) {
                 if (this.open) {
-                    if (m is of string) { this.Send(m) } else { this.SendBytes(m) }
+                    if (m is of string) { this.Send(m) } else { this.SendBytes(m!byte[]) }
                 }
                 m = source.TryReceive()
             }
         }
 
-        Http.WebSocketMessage ReceiveNow(int timeout) {
+        Http.WebSocketMessage ReceiveNow(int[64] timeout) {
             if (timeout < 0) { this.connection.ReadTimeout = undefined } else { this.connection.ReadTimeout = timeout }
             IO.MemoryStream parts = undefined
             var opcodeOfMessage = 0
@@ -2963,20 +2985,20 @@ namespace Http {
                 var fin = b0 >= 128
                 int opcode = b0 % 16
                 if ((b0 & 64) != 0) {
-                    if (!this.deflate || opcode >= 8) { this.Close(1002, "RSV1 without permessage-deflate"); return undefined }
+                    if (!this.Deflate || opcode >= 8) { this.Close(1002, "RSV1 without permessage-deflate"); return undefined }
                     if (opcode == 1 || opcode == 2) { compressed = true }
                 }
                 var masked = b1 >= 128
-                int len = b1 % 128
-                if (len == 126) { len = this.ReadByte() * 256 + this.ReadByte() }
+                int[64] len = b1 % 128
+                if (len == 126) { len = this.ReadByte(); len = len * 256 + this.ReadByte() }
                 else if (len == 127) {
                     len = 0
                     for (var k = 0; k < 8; k++) { len = len * 256 + this.ReadByte() }
                 }
-                if (len > this.maxMessageBytes) { this.Close(1009, "too big"); return undefined }
+                if (len > this.MaxMessageBytes) { this.Close(1009, "too big"); return undefined }
                 byte mask[] = undefined
                 if (masked) { mask = this.reader.ReadExact(4) }
-                var payload = this.reader.ReadExact(len)
+                var payload = this.reader.ReadExact(len!int)
                 if (masked) { for (var j = 0; j < len; j++) { payload[j] = payload[j] # mask[j % 4] } }
                 if (opcode == 8) {
                     var code = 1005
@@ -2992,21 +3014,21 @@ namespace Http {
                     if (compressed) {
                         byte plain[] = undefined
                         try { plain = Http.WebSocket.Inflate(payload) } catch (IO.IOException e) { this.Close(1007, "bad compressed data"); return undefined }
-                        if (plain.length > this.maxMessageBytes) { this.Close(1009, "too big"); return undefined }
+                        if (plain.length > this.MaxMessageBytes) { this.Close(1009, "too big"); return undefined }
                         return new Http.WebSocketMessage(opcode == 2 || (opcode == 0 && opcodeOfMessage == 2), take plain)
                     }
                     return new Http.WebSocketMessage(opcode == 2 || (opcode == 0 && opcodeOfMessage == 2), take payload)
                 }
                 if (parts == undefined) { parts = new IO.MemoryStream() }
                 parts.Write(payload, 0, payload.length)
-                if (parts.Length > this.maxMessageBytes) { this.Close(1009, "too big"); return undefined }
+                if (parts.Length > this.MaxMessageBytes) { this.Close(1009, "too big"); return undefined }
                 if (fin) {
                     var all = parts.ToBuffer()
                     parts.Close()
                     if (compressed) {
                         byte plain[] = undefined
                         try { plain = Http.WebSocket.Inflate(all) } catch (IO.IOException e) { this.Close(1007, "bad compressed data"); return undefined }
-                        if (plain.length > this.maxMessageBytes) { this.Close(1009, "too big"); return undefined }
+                        if (plain.length > this.MaxMessageBytes) { this.Close(1009, "too big"); return undefined }
                         return new Http.WebSocketMessage(opcodeOfMessage == 2, take plain)
                     }
                     return new Http.WebSocketMessage(opcodeOfMessage == 2, take all)
@@ -3016,19 +3038,19 @@ namespace Http {
 
         // The next text message (a binary one as UTF-8), undefined when the connection is closed or the time ran out; sends what comes into the Outbox
         // and `sendFrom` meanwhile (see Receive).
-        string ReceiveText(defined int timeout = -1, any sendFrom = undefined) {
+        public string ReceiveText(any timeout = -1, any sendFrom = undefined) {
             var m = this.Receive(timeout, sendFrom)
             if (m == undefined) { return undefined }
             return m.Text()
         }
 
         // Ends the connection with a close frame (1000 normal) and waits briefly for the answer.
-        undefined Close(defined int code = 1000, string reason = "") {
+        public undefined Close(defined int code = 1000, string reason = "") {
             if (!this.open) { return }
             var r = IO.Utf8.GetBytes(reason)
             var payload = new byte[2 + r.length]
-            payload[0] = code / 256
-            payload[1] = code % 256
+            payload[0] = (code / 256)!byte
+            payload[1] = (code % 256)!byte
             for (var i = 0; i < r.length; i++) { payload[2 + i] = r[i] }
             try {
                 this.Frame(8, payload)
@@ -3039,10 +3061,10 @@ namespace Http {
                     int b0 = this.ReadByte()
                     if (b0 < 0) { break }
                     int b1 = this.ReadByte()
-                    int len = b1 % 128
-                    if (len == 126) { len = this.ReadByte() * 256 + this.ReadByte() }
+                    int[64] len = b1 % 128
+                    if (len == 126) { len = this.ReadByte(); len = len * 256 + this.ReadByte() }
                     if (b1 >= 128) { this.reader.ReadExact(4) }
-                    this.reader.ReadExact(len)
+                    this.reader.ReadExact(len!int)
                     if (b0 % 16 == 8) { break }
                 }
             } catch (Net.NetException e) {
@@ -3052,7 +3074,7 @@ namespace Http {
         }
 
         // (the end without a word, when the server's task leaves the handler)
-        undefined CloseQuietly() {
+        public undefined CloseQuietly() {
             if (this.open) { this.Close(1001, "") }
             this.connection.Close()
         }
@@ -3064,8 +3086,8 @@ namespace Http {
 
         defined int ReadByte() {
             if (!this.reader.Fill()) { return -1 }
-            int b = this.reader.chunk[this.reader.pos]
-            this.reader.pos = this.reader.pos + 1
+            int b = this.reader.Chunk[this.reader.Pos]
+            this.reader.Pos = this.reader.Pos + 1
             return b
         }
 
@@ -3075,23 +3097,23 @@ namespace Http {
         undefined FrameWith(defined int opcode, byte data[], defined int rsv) {
             var n = data.length
             var headLen = 2
-            if (n >= 126 && n < 65536) { headLen = 4 } else if (n >= 65536) { headLen = 10 }
+            if (n >= 126 && n < 65536!int[64]) { headLen = 4 } else if (n >= 126) { headLen = 10 }
             if (this.client) { headLen = headLen + 4 }
             var frame = new byte[headLen + n]
-            frame[0] = 128 + rsv + opcode
+            frame[0] = (128 + rsv + opcode)!byte
             var maskBit = 0
             if (this.client) { maskBit = 128 }
             var at = 2
-            if (n < 126) { frame[1] = maskBit + n }
-            else if (n < 65536) {
-                frame[1] = maskBit + 126
-                frame[2] = n / 256
-                frame[3] = n % 256
+            if (n < 126) { frame[1] = (maskBit + n)!byte }
+            else if (n < 65536!int[64]) {
+                frame[1] = (maskBit + 126)!byte
+                frame[2] = (n / 256)!byte
+                frame[3] = (n % 256)!byte
                 at = 4
             } else {
-                frame[1] = maskBit + 127
+                frame[1] = (maskBit + 127)!byte
                 var v = n
-                for (var k = 9; k >= 2; k--) { frame[k] = v % 256; v = v / 256 }
+                for (var k = 9; k >= 2; k--) { frame[k] = (v % 256)!byte; v = v / 256 }
                 at = 10
             }
             if (this.client) {
@@ -3111,54 +3133,54 @@ namespace Http {
     class WebSockets : IRouter {
         string path
         Http.IWebSocketHandler handler
-        List origins
+        List<string> origins
         bool compress
 
         construct(string path, Http.IWebSocketHandler handler) {
             this.path = path
-            this.handler = take handler
-            this.origins = new List()
+            this.handler = try take handler
+            this.origins = new List<string>()
             this.compress = true
         }
 
         // permessage-deflate when the client offers it (the default; browsers do): false - the messages go as they are.
-        Http.WebSockets Compression(bool enabled) {
+        public Http.WebSockets Compression(bool enabled) {
             this.compress = enabled
             return this
         }
 
-        Http.WebSockets AllowOrigin(string origin) {
+        public Http.WebSockets AllowOrigin(string origin) {
             this.origins.Add(origin)
             return this
         }
 
-        Http.Response Handle(Http.Context ctx, Http.Next next) {
+        public Http.Response Handle(Http.Context ctx, Http.Next next) {
             var request = ctx.Request
-            if (request.path != this.path) { return next.Invoke(ctx) }
-            var up = request.headers.Get("Upgrade")
+            if (request.Path != this.path) { return next.Invoke(ctx) }
+            var up = request.Headers.Get("Upgrade")
             if (up == undefined || up.ToLower() != "websocket") { return Http.Response.Error(426, "This is a WebSocket endpoint.") }
-            var key = request.headers.Get("Sec-WebSocket-Key")
-            if (request.method != "GET" || key == undefined || request.headers.Get("Sec-WebSocket-Version") != "13") { return Http.Response.Error(400, "A bad WebSocket handshake.") }
+            var key = request.Headers.Get("Sec-WebSocket-Key")
+            if (request.Method != "GET" || key == undefined || request.Headers.Get("Sec-WebSocket-Version") != "13") { return Http.Response.Error(400, "A bad WebSocket handshake.") }
             if (this.origins.Count > 0) {
-                var origin = request.headers.Get("Origin")
+                var origin = request.Headers.Get("Origin")
                 var allowed = false
                 for (var i = 0; i < this.origins.Count; i++) { if (this.origins[i] == origin) { allowed = true } }
                 if (!allowed) { return Http.Response.Error(403, "This origin may not open the WebSocket.") }
             }
             var r = new Http.Response(101)
-            r.headers.Set("Upgrade", "websocket")
-            r.headers.Set("Connection", "Upgrade")
-            r.headers.Set("Sec-WebSocket-Accept", Http.WebSocket.AcceptOf(key))
-            var offered = request.headers.Get("Sec-WebSocket-Extensions")
+            r.Headers.Set("Upgrade", "websocket")
+            r.Headers.Set("Connection", "Upgrade")
+            r.Headers.Set("Sec-WebSocket-Accept", Http.WebSocket.AcceptOf(key))
+            var offered = request.Headers.Get("Sec-WebSocket-Extensions")
             if (this.compress && offered != undefined && offered.IndexOf("permessage-deflate") >= 0) {
                 // (each message on its own in both directions: no window kept between them)
-                r.headers.Set("Sec-WebSocket-Extensions", "permessage-deflate; server_no_context_takeover; client_no_context_takeover")
+                r.Headers.Set("Sec-WebSocket-Extensions", "permessage-deflate; server_no_context_takeover; client_no_context_takeover")
             }
-            r.upgrade = this.handler
+            r.Upgrade = this.handler
             var copied = new Http.Headers()
-            for (var i = 0; i < request.headers.Count; i++) { copied.Add(request.headers.names[i], request.headers.values[i]) }
-            r.upgradeHeaders = take copied
-            r.upgradeTarget = request.target
+            for (var i = 0; i < request.Headers.Count; i++) { copied.Add(request.Headers.Names[i], request.Headers.Values[i]) }
+            r.UpgradeHeaders = take copied
+            r.UpgradeTarget = request.Target
             return r
         }
     }

@@ -1,6 +1,6 @@
 #import "reflection"
-class Item { int n; construct(int n) { this.n = n } }
-class Box { List<Item> items; Item one; int nums[] }
+class Item { public int n; construct(int n) { this.n = n } }
+class Box { public List<Item> items; public Item one; public int nums[] }
 var b = new Box()
 Reflect.Set(b, "items", new List<Item>())
 b.items.Add(new Item(1))

@@ -1,0 +1,35 @@
+// A parameter `int a` without `defined` may be undefined. A call that gives a plain number goes to a copy of the method that takes it as a C number; what the method does with it stays the same.
+class F {
+    public static int Half(int a) { if (a == undefined) { return -1 } if (a % 2 == 1) { return undefined } return a / 2 }
+    public static int Plus(int a, int b) { a += b; return a }
+    public static float Mix(int a, float f, bool b) { return b ? a * f : a }
+    public static string Kind(int a) { a = undefined; return "" + (a is of int) + (a == undefined) }
+    public static float Unit(float x : m) { return x / 1m }
+    public static float Any(float x : any) { return x::unitless }
+    public static int Small(int[8] a) { return a + 1 }
+    public static any Out(int a) { any r = a; return r }
+    public static int Deep(int n, int max) { if (n >= max) { return n } return F.Deep(n + 1, max) }
+    public static string Fails(int a) { throw new ArgumentException("a is " + a) }
+    public static int[32] Wide(int[32] a) { return a }
+    int k = 2
+    public int Times(int a, int b = 3) { return a * b * this.k }
+    public int Twice(int a) { var l = (int x) => { a += x; return a }; l(1); return l(1) }
+}
+int total = 0
+for (int i = 0; i < 100; i++) { int h = F.Half(i); if (h != undefined) { total = F.Plus(total, h) } }
+print(total)
+int none = undefined
+print(F.Half(none) + " " + F.Half(8) + " " + (F.Half(3) == undefined))
+print(F.Mix(3, 1.5, true) + " " + F.Mix(3, 1.5, false) + " " + F.Kind(4) + " " + F.Unit(2.5m) + " " + F.Any(3.5) + " " + F.Any(3.5m))
+print(F.Small(5) + " " + F.Out(6) + " " + F.Deep(0, 50) + " " + F.Wide(7))
+try { print(F.Small((total * 10)!int[8])) } catch (Exception e) { print("does not fit") }
+try { F.Fails(4) } catch (ArgumentException e) { print(e.Message) }
+var f = new F()
+print(f.Times(4) + " " + f.Times(4, 5) + " " + f.Twice(4))
+try { print(f.Times(none)) } catch (Exception e) { print(e.Message) }
+try { print(F.Plus(none, 1)) } catch (Exception e) { print(e.Message) }
+any x = "text"
+try { print(F.Half(x!int)) } catch (Exception e) { print("no int") }
+any y = f
+print(y.Times(2) + " " + y.Times(2, 1))
+try { print(y.Times("a")) } catch (Exception e) { print(e.Message) }

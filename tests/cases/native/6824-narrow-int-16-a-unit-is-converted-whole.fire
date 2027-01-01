@@ -1,0 +1,86 @@
+// 1311m is 131100cm: whole in an int[64], an OverflowException in an int and an int[8] - never 28cm
+#intwidth 16
+class C {
+    public int[64] W : cm
+    public int N : cm
+    public int[8] S : cm
+    public int[16] M : cm
+    public static int[64] SW : cm
+    public static int[8] SS : cm
+    public static int SN : cm
+    public int[64]:cm RW(int a : m) { return a }
+    public int[8]:cm RS(any a) { return a }
+    public int:cm RN(int a : m) { return a }
+    public int[64]:cm PW(int[64] a : cm) { return a }
+    public int[8]:cm PS(int[8] a : cm) { return a }
+    public int:cm PN(int a : cm) { return a }
+    int[64] pr : cm
+    int[8] ps : cm
+    public int[64]:cm Pr { get { return this.pr } set { this.pr = value } }
+    public int[8]:cm Ps { get { return this.ps } set { this.ps = value } }
+}
+C c = new C()
+any d = c
+int k : m = 1311m
+any q = k
+try { int[64] x : cm = k; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // w
+try { int x : cm = k; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // n
+try { int[8] x : cm = q; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // s
+try { int[16] x : cm = q; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // m
+try { int[32] x : cm = q; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // i32
+try { int[64] x : cm = 1cm; x = k; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // wa
+try { int x : cm = 1cm; x = k; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // na
+try { int[8] x : cm = 1cm; x = q; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // sa
+try { c.W = k; print(c.W) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // fW
+try { c.N = k; print(c.N) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // fN
+try { c.S = q; print(c.S) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // fS
+try { c.M = q; print(c.M) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // fM
+try { d.W = k; print(c.W) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // dW
+try { d.N = k; print(c.N) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // dN
+try { d.S = k; print(c.S) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // dS
+try { d.M = k; print(c.M) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // dM
+try { C.SW = k; print(C.SW) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // sW
+try { C.SN = k; print(C.SN) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // sN
+try { C.SS = q; print(C.SS) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // sS
+try { print(c.RW(k)) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // RW
+try { print(c.RS(q)) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // RS
+try { print(c.RN(k)) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // RN
+try { print(c.PW(k)) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // PW
+try { print(c.PS(q)) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // PS
+try { print(c.PN(k)) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // PN
+try { print(d.PW(k)) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // dPW
+try { print(d.PS(k)) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // dPS
+try { print(d.PN(k)) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // dPN
+try { c.Pr = k; print(c.Pr) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // Pr
+try { c.Ps = q; print(c.Ps) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // Ps
+try { d.Pr = k; print(c.Pr) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // dPr
+try { d.Ps = k; print(c.Ps) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // dPs
+try { int[64] a[] : cm = [1cm]; a[0] = k; print(a[0]) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // aW
+try { int[8] a[] : cm = [1cm]; a[0] = q; print(a[0]) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // aS
+try { int[16] a[] : cm = [1cm]; a[0] = q; print(a[0]) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // aM
+try { int a[] : cm = [1cm]; a[0] = k; print(a[0]) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // aN
+try { int[8] a[] : cm = [1cm]; any e = a; e[0] = k; print(a[0]) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // aD
+try { int a[] : cm = [1cm]; any e = a; e[0] = k; print(a[0]) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // aDN
+try { int[64] a[] : cm = [1cm]; any e = a; e[0] = k; print(a[0]) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // aDW
+try { int[64] a[] : cm = [k, 1cm]; print(a[0]) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // lW
+try { int a[] : cm = [k, 1cm]; print(a[0]) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // lN
+try { int[8] a[] : cm = [q, 1cm]; print(a[0]) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // lS
+try { var a = [k, 1cm]; print(a[0]) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // lj
+try { List<int[64]:cm> l = new List<int[64]:cm>(); l.Add(k); print(l[0]) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // LW
+try { List<int[8]:cm> l = new List<int[8]:cm>(); l.Add(q); print(l[0]) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // LS
+try { List<int:cm> l = new List<int:cm>(); l.Add(k); print(l[0]) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // LN
+try { int[64] x : cm = 1cm; x += k; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // +=
+try { int x : cm = 1cm; x += k; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // +=N
+try { int[8] x : cm = 1cm; x += q; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // +=S
+try { float x : cm = k; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // f
+try { int[64] x : cm = k::cm; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // ::W
+try { print(k::cm) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // ::
+try { int:cm lambda<any> g = (any z) => z; print(g(k)) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // lam
+try { int x : any m = k; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // any
+try { any u = undefined; int[64] x : cm = u ?? k; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // ??
+try { int[64] x : cm = k > 0m ? k : 5cm; print(x) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // ?:
+try { print(k > 0m ? k : 5cm) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // join
+try { print(k + 1cm) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // +
+try { print(k < 1cm) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // <
+try { print(k == 131100cm) } catch (OverflowException ex) { print("overflow") } catch (Exception ex) { print(ex.Message) }  // ==
+//# name: #intwidth 16: a number is converted to another unit whole, then it must fit

@@ -1,0 +1,45 @@
+// linq is one `class extends IEnumerable<T>`: a Dictionary (its pairs live as long as the query), a HashSet, a string, a class of the program, an interface value
+#import "linq"
+class Ints : IEnumerable<int> { List<int> l = new List<int>(); construct() { this.l.Add(3); this.l.Add(8) } public IEnumerator<int> GetEnumerator() { return this.l.GetEnumerator() } }
+var d = new Dictionary<string, int>()
+d["b"] = 2; d["a"] = 1; d["c"] = 5
+print(d.Where(p => p.Value > 1).Select(p => p.Key).Order().Join(","))
+print(d.OrderBy(p => p.Value).First().Key)
+print(d.Sum(p => p.Value))
+var h = new HashSet<int>(); h.Add(4); h.Add(9)
+print(h.Select(x => x * 2).Sum()); print(h.Contains(4)); print(h.Any(x => x > 8))
+print("hello".Where(c => c != 'l').Join("")); print("hello".Distinct().Count())
+print(new Ints().Where(x => x > 3).First())
+IEnumerable<int> e = d.Select(p => p.Value)
+print(e.Max()); print(e.Take(2).ToList().Count)
+IEnumerable<string> es = d.Select(p => p.Key)
+print(es.OrderByDescending(x => x).ToArray().Join("-"))
+int xs[] = [5, 6]
+print(xs.ToList().Count); print(xs.Contains(6)); print([1, 2, 3].Average())
+var l = new List<string>(); l.Add("x")
+print(l.Contains("x")); print(l.Count); print(l.Count()); print(l.ToList()[0]); l.ForEach(x => print(x))
+try { print(Linq.From(d).Select(p => p.Key).Join(",")) } catch (e) { print(e.Message) }
+try { print(Linq.From(d).Select(p => p.Key).Order().Join(",")) } catch (e) { print(e.Message) }
+try { print(Linq.From(d).Where(p => p.Value > 1).Count()) } catch (e) { print(e.Message) }
+try { print(Linq.From(d).Where(p => p.Value > 1).Select(p => p.Key).Join(",")) } catch (e) { print(e.Message) }
+try { print(Linq.From(d).First().Key) } catch (e) { print(e.Message) }
+try { print(Linq.From(d).OrderBy(p => p.Value).First().Key) } catch (e) { print(e.Message) }
+try { print(Linq.From(d).ToList()[0].Key) } catch (e) { print(e.Message) }
+try { foreach (p in Linq.From(d)) { print(p.Key) } } catch (e) { print(e.Message) }
+class P { public int X; destruct() { print("-" + this.X) } construct(int x) { this.X = x } }
+class Ps : IEnumerable<P> { public IEnumerator<P> GetEnumerator() { return new PsE() } }
+class PsE : IEnumerator<P> { int i = 0; public bool MoveNext() { this.i = this.i + 1; return this.i < 4 } public P GetCurrent() { return new P(this.i) } }
+class A { public static undefined Run() {
+  foreach (p in new Ps()) { print(p.X) }
+  print("linq")
+  foreach (p in Linq.From(new Ps())) { print(p.X) }
+  print("where")
+  foreach (p in Linq.From(new Ps()).Where(q => q.X > 1)) { print(p.X) }
+  print("list")
+  var l = Linq.From(new Ps()).ToList()
+  print("have")
+  print(l[0].X)
+} }
+A.Run()
+print("end")
+//# name: linq on every sequence

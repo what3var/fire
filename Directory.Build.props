@@ -1,7 +1,0 @@
-<Project>
-	<PropertyGroup Condition="'$(Configuration)'=='Release'">
-		<SelfContained>true</SelfContained>
-		<DebugSymbols>false</DebugSymbols>
-		<DebugType>none</DebugType>
-	</PropertyGroup>
-</Project>

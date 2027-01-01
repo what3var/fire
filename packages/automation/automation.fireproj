@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "fire-automation",
+  "type": "library",
+  "import": "automation",
+  "standard": true,
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The standard library 'automation' of fire: what a build script or a publish script of a project (automation/build.fire, automation/publish.fire) asks forge to do - build, publish, copy, delete (docs/packages/automation.md)."
+  }
+}

@@ -7,7 +7,7 @@ positions in the VM and in a native build. A program that does not import the pa
 
 ![A crate stack, balls that rolled down a ramp, a figure on stairs - left the software renderer, right the lean one](../images/physics.png)
 
-```fire
+```fire fragment
 #import "scene3d"
 #import "scene3d.physics"
 
@@ -47,7 +47,7 @@ moves the body.
 
 **Moving it:** `VelocityX/Y/Z` (m/s), `SetVelocity(x, y, z)`, `Push(x, y, z)` (adds to the velocity: a kick, a jump pad).
 
-**What happened** (in the last step): `OnGround` (it stands on something), `Touches(obj)`, `TouchCount`, `TouchingIn(scene)` (the objects).
+**What happened** (in the last step): `OnGround` (it stands on something), `Touches(other)`, `TouchCount`, `TouchingIn(scene)` (the objects).
 
 **Triggers:** `body.Trigger = true` - it is touched but pushes nothing: a goal, a door sensor, a coin (`player.Touches(coin)`).
 
@@ -63,6 +63,12 @@ a box on the corners of the face they share - and the pushes act at these points
 | `AngularVelocityX/Y/Z`, `SetAngularVelocity(x, y, z)` | how fast it turns about each axis of the world, an angle a second (`90deg`: a quarter turn a second) |
 | `AngularDamping` | how much the air slows the turning (default 0.3) |
 
+### Parts
+
+A body is placed in the world. An object with a body can carry parts ([Object.Parent](3d.md#parts-parent)): they go along as it falls, but take no part in the physics - the body has the shape of
+its own object. An object with a body cannot be a part itself (`Scene3DException`), and a part that gets a body falls off its parent: `new Body` on the wheel of a car that crashed, and it rolls away
+from where it was.
+
 ### Sleeping
 
 A dynamic body that has rested for half a second **sleeps**: it costs nothing until something touches it, a joint pulls it, the program moves it or sets one of
@@ -70,7 +76,7 @@ its numbers. `Sleeping` tells it, `Wake()` and `Sleep()` do it. A scene full of 
 
 ## A character
 
-```fire
+```fire fragment
 var player = new Character(hero, 30cm, 1.8m)   // radius, height: an upright capsule
 player.Walk(2m / 1s, 0m / 1s)                   // it goes along x at 2 m/s (until Walk says otherwise)
 player.Jump(5m / 1s)                            // only when it stands on the ground (false otherwise)
@@ -83,7 +89,7 @@ pushed when it is heavier (`Mass`). It stands still on slopes up to `MaxSlope`, 
 
 ## Joints
 
-```fire
+```fire fragment
 var rope = Joint.Rope(scene, lamp, 0m, 6m, 0m)          // the lamp hangs from a point of the world (the rope as long as they are apart now)
 var chain = Joint.Rod(scene, wagon1, wagon2, 1.5m)        // always exactly 1.5 m apart
 var spring = Joint.Spring(scene, platform, 0m, 3m, 0m, 80.0, 4.0)   // a platform on a spring: stiffness, damping
@@ -97,7 +103,7 @@ loose when they come closer), a **rod** exactly, a **spring** pulls them towards
 
 ## The world
 
-```fire
+```fire fragment
 scene.Gravity = 9.81m / 1s / 1s     // (the default) - 1.62 for the moon, 0 for space
 scene.Advance(dt)                   // the time goes on: physics, animations, particles
 ```
@@ -110,14 +116,14 @@ share of it; a little overlap of 5 mm stays, so that the contacts last), the rop
 
 ## Rays
 
-```fire
+```fire fragment
 any hit = scene.Raycast(x, y, z, 0.0, -1.0, 0.0)          // straight down from (x, y, z); a maximum distance is optional (default 1000 m)
 if (hit != undefined) {
     print(hit.Object.Key + " at " + hit.Distance)       // the object, how far, where (hit.X, Y, Z), the surface there (hit.NormalX, Y, Z)
 }
 ```
 
-A ray meets the bodies of the scene (not triggers, not objects without a body): shooting, picking with the mouse, the ground below the player, line of
+A ray meets the bodies of the scene (not triggers, not objects without a body): shooting, the ground below the player, line of
 sight.
 
 ## Cost

@@ -1,0 +1,4 @@
+a (dead) c 
+a | Access to a destroyed object.
+Return value of 'GetCurrent' is of type T (Dog), not Cat.
+a | Access to a destroyed object.

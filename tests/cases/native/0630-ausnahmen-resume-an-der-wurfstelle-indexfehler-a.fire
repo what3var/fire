@@ -1,11 +1,13 @@
 class Ask : Exception {
-    string what
+    public string what
+    public int answer
     construct(string w) { this.what = w }
 }
 class T {
-    static int Value(string k) {
-        var v = throw new Ask(k)
-        return v
+    public static int Value(string k) {
+        var e = new Ask(k)
+        throw e
+        return e.answer
     }
 }
 try {
@@ -13,7 +15,8 @@ try {
     print("x = " + x)
 } catch (Ask e) {
     print("asked " + e.what)
-    e.resume(10)
+    e.answer = 10
+    e.resume()
 }
 print("done")
 var arr = new int[3]
@@ -25,12 +28,12 @@ try {
     arr[9] = 1
     print("after write")
 } catch (IndexOutOfBoundsException e) {
-    print("index " + e.index + " of " + e.length)
-    e.resume(0)
+    print("index " + e.Index + " of " + e.Length)
+    e.resume()
 }
 try {
     print("abc".Substring(5))
 } catch (e) {
-    print("sub: " + e.message)
+    print("sub: " + e.Message)
 }
 //# name: Ausnahmen: resume an der Wurfstelle, Indexfehler als Ausnahme

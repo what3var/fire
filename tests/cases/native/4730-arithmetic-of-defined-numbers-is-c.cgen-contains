@@ -3,7 +3,7 @@
 @static Real f*_c(Real P0, FireInt P1)
 sqrt(
 floor(
-fire_realToInt(
+fire_realToIntThrow(
 /Value m_
 !\bdivide(
 !\bmathCall(

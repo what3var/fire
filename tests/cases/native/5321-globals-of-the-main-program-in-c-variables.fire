@@ -1,0 +1,76 @@
+// The top-level variables that only the main program uses are variables of the generated C main (registers, unboxed numbers, typed arrays with their
+// pointer cached); one that a function, a lambda, a method or a pointer touches stays a global of the program. Both kinds, with exceptions, loops, a
+// catch that leaves a loop, deleting and reassigning, give the same results.
+var onlyMain = 10
+var counter = 0
+var shared = 100
+var viaLambda = 5
+var viaPointer = 1
+var text = "a"
+var names = new string[3]
+var nums = new int[5]
+var objs = new Box[2]
+var ptrTarget = 0
+
+class Box {
+    public int v = 0
+    construct(int v) { this.v = v }
+}
+class Fn {
+    public static undefined bump() { shared = shared + 1 }
+    public static int readShared() { return shared }
+}
+var plus = (int a) => a + viaLambda
+
+for (var i = 0; i < 5; i = i + 1) { nums[i] = i * i; onlyMain = onlyMain + nums[i] }
+print(onlyMain)
+for (var i = 0; i < 3; i = i + 1) { Fn.bump(); counter = counter + Fn.readShared() }
+print(counter + " " + shared)
+print(plus(1))
+viaLambda = 7
+print(plus(1))
+names[0] = "x"
+names[2] = text + "z"
+names[1] = ""
+print(names[0] + names[1] + names[2])
+objs[0] = new Box(3)
+objs[1] = new Box(4)
+print(objs[0].v + objs[1].v)
+delete objs[0]
+try { print(objs[0].v) } catch (e) { print("deleted: " + e.Message) }
+objs[0] = new Box(9)
+print(objs[0].v)
+
+// a catch that leaves a loop with a variable of the main program
+var steps = 0
+for (var round = 0; round < 3; round = round + 1) {
+    try {
+        for (var k = 0; k < 10; k = k + 1) {
+            steps = steps + 1
+            if (k == round + 2) { throw new Exception("stop " + round) }
+        }
+    } catch (e) { print(e.Message + " at " + steps) }
+}
+print(steps)
+
+// a typed array of the main program written with the wrong type still throws, a good write goes on
+any no = "no"
+try { nums[0] = no } catch (e) { print(e.Message) }
+nums[0] = 42
+print(nums[0] + nums[4])
+
+// a pointer to a global keeps it a global
+unsafe { any p = &ptrTarget; *p = 11 }
+print(ptrTarget)
+viaPointer = viaPointer + ptrTarget
+print(viaPointer)
+
+// a number variable that changes its kind
+var mixed = 1
+mixed = mixed + 1
+print(mixed)
+var sum = 0
+var bigLoop = new int[1000]
+for (var i = 0; i < 1000; i = i + 1) { bigLoop[i] = i }
+for (var i = 0; i < 1000; i = i + 1) { sum = sum + bigLoop[i] }
+print(sum)

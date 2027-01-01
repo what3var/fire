@@ -1,0 +1,12 @@
+// packs what the solution publishes: here only its number of files
+#import "automation"
+#import "filesystem"
+var project = Automation.Script.Project
+var files = -1
+if (Automation.Script.Step == Automation.Step.Publish) {
+    var folder = Automation.Script.Solution.PublishDirectory
+    files = 0
+    foreach (name in ["bin/App", "Unins", "LICENSE", "made.txt"]) { if (IO.File.Exists(IO.Path.Combine(folder, name))) { files = files + 1 } }
+}
+Automation.Script.WriteText("Payload.fire", "class Payload { public static readonly int Files = " + files + " }\n")
+project.Build(Automation.Script.Options)

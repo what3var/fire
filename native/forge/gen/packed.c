@@ -1,4 +1,4 @@
-/* native/forge/gen/packed.c - src/fire.Native/CppGenerator.Packed.cs (commit 808e9788): packed objects - a field that is `defined` in every class that
+/* native/forge/gen/packed.c - packed objects - a field that is `defined` in every class that
  * has it, with a static kind and unit, is a C number behind the slots of the object (objRaw in fire_rt.h). */
 
 static const FcFieldInfo* DeclaringInfo(const FcRtClass* rc, const char* name) {
@@ -53,8 +53,9 @@ static int RawTypeAt(FgGen* g, const FcRtClass* rc, int index) {
     int type, kind;
     if (index < 0 || index >= names->count) return 0;
     if (!Modular) return RawType(g, (const char*)names->items[index]);
-    /* (modules: by the declaration of the field alone - every module that knows the class sees it alike) */
-    for (c = rc; c && !info; c = c->base) info = (const FcFieldInfo*)fcDictGet(c->ownFieldInfo, names->items[index]);
+    /* (modules: by the declaration of the field alone - every module that knows the class sees it alike. The first class that declares it: one derived from an
+     * `A<int>` may say `int x` where that one says `T x`) */
+    for (c = rc; c; c = c->base) { const FcFieldInfo* own = (const FcFieldInfo*)fcDictGet(c->ownFieldInfo, names->items[index]); if (own) info = own; }
     if (!info || info->isStatic || info->requiredKind == 0 || !fgDkIsNonNull(info->requiredKind)) return 0;
     type = DeclaredValueType(g, info->requiredKind, info->requiredUnit);
     kind = KindOfType(type);
@@ -63,7 +64,7 @@ static int RawTypeAt(FgGen* g, const FcRtClass* rc, int index) {
 static const char* RawCType(int type) { int k = KindOfType(type); return k == KindFloat ? "Real" : k == KindWord ? "FireWord" : k == KindBool ? "uint8_t" : "FireInt"; }
 static int RawSize(FgGen* g, int type) {
     int k = KindOfType(type);
-    return k == KindFloat ? g->program->floatWidth / 8 : k == KindWord ? g->program->wordWidth / 8 : k == KindBool ? 1 : g->program->intWidth / 8;
+    return k == KindFloat ? g->program->floatWidth / 8 : k == KindWord ? g->program->wordWidth / 8 : k == KindBool ? 1 : (g->program->intWidth == 64 ? 8 : 4) /* (FireInt: an int of 16 bits is stored in 32) */;
 }
 /* The byte offset of each packed field of `rc` (by its index; -1: a Value slot) and the bytes of all of them. */
 typedef struct FgRawLayoutX { FgRawLayout l; int bytes; } FgRawLayoutX;
@@ -73,8 +74,10 @@ static FgRawLayout* RawLayoutOf(FgGen* g, const FcRtClass* rc) {
     int at = 0, i;
     if (known) return &known->l;
     names = FG_NAMES(rc);
+    fgPermIn(g);   /* (a cache of the whole generation) */
     known = (FgRawLayoutX*)fcAlloc(g->c, sizeof *known);
     known->l.off = (int*)fcAlloc(g->c, sizeof(int) * (size_t)(names->count + 1));
+    fgPermOut(g);
     known->l.count = names->count;
     for (i = 0; i < names->count; i++) {
         int type = RawTypeAt(g, rc, i), size;
@@ -134,8 +137,8 @@ static const char* FieldPtrExpr(FgGen* g, const FcRtClass* rc, int index, const 
     addr = rawType != 0 ? fcFmt(g->c, "(void*)&%s", RawRef(g, rc, index, obj)) : addrOfSlot;
     d = demand ? fgTrimStart(demand, '#') : NULL;
     text = Constant(g, fcMakeString(g->c, UnitDemandDisplay(g, d && !fcStartsWith(d, "any") ? d : "unitless")));
-    return fcFmt(g->c, "{ static FireFieldPtr d_ = {%s, %s, %s, %d, %d, 0, {0}, 0}; d_.unit = %s; d_.text = %s; return fieldPtrV(%s, &d_); }",
-        CString(g, name), raw, KindConstant(info->requiredKind), fgDkIsUnitless(info->requiredKind) ? 1 : 0, unit > 0 ? 1 : 0, unit > 0 ? UnitC(g, unit) : "0", text, addr);
+    return fcFmt(g->c, "{ static FireFieldPtr d_ = {%s, %s, %s, %d, %d, 0, {0}, 0}; d_.unit = %s; d_.text = %s; return objFieldPtr(%s, %s, &d_); }",
+        CString(g, name), raw, KindConstant(info->requiredKind), fgDkIsUnitless(info->requiredKind) ? 1 : 0, unit > 0 ? 1 : 0, unit > 0 ? UnitC(g, unit) : "0", text, obj, addr);
 }
 /* `newObject` of the class - with the bytes of its packed fields. */
 static const char* NewObjectCall(FgGen* g, const FgClassInfo* cls, const char* owner) {

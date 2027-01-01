@@ -1,0 +1,17 @@
+// A property that only reads a private field is no way to that field; and what one place may, another may not
+class Safe {
+    private int secret = 7
+    private int hidden { get; set }
+    public int Open { get { return this.secret } }
+    public int Mine() { return this.secret + this.Open }
+}
+class F {
+    public static string Try(any lambda f) { try { return "" + f() } catch (e) { return e.Message } }
+    public static any Read(any s) { return s.Open }
+    public static any Peek(any s) { return s.secret }
+    public static any Look(any s) { return s.hidden }
+    public static undefined Write(any s) { s.Open = 1 }
+}
+var s = new Safe()
+for (var i = 0; i < 3; i++) { print("" + F.Read(s) + " " + F.Try(() => F.Peek(s)) + " " + F.Try(() => F.Look(s)) + " " + F.Try(() => F.Write(s)) + " " + s.Mine()) }
+//# name: VM: the private field behind a property stays private

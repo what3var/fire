@@ -1,0 +1,2 @@
+List<ref int> l = undefined
+//# name: types: ref in a type argument that is no lambda's parameter is an error

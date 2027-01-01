@@ -1,0 +1,7 @@
+{
+  "format": 1, "name": "App", "type": "exe", "entry": "main.fire", "tag": "Main",
+  "references": [ { "project": "../Lib/Lib.fireproj" } ],
+  "buildActions": { "data/": "asset" },
+  "automation": { "needs": { "secrets": [ "signing" ], "environment": [ "CI_COMMIT" ] } },
+  "settings": { "engine": "vm", "author": "somebody", "signing": { "certificate": "shop.pfx", "days": 30 } }
+}

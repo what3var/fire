@@ -1,0 +1,102 @@
+// `catch expr` and what is made in it (SPEC 7.7, 2.1): the result goes the way of the expression's; when it throws, everything dies - and before the statement goes on.
+class Bad : Exception { construct(string m) : base(m) { print("+bad " + m) } destruct() { print("~bad " + this.Message) } }
+class A {
+    public string n
+    public A child
+    construct(string n) { print("+" + n); this.n = n }
+    destruct() { print("~" + this.n) }
+    public int V() { return 1 }
+    public A Self() { return this }
+}
+class Half {
+    private A one
+    private A two
+    construct(int n) { this.one = new A("one"); this.two = new A("two"); T.Check(n); print("whole") }
+    destruct() { print("~half") }
+}
+class T {
+    public static A kept
+    public static undefined Check(int n) { if (n < 0) { throw new Bad("c" + n) } }
+    public static A Make(string s, int n) { var a = new A(s); var l = new A(s + ".local"); Check(n); return a }
+    public static A Pass(string s, int n) { return catch Make(s, n) }
+    public static A PassOr(string s, int n) { return catch Make(s, n) ?? new A(s + ".else") }
+    public static A Through(string s, int n) { var x = catch Make(s, n); print("through"); return x }
+    public static int Two(A a, A b) { print("two " + (a == undefined ? "-" : a.n) + " " + (b == undefined ? "-" : b.n)); return 2 }
+    public static undefined Keep(A a) { kept = take a }
+}
+class Run {
+    public static undefined Locals() {
+        print("-- locals")
+        var a = catch new A("a")
+        var b = catch T.Make("b", 1)
+        var c = catch T.Make("c", -1)
+        print("made " + (c == undefined))
+        var d = catch T.Pass("d", 1)
+        var e = T.Pass("e", -2)
+        var f = T.PassOr("f", -3)
+        var g = T.Through("g", 1)
+        T.Through("h", -4)
+        print("end of locals")
+    }
+    public static undefined Args() {
+        print("-- arguments")
+        T.Two(catch T.Make("a", 1), catch T.Make("b", -1))
+        T.Two(catch T.Make("c", -1), new A("d"))
+        print("-- half way")
+        print(catch T.Two(new A("e"), T.Make("f", -1)))
+        print(catch new A("g").V() + T.Make("h", -1).V())
+        print("-- earlier ones stay")
+        print(new A("i").V() + (catch new A("j").V() + T.Make("k", -1).V() ?? 5))
+        print("-- result of a chain")
+        print((catch new A("l").Self().Self()).n)
+    }
+    public static undefined Parts() {
+        print("-- constructor")
+        var h = catch new Half(-1)
+        print(h == undefined)
+        h = catch new Half(1)
+        h = catch new Half(-1)
+        print(h == undefined)
+        print("-- literal")
+        int n = catch [new A("p"), new A("q"), T.Make("r", -1)].Length ?? 0
+        print(n)
+        A many[] = [catch T.Make("s", 1), catch T.Make("t", -1)]
+        print(many[1] == undefined)
+        var list = new List<A>()
+        list.Add(catch T.Make("u", 1))
+        list.Add(catch T.Make("v", -1))
+        print(list.Count)
+        var o = new A("owner")
+        o.child = catch T.Make("w", 1)
+        o.child = catch T.Make("x", -1)
+        print(o.child == undefined)
+        T.Keep(catch T.Make("y", 1))
+        print("kept")
+    }
+    public static undefined Statements() {
+        print("-- statements")
+        var a = new A("old")
+        catch a = T.Make("new", -1)
+        print(a.n)
+        catch a = T.Make("new", 1)
+        print(a.n)
+        catch T.Make("dropped", 1)
+        catch T.Make("dropped", -1)
+        catch new A("s").child = T.Make("t", -1)
+        print("done")
+    }
+    public static undefined Loops() {
+        print("-- loops")
+        for (int i = -1; i < 2; i++) { var x = catch T.Make("l" + i, i); print(x == undefined ? "none" : x.n) }
+        int k = -1
+        while ((catch T.Make("w" + k, k)) == undefined) { k++ }
+        print("k " + k)
+    }
+}
+Run.Locals()
+Run.Args()
+Run.Parts()
+Run.Statements()
+Run.Loops()
+T.kept = undefined
+print("end")

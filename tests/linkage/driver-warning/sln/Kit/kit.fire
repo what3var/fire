@@ -1,0 +1,7 @@
+// a library that imports a driver package and adds no driver: no warning for a library
+#import "spi"
+namespace Kit {
+    class Chip {
+        public static string Bus() { return "spi" }
+    }
+}

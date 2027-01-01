@@ -1,0 +1,2 @@
+class C { [RawList] private int x[][] }
+//# name: syntax: RawList before an array of arrays

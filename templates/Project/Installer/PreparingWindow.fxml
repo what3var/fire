@@ -1,0 +1,23 @@
+<!-- The small window while the assistant finds out what is installed (Prepared.fire). It comes only when that takes a moment. -->
+<Window Class="PreparingWindow" namespace="Installer" Width="380" Height="104" UIRoot.Resizable="false" UIRoot.StartupPosition="ScreenCenter" UIRoot.Accent="0xB70052">
+  <Resources>
+    <Style Key="Window" Target="Grid">
+      <Setter Property="Background" Value="#FCFBFD"/>
+      <Trigger Property="Dark" Value="true"><Setter Property="Background" Value="#1F1C22"/></Trigger>
+    </Style>
+    <Style Target="ProgressBar">
+      <Setter Property="Background" Value="#DBD3E0"/>
+      <Trigger Property="Dark" Value="true"><Setter Property="Background" Value="#423B4B"/></Trigger>
+    </Style>
+  </Resources>
+
+  <Grid Docked Filled Style="Window" Rows="*" Columns="*">
+    <DockPanel Margin="24,0" VerticalAlign="Center">
+      <Image DockPanel.Dock="Left" Source="images/icon.png" Stretch="Uniform" Width="48" Height="48" Margin="0,0,18,0"/>
+      <StackPanel Spacing="12" VerticalAlign="Center">
+        <Label Text="{I18n setup:preparing}" FontSize="15"/>
+        <ProgressBar Height="4" IsIndeterminate="true"/>
+      </StackPanel>
+    </DockPanel>
+  </Grid>
+</Window>

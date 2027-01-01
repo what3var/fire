@@ -1,0 +1,11 @@
+interface I { undefined A(byte b = 300) ; int B(int x = "a") }
+class K : I { public undefined A(byte b = 1) { print(b) } public int B(int x = 2) { return x } }
+I i = new K()
+i.A(); print(i.B())
+var f = (byte q = 300) => q
+print(f())
+class U { public float:m f = 3s
+ public static undefined A(float:m m = 3s) { } }
+float:m l = 3s
+float:m l2 = 3
+//# name: default values of interfaces and lambdas; constants of another unit

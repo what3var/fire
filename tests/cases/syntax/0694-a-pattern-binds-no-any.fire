@@ -1,0 +1,6 @@
+// A pattern binds a class, an interface, an enum or a value type - not 'any', 'class', 'undefined' or 'lambda' (they need no test).
+class Circle { }
+any a = new Circle()
+if (a is of any h) { }
+//# modes: Release
+//# name: syntax: a pattern binds no 'any'

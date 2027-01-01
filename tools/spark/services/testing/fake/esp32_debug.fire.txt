@@ -1,0 +1,14 @@
+class Calc {
+    public static int Add(int a, int b) {
+        var s = a + b
+        return s
+    }
+}
+print("Hello, World!")
+var total = 0
+for (var i = 0; i < 3; i = i + 1) {
+    total = Calc.Add(total, i)
+    print("step " + i)
+}
+var big = 1234567890123
+print("total " + total + " big " + big + " f " + 1.5)

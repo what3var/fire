@@ -1,0 +1,9 @@
+d
+x < 4
+x == 3
+s
+p
+p && d
+a == 1
+s == x: undefined
+True False True

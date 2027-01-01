@@ -1,0 +1,32 @@
+2
+20
+6
+3
+26
+7
+-1
+2 26
+3 1
+True
+5
+False
+undefined
+rex
+3 9
+hey!
+105
+205
+206
+207
+True
+value: Parameter 'x' is declared 'ref': pass a variable, a field or an array element, not a value.
+wrong: Parameter 'x' is an int, not String.
+3
+cast2: The lambda takes parameter 1 by 'ref', its declaration passes a value - 'ref' stands on both sides or on none.
+cast3: The lambda takes a value as parameter 1, its declaration passes it by 'ref' - 'ref' stands on both sides or on none.
+cast4: The lambda takes 'ref int' as parameter 1, its declaration 'ref float' - a 'ref' parameter has the same type on both sides.
+cast5: The lambda takes 'ref Dog' as parameter 1, its declaration 'ref Animal' - a 'ref' parameter has the same type on both sides.
+cast6: The lambda takes 'ref any' as parameter 1, its declaration 'ref int' - a 'ref' parameter has the same type on both sides.
+True
+False
+False

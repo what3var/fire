@@ -1,0 +1,12 @@
+<Window Class="W" namespace="App" Title="{Binding Title}" Width="300" Height="200" DataType="local:Model">
+  <StackPanel>
+    <Label Name="lab" Text="{Binding Text}" Visible="{Binding Flag}" Width="{Binding Num}" HorizontalAlign="{Binding Align}" Background="{Binding Back}" Margin="{Binding Marg}"/>
+    <ListBox Name="lb" ItemsSource="{Binding People}" ItemTemplate="{Binding Tpl}"/>
+    <TextBox Name="tb" Text="{Binding Text, Mode=TwoWay}"/>
+    <CheckBox Name="cb" IsChecked="{Binding Flag, Mode=TwoWay}"/>
+    <ProgressBar Name="pb" Value="{Binding Part}"/>
+    <Image Name="im" Source="{Binding Img}"/>
+    <Path Name="pa" Data="{Binding Geo}" Stroke="{Binding Pn}"/>
+    <local:Gauge Name="ga" Length="{Binding Len}" Marks="{Binding Marks}" Level="{Binding Lvl}" Dogs="{Binding Dogs}" Raw="{Binding Raw}"/>
+  </StackPanel>
+</Window>

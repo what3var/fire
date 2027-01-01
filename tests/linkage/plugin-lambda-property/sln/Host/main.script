@@ -1,0 +1,16 @@
+#import "Api"
+#import "reflection"
+class Use {
+    public static string Of(Api.IPart p) {
+        string r = p.Name() + " " + p.Size
+        try { int lambda<int> w = p.Work; r = r + " read " + w(5) } catch (Exception e) { r = r + " read: " + e.Message }
+        try { r = r + " call " + p.Work(5) } catch (Exception e) { r = r + " call: " + e.Message }
+        try { r = r + " done " + p.Done() } catch (Exception e) { r = r + " done: " + e.Message }
+        try { p.Work = x => x - 1; r = r + " set " + p.Work(5) } catch (Exception e) { r = r + " set: " + e.Message }
+        return r
+    }
+}
+var lib = Library.Load(Environment.Get("FIRE_TEST_PLUGIN"))
+any bolt = Reflect.New("Kit.Bolt", [])
+print(Use.Of(bolt!Api.IPart))
+print(Use.Of(bolt!Api.IPart))

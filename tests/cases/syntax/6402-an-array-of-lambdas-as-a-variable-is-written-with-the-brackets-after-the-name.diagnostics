@@ -1,0 +1,1 @@
+6402-an-array-of-lambdas-as-a-variable-is-written-with-the-brackets-after-the-name.fire(1): error E3012: For variables, fields and parameters an array is written with the brackets after the name ('int values[]'); 'int[]' as a type only exists as the return type of a method or property

@@ -1,0 +1,1 @@
+3122-a-cut-with-a-space-after-the-sign-is-an-error.fire(2): error E3178: '$' never stands alone - write 'x$byte' (a cast follows the value directly: 'x$int')

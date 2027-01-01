@@ -1,0 +1,1 @@
+3131-an-array-test-names-the-class-without-type-arguments.fire(2): error E3185: An array test names the element's class without type arguments ('is of List[]')

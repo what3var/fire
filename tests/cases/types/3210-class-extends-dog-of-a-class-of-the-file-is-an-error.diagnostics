@@ -1,0 +1,1 @@
+error E3192: 'class extends Dog[]': 'Dog' is a type of this file - an extension of arrays names a type parameter for the element type, not a type: write 'class extends T[]' (it extends every array, 'T' is the element type) (line 3)

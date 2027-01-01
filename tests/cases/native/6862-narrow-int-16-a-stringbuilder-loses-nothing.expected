@@ -1,0 +1,5 @@
+20230 20230 949959
+32767 32767
+A StringBuilder holds at most 32767 characters in this program: its 'int' has 16 bits (#intwidth 16).
+32767
+again

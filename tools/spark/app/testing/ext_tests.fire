@@ -1,0 +1,377 @@
+// F3, the small editors as extensions (tools/spark/ext): Markdown with the help view, the build statistics, the profile, the packet recordings and
+// the pixel editor built into spark (statically, the same registration as a plugin), the hex editor and the image viewer as real plugins (built
+// into the cache and loaded with Library.Load). Each brings its toolbar as data and its texts (de/en/fr/es complete: checked here).
+#import "testing"
+#import "filesystem"
+#import "json"
+#import "graphics"
+
+class Ext {
+    // tools/spark/ext of this checkout.
+    public static string Folder() { return IO.Path.GetFullPath(IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "tools/spark/ext")) }
+
+    public static SparkApp.MainWindow Window(string name) {
+        var w = SparkShots.Make(name)
+        SparkShots.BeginFull(w)
+        return w
+    }
+
+    // The keys of a JSON object of texts, with their sections ("tool.zoom").
+    public static List<string> Keys(string json) {
+        var out = new List<string>()
+        var root = JsonNode.Parse(json)
+        for (var i = 0; i < root.Count; i = i + 1) {
+            var v = root.At(i)
+            if (v.IsObject) {
+                for (var k = 0; k < v.Count; k = k + 1) { out.Add(root.KeyAt(i) + "." + v.KeyAt(k)) }
+            } else { out.Add(root.KeyAt(i)) }
+        }
+        out.Sort()
+        return out
+    }
+
+    public static string Find(List<Spark.ToolItem> items, string id) {
+        foreach (t in items) {
+            if (t.Id == id) { return t.Id }
+        }
+        return ""
+    }
+}
+
+class ExtTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the texts of every extension and of spark: de, en, fr, es, pl and ru have the same keys, none is empty; the titles of the descriptions ('@...') are keys of them"]
+    undefined TextsComplete() {
+        var folders = new List<string>()
+        foreach (d in IO.Directory.GetDirectories(Ext.Folder())) { folders.Add(IO.Path.Combine(d, "i18n")) }
+        folders.Add(IO.Path.GetFullPath(IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "tools/spark/app/i18n")))
+        var checkedFiles = 0
+        foreach (dir in folders) {
+            var en = new List<string>()
+            foreach (f in IO.Directory.GetFiles(dir, "*.en.json")) { en.Add(f) }
+            Testing.Assert.IsTrue(en.Count > 0, dir)
+            foreach (f in en) {
+                var keys = Ext.Keys(IO.File.ReadAllText(f))
+                foreach (c in ["de", "fr", "es", "pl", "ru"]) {
+                    var other = f.Replace(".en.json", "." + c + ".json")
+                    Testing.Assert.IsTrue(IO.File.Exists(other), other)
+                    var theirs = Ext.Keys(IO.File.ReadAllText(other))
+                    Testing.Assert.AreEqual(", ".Join(keys), ", ".Join(theirs), other)
+                    checkedFiles = checkedFiles + 1
+                }
+            }
+        }
+        Testing.Assert.AreEqual(70, checkedFiles)
+        var w = Ext.Window("exttexts")
+        foreach (x in w.Loader.All) {
+            Testing.Assert.IsFalse(x.Title.StartsWith("@"), x.Name)
+            foreach (e in x.Description.Editors) { Testing.Assert.IsTrue(!e.Title.StartsWith("@") || I18n.Has(x.Name, e.Title.Substring(1, e.Title.Length - 1)), x.Name + " " + e.Title) }
+        }
+    }
+
+    [Test "built in: Markdown, the statistics, the profile, the packets, the pixel editor, the markup, the data model designer, the circuit editor and the simulation are known at the start without being loaded; a .md loads Markdown - text and preview, its mode selector, the text into the document"]
+    undefined Markdown() {
+        var w = Ext.Window("extmd")
+        foreach (name in ["spark.markdown", "spark.stats", "spark.profile", "spark.packets", "spark.pixel", "spark.markup", "spark.datamodel", "spark.circuit", "spark.simulation"]) {
+            var x = w.Loader.Named(name)
+            Testing.Assert.IsTrue(x != undefined, name)
+            Testing.Assert.AreEqual("static", x.Kind)
+            Testing.Assert.AreEqual("described", x.State)
+        }
+        var path = SparkShots.Sample("notes.md", "# Notes\n\nSome *text*.\n")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        Testing.Assert.AreEqual("loaded", w.Loader.Named("spark.markdown").State, w.Loader.Named("spark.markdown").Message + w.output.Text)
+        Testing.Assert.AreEqual("spark.markdown", w.ActiveDocument.Extension)
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual(1, m.Mode)
+        Testing.Assert.IsTrue(m.Code.Visible && m.Preview.Visible)
+        Testing.Assert.AreEqual("Ln 1, Col 1", m.Position())
+        var bar = m.Tools()
+        Testing.Assert.AreEqual(5, bar.Selectors().Count)
+        Testing.Assert.AreEqual("Select", bar.Find("canvas.tool").SelectedText())
+        Testing.Assert.AreEqual("Text and Preview", bar.Find("markdown.mode").SelectedText())
+        SparkShots.Settle(w)
+        w.UIRoot.SetFocus(m.Code)
+        m.Code.SetCaret(m.Code.Text.Length)
+        Fixture.Type(w.UIRoot, "More.")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        Testing.Assert.IsTrue(m.Preview.Text.EndsWith("More."))
+        bar.Find("markdown.mode").Choose(2)
+        Testing.Assert.IsFalse(m.Code.Visible)
+        Testing.Assert.AreEqual("Preview", m.Position())
+        w.Answer = undefined
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(path).EndsWith("More."))
+        // German: the tools in the culture
+        I18n.Culture = "de"
+        var de = new SparkMarkdown.MarkdownEditor(w.ActiveDocument.Doc, w.Host)
+        Testing.Assert.AreEqual("Text und Vorschau", de.Tools().Find("markdown.mode").Choices[1])
+        I18n.Culture = "en"
+    }
+
+    [Test "the help (Help > Documentation, Ctrl+F1 - the command of spark.markdown): docs/README.md in the preview; a link to another page follows in the same tab, back and forward"]
+    undefined Help() {
+        var w = Ext.Window("exthelp")
+        Testing.Assert.IsTrue(w.RunExtensionCommand("markdown.help"))
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.EndsWith("README.md"))
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual(2, m.Mode)
+        var readme = m.Showing()
+        // the contents are a docked tree that stays beside the page it opens
+        Testing.Assert.AreEqual(1, m.Page.Panels.Count)
+        var contents = m.Page.Panels[0].Tree
+        Testing.Assert.IsTrue(contents.Nodes.Count > 10)
+        Testing.Assert.AreEqual("Start", contents.Selected.Text)
+        // a link of the page (relative): followed in the tab
+        var target = ""
+        foreach (line in IO.File.ReadAllText(readme).Split("\n")) {
+            var at = line.IndexOf("](")
+            if (target == "" && at >= 0) {
+                var end = line.IndexOf(")", at)
+                var url = line.Substring(at + 2, end - at - 2)
+                if (url.EndsWith(".md") && !url.StartsWith("http")) { target = url }
+            }
+        }
+        Testing.Assert.IsTrue(target != "", "a link in docs/README.md")
+        m.Link(target)
+        Testing.Assert.IsTrue(m.Showing().EndsWith(IO.Path.GetFileName(SparkMarkdown.MarkdownEditor.Unescape(target))), m.Showing())
+        Testing.Assert.AreEqual(1, w.Open.Count)
+        Testing.Assert.IsTrue(m.Page.Panels.Count == 1 && m.Page.Panels[0].Tree == contents, "the contents stay")
+        Testing.Assert.IsTrue(m.Tools().Find("markdown.back").Enabled)
+        m.Back()
+        Testing.Assert.AreEqual(readme, m.Showing())
+        m.Forward()
+        Testing.Assert.IsTrue(m.Showing().EndsWith(IO.Path.GetFileName(SparkMarkdown.MarkdownEditor.Unescape(target))))
+        // an anchor and a missing file stay in place
+        m.Link("#nothing")
+        m.Link("missing-page.md")
+        Testing.Assert.IsTrue(w.statusText.Text.IndexOf("missing-page.md") >= 0, w.statusText.Text)
+    }
+
+    [Test "the build statistics (.stats.json) and the profile (.fireprofile): reports in the preview; a line of the profile opens its file there; only what never ran"]
+    undefined StatsAndProfile() {
+        var w = Ext.Window("extstats")
+        var stats = SparkShots.Sample("app.stats.json", "{ \"Target\": \"linux\", \"FileBytes\": 123456, \"LoadBytes\": null, \"Sizes\": \"object\", \"Note\": \"tcc writes no map\",\n"
+            + " \"Code\": [ { \"Name\": \"fire:program\", \"Bytes\": 1000, \"Functions\": 12 }, { \"Name\": \"libc\", \"Bytes\": 3000, \"Functions\": 40 } ],\n"
+            + " \"Data\": [ { \"Name\": \"strings\", \"Bytes\": 200, \"Functions\": 0 } ],\n"
+            + " \"Typing\": [ { \"Module\": \"program\", \"Functions\": 12, \"Bytes\": 1000, \"WithCAbi\": 6, \"Params\": 10, \"CParams\": 4, \"ValueLocals\": 3, \"CLocals\": 5, \"StackSlots\": 8, \"Shadows\": 2 } ],\n"
+            + " \"NoCAbi\": { \"lambda\": 3 }, \"Biggest\": [ { \"CName\": \"f_main\", \"What\": \"<main>\", \"Origin\": \"program\", \"Bytes\": 400 } ], \"Generated\": { \"box\": 2 }, \"Functions\": [] }\n")
+        Testing.Assert.IsTrue(w.OpenPath(stats))
+        Testing.Assert.AreEqual("spark.stats", w.ActiveDocument.Extension)
+        SparkStats.StatsView s = w.ActiveDocument.Editor!SparkStats.StatsView
+        Testing.Assert.IsTrue(s.Valid)
+        Testing.Assert.IsTrue(s.ReportText.IndexOf("Build statistics: linux") >= 0, s.ReportText)
+        Testing.Assert.IsTrue(s.ReportText.IndexOf("123 456") >= 0)
+        Testing.Assert.IsTrue(s.ReportText.IndexOf("| libc | 3 000 | 75.0 %") >= 0, s.ReportText)
+        Testing.Assert.IsTrue(s.ReportText.IndexOf("`f_main`") >= 0)
+        Testing.Assert.IsTrue(s.ReportText.IndexOf("> tcc writes no map") >= 0, s.ReportText)
+        Testing.Assert.IsTrue(s.Tools().Find("stats.reload") != undefined && s.Tools().Find("stats.copy") != undefined)
+        var bad = SparkShots.Sample("bad.stats.json", "{ \"x\": 1 }")
+        Testing.Assert.IsTrue(w.OpenPath(bad))
+        SparkStats.StatsView b = w.ActiveDocument.Editor!SparkStats.StatsView
+        Testing.Assert.IsFalse(b.Valid)
+        // the profile: a file with three lines of code, one never ran
+        var src = SparkShots.Sample("calc-prof.fire", "var a = 1\nvar b = 2\nif (a > 5) { print(b) }\nprint(a)\n")
+        var prof = SparkShots.Sample("run.fireprofile", "{ \"What\": \"calc-prof.fire\", \"Seconds\": 0.5, \"Instructions\": 300, \"Measure\": \"instructions\", \"Files\": [ { \"SourceIndex\": 1, \"Path\": \""
+            + src.Replace("\\", "/") + "\", \"Lines\": [ { \"Line\": 1, \"Text\": \"var a = 1\", \"Hits\": 1, \"Instructions\": 100, \"Executable\": true },"
+            + " { \"Line\": 3, \"Text\": \"if (a > 5) { print(b) }\", \"Hits\": 1, \"Instructions\": 150, \"Executable\": true },"
+            + " { \"Line\": 2, \"Text\": \"var b = 2\", \"Hits\": 0, \"Instructions\": 0, \"Executable\": true } ] } ] }")
+        Testing.Assert.IsTrue(w.OpenPath(prof))
+        Testing.Assert.AreEqual("spark.profile", w.ActiveDocument.Extension)
+        SparkProfile.ProfileView p = w.ActiveDocument.Editor!SparkProfile.ProfileView
+        Testing.Assert.IsTrue(p.Valid, p.ReportText)
+        Testing.Assert.IsTrue(p.ReportText.IndexOf("2 of 3 lines with code ran, 1 never") >= 0, p.ReportText)
+        Testing.Assert.IsTrue(p.ReportText.IndexOf("Never ran: lines 2") >= 0)
+        // the top line is line 3 (150)
+        var top = p.ReportText.IndexOf("calc-prof.fire:3")
+        Testing.Assert.IsTrue(top >= 0 && top < p.ReportText.IndexOf("calc-prof.fire:1"), p.ReportText)
+        p.Link("line:0")
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.EndsWith("calc-prof.fire"))
+        Testing.Assert.AreEqual("Ln 3, Col 1", w.ActiveDocument.Editor.Position())
+        Testing.Assert.IsTrue(w.OpenPath(prof))
+        p.Tools().Find("profile.fallow").Run()
+        p.Tools().Find("profile.fallow").Run()
+        p.Tools().Find("profile.fallow").Run()
+        Testing.Assert.IsTrue(p.OnlyFallow)
+        Testing.Assert.IsTrue(p.ReportText.IndexOf("calc-prof.fire:3") < 0)
+    }
+
+    [Test "the packet recordings (.fplog): a table of the packets, filtered by direction; a line that is no packet says why"]
+    undefined Packets() {
+        var w = Ext.Window("extpackets")
+        var log = SparkShots.Sample("uart.fplog", "# fire-packetlog 1\n2026-12-01T10:00:00.0000000Z\tH2D\tserial:COM3\t48 69\n2026-12-01T10:00:01.0000000Z\tD2H\tserial:COM3\t4F 4B 0D 0A\n\n2026-12-01T10:00:02.0000000Z\tD2H\tserial:COM3\t\n")
+        Testing.Assert.IsTrue(w.OpenPath(log))
+        Testing.Assert.AreEqual("spark.packets", w.ActiveDocument.Extension)
+        SparkPackets.PacketView v = w.ActiveDocument.Editor!SparkPackets.PacketView
+        Testing.Assert.AreEqual(3, v.Rows.Count)
+        Testing.Assert.AreEqual("Hi", v.Rows[0].Text)
+        Testing.Assert.AreEqual(4, v.Rows[1].Length)
+        Testing.Assert.AreEqual("OK..", v.Rows[1].Text)
+        Testing.Assert.IsTrue(v.Info.Text.IndexOf("3 packets: 1 to the device, 2 from it") >= 0, v.Info.Text)
+        v.Tools().Find("packets.filter").Choose(2)
+        Testing.Assert.AreEqual(2, v.Rows.Count)
+        Testing.Assert.IsTrue(v.AsText().IndexOf("4F 4B 0D 0A") >= 0)
+        var bad = SparkShots.Sample("bad.fplog", "2026-12-01T10:00:00Z\tUP\tdev\t00\n")
+        Testing.Assert.IsTrue(w.OpenPath(bad))
+        SparkPackets.PacketView b = w.ActiveDocument.Editor!SparkPackets.PacketView
+        Testing.Assert.IsTrue(b.Info.Text.IndexOf("'UP'") >= 0, b.Info.Text)
+    }
+
+    // A small picture: 3 x 2, the top left red.
+    public static string Picture(string name) {
+        var fb = new Framebuffer(3, 2)
+        var r = new Renderer(fb)
+        r.ClearTo(0xFFFFFFFF)
+        // (a colour of the renderer is r + g*256 + b*65536 + a*16777216: 0xFF0000FF is red. 0xFFFF0000 stood here - blue - while the pixel editor read the
+        // bytes of a pixel the wrong way round and so took it for red.)
+        r.SetPixel(0, 0, 0xFF0000FF)
+        var path = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-files", name)
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(path))
+        IO.File.WriteAllBytes(path, fb.ToPng())
+        return path
+    }
+
+    [Test "the hex editor and the image viewer of tools/spark/ext are built in (no plugins: a spark of MSVC cannot load those) and registered when their files open; their folder found again adds nothing; the hex editor types over a byte (undo, find, save), the image viewer shows the size; Open With the pixel editor (built in) paints, undoes, saves a PNG"]
+    undefined PluginsAndPixel() {
+        var w = Ext.Window("extplugins")
+        w.AddExtensions(new List<string>([Ext.Folder()]))
+        var hex = w.Loader.Named("spark.hex")
+        var image = w.Loader.Named("spark.image")
+        Testing.Assert.AreEqual("static", hex.Kind)
+        Testing.Assert.AreEqual("static", image.Kind)
+        var count = 0
+        foreach (x in w.Loader.All) {
+            if (x.Name == "spark.hex" || x.Name == "spark.image") { count = count + 1 }
+        }
+        Testing.Assert.AreEqual(2, count)
+        Testing.Assert.AreEqual("Hex Editor", hex.Title)
+        // bytes
+        var bin = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-files", "data.bin")
+        var bytes = new byte[40]
+        for (var i = 0; i < 40; i = i + 1) { bytes[i] = i }
+        bytes[20] = 65
+        bytes[21] = 66
+        IO.File.WriteAllBytes(bin, bytes)
+        Testing.Assert.IsTrue(w.OpenPath(bin))
+        Testing.Assert.AreEqual("loaded", hex.State, hex.Message + hex.Log)
+        Testing.Assert.IsTrue(hex.Library == undefined)
+        var e = w.ActiveDocument.Editor
+        Testing.Assert.AreEqual("spark.hex", w.ActiveDocument.Extension)
+        Testing.Assert.AreEqual("0x00000000 of 40 bytes", e.Position())
+        Testing.Assert.AreEqual(1, e.Tools().Selectors().Count)
+        any he = e
+        Testing.Assert.IsTrue(he.Type("f"))
+        Testing.Assert.IsTrue(he.Type("F"))
+        Testing.Assert.AreEqual("0x00000001 of 40 bytes", e.Position())
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        Testing.Assert.IsTrue(e.CanUndo)
+        e.Undo()
+        e.Redo()
+        Testing.Assert.IsTrue(he.Find("\"AB\""))
+        Testing.Assert.AreEqual("0x00000014 of 40 bytes", e.Position())
+        Testing.Assert.IsTrue(he.Find("41 42"))
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        var back = IO.File.ReadAllBytes(bin)
+        Testing.Assert.AreEqual(255, back[0])
+        Testing.Assert.AreEqual(65, back[20])
+        // a picture: the image viewer (built in too)
+        var png = ExtTests.Picture("small.png")
+        Testing.Assert.IsTrue(w.OpenPath(png))
+        Testing.Assert.AreEqual("loaded", image.State, image.Message + image.Log)
+        Testing.Assert.AreEqual(0, w.Loader.Builds)
+        Testing.Assert.AreEqual("spark.image", w.ActiveDocument.Extension)
+        Testing.Assert.IsTrue(w.ActiveDocument.Editor.Position().StartsWith("3 × 2 pixels"), w.ActiveDocument.Editor.Position())
+        SparkShots.Settle(w)
+        // Open With: the viewer, the pixel editor (an option of spark.pixel), the hex editor (any file), the text editor
+        var choices = w.EditorsFor(png)
+        var names = ""
+        foreach (c in choices) { names = names + c.Choice + " " }
+        Testing.Assert.IsTrue(names.IndexOf("spark.image:image") >= 0 && names.IndexOf("spark.pixel:pixel") >= 0 && names.IndexOf("spark.hex:hex.any") >= 0, names)
+        Testing.Assert.IsTrue(w.OpenWith(png, "spark.pixel:pixel", false))
+        Testing.Assert.AreEqual("spark.pixel", w.ActiveDocument.Extension)
+        SparkPixel.PixelEditor p = w.ActiveDocument.Editor!SparkPixel.PixelEditor
+        Testing.Assert.AreEqual(3, p.Width)
+        Testing.Assert.AreEqual(0xFFFF0000, p.Pixel(0, 0) & 0xFFFFFFFF)
+        Testing.Assert.AreEqual(3, p.Tools().Selectors().Count)
+        // paint the pixel (1, 1) blue: the colour of the palette, the pencil, one stroke
+        p.Tools().Find("pixel.color").Choose(12)
+        p.Click(1 * p.Zoom + 1, 1 * p.Zoom + 1)
+        Testing.Assert.AreEqual(0xFF3F48CC, p.Pixel(1, 1) & 0xFFFFFFFF)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        p.Undo()
+        Testing.Assert.AreEqual(0xFFFFFFFF, p.Pixel(1, 1) & 0xFFFFFFFF)
+        p.Redo()
+        // fill the white with green
+        p.Tools().Find("pixel.color").Choose(8)
+        p.Tools().Find("pixel.tool").Choose(2)
+        p.Click(2 * p.Zoom + 1, 0)
+        Testing.Assert.AreEqual(0xFF22B14C, p.Pixel(2, 1) & 0xFFFFFFFF)
+        Testing.Assert.AreEqual(0xFFFF0000, p.Pixel(0, 0) & 0xFFFFFFFF)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false), w.statusText.Text)
+        var again = Framebuffer.FromImage(IO.File.ReadAllBytes(png), 0)
+        var rd = new Renderer(again)
+        // (the colours of the renderer have red in the low byte: #3F48CC is 0xFFCC483F there, #22B14C is 0xFF4CB122)
+        Testing.Assert.AreEqual(0xFFCC483F, rd.GetPixel(1, 1) & 0xFFFFFFFF)
+        Testing.Assert.AreEqual(0xFF4CB122, rd.GetPixel(2, 0) & 0xFFFFFFFF)
+    }
+
+    // The symbols of a toolbar: every tool that names one has it in spark's icon font (Assets/spark-icons.ttf) - none falls back to drawn lines
+    // or to its text.
+    static undefined AllGlyphs(Spark.Toolbar bar, string what) {
+        Testing.Assert.IsTrue(bar != undefined, what)
+        var n = 0
+        foreach (item in bar.Items) {
+            Spark.ToolItem t = item
+            if (t.Kind == Spark.ToolKind.Separator || t.Icon == "") { continue }
+            // (Color and Fill of the canvas are drawn: the outline of a rectangle and a filled one, in the colour that is chosen - no symbol of the font)
+            if (t.Id == "canvas.color" || t.Id == "canvas.fill") {
+                Testing.Assert.IsTrue(t.IconOnly && SparkApp.Icons.Named(t.Icon) != undefined, what + ": " + t.Id)
+                continue
+            }
+            Testing.Assert.IsTrue(SparkApp.Icons.Glyph(t.Icon) != undefined, what + ": " + t.Id + " " + t.Icon)
+            n = n + 1
+        }
+        Testing.Assert.IsTrue(n > 0, what)
+    }
+
+    [Test "the symbols of the tools: the commands of the editors (a script, markdown, a circuit, blocks, a mesh, a data model, markup) and of spark's panels are the Material Design Icons of spark's font, not drawn lines; path data still draws for an extension of someone else, an unknown name shows the text"]
+    undefined ToolSymbols() {
+        var w = Ext.Window("symbols")
+        var dir = F4Blocks.Folder("symbols")
+        var files = new List<string>()
+        files.Add(SparkShots.Sample("symbols.fire", "print(1)\n"))
+        files.Add(SparkShots.Sample("symbols.md", "# Symbols\n"))
+        files.Add(SparkShots.Sample("symbols.biscuit", F4Circuit.Rc()))
+        files.Add(SparkShots.Sample("symbols.fdata", F4Data.Shop()))
+        files.Add(SparkShots.Sample("symbols.fxml", F4.Demo()))
+        foreach (name in ["figure.fblocks", "house.fmesh"]) {
+            var path = IO.Path.Combine(dir, name)
+            IO.File.WriteAllText(path, IO.File.ReadAllText(F4Blocks.Sample(name)))
+            files.Add(path)
+        }
+        foreach (f in files) {
+            Testing.Assert.IsTrue(w.OpenPath(f), f)
+            ExtTests.AllGlyphs(w.ActiveDocument.Editor.Tools(), f + " (" + w.ActiveDocument.Extension + ")")
+        }
+        foreach (owner in ["errors", "tests", "exceptions", "watch", "breakpoints", "build", "extensions"]) { ExtTests.AllGlyphs(w.ToolsOf(owner), owner) }
+        // (the plugins: hex and image)
+        foreach (name in ["Find", "GoTo", "ActualSize"]) { Testing.Assert.IsTrue(SparkApp.Icons.Glyph(name) != undefined, name) }
+        // the circuit's Run shows what a click does: Pause while it runs
+        SparkCircuit.CircuitEditor c = F4Circuit.Open(w, files[2])
+        c.SetRunning(true)
+        Testing.Assert.AreEqual("Pause", c.Tools().Find("circuit.run").Icon)
+        c.SetRunning(false)
+        Testing.Assert.AreEqual("Play", c.Tools().Find("circuit.run").Icon)
+        Testing.Assert.AreEqual("PlaySpeed", c.Tools().Find("circuit.speed").Icon)
+        // path data of an extension (an arc as well), a name spark does not know
+        var drawn = SparkApp.Icons.Named("M 2 8 A 6 6 0 0 1 14 8 L 14 14")
+        Testing.Assert.IsTrue(drawn != undefined && drawn.GlyphText == undefined && drawn.Figures.Count == 1)
+        Testing.Assert.IsTrue(drawn.Figures[0].Count() > 5)
+        Testing.Assert.IsTrue(SparkApp.Icons.Named("NoSuchSymbol") == undefined)
+        Testing.Assert.IsTrue(SparkApp.Icons.Named("") == undefined)
+    }
+}

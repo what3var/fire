@@ -1,0 +1,62 @@
+1 a thread, it saw an object of its own
+  ~Res thread local
+handler: boom thread, note of the thread 42, part of thread, item 2 of thread
+  what it saw is dead
+handler ends: thread
+  ~Boom thread
+  ~Res part of thread
+  ~Res item 1 of thread
+  ~Res item 2 of thread
+2 the handler takes the exception out
+handler: boom kept, kept note, part of kept, item 2 of kept
+handler ends: kept
+kept: kept, part of kept
+3 the handler points to it without take
+handler: boom pointed, pointed note, part of pointed, item 2 of pointed
+handler ends: pointed
+  ~Boom pointed
+  ~Res part of pointed
+  ~Res item 1 of pointed
+  ~Res item 2 of pointed
+pointed is dead: Access to a destroyed object.
+4 a job of fire global
+  ~Res job local
+handler: boom job, job note, part of job, item 2 of job
+  what it saw is dead
+handler ends: job
+  ~Boom job
+  ~Res part of job
+  ~Res item 1 of job
+  ~Res item 2 of job
+5 a fire on block of the main program
+  ~Res block local
+handler: boom block, block note, part of block, item 2 of block
+  what it saw is dead
+handler ends: block
+  ~Boom block
+  ~Res part of block
+  ~Res item 1 of block
+  ~Res item 2 of block
+6 the finally of the thread runs before
+  finally of the thread
+handler: boom finally, finally note, part of finally, item 2 of finally
+handler ends: finally
+  ~Boom finally
+  ~Res part of finally
+  ~Res item 1 of finally
+  ~Res item 2 of finally
+7 an object that the thread got with handover
+  the thread uses 7
+  ~Conn 7
+handler: boom handover, handover note, part of handover, item 2 of handover
+handler ends: handover
+  ~Boom handover
+  ~Res part of handover
+  ~Res item 1 of handover
+  ~Res item 2 of handover
+end
+  ~Boom kept
+  ~Res part of kept
+  ~Res item 1 of kept
+  ~Res item 2 of kept
+  ~Res panel

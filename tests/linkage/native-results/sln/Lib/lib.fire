@@ -1,0 +1,25 @@
+interface ISpeaks { string Speak() }
+class Dog : ISpeaks { public string Speak() { return "wuff" } }
+class Cat { }
+enum Color { Red, Green }
+class Give {
+  public static string Text(any v) { return __t_pass(v) }
+  public static string TextDefined(any v) { return __t_def(v) }
+  public static int Num(any v) { return __t_int(v) }
+  public static float Real(any v) { return __t_float(v) }
+  public static bool Flag(any v) { return __t_bool(v) }
+  public static Dog Hund(any v) { return __t_dog(v) }
+  public static ISpeaks Speaks(any v) { return __t_speaks(v) }
+  public static Color Farbe(any v) { return __t_color(v) }
+  public static int[] Ints(any v) { return __t_ints(v) }
+  public static any[] Anys(any v) { return __t_anys(v) }
+  public static byte[] Bytes(any v) { return __t_bytes(v) }
+  public static any Lam(any v) { int lambda<string> f = __t_lam(v); return f }
+  public static List<int> Liste(any v) { return __t_list(v) }
+  public static char Zeichen(any v) { return __t_char(v) }
+  public static word Wort(any v) { return __t_word(v) }
+  public static float:m Laenge(any v) { return __t_meter(v) }
+  public static any Nichts(any v) { return __t_none(v) }
+  public static bool Yes(int v) { return __t_yes(v) }
+  public static any Any(any v) { return __t_any(v) }
+}

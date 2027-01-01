@@ -1,0 +1,11 @@
+42
+ABC
+cast: The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
+8
+False
+10
+bare: The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
+count: The lambda has 1 parameter(s), its declaration says 2.
+12
+14
+result: The lambda gives 'string', its declaration 'int' - a lambda gives at most what its declaration says.

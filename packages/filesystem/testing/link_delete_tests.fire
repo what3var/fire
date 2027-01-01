@@ -1,0 +1,31 @@
+// Deleting a directory that is a symbolic link: the link goes, what it points to stays - also with `recursive` (a build folder that is a link to
+// another disk must not empty that disk). `forge test packages/filesystem/filesystem.fireproj`.
+#import "testing"
+#import "process"
+
+class LinkDeleteTests {
+    [Test "IO.Directory.Delete of a symbolic link to a directory removes the link only, also recursively: the files of its target stay; a real directory with a link inside goes without its target"]
+    undefined LinkOnly() {
+        if (Environment.Platform == "windows") { return }
+        var root = IO.Path.Combine(IO.Path.GetTempPath(), "fire-link-delete-" + DateTime.UtcNow.Ticks)
+        IO.Directory.CreateDirectory(IO.Path.Combine(root, "target", "deep"))
+        IO.File.WriteAllText(IO.Path.Combine(root, "target", "keep.txt"), "keep")
+        IO.File.WriteAllText(IO.Path.Combine(root, "target", "deep", "too.txt"), "too")
+        var link = IO.Path.Combine(root, "link")
+        Testing.Assert.AreEqual(0, Process.Run("ln", ["-s", IO.Path.Combine(root, "target"), link]).ExitCode)
+        Testing.Assert.IsTrue(IO.Directory.Exists(link) && IO.File.Exists(IO.Path.Combine(link, "keep.txt")))
+        IO.Directory.Delete(link, true)
+        Testing.Assert.IsFalse(IO.Directory.Exists(link), "the link is gone")
+        Testing.Assert.AreEqual("keep", IO.File.ReadAllText(IO.Path.Combine(root, "target", "keep.txt")), "the target keeps its file")
+        Testing.Assert.AreEqual("too", IO.File.ReadAllText(IO.Path.Combine(root, "target", "deep", "too.txt")), "and the files below")
+        // a real directory that holds a link: it goes with the link, the target of the link stays
+        var holder = IO.Path.Combine(root, "holder")
+        IO.Directory.CreateDirectory(holder)
+        IO.File.WriteAllText(IO.Path.Combine(holder, "own.txt"), "own")
+        Testing.Assert.AreEqual(0, Process.Run("ln", ["-s", IO.Path.Combine(root, "target"), IO.Path.Combine(holder, "inner")]).ExitCode)
+        IO.Directory.Delete(holder, true)
+        Testing.Assert.IsFalse(IO.Directory.Exists(holder), "the directory is gone")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(root, "target", "keep.txt")), "the target of the link inside stays")
+        IO.Directory.Delete(root, true)
+    }
+}

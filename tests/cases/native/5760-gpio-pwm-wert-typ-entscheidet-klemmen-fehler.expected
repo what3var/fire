@@ -1,0 +1,41 @@
+start True True 255 0 200Hz False
+float 0.25
+int 0.2
+one 1
+full 1
+true 1
+false 0
+duty 1
+above 1
+below 0
+above 1
+below 0
+write 1
+write 0
+servo 0.075 1000 50Hz
+percent 0.6 200Hz
+The value of a PWM pin is an int (a step of its range), a float (0.0 to 1.0) or a bool, not NaN.
+The value of a PWM pin is an int (a step of its range), a float (0.0 to 1.0) or a bool, not undefined.
+The value of a PWM pin is an int (a step of its range), a float (0.0 to 1.0) or a bool, not 5mm.
+The value of a PWM pin is an int (a step of its range), a float (0.0 to 1.0) or a bool, not 1.
+The duty of a PWM pin is a number from 0 to 1, not NaN.
+The range of a PWM pin is 1 or more, not 0.
+The PWM frequency of line 1 of sim is 1 to 5000 Hz, not 5001.
+The PWM frequency of line 1 of sim is 1 to 5000 Hz, not 0.5.
+toggle 1
+still 0 200Hz
+plain False 0
+value 1 The pin has no PWM (call Pwm first).
+duty 1
+duty 1
+frequency 1
+frequency 1
+on 0 10
+high True
+input False False undefined
+input 1
+output False False
+line True
+closed False undefined
+closed 2
+closed 2

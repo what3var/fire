@@ -1,5 +1,5 @@
-/* native/forge/lexer.c - port of src/fire.Compiler/Lexer.cs (commit f18c976c), the token of src/fire/Lexing/Token.cs (commit f18c976c).
- * The source is UTF-16 units (columns count them, as in C#); lexemes and literal texts are fc8 (forge.h). */
+/* native/forge/lexer.c - the lexer: source text -> tokens (lexer.h).
+ * The source is UTF-16 units (columns count them); lexemes and literal texts are fc8 (forge.h). */
 
 static const char* const fcTokenTypeNames[] = {
 #define FC_TT_NAME(name) #name,
@@ -13,7 +13,9 @@ static const FcKeyword fcKeywords[] = {
     {"var", TT_Var}, {"func", TT_Func}, {"class", TT_Class}, {"construct", TT_Construct}, {"destruct", TT_Destruct}, {"return", TT_Return},
     {"if", TT_If}, {"else", TT_Else}, {"while", TT_While}, {"do", TT_Do}, {"for", TT_For}, {"foreach", TT_Foreach}, {"in", TT_In}, {"on", TT_On},
     {"new", TT_New}, {"base", TT_Base}, {"this", TT_This}, {"try", TT_Try}, {"catch", TT_Catch}, {"finally", TT_Finally}, {"throw", TT_Throw},
-    /* (`is`, `of`, `from`, `under` and `where` are contextual: identifiers the parser reads as words where they mean something, names elsewhere) */
+    /* (`is`, `of`, `from`, `under`, `where` and `word` are contextual: identifiers the parser reads as words where they mean something, names
+     * elsewhere - `word` where a type stands; the token type TT_KwWord stays for the nodes that name it. `on` is reserved: the binding of a lambda
+     * (`func () on c`, `f on c`, also at the start of the next line, SPEC 0) and `fire on`/`await on`.) */
     {"extern", TT_Extern}, {"unsafe", TT_Unsafe}, {"interface", TT_Interface},
     {"readonly", TT_Readonly}, {"override", TT_Override}, {"static", TT_Static}, {"public", TT_Public}, {"private", TT_Private},
     {"protected", TT_Protected}, {"namespace", TT_Namespace}, {"enum", TT_Enum}, {"with", TT_With}, {"extends", TT_Extends},
@@ -21,7 +23,7 @@ static const FcKeyword fcKeywords[] = {
     {"fire", TT_Fire}, {"taking", TT_Taking}, {"handover", TT_Handover}, {"operator", TT_Operator}, {"sync", TT_Sync}, {"flat", TT_Flat},
     {"copy", TT_Copy}, {"take", TT_Take}, {"replace", TT_Replace}, {"leave", TT_Leave}, {"terminate", TT_Terminate}, {"actor", TT_Actor},
     {"process", TT_Process}, {"true", TT_True}, {"false", TT_False}, {"undefined", TT_Undefined}, {"bool", TT_KwBool}, {"int", TT_KwInt},
-    {"float", TT_KwFloat}, {"char", TT_KwChar}, {"string", TT_KwString}, {"byte", TT_KwByte}, {"word", TT_KwWord}, {"and", TT_And}, {"or", TT_Or},
+    {"float", TT_KwFloat}, {"char", TT_KwChar}, {"string", TT_KwString}, {"byte", TT_KwByte}, {"and", TT_And}, {"or", TT_Or},
 };
 
 static bool fcKeywordType(const char* word, FcTokenType* type) {
@@ -61,10 +63,13 @@ static const char* lxText(FcLexer* l, int start, int end) { return fc8FromU16(l-
 _Noreturn static void lxError(FcLexer* l, const char* message, int line, int col) { fcThrow(l->ctx, FC_ERR_LEX, line, col, NULL, message); }
 
 static void lxAdd(FcCtx* c, FcTokens* ts, FcToken t) {
+    /* (the tokens grow in memory of their own - fcTokenize copies them into the arena once, at their size: the arrays a doubling left behind in the
+     * arena were twice the tokens) */
+    (void)c;
     if (ts->count == ts->cap) {
         int cap = ts->cap ? ts->cap * 2 : 256;
-        FcToken* items = (FcToken*)fcAlloc(c, sizeof(FcToken) * (size_t)cap);
-        if (ts->count) memcpy(items, ts->items, sizeof(FcToken) * (size_t)ts->count);
+        FcToken* items = (FcToken*)realloc(ts->items, sizeof(FcToken) * (size_t)cap);
+        if (!items) { fbOutOfMemory(); return; }
         ts->items = items;
         ts->cap = cap;
     }
@@ -85,7 +90,7 @@ static bool lxIsIdentifierStart(uint16_t c) { return fcIsLetter(c) || c == '_'; 
 static bool lxIsIdentifierPart(uint16_t c) { return fcIsLetterOrDigit(c) || c == '_'; }
 static bool lxIsUnitSuffixChar(uint16_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == 0xB5 || c == 0x3BC; }
 
-/* `inline c [Type] Name(params) { C }` (see Lexer.NoteInlineC) */
+/* `inline c [Type] Name(params) { C }` (see lxNoteInlineC) */
 static void lxNoteInlineC(FcLexer* l, FcTokens* ts) {
     FcToken* t = &ts->items[ts->count - 1];
     FcToken* inl;
@@ -221,7 +226,7 @@ static FcToken lxReadRadixNumber(FcLexer* l, int line, int col, bool nl, int sta
     if (l->pos == digitsStart)
         lxError(l, fcFmt(l->ctx, "Expected at least one valid digit after '%s'", lxText(l, start, l->pos)), line, col);
     if (!lxNumberText(l, digitsStart, l->pos, digits, sizeof digits) || strlen(digits) > (radix == 16 ? 16u : 64u))
-        fcThrow(l->ctx, FC_ERR_INTERNAL, line, col, NULL, "OverflowException: the literal does not fit into 64 bits (Convert.ToInt64)");
+        lxError(l, fcFmt(l->ctx, "The whole number '%s' does not fit into 64 bits", lxText(l, start, l->pos)), line, col);
     for (i = 0; digits[i]; i++) {
         char d = digits[i];
         value = value * (uint64_t)radix + (uint64_t)(d >= 'a' ? d - 'a' + 10 : d >= 'A' ? d - 'A' + 10 : d - '0');
@@ -263,7 +268,7 @@ static FcToken lxReadNumber(FcLexer* l, int line, int col, bool nl) {
         lxSkipDigits(l, lxIsDecDigit);
     }
     if (!lxNumberText(l, start, l->pos, text, sizeof text))
-        fcThrow(l->ctx, FC_ERR_INTERNAL, line, col, NULL, "FormatException: a number with digits that are not ASCII");
+        lxError(l, fcFmt(l->ctx, "A number is written with the digits 0 to 9, not '%s'", lxText(l, start, l->pos)), line, col);
     unit = lxReadUnitSuffix(l, line, col);
     t = lxTok(isFloat ? TT_FloatLiteral : TT_IntLiteral, lxText(l, start, l->pos), line, col, nl);
     t.unitSuffix = unit;
@@ -335,15 +340,15 @@ static FcToken lxReadString(FcLexer* l, int line, int col, bool nl) {
     return t;
 }
 
-static FcSegment* lxSegment(FcCtx* c, bool isExpression, const char* text, const char* format) {
+static FcSegment* lxSegment(FcCtx* c, bool isExpression, const char* text, const char* format, int column) {
     FcSegment* s = (FcSegment*)fcAlloc(c, sizeof *s);
-    s->isExpression = isExpression; s->text = text; s->format = format;
+    s->isExpression = isExpression; s->text = text; s->format = format; s->column = column;
     return s;
 }
 
 static FcSegment* lxReadInterpolationExprSegment(FcLexer* l, int line, int col) {
     FcBuf expr = {0};
-    int depth = 0;
+    int depth = 0, start = l->col;
     fcBufStr(&expr, "");
     while (true) {
         uint16_t c;
@@ -370,7 +375,7 @@ static FcSegment* lxReadInterpolationExprSegment(FcLexer* l, int line, int col) 
         if (c == '}') {
             if (depth > 0) { depth--; fcBufUnit(&expr, c); lxAdvance(l); continue; }
             lxAdvance(l);
-            return lxSegment(l->ctx, true, fcBufDone(l->ctx, &expr), NULL);
+            return lxSegment(l->ctx, true, fcBufDone(l->ctx, &expr), NULL, start);
         }
         if (c == ':' && depth == 0) {
             FcBuf format = {0};
@@ -381,7 +386,7 @@ static FcSegment* lxReadInterpolationExprSegment(FcLexer* l, int line, int col) 
             lxAdvance(l);
             {
                 const char* e = fcBufDone(l->ctx, &expr);
-                return lxSegment(l->ctx, true, e, fcBufDone(l->ctx, &format));
+                return lxSegment(l->ctx, true, e, fcBufDone(l->ctx, &format), start);
             }
         }
         if (c == '\n') { fcBufFree(&expr); lxError(l, "Format strings must not span multiple lines", line, col); }
@@ -411,7 +416,7 @@ static FcToken lxReadInterpolatedString(FcLexer* l, int line, int col, bool nl) 
         if (c == '{' && lxPeekNext(l) == '{') { lxAdvance(l); lxAdvance(l); fcBufUnit(&text, '{'); continue; }
         if (c == '}' && lxPeekNext(l) == '}') { lxAdvance(l); lxAdvance(l); fcBufUnit(&text, '}'); continue; }
         if (c == '{') {
-            if (text.len > 0) fcListAdd(l->ctx, segments, lxSegment(l->ctx, false, fcBufDone(l->ctx, &text), NULL));
+            if (text.len > 0) fcListAdd(l->ctx, segments, lxSegment(l->ctx, false, fcBufDone(l->ctx, &text), NULL, 0));
             lxAdvance(l);
             fcListAdd(l->ctx, segments, lxReadInterpolationExprSegment(l, line, col));
             continue;
@@ -419,7 +424,7 @@ static FcToken lxReadInterpolatedString(FcLexer* l, int line, int col, bool nl) 
         fcBufUnit(&text, c);
         lxAdvance(l);
     }
-    if (text.len > 0) fcListAdd(l->ctx, segments, lxSegment(l->ctx, false, fcBufDone(l->ctx, &text), NULL));
+    if (text.len > 0) fcListAdd(l->ctx, segments, lxSegment(l->ctx, false, fcBufDone(l->ctx, &text), NULL, 0));
     else fcBufFree(&text);
     t = lxTok(TT_InterpolatedStringLiteral, "$\"...\"", line, col, nl);
     t.literal = FC_LIT_SEGMENTS;
@@ -458,6 +463,8 @@ static FcToken lxReadOperatorOrPunctuation(FcLexer* l, int line, int col, bool n
         case '%': if (lxMatch(l, '=')) TOK(PercentAssign, "%="); TOK(Percent, "%");
         case '.': if (lxMatch(l, '.')) TOK(DotDot, ".."); TOK(Dot, ".");
         case '~': TOK(Tilde, "~");
+        /* `x$byte`, `x$` (the cutting cast, docs/spec/TYPING.md 4.2.1) - a `$` before '"' is a format string (lxTokenizeInto) */
+        case '$': TOK(Dollar, "$");
         case ',': TOK(Comma, ",");
         case ';': TOK(Semicolon, ";");
         case '(': TOK(LParen, "(");
@@ -501,10 +508,10 @@ static FcToken lxReadOperatorOrPunctuation(FcLexer* l, int line, int col, bool n
 #undef TOK
 }
 
-FcTokens fcTokenize(FcCtx* c, const uint16_t* source, int length) {
+static void lxTokenizeInto(FcCtx* c, const uint16_t* source, int length, FcTokens* out) {
     FcLexer lx;
     FcLexer* l = &lx;
-    FcTokens tokens = {0};
+#define tokens (*out)
     bool pendingNewline = true;
     memset(&lx, 0, sizeof lx);
     lx.ctx = c; lx.src = source; lx.n = length; lx.line = 1; lx.col = 1;
@@ -534,7 +541,34 @@ FcTokens fcTokenize(FcCtx* c, const uint16_t* source, int length) {
         pendingNewline = false;
         lxNoteInlineC(l, &tokens);
     }
-    return tokens;
+#undef tokens
+}
+FcTokens fcTokenize(FcCtx* c, const uint16_t* source, int length) {
+    FcTokens staged = {0};
+    FcTokens* volatile at = &staged;
+    FcTokens r;
+    FC_TRY(c) { lxTokenizeInto(c, source, length, at); }
+    FC_CATCH(c) { free(at->items); fcRethrow(c); }
+    FC_END_TRY;
+    r.count = r.cap = at->count;
+    r.items = (FcToken*)fcAlloc(c, sizeof(FcToken) * (size_t)(r.count ? r.count : 1));
+    if (r.count) memcpy(r.items, at->items, sizeof(FcToken) * (size_t)r.count);
+    free(at->items);
+    return r;
+}
+
+FcTokens fcTokenizeHeap(FcCtx* c, const uint16_t* source, int length) {
+    FcTokens staged = {0};
+    FcTokens* volatile at = &staged;
+    FcTokens r;
+    FC_TRY(c) { lxTokenizeInto(c, source, length, at); }
+    FC_CATCH(c) { free(at->items); fcRethrow(c); }
+    FC_END_TRY;
+    r = *at;
+    r.items = (FcToken*)realloc(r.items, sizeof(FcToken) * (size_t)(r.count ? r.count : 1));
+    if (!r.items) fbOutOfMemory();
+    r.cap = r.count;
+    return r;
 }
 
 FcTokens fcTokenizeFc8(FcCtx* c, const char* source) {

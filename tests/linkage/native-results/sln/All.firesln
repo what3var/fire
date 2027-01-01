@@ -1,0 +1,1 @@
+{ "name": "All", "projects": ["Lib/Lib.fireproj", "Plug/Plug.fireproj", "App/App.fireproj"], "startup": "App" }

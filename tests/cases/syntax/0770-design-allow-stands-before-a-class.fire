@@ -1,0 +1,6 @@
+class A {
+    [DesignAllow "device"]
+    public undefined M() { }
+}
+//# modes: Release
+//# name: syntax: [DesignAllow] stands before a class

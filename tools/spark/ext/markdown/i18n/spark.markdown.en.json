@@ -1,0 +1,110 @@
+{
+  "title": "Markdown",
+  "editor": "Markdown Editor",
+  "command": {
+    "help": "Documentation"
+  },
+  "setting": {
+    "mode": "How Markdown files open"
+  },
+  "help": {
+    "missing": "The documentation of fire was not found (FIRE_DOCS, or docs/ next to spark)."
+  },
+  "tool": {
+    "mode": "View",
+    "back": "Back",
+    "back.tip": "Back to the page before (Alt+Left)",
+    "forward": "Forward",
+    "forward.tip": "Forward to the next page",
+    "help": "Help",
+    "help.tip": "The documentation of fire (Ctrl+F1)"
+  },
+  "mode": {
+    "edit": "Text",
+    "split": "Text and Preview",
+    "preview": "Preview",
+    "surface": "Surface"
+  },
+  "link": {
+    "missing": "The link goes nowhere: {file}"
+  },
+  "status": {
+    "preview": "Preview",
+    "position": "Ln {line}, Col {column}",
+    "zoom": "{zoom} %"
+  },
+  "canvas": {
+    "tool": "Tool",
+    "select": "Select",
+    "container": "Container",
+    "rect": "Rectangle",
+    "ellipse": "Ellipse",
+    "arrow": "Arrow",
+    "pen": "Pen",
+    "connect": "Connect",
+    "text": "Text",
+    "embed": "Embed...",
+    "embed.tip": "Embed a file: a container that shows it",
+    "embed.title": "Embed a file",
+    "color": "Color",
+    "color.tip": "Color of what is drawn next (and of the selected shape or line)",
+    "fill": "Fill",
+    "fill.tip": "Filling of the next rectangle or ellipse (and of the selected one)",
+    "default": "Default",
+    "red": "Red",
+    "orange": "Orange",
+    "yellow": "Yellow",
+    "green": "Green",
+    "blue": "Blue",
+    "purple": "Purple",
+    "gray": "Gray",
+    "white": "White",
+    "save.hint": "This is a canvas: it is saved as .xmd, a Markdown file that spark opens as a canvas.",
+    "embed.done": "Embedded {file}.",
+    "task.changed": "{file} changed meanwhile: it was read again.",
+    "task.gone": "The task in {file} is no longer as this canvas left it: nothing was changed.",
+    "delete": "Delete",
+    "delete.tip": "Delete the selection (Del)",
+    "fit": "Fit",
+    "fit.tip": "Zoom so that everything fits into the window",
+    "missing": "missing file",
+    "convert.title": "Canvas",
+    "convert.text": "Extended drawing functions turn the document into a canvas. Not all elements are backward compatible with Markdown.\n\nDo you want to change the file extension from .md to .xmd?",
+    "convert.done": "Renamed to {file}: it is a canvas now.",
+    "convert.failed": "\"{file}\" cannot be renamed: {reason}",
+    "position": "Ln {line}, Col {column}"
+  },
+  "format": {
+    "bold": "Bold",
+    "bold.tip": "Bold (Ctrl+B)",
+    "italic": "Italic",
+    "italic.tip": "Italic (Ctrl+I)",
+    "strike": "Strikethrough",
+    "strike.tip": "Strikethrough (Ctrl+Shift+X)",
+    "code": "Code",
+    "code.tip": "Inline code (Ctrl+<)",
+    "heading": "Heading",
+    "heading.tip": "Heading level (Ctrl+1 to Ctrl+6, Ctrl+0 for a paragraph)",
+    "paragraph": "Paragraph",
+    "level": "Heading {level}",
+    "bullets": "Bulleted list",
+    "bullets.tip": "Bulleted list (Ctrl+Shift+8)",
+    "numbers": "Numbered list",
+    "numbers.tip": "Numbered list (Ctrl+Shift+7)",
+    "tasks": "Task list",
+    "tasks.tip": "Task list (Ctrl+Shift+L)",
+    "quote": "Quote",
+    "quote.tip": "Quote (Ctrl+Shift+Q)",
+    "outdent": "Outdent",
+    "outdent.tip": "Outdent (Shift+Tab in a list, Ctrl+[)",
+    "indent": "Indent",
+    "indent.tip": "Indent (Tab in a list, Ctrl+])",
+    "link": "Link",
+    "link.tip": "Link (Ctrl+K)",
+    "codeblock": "Code block",
+    "codeblock.tip": "Code block (Ctrl+Shift+K)",
+    "rule": "Horizontal rule",
+    "rule.tip": "Horizontal rule",
+    "menu": "Format"
+  }
+}

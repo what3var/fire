@@ -1,0 +1,21 @@
+// SPEC 5.5.1, 5.8: a condition on the element type of `class extends IEnumerable<T>`, asked at run time through any and a value of the interface
+class extends IEnumerable<T> {
+    public string Num() where T is of float, is of int { return $"num {T is of int}" }
+    public string Kv() where T is of KeyValuePair<string, int> { return "kv" }
+    public string Ch() where T is of char { return "ch" }
+}
+class Ints : IEnumerable<int> { List<int> l = new List<int>(); public IEnumerator<int> GetEnumerator() { return this.l.GetEnumerator() } }
+class Names : IEnumerable<string> { List<string> l = new List<string>(); public IEnumerator<string> GetEnumerator() { return this.l.GetEnumerator() } }
+var d = new Dictionary<string, int>()
+var d2 = new Dictionary<int, int>()
+print(new Ints().Num()); print(d.Kv()); print("abc".Ch()); print([1.5].Num()); print(new List<float>().Num())
+IEnumerable<int> ei = [1, 2]
+IEnumerable<string> es = ["a"]
+print(ei.Num())
+any xs[] = [new Names(), d2, "abc", es, new List<string>()]
+foreach (x in xs) {
+    try { print(x.Num()) } catch (e) { print(e.Message) }
+    try { print(x.Kv()) } catch (e) { print(e.Message) }
+    try { print(x.Ch()) } catch (e) { print(e.Message) }
+}
+//# name: class extends an interface: conditions at run time

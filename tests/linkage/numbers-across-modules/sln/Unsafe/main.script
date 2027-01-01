@@ -1,0 +1,13 @@
+#nowarn TC019
+#import "Base"
+// A pointer of `unsafe` into a private field of a class of the library, from another module: what goes through it is checked like an assignment to the field
+class extends Base.Table {
+    public undefined Break() { unsafe { var p = &this.keys; *p = "text" } }
+    public any First() { return this.keys[0] }
+}
+var t = new Base.Table()
+t.Put(3, 30)
+print(t.Show() + " " + t.Find(3))
+try { t.Break(); print("stored") } catch (Exception e) { print(e.Message) }
+print(t.First())
+print(t.Show())

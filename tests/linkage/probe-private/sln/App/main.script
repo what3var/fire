@@ -1,0 +1,8 @@
+#import "Derived"
+#import "Base"
+var g = new Derived.Group()
+g.Hover(4)
+print(g.Show())
+probe g.* changed (s, n, a, b) => print(n + " " + a + "->" + b)
+g.Close()
+print(g.Show())

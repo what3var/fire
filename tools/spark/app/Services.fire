@@ -1,0 +1,301 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // The clients of spark.services (docs/spark/SERVICES.md) of one window: forge serve, the background check, the plan of the open solution, run,
+    // build and test - all on one Dispatcher that the root's tick drains (Workbench.Cycle), so every handler runs on the thread of the window and never
+    // waits for a process. The handlers only hand over to the workbench and its parts (they are bound with `on this`); the clients belong to this object
+    // and are taken out of the dispatcher before it ends.
+    class Services {
+        Workbench bench
+        public Spark.Services.Dispatcher Dispatcher
+        public Spark.Services.ServeClient Serve
+        public Spark.Services.BackgroundCheck Check
+        public Spark.Services.PlanClient Plans
+        public Spark.Services.RunClient Run
+        public Spark.Services.BuildClient Build
+        public Spark.Services.TestClient Tests
+        // the package manager ember (Tools > Package Manager)
+        public Spark.Services.EmberClient Ember
+        // Git > Clone Repository (the git of the system)
+        public Spark.Services.GitClone Clone
+        // the Git panel and the Git menu (the git of the system, one command at a time)
+        public Spark.Services.GitCli Git
+        // the devices (Devices.fire: the Devices panel and menu): the serial ports of the machine, the simulated loopback device - shared by spark and
+        // the programs it runs, which reach them through the device host (DeviceHost)
+        public Spark.Services.DeviceService Devices
+        // the device host of the programs spark runs in the VM (FIRE_DEVICE_HOST; started with the first run)
+        public Spark.Services.DeviceHostServer DeviceHost
+        // the targets of forge for the target box (BuildBar.TargetsNeeded): asked in the background - the window never waits for forge
+        public Spark.Services.TargetsReader TargetReader
+        // forge (FIRE_FORGE, next to the program, PATH); undefined: not found - the editor has colours only
+        public string ForgePath
+        bool serveStarted = false
+        // how often serve was ready (1: the first start; more: it was started again after it ended)
+        public defined int ReadyCount = 0
+        // the jobs of IForge.Run and Plan (the dispatcher pumps them)
+        public generic List Jobs
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.ForgePath = Spark.Services.Tools.Forge()
+            this.Dispatcher = new Spark.Services.Dispatcher()
+            this.Dispatcher.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
+            this.Jobs = new List<any>(Owns.Values)
+            this.Serve = new Spark.Services.ServeClient()
+            this.Serve.ForgePath = this.ForgePath
+            this.Serve.Debounce = 150
+            // what the server finds by itself: a document whose project changed around it - another document typed in or closed, a file saved - is analysed again
+            // and its diagnostics come here (those of the text the editor has now; BackgroundCheck asks only for the document that changed)
+            this.Serve.OnDiagnostics = func (Spark.Services.DocumentDiagnostics d) on this => { if (!d.Stale) { this.bench.FireLanguage.Delivered(d) } }
+            this.Serve.OnReady = func (int n) on this => { this.Ready(n) }
+            this.Serve.OnEnded = func (int code, string why) on this => { this.Ended(code, why) }
+            this.Serve.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
+            this.Check = new Spark.Services.BackgroundCheck(this.Serve)
+            this.Check.Delay = 250
+            // (the projects are checked again when what the other files see of a document changed - FireLanguage.Delivered -, not at every key)
+            this.Check.ProjectOnChange = false
+            this.Check.OnResult = func (Spark.Services.DocumentDiagnostics d) on this => { this.bench.FireLanguage.Delivered(d) }
+            this.Check.OnProject = func (Spark.Services.ProjectCheck p) on this => { this.bench.Explorer.ProjectChecked(p) }
+            // (an analysis that failed shows nothing: what was shown stays; the trace says why)
+            this.Check.OnFailed = func (Spark.Services.DocumentDiagnostics d) on this => { Spark.Services.SparkTrace.Mark("the analysis of " + d.Path + " failed: " + d.ErrorCode + " " + d.ErrorMessage) }
+            this.Plans = new Spark.Services.PlanClient()
+            this.Plans.ForgePath = this.ForgePath
+            // a file that is not open was written by another program: the check of the projects reads it again
+            this.Plans.OnSource = func (string path) on this => { if (!this.bench.IsOpenPath(path)) { this.Check.ProjectChanged() } }
+            this.Plans.OnPlan = func (Spark.Services.SolutionPlan p) on this => { this.bench.Explorer.PlanLoaded(p) }
+            this.Plans.OnError = func (string why) on this => { this.bench.Explorer.PlanFailed(why) }
+            this.Run = new Spark.Services.RunClient()
+            this.Run.ForgePath = this.ForgePath
+            this.Run.OnOutput = func (string line) on this => { this.bench.Runner.ProgramLine(line, false) }
+            this.Run.OnError = func (string line) on this => { this.bench.Runner.ProgramLine(line, true) }
+            this.Run.OnDiagnostic = func (Spark.Services.Diagnostic d) on this => { this.bench.Runner.BuildDiagnostic(d) }
+            this.Run.OnBuild = func (Spark.Services.ForgeEvent e) on this => { this.bench.Runner.BuildEvent(e) }
+            this.Run.OnExit = func (int code) on this => { this.bench.Runner.ProgramEnded(code) }
+            this.Run.OnState = func (string s) on this => { this.bench.Runner.StateChanged(s) }
+            this.Build = new Spark.Services.BuildClient()
+            this.Build.ForgePath = this.ForgePath
+            this.Build.OnEvent = func (Spark.Services.ForgeEvent e) on this => { this.bench.Runner.BuildEvent(e) }
+            this.Build.OnDiagnostic = func (Spark.Services.Diagnostic d) on this => { this.bench.Runner.BuildDiagnostic(d) }
+            this.Build.OnEnd = func (Spark.Services.BuildResult r) on this => { this.bench.Runner.BuildEnded(r) }
+            this.Tests = new Spark.Services.TestClient()
+            this.Tests.ForgePath = this.ForgePath
+            this.Tests.OnStart = func (Spark.Services.TestCase c) on this => { this.bench.Runner.TestStarted(c) }
+            this.Tests.OnResult = func (Spark.Services.TestCase c) on this => { this.bench.Runner.TestResult(c) }
+            this.Tests.OnLog = func (string line) on this => { this.bench.Runner.Log(line) }
+            this.Tests.OnEvent = func (Spark.Services.ForgeEvent e) on this => { this.bench.Trust.Note(e) }
+            this.Tests.OnEnd = func (Spark.Services.TestRun r) on this => { this.bench.Runner.TestsEnded(r) }
+            this.Ember = new Spark.Services.EmberClient()
+            this.Ember.ForgePath = this.ForgePath
+            this.Ember.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
+            this.Clone = new Spark.Services.GitClone()
+            this.Clone.OnProgress = func (string line) on this => { this.bench.CloneProgress(line) }
+            this.Clone.OnEnd = func (string error, string folder) on this => { this.bench.Cloned(error, folder) }
+            this.Clone.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
+            this.Git = new Spark.Services.GitCli()
+            this.Git.Listen(func (Spark.Services.GitResult r) on this => { this.bench.GitWindow.Result(r) })
+            this.Git.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
+            this.Devices = Spark.Services.DeviceService.Default()
+            this.TargetReader = new Spark.Services.TargetsReader()
+            this.TargetReader.ForgePath = this.ForgePath
+            this.TargetReader.OnDone = func (List<Spark.Services.TargetInfo> list, string error) on this => { this.bench.Bar.TargetsCame(list, error) }
+            this.Dispatcher.Add(this.Serve)
+            this.Dispatcher.Add(this.Check)
+            this.Dispatcher.Add(this.Plans)
+            this.Dispatcher.Add(this.Run)
+            this.Dispatcher.Add(this.Build)
+            this.Dispatcher.Add(this.Tests)
+            this.Dispatcher.Add(this.Ember)
+            this.Dispatcher.Add(this.Clone)
+            this.Dispatcher.Add(this.Git)
+            this.Dispatcher.Add(this.Devices)
+            this.Dispatcher.Add(this.TargetReader)
+        }
+
+        // The value of FIRE_DEVICE_HOST for a program that runs in the VM (the device host starts with the first one; "" when it cannot listen - the
+        // program then has the serial ports of the machine itself, docs/devices/README.md).
+        public string DeviceHostValue() {
+            if (this.shutDown) { return "" }
+            if (this.DeviceHost == undefined) {
+                try {
+                    this.DeviceHost = new Spark.Services.DeviceHostServer(this.Devices)
+                    this.Dispatcher.Add(this.DeviceHost)
+                } catch (Exception e) {
+                    this.bench.Output(I18n.Format("spark", "devices.status.hostFailed", "reason", e.Message))
+                    this.DeviceHost = undefined
+                    return ""
+                }
+            }
+            return this.DeviceHost.EnvironmentValue
+        }
+
+        // The devices of spark for a program without the device host (a native one; one in the VM when the host cannot listen): the drivers it has - the serial
+        // ports, the loopback device when spark shows it - and the default device that counts (the project's or the global one), as FIRE_DEVICES and
+        // FIRE_DEFAULT_DEVICE. With the host the program in the VM ignores them (it gets the same from the host).
+        public undefined DeviceVariables(Dictionary<string, string> vars) {
+            vars["FIRE_DEVICES"] = this.Devices.ProgramDrivers()
+            vars["FIRE_DEFAULT_DEVICE"] = this.Devices.DefaultIdentifier
+        }
+
+        destruct() { this.Shutdown() }
+
+        public bool HasForge { get { return this.ForgePath != undefined } }
+
+        // forge serve, started the first time a language needs it (the small mode starts nothing else).
+        public undefined EnsureServe() {
+            if (this.serveStarted || this.ForgePath == undefined) { return }
+            this.serveStarted = true
+            if (!this.Serve.Start()) { this.bench.Output(I18n.Format("spark", "status.serveFailed", "reason", this.Serve.LastError)) }
+        }
+
+        // One cycle of the window: every client is pumped, posted work runs.
+        public bool Drain() {
+            var busy = this.Dispatcher.Drain()
+            var i = this.Jobs.Count - 1
+            while (i >= 0) {
+                ForgeJob j = this.Jobs[i]!SparkApp.ForgeJob
+                try {
+                    if (j.Pump()) { busy = true }
+                } catch (Exception e) {
+                    // (a handler of an extension threw: the job ends, the fault is shown)
+                    j.Finished = true
+                    this.bench.HandlerFailed(new Spark.Services.HandlerFault("forge job", e))
+                }
+                if (j.Finished) { this.Jobs.RemoveAt(i) }
+                i = i - 1
+            }
+            return busy
+        }
+
+        // The clients that are always there (Workbench sets it when its own are added): one more - the MCP server, the assistant, a refactoring - is at work.
+        public defined int Residents = 0
+
+        // Is something going on that is read in every cycle: a process whose output or end is waited for, a request, a device? Then the window keeps its full
+        // speed (Workbench.Cycle, UI.Root.IdleRest) - what these bring shows as fast as ever.
+        public bool IsWorking {
+            get {
+                if (this.Dispatcher.Pending > 0 || this.Jobs.Count > 0) { return true }
+                if (this.Dispatcher.Clients > this.Residents + (this.DeviceHost != undefined ? 1 : 0)) { return true }
+                if (this.Serve.IsRunning && (!this.Serve.IsReady || this.Serve.PendingCount > 0)) { return true }
+                return this.Check.IsBusy || this.Plans.IsBusy || this.Run.IsBusy || this.Build.IsRunning || this.Tests.IsRunning || this.Ember.IsRunning
+                    || this.Clone.IsRunning || this.Git.IsBusy || this.TargetReader.IsBusy || this.Devices.IsPolling
+            }
+        }
+
+        // Drains until `condition()` holds (the tests, a synchronous caller).
+        public bool RunUntil(bool lambda condition, defined int timeoutMs = 20000) {
+            var end = Spark.Services.Clock.Ticks() + timeoutMs
+            while (true) {
+                if (condition()) { return true }
+                if (Spark.Services.Clock.Ticks() >= end) { return false }
+                this.bench.Cycle()
+                if (!this.Drain()) { Sleep(2) }
+            }
+        }
+
+        undefined Ready(defined int n) {
+            this.ReadyCount = n
+            Spark.Services.SparkTrace.Mark("forge serve is ready (start " + n + ")")
+            if (n > 1) {
+                this.bench.Status(I18n.Format("spark", "status.serveRestarted", "n", n - 1))
+                this.bench.Output(I18n.Format("spark", "status.serveRestarted", "n", n - 1))
+                this.bench.FireLanguage.Restarted()
+            }
+        }
+
+        undefined Ended(int code, string why) {
+            Spark.Services.SparkTrace.Mark("forge serve ended: exit code " + code + ", " + why)
+            // (spark ends it itself, perhaps out of its destructor: the panels may be gone already)
+            if (this.shutDown) { return }
+            this.bench.Output(I18n.Format("spark", "status.serveEnded", "code", code, "reason", why))
+        }
+
+        // Every client stops, each process it started ends with everything that one started (docs/tools/spark.md "Process ownership": forge serve, the
+        // plan, a build - asked to cancel first, so that forge ends its tools; ended after a moment -, the program, the tests, git, ember, the jobs of
+        // the extensions); the dispatcher forgets them. Once.
+        bool shutDown = false
+        public undefined Shutdown() {
+            if (this.shutDown) { return }
+            this.shutDown = true
+            try {
+                this.Dispatcher.Remove(this.Serve)
+                this.Dispatcher.Remove(this.Check)
+                this.Dispatcher.Remove(this.Plans)
+                this.Dispatcher.Remove(this.Run)
+                this.Dispatcher.Remove(this.Build)
+                this.Dispatcher.Remove(this.Tests)
+                this.Dispatcher.Remove(this.Ember)
+                this.Dispatcher.Remove(this.Clone)
+                this.Dispatcher.Remove(this.Git)
+                this.Dispatcher.Remove(this.Devices)
+                this.Dispatcher.Remove(this.TargetReader)
+                this.TargetReader.Cancel()
+                if (this.DeviceHost != undefined) {
+                    this.Dispatcher.Remove(this.DeviceHost)
+                    this.DeviceHost.Close()
+                }
+                this.Devices.Shutdown()
+                this.Plans.Close()
+                this.Run.Kill()
+                this.Build.Cancel()
+                this.Tests.Cancel()
+                this.Ember.Cancel()
+                this.Clone.Cancel()
+                this.Git.Cancel()
+                if (this.Serve.IsRunning) { this.Serve.Shutdown(2000) }
+                foreach (j in this.Jobs) {
+                    ForgeJob f = j!SparkApp.ForgeJob
+                    f.Job.Kill()
+                }
+                // (a build that was asked to cancel: a moment to end its tools, then it ends at once)
+                var end = Spark.Services.Clock.Ticks() + 3000
+                while (this.Build.IsRunning && Spark.Services.Clock.Ticks() < end) { if (!this.Build.Pump()) { Sleep(5) } }
+                this.Build.Kill()
+            } catch (Exception e) { }
+        }
+    }
+
+    // A command of forge for an extension (IForge.Run, Plan): its lines and its end, pumped by Services.Drain.
+    class ForgeJob {
+        public defined int Id = 0
+        public Spark.Services.Job Job
+        public any OnLine
+        public any Done
+        // Plan: the whole output to `reply` (planJson, error)
+        public any Reply
+        public bool Finished = false
+
+        construct(defined int id, string program, List<string> arguments) {
+            this.Id = id
+            this.Job = new Spark.Services.Job(program, arguments)
+        }
+
+        public bool Pump() {
+            if (this.Finished) { return false }
+            var busy = this.Job.Pump()
+            if (this.Job.Finished) {
+                this.Finished = true
+                defined int code = -1
+                int exit = this.Job.ExitCode
+                if (exit != undefined) { code = trust exit }
+                if (this.Reply != undefined) {
+                    any r = this.Reply
+                    if (code == 0) { r(this.Job.Output, "") } else { r("", ("forge: " + this.Job.Error + this.Job.StartError).Trim()) }
+                }
+                if (this.Done != undefined) {
+                    any d = this.Done
+                    d(code)
+                }
+                busy = true
+            }
+            return busy
+        }
+
+        public undefined Line(string text) {
+            any f = this.OnLine
+            if (f != undefined) { f(text) }
+        }
+    }
+}

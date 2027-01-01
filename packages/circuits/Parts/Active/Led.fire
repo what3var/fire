@@ -1,0 +1,74 @@
+namespace Circuits {
+    /// <summary>A light emitting diode: `color` is "red", "yellow", "green", "blue", "white" (or a model). Brightness is its current against `ratedCurrent`.</summary>
+    class Led : Diode {
+        defined float rated
+        // the mean of the current over the time the eye takes (Glow): asked for once somebody looks, kept while the circuit is compiled again
+        defined float meanTime = 0.0
+        defined float mean = 0.0
+
+        construct(any color = "red", defined float ratedCurrent : any = 0.02) : base(color) { this.rated = Circuits.Units.Amps(ratedCurrent) }
+
+        /// <summary>0 (off) to 1 (at the rated current or more).</summary>
+        public defined float Brightness {
+            get {
+                var b = this.CurrentRaw() / this.rated
+                if (b < 0.0) { return 0.0 }
+                if (b > 1.0) { return 1.0 }
+                return b
+            }
+        }
+
+        /// <summary>How bright it looks, 0 to 1: its brightness on average over 30 ms of the clock, as the eye sees an LED that a PWM signal dims. (The first call starts
+        /// the average: it gives the brightness of the moment.)</summary>
+        public defined float Glow {
+            get {
+                var b = this.MeanCurrent() / this.rated
+                return b < 0.0 ? 0.0 : b > 1.0 ? 1.0 : b
+            }
+        }
+        /// <summary>The current on average, as Glow has it, against the rated one: above 1 the LED is driven too hard.</summary>
+        public defined float Load { get { return this.MeanCurrent() / this.rated } }
+
+        /// <summary>The current on average over the time the eye takes, in amperes (Glow).</summary>
+        public defined float MeanCurrent() {
+            var plan = this.Plan()
+            if (plan == undefined) { return this.mean }
+            var time = 0.03 * (this.Owner == undefined ? 1.0 : this.Owner.Top().OwnSpeed)
+            if (this.meanTime != time) {
+                if (this.meanTime == 0.0) { plan.NlSet(this.Index, 8, this.CurrentRaw()) }
+                this.meanTime = time
+                plan.NlSet(this.Index, 7, time)
+            }
+            this.mean = plan.NlState(this.Index, 8)
+            return this.mean
+        }
+
+        /// <summary>Its current changes again and again within the time the eye takes (PWM): then only the average (Glow) says how bright it looks, else also the
+        /// brightness of the moment does.</summary>
+        public bool Flickers {
+            get {
+                var plan = this.Plan()
+                return plan != undefined && this.meanTime > 0.0 && plan.NlState(this.Index, 9) > 0.5
+            }
+        }
+
+        public override bool Compile(Circuits.Solver solver) {
+            var done = base.Compile(solver)
+            if (this.meanTime > 0.0) {
+                solver.NlSet(this.Index, 7, this.meanTime)
+                solver.NlSet(this.Index, 8, this.mean)
+            }
+            return done
+        }
+        public override undefined Save(Circuits.Solver solver) {
+            base.Save(solver)
+            if (this.meanTime > 0.0) { this.mean = solver.NlState(this.Index, 8) }
+        }
+        public override undefined Reset() {
+            base.Reset()
+            this.mean = 0.0
+        }
+
+        public bool IsOn { get { return this.CurrentRaw() > this.rated * 0.05 } }
+    }
+}

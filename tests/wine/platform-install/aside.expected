@@ -1,0 +1,26 @@
+Done 
+ended with 0
+Done
+there: False
+copies: 1 True True
+noted: True True
+copies: 0, of the user 2
+of the user 1
+open to all: WeakRights Failed 0
+open to all\Shop: WeakRights Failed 0
+open to all\a\b: WeakRights Failed 0
+new: None Done True
+made by us: True True True
+Program Files: True True True
+C:\: True False True
+D:\: False False True
+Modify inherited: False False True
+only adding: True False True
+DELETE: False False True
+deletes in it: False False False
+changes the rights: False False False
+takes it over: False False False
+everything to everybody: False False False
+only for new ones in it: True False True
+made by a user: False False False
+no list: False False False

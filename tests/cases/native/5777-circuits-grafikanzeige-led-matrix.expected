@@ -1,0 +1,66 @@
+at the I2C bus
+  no pump: False, True, 0.4 mA
+  on: True, lit 18, 0.453 mA, the supply gives 0.453 mA
+  |####.#..........|
+  |#...............|
+  |#....#..........|
+  |###..#..........|
+  |#....#..........|
+  |#....#..........|
+  |#....#..........|
+  |................|
+  a window
+  |####.#..#.......|
+  |#........#......|
+  |#....#....#.....|
+  |###..#..........|
+  |#....#..........|
+  |#....#..........|
+  |#....#..........|
+  |........#.......|
+  |................|
+  |................|
+  |................|
+  |................|
+  |................|
+  |..........#.....|
+  |.........#......|
+  |........#.......|
+  the page mode: lit 35, inverted 8157
+  turned round: 47 1 33
+  all dots: 8192, 24.4 mA
+  off: 0
+  without its supply it forgets: False, 0
+at its pins
+  on: True, lit 16
+  |#...#...|
+  |.#..#...|
+  |..#.#...|
+  |...##...|
+  |...##...|
+  |..#.#...|
+  |.#..#...|
+  |#...#...|
+  its reset: False
+eight by eight LEDs at the SPI bus
+  before: 0, 16 mA
+  brightness 0.969 and 0.219, 199.125 mA
+  |.......#...##...|
+  |......#...####..|
+  |.....#...######.|
+  |....#...##.##.##|
+  |...#....########|
+  |..#.......#..#..|
+  |.#.......#.##.#.|
+  |#.......#.#..#.#|
+  |.###....########|
+  |.##.##.#########|
+  |........########|
+one that joins later
+  1 pictures: 193 and 11 records, lit 4096 and 27, the same True True
+  51 pictures: 3457 and 411 records, lit 4096 and 66, the same True True
+a chain at the pins
+  the first 240, the second 85, lit 4 and 4
+  A graphic display is 128x64 or 128x32, not '64x48'.
+  The pins of a graphic display are i2c or 4wire, not '8bit'.
+  There are 1 to 8 modules in a row, not 9.

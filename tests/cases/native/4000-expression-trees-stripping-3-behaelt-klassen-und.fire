@@ -1,16 +1,16 @@
 #import "reflection"
-class Address { string city; int zip; string Tag() { return this.city } }
-class Person { int age; Address address; construct(int a) { this.age = a } }
-class Probe<T> { LambdaExpression Keep(lambda expression<T> e) { return e } }
+class Address { public string city; int zip; public string Tag() { return this.city } }
+class Person { public int age; public Address address; construct(int a) { this.age = a } }
+class Probe<T> { public LambdaExpression Keep(lambda expression<T> e) { return e } }
 class Names : ExpressionVisitor {
-    any found = new List<string>()
-    override any VisitMember(MemberExpression e) {
+    public any found = new List<string>()
+    public override any VisitMember(MemberExpression e) {
         e.Target.Accept(this)
         Type t = Type.Named(e.Target.Type)
         this.found.Add(e.Target.Type + "." + e.Name + "=" + (t != undefined && t.Find(e.Name) != undefined))
         return undefined
     }
-    override any VisitCall(CallExpression e) {
+    public override any VisitCall(CallExpression e) {
         e.Target.Accept(this)
         Type t = Type.Named(e.Target.Type)
         this.found.Add(e.Target.Type + "." + e.Method + "()=" + (t != undefined && t.Find(e.Method) != undefined))

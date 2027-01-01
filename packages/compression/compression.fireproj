@@ -11,6 +11,7 @@
     "description": "The standard library 'compression' of fire: Deflate, zlib, gzip and Zip archives (prelude and C sources)."
   },
   "native": {
+    "capability": "none",
     "sources": [
       "native/fire_cmp_deflate.h",
       "native/fire_bridge_compression.h"
@@ -115,13 +116,13 @@
       },
       {
         "name": "__CmpCrc32",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 4,
         "c": "fire_compression_Crc32"
       },
       {
         "name": "__CmpGetLE",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 3,
         "c": "fire_compression_GetLE"
       },
@@ -139,7 +140,7 @@
       },
       {
         "name": "__CmpFindLast",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 2,
         "c": "fire_compression_FindLast"
       }

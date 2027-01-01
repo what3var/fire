@@ -1,0 +1,7 @@
+The lambda takes 'int' as parameter 1, its declaration passes 'any' - a lambda must take every value its declaration passes: give the parameter the type 'any' and narrow it inside, or declare the type it takes.
+The lambda takes 'Animal' as parameter 1, its declaration passes 'any' - a lambda must take every value its declaration passes: give the parameter the type 'any' and narrow it inside, or declare the type it takes.
+The lambda takes 'int' as parameter 2, its declaration passes 'any' - a lambda must take every value its declaration passes: give the parameter the type 'any' and narrow it inside, or declare the type it takes.
+3
+o
+7
+10

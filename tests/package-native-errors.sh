@@ -28,9 +28,9 @@ cat > "$pkg/package.json" <<'EOF'
 EOF
 cat > "$pkg/pkabi/pkabi.fire" <<'EOF'
 class PkAbi {
-    static Index(n) { return __PkIndex(n) }
-    static Unit() { return __PkUnit() }
-    static IndexText() { return __PkIndexText() }
+    public static any Index(any n) { return __PkIndex(n) }
+    public static any Unit() { return __PkUnit() }
+    public static any IndexText() { return __PkIndexText() }
 }
 EOF
 cat > "$pkg/pkabi/fire_bridge_pkabi.h" <<'EOF'
@@ -39,13 +39,13 @@ static Value fire_pkabi_Unit(void) { return fireError("UnitMismatchException", "
 static Value fire_pkabi_IndexText(void) { return fireError("IndexOutOfBoundsException", "Array index -9 out of range (length 2)."); }
 EOF
 printf '%s\n' '#import "pkabi"' \
-    'try { PkAbi.Index(7) } catch (IndexOutOfBoundsException e) { print("caught: " + e.message + " | " + e.index + " " + e.length) }' \
+    'try { PkAbi.Index(7) } catch (IndexOutOfBoundsException e) { print("caught: " + e.Message + " | " + e.Index + " " + e.Length) }' \
     > "$tmp/prog/index.fire"
 printf '%s\n' '#import "pkabi"' \
-    'try { PkAbi.Unit() } catch (UnitMismatchException e) { print("caught: " + e.message + " | " + e.expectedUnit) }' \
+    'try { PkAbi.Unit() } catch (UnitMismatchException e) { print("caught: " + e.Message + " | " + e.ExpectedUnit) }' \
     > "$tmp/prog/unit.fire"
 printf '%s\n' '#import "pkabi"' \
-    'try { PkAbi.IndexText() } catch (IndexOutOfBoundsException e) { print("caught: " + e.message + " | " + e.index + " " + e.length) }' \
+    'try { PkAbi.IndexText() } catch (IndexOutOfBoundsException e) { print("caught: " + e.Message + " | " + e.Index + " " + e.Length) }' \
     > "$tmp/prog/text.fire"
 export FIRE_PACKAGES=$tmp/store
 bad=0

@@ -1,19 +1,19 @@
 class Item {
-    int n
+    public int n
     construct(int n) { this.n = n }
     destruct() { print("~I" + this.n) }
 }
 class Box {
-    string name
-    Item item
+    public string name
+    public Item item
     Item extra
     construct(string name) { this.name = name }
     destruct() { print("~B" + this.name) }
 }
 class F {
-    static Use(b) { b.name = "s"; print("in") }
-    static Keep(b) { return b }
-    Inst(b) { b.name = "m"; print("inst") }
+    public static Use(b) { b.name = "s"; print("in") }
+    public static Keep(b) { return b }
+    public Inst(b) { b.name = "m"; print("inst") }
 }
 var lam = func (b) => { b.name = "l"; print("lam") }
 {

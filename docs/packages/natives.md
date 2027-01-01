@@ -8,7 +8,7 @@ protocol stack or a fast algorithm. You write the C++ **once**; the compiler use
 | native build (`forge build --engine native`, any target: Linux, Windows, macOS, ESP32, FreeRTOS, ...) | the program is generated as C (`fire_program.c`); the text of your source files is put into its natives, a C++ file next to it (`fire_natives.cpp`), and the program calls each of your functions through a small C function that the generator writes there; both are linked into one program |
 | virtual machine (`forge run`, the editor, a packed standalone program) | the compiler builds your sources into a **shared library** (`.dll`, `.so`, `.dylib`) for the machine, with a generated wrapper that exports a small C interface (`native/abi/fire_pkg_abi.h`); the VM loads it and calls it |
 
-So the C# VM never needs to know your functions: it only knows the C ABI, and the wrapper is generated for you.
+So the VM never needs to know your functions: it only knows the C ABI, and the wrapper is generated for you.
 
 ## Quick start: a library with natives in C
 
@@ -56,18 +56,18 @@ static inline Value calc_clamp(Value v, Value low, Value high) {
 
 `Calc/calc.fire`: the fire side wraps them
 
-```fire
+```fire fragment
 namespace Calc {
     class Fast {
-        static int Add(int a, int b) { return __calc_add(a, b) }
-        static int Clamp(int v, int low, int high) { return __calc_clamp(v, low, high) }
+        public static int Add(int a, int b) { return __calc_add(a, b) }
+        public static int Clamp(int v, int low, int high) { return __calc_clamp(v, low, high) }
     }
 }
 ```
 
 `App/main.fire`
 
-```fire
+```fire fragment
 #import "Calc"
 
 print(Calc.Fast.Add(2, 3))          // 5
@@ -82,7 +82,7 @@ forge build Calc/Calc.fireproj
 
 The first run builds the C into a library for the VM ("Building the native part of the package 'project:Calc' ..."; it needs a C compiler on the
 machine). The native build puts it into the program. Packing the library (`forge build Calc/Calc.fireproj`, or *Pack as Package*) gives
-`Calc/bin/Calc-1.0.0.fpk` - the C files travel in the package, and every machine that installs it builds them itself.
+`Calc/out/Calc-1.0.0.fpk` - the C files travel in the package, and every machine that installs it builds them itself.
 
 A function that allocates its result (a string, an array) takes a last parameter `OwnList* list`; arguments are `Value`s (`.i` for an int, `.d` for a
 float, `strOf(v)->data` for a string, `bufOf(v)->data` for a byte buffer - check `v.kind == K_Buffer` before you use it: fire may pass an array instead). Several packages share one C file in a
@@ -129,7 +129,7 @@ inline Value sk_crc8(Value data) {
     FireBytes b;                                  // a byte buffer or an array of bytes (section 2, "Bytes as arguments")
     if (!bytesArg(data, "Sensorkit.Crc8", &b)) return Undef();
     uint8_t crc = 0;
-    for (uint32_t i = 0; i < b.length; i++) {
+    for (FireLen i = 0; i < b.length; i++) {
         crc ^= b.data[i];
         for (int bit = 0; bit < 8; bit++) crc = (crc & 0x80) ? (uint8_t)((crc << 1) ^ 0x07) : (uint8_t)(crc << 1);
     }
@@ -142,7 +142,7 @@ inline Value sk_hex(Value data, OwnList* list) {
     if (!bytesArg(data, "Sensorkit.Hex", &b)) return Undef();
     Str* s = allocStr(b.length * 2, list);
     static const char digits[] = "0123456789abcdef";
-    for (uint32_t i = 0; i < b.length; i++) {
+    for (FireLen i = 0; i < b.length; i++) {
         strChars(s)[2 * i] = digits[b.data[i] >> 4];
         strChars(s)[2 * i + 1] = digits[b.data[i] & 15];
     }
@@ -159,8 +159,8 @@ and gives them a nice name:
 
 ```
 class SensorKit {
-    static int Crc8(any buffer) { return __sk_crc8(buffer) }
-    static string Hex(any buffer) { return __sk_hex(buffer) }
+    public static int Crc8(any buffer) { return __sk_crc8(buffer) }
+    public static string Hex(any buffer) { return __sk_hex(buffer) }
 }
 ```
 
@@ -188,14 +188,21 @@ class SensorKit {
 * `name` is what fire code calls, `cpp` the C++ function, `arguments` how many `Value`s it takes.
 * `returns`: what the function gives back, as a type of fire - `int`, `int[64]` (a number that may need more than 32 bits: ticks, file sizes),
   `float`, `bool`, `string`, `byte[]`, `any[]`, a class, `undefined` (nothing); without it (or `any`) the result has no type. The type checker gives a
-  call this type (`var n = __sk_crc8(frame)` is an `int`; without `returns` it would be TC019), and a result declared `int`, `float` or `bool` is
-  checked where it is used (an ArgumentException when the function returns something else). `undefined` always fits (a failure).
+  call this type (`var n = __sk_crc8(frame)` is an `int`; without `returns` it would be TC019), and the declared
+  result is checked when the function returns, in the VM and natively: another value is an `ArgumentException` at the call that names the function, the type and
+  what came (`The result of '__sk_hex' is a string, not Int.`, `The result of '__pet' is of type Dog, not String.`). `undefined` fits (a failure), except
+  where the declaration says `defined string`. A function whose C type is the declared one already (`parameters`, below) is not checked again.
 * `parameters` (a package in C only, optional): the C types of the arguments, one per argument - this makes the function **typed** (see "Typed functions" below).
 * `needsList: true`: the function gets `OwnList* list` as an extra **last** parameter. Everything you allocate for the result (`allocStr`, `allocArr`, `allocBuf`)
   is allocated in that list: it belongs to the scope of the caller, like any value a fire function creates. `returnsReference: true`: the result is such a value.
 * `linkLibraries` (in `native`, optional): system libraries the C++ needs on one platform or target, by the same keys as `platformSources`, e.g. `"linkLibraries": { "windows": [ "ws2_32" ] }` - the build links them (`-lws2_32`, `ws2_32.lib`).
 * `exceptions` (in `native`): the exception classes of your prelude that your natives throw, e.g. `"exceptions": [ "SensorException" ]`. The class needs a constructor with one text
   argument; the native throws it with `return fireError("SensorException", "no answer");` (a native build constructs the class by name, the VM gets the class and the text from the library).
+* `capability` (in `native` for all functions of the package, per function to differ; optional): the category of the [sandbox](../spec/SANDBOX.md) the native belongs to -
+  `none` (no effect on the world outside the process: text, math, drawing into memory), `file-read`, `file-write`, `network`, `database`, `process`, `shell`, `library`,
+  `thread`, `sleep`, `console`, `clipboard`, `window`, `device`, `audio`, `ai`. A host that runs code without effects (the designer of spark) denies categories; a call of a
+  denied native throws a `SandboxException` before the library is called. A native that says nothing is `unknown` and denied by `all` and `design`: declare it, a package
+  that has none of these effects says `"capability": "none"` once in `native`. `forge pack` carries it into `package.json`; the linker puts it into the program file.
 * `threadSafe` (in `native`, optional, default `false`): your natives may be called by several fire threads at the same time. Without it a native build calls the
   natives of one package one at a time - a lock per package, taken around each call; a native that waits (`gilRelease()` ... `gilAcquire()`, see below) and a
   callback into fire code that reaches a safe point let go of it meanwhile, so other threads can call the package then, just as with the old global lock. Set it
@@ -265,7 +272,7 @@ runs the same C) crashes. Two functions of the runtime check a byte argument and
 
 | | |
 |---|---|
-| `bool bytesArg(Value v, const char* what, FireBytes* out)` | for a native that **reads** the bytes (writes, sends, hashes, compresses, queues them). It takes everything that is bytes: a byte buffer (`out->data` is its own memory), an array of ints from 0 to 255 - a plain one or a typed one (a copy made for the call). `out->data` / `out->length` are the bytes (`const uint8_t*`, `uint32_t`). |
+| `bool bytesArg(Value v, const char* what, FireBytes* out)` | for a native that **reads** the bytes (writes, sends, hashes, compresses, queues them). It takes everything that is bytes: a byte buffer (`out->data` is its own memory), an array of ints from 0 to 255 - a plain one or a typed one (a copy made for the call). `out->data` / `out->length` are the bytes (`const uint8_t*`, `FireLen`). |
 | `Buf* bufferArg(Value v, const char* what)` | for a native that **fills** the buffer it gets (reads into it, receives, decodes into it, changes it in place): only a real buffer (`new byte[n]`); an array is an `ArgumentException` (`<what> expects a byte buffer (new byte[n]), not an array.`) - it would be filled in a copy nobody sees. |
 | `bool wordsArg(Value v, const char* what, FireWords* out)` | for a native that takes **machine words** (`word`, SPEC 8.10a): a word buffer (`word a[]`, `new word[n]`: `out->data` is its own memory, `const FireWord*`, writable in place through a cast) or an array of ints and words (each cut to the width; a copy made for the call). `out->length` counts words. A byte buffer is an `ArgumentException` (`<what> expects words (a word buffer or an array of ints), not a byte buffer.`), so is an element that is no int or word. |
 
@@ -288,6 +295,11 @@ exception does not come back to your function (it jumps to the wrapper of the en
 (the program may change or delete it). A native that reads *or* fills depending on an argument (a USB transfer: the direction bit) picks the function by it (`fire_usbb_bytes` in
 `packages/usb/native/fire_bridge_usb.h`).
 
+**A length is a `FireLen`** (since December 2026): `uint64_t` on a system with 64 bits, `uint32_t` elsewhere. Write every count, index and size of data in it - `uint32_t n = b.length` cuts a buffer
+of more than 4 GB without a word (`-Wshorten-64-to-32` of clang finds such places). What a function of the system cannot take at once goes in blocks; where that is impossible (a datagram, an `int`
+of a foreign library), check the length and throw. `bytesStep(count)` gives the next step for a call that may move fewer bytes than asked for (at most 1 GB), `blockSize(head, count, size)` the
+size of a `malloc` (`SIZE_MAX` when it does not fit: the allocation fails).
+
 A buffer of machine words (`word a[]`) is no bytes - its size in bytes depends on the target: `bytesArg` and `bufferArg` refuse it (`<what> expects bytes (a byte
 buffer or an array of ints from 0 to 255), not a word buffer.`); a native that wants words takes them with `wordsArg`:
 
@@ -295,7 +307,7 @@ buffer or an array of ints from 0 to 255), not a word buffer.`); a native that w
 static Value fire_sk_Sum(Value data) {
     FireWords w;
     FireWord total = 0;
-    uint32_t i;
+    FireLen i;
     if (!wordsArg(data, "Sensorkit.Sum", &w)) return Undef();
     for (i = 0; i < w.length; i++) total = (FireWord)(total + w.data[i]);
     return WordV(total);   /* a word as the result (K_Word); a word argument arrives as one too (v.w) */
@@ -378,7 +390,7 @@ word buffers as `FIRE_WORDS` and words as `FIRE_WORD`).
   virtual machine, a native build (also a library module of linkage `static`/`shared`) and plugins. **Checked:** a source that includes another source of the import that comes after it is an
   error when the package is packed (`ember pack`, Pack Library; for every platform of `platformSources`) and when it is built, with the file and the line:
   `native/sensor_bridge.h:3: #include "sensor_types.h" is a source of the same package that is built after it - give 'native/sensor_types.h' a smaller build order ("order") than 'native/sensor_bridge.h', or list it before.`
-  (The includes are not resolved automatically on purpose: the order is written down, and the editor shows and sets it - *Properties* of the file, [Projects and solutions](../tools/projects.md).)
+  (The includes are not resolved automatically on purpose: the order is written down in the project file, [Projects and solutions](../tools/projects.md).)
 
 ## 4. The virtual machine: what crosses the C boundary
 
@@ -386,9 +398,10 @@ In the VM your functions run in a shared library, so values are **copied** at th
 
 * numbers, `bool`, `char`, text, byte buffers and **arrays of these** (also nested) go in and out;
 * an array you receive is a copy: changing it does not change the caller's array - return the new one;
-* a **byte buffer you receive is the caller's own memory** (no copy): the VM pins it for the call, you read and write the bytes in place (`b->bytes()`), exactly like in a native build, where a buffer
-  never moves either. So a native can fill a read buffer (`Read(handle, buffer, ...)`) or draw into a framebuffer of any size without a copy; the length is fixed. Buffers of 16 KiB and more live on the
-  pinned heap of .NET, so they keep their address for their whole life. A buffer you *return* is copied;
+* a **byte buffer you receive is the caller's own memory** (no copy): the VM hands the native the address of the bytes of its own buffer and keeps the buffer alive for the call, you read and write
+  the bytes in place (`b->bytes()`), exactly like in a native build, where a buffer never moves either. So a native can fill a read buffer (`Read(handle, buffer, ...)`) or draw into a framebuffer of
+  any size without a copy; the length is fixed. Nothing has to be pinned: the runtime of the VM (C) has no moving collector - a buffer is one block of memory that is freed when its owner lets go of
+  it, never moved or compacted - so its bytes keep their address for the buffer's whole life, whatever its size. A buffer you *return* is copied;
 * objects and pointers cannot cross (an error says so); units are not carried;
 * **a lambda** crosses into a package in **C** as a handle of the host (`FIRE_LAMBDA`): the native gets a `Value` of kind `K_Lambda` and calls it with `callLam(lam, argc, args, &list)`
   (keep it with `retain(lamKeep(lam))` to call it later). During a call of the program on the VM's thread it runs at once, nested, with the real globals; from another thread it runs
@@ -399,7 +412,7 @@ In the VM your functions run in a shared library, so values are **copied** at th
   that runs where nobody waits for it (a service of your package at a safe point, another thread) gets its exception reported on the error output; the program goes on;
 * an error inside your function (`fatal`, `indexError`, ...) is reported to the VM with its text (it ends the program there, like an error of a built-in native); `fireError("Class", "text")` is reported
   with the class (ABI result 2: `error` holds the class name, a line feed and the message) and the VM throws that exception, so a script can `catch` it;
-* **the host's decisions** reach a library through callbacks (`fire_host`, `fire_pkg_set_host` in `native/abi/fire_pkg_abi.h`): which paths a script may touch (`io_allow`, the `IoPolicy` of the host) and where the
+* **the host's decisions** reach a library through callbacks (`fire_host`, `fire_pkg_set_host` in `native/abi/fire_pkg_abi.h`): which paths a script may touch (`io_allow`) and where the
   console goes (`std_read`/`std_write`/`std_flush`, the `IoStdio` of the host, e.g. the output window of the editor). In C++ they are `libraryHost()->io_allow(...)` etc.; the io package is the example
   (`fire_io_allowed()` and the console functions in `packages/io/native/fire_bridge_io.h`). When a program ends the VM calls `fire_pkg_reset` - the function named by `native.reset` in the manifest (`"reset": "fire_io_reset"`): forget what the program
   left behind (open streams), the library stays loaded for the next program;
@@ -424,47 +437,45 @@ A prebuilt library is used as it is when it is for the machine (runtime identifi
 exports the entry points of `native/abi/fire_pkg_abi.h`:
 
 ```c
-int fire_pkg_abi_version(void);                                   /* 1 */
+int fire_pkg_abi_version(void);                                   /* FIRE_PKG_ABI_VERSION: 2 */
 int fire_pkg_function_count(void);
 const char* fire_pkg_function_name(int index);                    /* the name of "name" in the package description */
 int fire_pkg_function_arity(int index);
 int fire_pkg_call(int index, const fire_val* args, int argc, fire_val* result, char* error, int errorSize);   /* 0 = ok */
 ```
 
+The version is the one of `fire_val`: since version 2 its `length` has 64 bits. The VM refuses a library of another version (*the library speaks version 1 of the package ABI (this fire understands
+2): build the package again*) instead of misreading its values. A library that forge builds is built again by itself; a prebuilt one must be compiled again with the new header.
+
 A **packed standalone program** (`forge build`, the VM inside) carries the libraries of its packages in its payload and unpacks them when it starts - on every operating system, the same way as the
 libraries of the built-in bridges (graphics and windows, serial ports). A program is packed for the machine that packs it: pack on the system you want to run it on, or build natively
 (`--engine native`), which needs no libraries at all.
 
-### Tracing calls (measuring a native outside the VM)
+### Measuring a native outside the VM
 
-To measure or profile the C++ of a package without the virtual machine around it, the calls a program makes can be recorded and played back:
-
-* `FIRE_PKG_TRACE=<file>` writes a line per call of a package native - its name and its arguments (numbers exactly, text, arrays; of a byte buffer only the length) -
-  and `FIRE_PKG_TRACE_PREFIX=__Cir` limits it to the natives whose names start with that.
-* `FIRE_PKGBUILD_KEEP=1` keeps the folder in which a package library is built (the generated `wrapper.cpp`, the runtime, the ABI headers), so the library can be
-  built again by hand - with other flags, with `-g` for a profiler.
-
-A small program that loads the library (`fire_pkg_call`) and calls the recorded functions again is then enough to time them or run them under valgrind; the
-kernel of the circuits package was measured this way.
+`FIRE_PKGBUILD_KEEP=1` keeps the folder in which a package library is built (the generated wrapper, the runtime, the ABI headers), so the library can be built
+again by hand - with other flags, with `-g` for a profiler. A small program that loads the library (`fire_pkg_call`) and calls its functions is then enough to
+time them or run them under valgrind.
 
 ## 5. The C++ toolchain (for users)
 
-A native build and the natives of packages need a C++ compiler on the machine. fire looks for one in this order: the toolchain chosen for the machine (`Toolchain\toolchain.json` next to
-the program), the portable toolchains in `Toolchain\` next to the program (**w64devkit** first), well-known places (w64devkit, MSYS2, MinGW, LLVM) and the PATH (`g++`, `clang++`, `cl`).
+A native build and the natives of packages need a C++ compiler on the machine. fire looks for one in this order: the toolchain chosen (the user's `toolchain.json` in `%APPDATA%\fire` or
+`~/.config/fire`, else `Toolchains\toolchain.json` next to the program), the portable toolchains in `Toolchains\` next to the program (**w64devkit** first; then
+the `Toolchain\` of older versions), well-known places (w64devkit, MSYS2, MinGW, LLVM) and the PATH (`g++`, `clang++`, `cl`).
 
 The same file keeps the compiler chosen for **building** and the one for **publishing** (`"build"`, `"publish"`: `tcc`, `gcc`, `clang`, `msvc` or `auto`; spark:
-*Tools > Options > Compilers* and the setup wizard). A native build of a program that names no toolchain itself (project, target, `fire.native.json`, `--toolchain`) uses
+*Tools > Toolchain Settings* and the setup wizard). A native build of a program that names no toolchain itself (project, target, `fire.native.json`, `--toolchain`) uses
 them: `forge build`/`forge test` and spark's Build, Run and Debug the Build one, `forge publish` and spark's Publish the Publish one. `auto` is TinyCC for Build and GCC
 for Publish when they are there, else the first one found (Build: tcc, gcc, clang, msvc; Publish: gcc, clang/msvc, tcc). A file of an older fire without the two fields:
 its toolchain is the choice for both. When the Build compiler is TinyCC by that choice and the program has natives in C++, the build takes the next compiler that
 compiles C++ and says so in one line of the log ("TinyCC compiles only C and the program has natives in C++ (gui): built with gcc instead."); a toolchain the project
-names is not replaced - then the build reports that it compiles only C. The natives of packages for the virtual machine (and its library of graphics and windows) are compiled optimised, because every VM program runs them as machine code: with the machine's toolchain, unless that is TinyCC - then with the compiler for Publish, else with any optimising one found (gcc, clang, msvc); TinyCC only when there is nothing else (`PackageLibrary.OptimizingToolchain`).
+names is not replaced - then the build reports that it compiles only C. The natives of packages for the virtual machine (and its library of graphics and windows) are compiled optimised, because every VM program runs them as machine code: with the machine's toolchain, unless that is TinyCC - then with the compiler for Publish, else with any optimising one found (gcc, clang, msvc); TinyCC only when there is nothing else.
 
 When there is none, nothing fails silently - the user is told *why* a compiler is needed ("The package 'x' contains native code (C++) ..." or "A native build translates the program to
 C++ ...") and offered:
 
-* **Install the toolchain automatically** (Windows x64): the portable w64devkit (a GCC, about 80 MB) is downloaded from its GitHub release and unpacked to `Toolchain\w64devkit\` next to the
-  program. Nothing is installed on the system; it is configured automatically (the machine toolchain is set to it).
+* **Install the toolchain automatically** (Windows x64): the portable w64devkit (a GCC, about 80 MB) is downloaded from its GitHub release and unpacked to `Toolchains\w64devkit\` next to the
+  program (the archive is kept in the user's cache, `%LOCALAPPDATA%\fire\downloads`). Nothing is installed on the system; it is configured automatically (the machine toolchain is set to it).
 * **Change the toolchain...** (editor): the toolchain settings open (*Tools > Toolchain Settings > Toolchain*); afterwards the operation is tried again, and the question comes again if there is still none.
   The settings have **Detect** (finds a toolchain on the machine, w64devkit first) and **Test** (compiles and runs a small program with the toolchain as set up).
 * **Cancel**: stops the operation.

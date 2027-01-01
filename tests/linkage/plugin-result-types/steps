@@ -1,0 +1,14 @@
+title: a program with linkage shared calls methods of a library class that a class of a plugin replaces: `undefined Done()` replaced by `int Done()` gives the number of the plugin's method, a text of it has its owner - natively as in the VM
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/host $OUT/kit && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge build All.firesln -p Host --engine native --toolchain gcc -o $OUT/host/host
+forge build All.firesln -p Kit --engine native --toolchain gcc --host $OUT/host/host -o $OUT/kit/kit
+env FIRE_TEST_PLUGIN=$OUT/kit/kit.so
+run $OUT/host/host
+expect $CASE/run.expected
+forge bytecode All.firesln -p Host -o $OUT/host.fbc
+env FIRE_TEST_PLUGIN=$OUT/kit/kit.fireplugin
+vm $OUT/host.fbc
+expect $CASE/run.expected

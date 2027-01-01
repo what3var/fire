@@ -1,0 +1,13 @@
+auto 5
+get
+own 50
+get
+derived 5
+method 5
+get
+Method 'Work' not found on 'Derived'.
+Method 'Work' not found on 'Number'.
+the getter
+'get_Work' of 'Hidden' is private and cannot be accessed from here.
+get
+42

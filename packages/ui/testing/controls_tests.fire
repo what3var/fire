@@ -1,0 +1,1279 @@
+// The controls of F0 track 2 in roots without a window: `forge test packages/ui/ui.fireproj`. Events go in with Dispatch (positions in pixels of the
+// framebuffer), pictures are compared with the reference PNGs of testing/references (Shots.Check; FIRE_UPDATE_REFERENCES=1 writes them anew).
+#import "testing"
+#import "filesystem"
+
+class Shots {
+    // A root without a window in the plain look: the console font, light, the accent of Windows, no transparency - the same pictures on every machine.
+    public static UI.Root Root(defined int w, defined int h) {
+        var fb = new Framebuffer(w, h)
+        var root = new UI.Root(fb, systemScale: false)
+        root.Theme.Font = ""
+        root.Theme.FontSize = 14
+        root.Transparency = false
+        root.Glass = false
+        root.Dark = false
+        root.Accent = 0x0078D7
+        return root
+    }
+
+    // A pane with a frame and a word in it.
+    public static UI.Element Pane(string text) {
+        var b = new UI.Border()
+        b.Background = new SolidBrush(UI.Color.Rgb(255, 255, 255))
+        b.Padding = new UI.Thickness(4)
+        b.SetChild(new UI.Label(text))
+        return b
+    }
+
+    // testing/references of the package: from the root of the repository (`forge test packages/ui/ui.fireproj`) or from the folder of the package
+    static string Folder() {
+        var cwd = IO.Directory.GetCurrentDirectory()
+        var fromRepo = IO.Path.Combine(cwd, "packages", "ui", "testing")
+        if (IO.Directory.Exists(fromRepo)) { return IO.Path.Combine(fromRepo, "references") }
+        var fromPackage = IO.Path.Combine(cwd, "testing")
+        if (IO.Directory.Exists(fromPackage)) { return IO.Path.Combine(fromPackage, "references") }
+        return IO.Path.Combine(cwd, "references")
+    }
+
+    // Compares the framebuffer of the root with testing/references/<name>.png pixel by pixel; a missing picture (or FIRE_UPDATE_REFERENCES=1) is written.
+    public static undefined Check(UI.Root root, string name) {
+        root.Draw()
+        var folder = Shots.Folder()
+        var path = IO.Path.Combine(folder, name + ".png")
+        var update = Environment.Get("FIRE_UPDATE_REFERENCES") == "1"
+        if (update || !IO.File.Exists(path)) {
+            if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            IO.File.WriteAllBytes(path, root.Framebuffer.ToPng())
+            print("wrote " + path)
+            return
+        }
+        var want = Framebuffer.FromFile(path)
+        var fb = root.Framebuffer
+        Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
+        Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
+        var a = new Renderer(want)
+        var b = new Renderer(fb)
+        var differ = 0
+        for (var y = 0; y < fb.Height(); y = y + 1) {
+            for (var x = 0; x < fb.Width(); x = x + 1) {
+                if ((a.GetPixel(x, y) & 0xFFFFFF) != (b.GetPixel(x, y) & 0xFFFFFF)) { differ = differ + 1 }
+            }
+        }
+        if (differ > 0) {
+            IO.File.WriteAllBytes(IO.Path.Combine(folder, name + ".actual.png"), fb.ToPng())
+            Testing.Assert.Fail(name + ": " + differ + " pixels differ from the reference (" + name + ".actual.png written)")
+        }
+    }
+}
+
+class ProgressTests {
+    [Test]
+    undefined FractionAndText() {
+        var bar = new UI.ProgressBar(25.0)
+        Testing.Assert.AreNear(0.25, bar.Fraction(), 0.0001)
+        Testing.Assert.AreEqual("25 %", bar.PercentText())
+        bar.Value = 300.0
+        Testing.Assert.AreNear(1.0, bar.Fraction(), 0.0001)
+        bar.IsIndeterminate = true
+        Testing.Assert.AreNear(0.0, bar.Fraction(), 0.0001)
+        // the running piece moves on with the cycles and starts again on the left
+        Testing.Assert.AreEqual(-30, bar.RunnerStart(100, 0))
+        Testing.Assert.AreEqual(-26, bar.RunnerStart(100, 1))
+        Testing.Assert.AreEqual(-28, bar.RunnerStart(100, 33))
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = Shots.Root(200, 70)
+        var stack = new UI.StackPanel(0, 0, 200, 70, false, 6, 6)
+        var a = new UI.ProgressBar(40.0)
+        var b = new UI.ProgressBar(70.0)
+        b.ShowText = true
+        var c = new UI.ProgressBar()
+        c.IsIndeterminate = true
+        stack.Add(a)
+        stack.Add(b)
+        stack.Add(c)
+        root.Add(stack)
+        for (var i = 0; i < 10; i = i + 1) { root.Tick() }
+        Shots.Check(root, "progress")
+    }
+}
+
+class GeometryTests {
+    // An arc (A) of path data: a half circle from (2, 8) to (14, 8) through the top, and what follows it is read as well.
+    [Test]
+    undefined ParseArc() {
+        var g = UI.Geometry.Parse("M 2 8 A 6 6 0 0 1 14 8 L 14 14")
+        Testing.Assert.AreEqual(1, g.Figures.Count)
+        any p = g.Figures[0].Points
+        Testing.Assert.IsTrue(p.Count > 10, "" + p.Count)
+        Testing.Assert.AreEqual(14, p[p.Count - 2])
+        Testing.Assert.AreEqual(14, p[p.Count - 1])
+        var top = 8
+        for (var k = 1; k < p.Count; k = k + 2) { top = UI.M.Min(top, p[k]) }
+        Testing.Assert.AreEqual(2, top)
+        // relative, the other way round (through the bottom)
+        var r = UI.Geometry.Parse("M 2 8 a 6 6 0 0 0 12 0")
+        any q = r.Figures[0].Points
+        var bottom = 8
+        for (var k = 1; k < q.Count; k = k + 2) { bottom = UI.M.Max(bottom, q[k]) }
+        Testing.Assert.AreEqual(14, bottom)
+        Testing.Assert.AreEqual(14, q[q.Count - 2])
+    }
+
+    // The numbers of a command the reader does not know do not spill into the next one.
+    [Test]
+    undefined ParseUnknownCommand() {
+        var g = UI.Geometry.Parse("M 1 1 S 4 4 5 5 L 9 9")
+        Testing.Assert.AreEqual(4, g.Figures[0].Points.Count)
+        Testing.Assert.AreEqual(9, g.Figures[0].Points[2])
+    }
+
+    // A character that is no command, no number and no separator (".*" - the text of a button taken for path data) is skipped: the reader once stood on it for ever.
+    [Test]
+    undefined ParseStrayCharacters() {
+        Testing.Assert.AreEqual(0, UI.Geometry.Parse(".*").Figures.Count)
+        Testing.Assert.AreEqual(0, UI.Geometry.Parse("#").Figures.Count)
+        var g = UI.Geometry.Parse("M 1 1 * L 9 9 ?")
+        Testing.Assert.AreEqual(4, g.Figures[0].Points.Count)
+        Testing.Assert.AreEqual(9, g.Figures[0].Points[3])
+    }
+}
+
+class SplitTests {
+    [Test]
+    undefined DragWithMinimum() {
+        var root = Shots.Root(300, 100)
+        var split = new UI.SplitPanel(true, 0, 0, 300, 100)
+        split.SetFirst(new UI.Label("left"))
+        split.SetSecond(new UI.Label("right"))
+        split.MinFirst = 50
+        split.MinSecond = 80
+        root.Add(split)
+        root.Draw()
+        // 300 - 5 for the splitter: half of 295
+        Testing.Assert.AreEqual(148, split.SplitAt)
+        Testing.Assert.AreEqual(148, split.First.ActualWidth)
+        Testing.Assert.AreEqual(153 - 6, split.Second.ActualWidth)
+        // drag the splitter far to the right: it stops where the second pane keeps 80
+        root.Dispatch([9, 150, 50])
+        root.Dispatch([8, 1, 150, 50])
+        root.Dispatch([9, 290, 50])
+        root.Dispatch([11, 1, 290, 50])
+        root.Draw()
+        Testing.Assert.AreEqual(295 - 80, split.Position)
+        Testing.Assert.AreEqual(80, split.Second.ActualWidth)
+        // and to the left: the first keeps 50
+        root.Dispatch([9, 216, 50])
+        root.Dispatch([8, 1, 216, 50])
+        root.Dispatch([9, 3, 50])
+        root.Dispatch([11, 1, 3, 50])
+        root.Draw()
+        Testing.Assert.AreEqual(50, split.First.ActualWidth)
+    }
+
+    [Test]
+    undefined VerticalKeepsRatio() {
+        var root = Shots.Root(100, 205)
+        var split = new UI.SplitPanel(false, 0, 0, 100, 205)
+        split.KeepRatio = true
+        split.Add(new UI.Label("top"))
+        split.Add(new UI.Label("bottom"))
+        root.Add(split)
+        root.Draw()
+        Testing.Assert.AreEqual(100, split.SplitAt)
+        split.MoveSplitter(50)
+        root.Draw()
+        Testing.Assert.AreNear(0.25, split.Ratio, 0.0001)
+        Testing.Assert.AreEqual(-1, split.Position)
+        Testing.Assert.AreEqual(50, split.First.ActualHeight)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = Shots.Root(200, 80)
+        var outer = new UI.SplitPanel(true, 0, 0, 200, 80)
+        outer.SetFirst(Shots.Pane("A"))
+        var inner = new UI.SplitPanel(false)
+        inner.SetFirst(Shots.Pane("B"))
+        inner.SetSecond(Shots.Pane("C"))
+        outer.SetSecond(inner)
+        root.Add(outer)
+        Shots.Check(root, "split")
+    }
+}
+
+class TabTests {
+    static UI.TabControl Make(UI.Root root, defined int width) {
+        var tabs = new UI.TabControl(0, 0, width, 120)
+        tabs.AddTab("One", new UI.TextBox("first"), true)
+        tabs.AddTab("Two", new UI.Label("second"), true)
+        tabs.AddTab("Three", new UI.Label("third"), false)
+        root.Add(tabs)
+        root.Draw()
+        return tabs
+    }
+
+    [Test]
+    undefined ClickCloseAndDirty() {
+        var root = Shots.Root(300, 140)
+        var tabs = TabTests.Make(root, 300)
+        Testing.Assert.AreEqual(0, tabs.SelectedIndex)
+        var x1 = tabs.TabLeft(root, 1)
+        root.Dispatch([9, x1 + 8, 10])
+        root.Dispatch([8, 1, x1 + 8, 10])
+        root.Dispatch([11, 1, x1 + 8, 10])
+        Testing.Assert.AreEqual(1, tabs.SelectedIndex)
+        Testing.Assert.IsTrue(tabs.Focused)
+        // the x of the second tab closes it; OnClosing may say no
+        tabs.OnClosing = func (UI.TabItem t) => { return t.Header != "Two" }
+        root.Draw()
+        var cx = tabs.TabLeft(root, 1) + tabs.TabWidth(root, 1) - 11
+        root.Dispatch([9, cx, 13])
+        root.Dispatch([8, 1, cx, 13])
+        root.Dispatch([11, 1, cx, 13])
+        Testing.Assert.AreEqual(3, tabs.Count)
+        tabs.OnClosing = undefined
+        root.Dispatch([8, 1, cx, 13])
+        root.Dispatch([11, 1, cx, 13])
+        Testing.Assert.AreEqual(2, tabs.Count)
+        // (the page used before the closed one comes back)
+        Testing.Assert.AreEqual("One", tabs.SelectedTab.Header)
+        tabs.TabAt(0).IsDirty = true
+        Testing.Assert.AreEqual(16, tabs.MarkWidth(tabs.TabAt(0)))
+    }
+
+    [Test]
+    undefined PinnedPagesComeFirst() {
+        var root = Shots.Root(300, 140)
+        var tabs = TabTests.Make(root, 300)
+        var seen = new List<any>()
+        tabs.OnPin = func (UI.TabItem t) on seen => { this.Add(t.Header) }
+        // without AllowPin nothing is pinned (no room, no button)
+        Testing.Assert.AreEqual(0, tabs.PinnedCount())
+        tabs.AllowPin = true
+        tabs.SetPinned(tabs.TabAt(2), true)
+        Testing.Assert.AreEqual("Three", tabs.TabAt(0).Header)
+        Testing.Assert.AreEqual(1, tabs.PinnedCount())
+        Testing.Assert.AreEqual(16, tabs.MarkWidth(tabs.TabAt(0)))
+        Testing.Assert.AreEqual(32, tabs.MarkWidth(tabs.TabAt(1)) + 16)
+        Testing.Assert.AreEqual("Three", seen[0])
+        // a page added at the front goes after the pinned one; a pinned one added at the end goes before the others
+        var front = new UI.TabItem("Front", new UI.Label("f"))
+        tabs.Add(front, 0)
+        Testing.Assert.AreEqual(1, tabs.IndexOf(front))
+        var pinned = new UI.TabItem("Pinned", new UI.Label("p"))
+        pinned.IsPinned = true
+        tabs.Add(pinned)
+        Testing.Assert.AreEqual(1, tabs.IndexOf(pinned))
+        // unpinned: right after the pinned ones
+        tabs.SetPinned(tabs.TabAt(0), false)
+        Testing.Assert.AreEqual("Pinned", tabs.TabAt(0).Header)
+        Testing.Assert.AreEqual("Three", tabs.TabAt(1).Header)
+    }
+
+    [Test]
+    undefined Reorder() {
+        var root = Shots.Root(300, 140)
+        var tabs = TabTests.Make(root, 300)
+        var x0 = tabs.TabLeft(root, 0) + 6
+        var x2 = tabs.TabLeft(root, 2) + 6
+        root.Dispatch([9, x0, 10])
+        root.Dispatch([8, 1, x0, 10])
+        root.Dispatch([9, x0 + 30, 10])
+        root.Draw()
+        root.Dispatch([9, x2 + 4, 10])
+        root.Dispatch([11, 1, x2 + 4, 10])
+        root.Draw()
+        Testing.Assert.AreEqual("Two", tabs.TabAt(0).Header)
+        Testing.Assert.AreEqual("Three", tabs.TabAt(1).Header)
+        Testing.Assert.AreEqual("One", tabs.TabAt(2).Header)
+        Testing.Assert.AreEqual(2, tabs.SelectedIndex)
+    }
+
+    [Test]
+    undefined Keys() {
+        var root = Shots.Root(300, 140)
+        var tabs = TabTests.Make(root, 300)
+        // the focus in the text box of the first page: Ctrl+Tab goes on, Ctrl+Shift+Tab back
+        var box = tabs.TabAt(0).Content
+        root.SetFocus(box)
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
+        Testing.Assert.AreEqual(1, tabs.SelectedIndex)
+        // (the focus left the hidden page: it is on the tab row now)
+        Testing.Assert.IsTrue(tabs.Focused)
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x41, false])
+        Testing.Assert.AreEqual(0, tabs.SelectedIndex)
+        root.Dispatch([24, UI.Keys.PageUp, 0, 0x40, false])
+        Testing.Assert.AreEqual(2, tabs.SelectedIndex)
+        // Ctrl+W: the third cannot be closed, the first can
+        root.Dispatch([24, 119, 26, 0x40, false])
+        Testing.Assert.AreEqual(3, tabs.Count)
+        root.Dispatch([24, UI.Keys.Home, 0, 0, false])
+        Testing.Assert.AreEqual(0, tabs.SelectedIndex)
+        root.Dispatch([24, 119, 26, 0x40, false])
+        Testing.Assert.AreEqual(2, tabs.Count)
+        Testing.Assert.AreEqual("Two", tabs.SelectedTab.Header)
+    }
+
+    [Test]
+    undefined CtrlTabInTheOrderOfUse() {
+        var root = Shots.Root(300, 140)
+        var tabs = TabTests.Make(root, 300)
+        // used: One, then Three, then Two - Ctrl+Tab goes to Three (the one before), a second Tab while Ctrl is held to One
+        tabs.Select(2)
+        tabs.Select(1)
+        Testing.Assert.AreEqual("Two", tabs.RecentTabs()[0].Header)
+        root.SetFocus(tabs)
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
+        Testing.Assert.AreEqual("Three", tabs.SelectedTab.Header)
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
+        Testing.Assert.AreEqual("One", tabs.SelectedTab.Header)
+        // Ctrl let go: One is the last used now; the next Ctrl+Tab goes back to Two
+        root.Dispatch([25, 1073742048, 224, 0])
+        root.Draw()
+        Testing.Assert.AreEqual("One", tabs.RecentTabs()[0].Header)
+        Testing.Assert.AreEqual("Two", tabs.RecentTabs()[1].Header)
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
+        Testing.Assert.AreEqual("Two", tabs.SelectedTab.Header)
+        // in the order of the tabs instead
+        root.Dispatch([25, 1073742048, 224, 0])
+        root.Draw()
+        tabs.MostRecentOrder = false
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
+        Testing.Assert.AreEqual("Three", tabs.SelectedTab.Header)
+    }
+
+    [Test]
+    undefined Overflow() {
+        var root = Shots.Root(180, 140)
+        var tabs = new UI.TabControl(0, 0, 180, 120)
+        for (var i = 0; i < 6; i = i + 1) { tabs.AddTab("Page " + i, new UI.Label("page " + i), true) }
+        root.Add(tabs)
+        tabs.Select(5)
+        root.Draw()
+        Testing.Assert.IsTrue(tabs.Overflow)
+        Testing.Assert.IsTrue(tabs.FirstTab > 0)
+        Testing.Assert.AreEqual(5, tabs.LastTab(root))
+        // the button at the end opens the menu of all pages; a row selects its page
+        root.Dispatch([8, 1, 175, 10])
+        root.Dispatch([11, 1, 175, 10])
+        root.Draw()
+        Testing.Assert.IsTrue(tabs.OverflowMenu != undefined)
+        Testing.Assert.AreEqual(6, tabs.OverflowRows.Count)
+        tabs.OverflowRows[1].Activate()
+        root.Draw()
+        Testing.Assert.AreEqual(1, tabs.SelectedIndex)
+        Testing.Assert.AreEqual(1, tabs.FirstTab)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = Shots.Root(300, 100)
+        var tabs = new UI.TabControl(0, 0, 300, 100)
+        tabs.AddTab("main.fire", Shots.Pane("code"), true)
+        tabs.AddTab("notes.md", Shots.Pane("notes"), true).IsDirty = true
+        tabs.AddTab("Output", Shots.Pane("output"), false)
+        root.Add(tabs)
+        Shots.Check(root, "tabs")
+    }
+}
+
+class Shape {
+    [Category "Layout"]
+    [Description "The width in pixels"]
+    public int Width = 40
+    [Category "Layout"]
+    public float Scale = 1.5
+    [Category "Look"]
+    public string Title = "box"
+    [Category "Look"]
+    public bool Visible = true
+    [Browsable false]
+    int Secret = 7
+    public int[32] Color = 0x336699
+    public UI.HAlign Align = UI.HAlign.Start
+}
+
+class PropertyBag {
+    public string Text = "hello"
+    public defined int Seen = 0
+    construct() { }
+}
+
+class PropertyGridTests {
+    // the text of the editor of a row
+    static string Shown(UI.PropertyGrid grid, string name) {
+        any editor = grid.RowOf(grid.Find(name)).Editor
+        return editor.Text
+    }
+
+    static UI.PropertyGrid Make(UI.Root root, Shape shape) {
+        var grid = new UI.PropertyGrid(0, 0, 260, 200)
+        grid.AddInteger("Layout", "Width", shape)
+        grid.AddNumber("Layout", "Scale", shape).Decimals = 2
+        grid.AddText("Look", "Title", shape)
+        grid.AddBool("Look", "Visible", shape)
+        grid.AddColor("Look", "Color", shape)
+        grid.AddEnum("Layout", "Align", shape, UI.HAlign.Values())
+        root.Add(grid)
+        root.Draw()
+        return grid
+    }
+
+    [Test]
+    undefined EditorsFollowAndEdit() {
+        var root = Shots.Root(260, 200)
+        var shape = new Shape()
+        var grid = PropertyGridTests.Make(root, shape)
+        var changes = new List<any>()
+        Testing.Assert.AreEqual(2, grid.Categories().Count)
+        any width = grid.RowOf(grid.Find("Width")).Editor
+        Testing.Assert.AreEqual("40", width.Text)
+        Testing.Assert.AreEqual("1.50", PropertyGridTests.Shown(grid, "Scale"))
+        Testing.Assert.AreEqual("#336699", PropertyGridTests.Shown(grid, "Color"))
+        // a change of the object shows at the next layout
+        shape.Title = "circle"
+        root.Draw()
+        Testing.Assert.AreEqual("circle", PropertyGridTests.Shown(grid, "Title"))
+        // typing into the width: Enter sets it, a wrong number goes back
+        root.SetFocus(width)
+        width.SelectAll()
+        root.Dispatch([3, "64"])
+        root.Dispatch([24, UI.Keys.Enter, 40, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual(64, shape.Width)
+        width.SelectAll()
+        root.Dispatch([3, "x"])
+        root.SetFocus(undefined)
+        root.Draw()
+        Testing.Assert.AreEqual(64, shape.Width)
+        Testing.Assert.AreEqual("64", width.Text)
+        // the check box and the choice
+        any visible = grid.RowOf(grid.Find("Visible")).Editor
+        Testing.Assert.IsTrue(visible.IsChecked)
+        visible.Toggle()
+        root.Draw()
+        Testing.Assert.IsFalse(shape.Visible)
+        any align = grid.RowOf(grid.Find("Align")).Editor
+        Testing.Assert.AreEqual(1, align.SelectedIndex)
+        align.Select(2)
+        root.Draw()
+        Testing.Assert.AreEqual(UI.HAlign.Center, shape.Align)
+        // a colour as text
+        any color = grid.RowOf(grid.Find("Color")).Editor
+        root.SetFocus(color)
+        color.SelectAll()
+        root.Dispatch([3, "#F00"])
+        root.SetFocus(undefined)
+        root.Draw()
+        Testing.Assert.AreEqual(0xFF0000, shape.Color)
+    }
+
+    [Test]
+    undefined CategoriesFoldAndMixed() {
+        var root = Shots.Root(260, 200)
+        var shape = new Shape()
+        var grid = PropertyGridTests.Make(root, shape)
+        var row = grid.RowOf(grid.Find("Width"))
+        Testing.Assert.IsTrue(row.Visible)
+        grid.Toggle("Layout")
+        Testing.Assert.IsFalse(row.Visible)
+        Testing.Assert.IsTrue(grid.RowOf(grid.Find("Title")).Visible)
+        grid.Toggle("Layout")
+        Testing.Assert.IsTrue(row.Visible)
+        // two objects with different titles: "(mixed)"; an edit sets both
+        var a = new Shape()
+        var b = new Shape()
+        b.Title = "other"
+        var both = new List<any>()
+        both.Add(a)
+        both.Add(b)
+        grid.SetObjects(both)
+        root.Draw()
+        var title = grid.Find("Title")
+        Testing.Assert.IsTrue(title.Mixed())
+        Testing.Assert.AreEqual("(mixed)", PropertyGridTests.Shown(grid, "Title"))
+        Testing.Assert.IsUndefined(grid.Find("Secret"))
+        Testing.Assert.AreEqual("Layout", grid.Find("Width").Category)
+        Testing.Assert.AreEqual("The width in pixels", grid.Find("Width").Description)
+        title.SetValue("same")
+        Testing.Assert.AreEqual("same", a.Title)
+        Testing.Assert.AreEqual("same", b.Title)
+        Testing.Assert.IsFalse(title.Mixed())
+    }
+
+    [Test]
+    undefined CustomEditor() {
+        var root = Shots.Root(260, 120)
+        var shape = new Shape()
+        var grid = new UI.PropertyGrid(0, 0, 260, 120)
+        grid.AddCustom("Look", "Title", shape, func (UI.PropertyItem item) => { return new UI.Label("custom: " + item.GetValue()) })
+        // the grid's hook for every row of a kind
+        grid.EditorFor = func (UI.PropertyItem item) => {
+            if (item.Kind == UI.PropertyKind.Integer) { return new UI.Slider(0.0, 100.0, 1.0 * item.GetValue()) }
+            return undefined
+        }
+        grid.AddInteger("Layout", "Width", shape)
+        root.Add(grid)
+        root.Draw()
+        Testing.Assert.IsTrue(grid.RowOf(grid.Find("Title")).Editor is of UI.Label)
+        Testing.Assert.AreEqual("custom: box", PropertyGridTests.Shown(grid, "Title"))
+        Testing.Assert.IsTrue(grid.RowOf(grid.Find("Width")).Editor is of UI.Slider)
+    }
+
+    // Getter/Setter, Member, Choices, OnChanged and Tag of an item are the program's (docs/ui/workbench.md): an item of values that are no member
+    // of an object (the attributes of a markup element in spark's designer).
+    [Test]
+    undefined GetterSetterFromTheProgram() {
+        var root = Shots.Root(260, 120)
+        var grid = new UI.PropertyGrid(0, 0, 260, 120)
+        var values = new PropertyBag()
+        var item = grid.AddText("", "Text", undefined)
+        item.Getter = func () on values => { return this.Text }
+        item.Setter = func (any v) on values => { this.Text = "" + v }
+        item.OnChanged = func (UI.PropertyItem changed) on values => { this.Seen = this.Seen + 1 }
+        item.Tag = 7
+        var choice = grid.AddEnum("", "Align", undefined, ["Left", "Right"])
+        choice.Getter = func () => { return "Right" }
+        root.Add(grid)
+        root.Draw()
+        Testing.Assert.AreEqual("hello", PropertyGridTests.Shown(grid, "Text"))
+        Testing.Assert.AreEqual("Text", item.Member)
+        Testing.Assert.AreEqual(2, choice.ChoiceList().Count)
+        Testing.Assert.AreEqual(7, item.Tag)
+        item.SetValue("world")
+        Testing.Assert.AreEqual("world", values.Text)
+        Testing.Assert.AreEqual(1, values.Seen)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = Shots.Root(260, 200)
+        var shape = new Shape()
+        PropertyGridTests.Make(root, shape)
+        Shots.Check(root, "propertygrid")
+    }
+}
+
+class Person {
+    public string Name
+    public int Age
+    public bool Active
+    construct(string name, int age, bool active = true) {
+        this.Name = name
+        this.Age = age
+        this.Active = active
+    }
+}
+
+class DataGridTests {
+    // a list of the program that OnSort puts in order
+    generic List people
+
+    static UI.DataGrid Make(UI.Root root) {
+        var grid = new UI.DataGrid(0, 0, 300, 140)
+        grid.AddColumn("Name", "Name", 120)
+        grid.AddColumn("Age", "Age", 60)
+        grid.AddColumn("Active", "Active", 60)
+        grid.Add(new Person("Carol", 41))
+        grid.Add(new Person("Alice", 33, false))
+        grid.Add(new Person("Bob", 27))
+        root.Add(grid)
+        root.Draw()
+        return grid
+    }
+
+    [Test]
+    undefined SortByHeaderAndHook() {
+        var root = Shots.Root(300, 140)
+        var grid = DataGridTests.Make(root)
+        grid.Select(0)
+        // a click on "Name": up; again: down; the selection stays on Carol
+        root.Dispatch([8, 1, 30, 8])
+        root.Dispatch([11, 1, 30, 8])
+        Testing.Assert.AreEqual("Alice", grid.RowAt(0).Name)
+        Testing.Assert.AreEqual("Carol", grid.SelectedItem.Name)
+        Testing.Assert.AreEqual(2, grid.SelectedIndex)
+        root.Dispatch([8, 1, 30, 8])
+        root.Dispatch([11, 1, 30, 8])
+        Testing.Assert.AreEqual("Carol", grid.RowAt(0).Name)
+        Testing.Assert.IsTrue(grid.SortDescending)
+        grid.Sort(1, false)
+        Testing.Assert.AreEqual("Bob", grid.RowAt(0).Name)
+        // the program sorts its list itself
+        this.people = new List<any>()
+        // (a list does not own its elements: they belong to the test)
+        var x = new Person("x", 1)
+        var y = new Person("y", 2)
+        x.TakeTo(this)
+        y.TakeTo(this)
+        this.people.Add(x)
+        this.people.Add(y)
+        grid.ItemsSource = this.people
+        grid.OnSort = func (UI.DataGridColumn column, bool descending) on this => {
+            any a = this.people[0]
+            this.people[0] = this.people[1]
+            this.people[1] = a
+        }
+        grid.Sort(0)
+        Testing.Assert.AreEqual("y", grid.RowAt(0).Name)
+    }
+
+    [Test "OnContextMenu: a right click on a row selects it and shows the rows the program adds; none added, or next to the rows: no menu"]
+    undefined RowMenu() {
+        var root = Shots.Root(300, 140)
+        var grid = DataGridTests.Make(root)
+        var seen = new List<string>()
+        grid.OnContextMenu = func (int row, UI.MenuItem holder) on seen => {
+            this.Add("" + row)
+            if (row == 1) { holder.Add(new UI.MenuItem("Delete")) }
+        }
+        root.Dispatch([8, 3, 30, 8])
+        root.Dispatch([11, 3, 30, 8])
+        Testing.Assert.AreEqual(0, seen.Count, "the header")
+        // down the rows until the second one is hit (its height is the font's)
+        for (var y = 12; y < 120 && !seen.Contains("1"); y = y + 6) {
+            Testing.Assert.AreEqual(0, root.Popups.Count, "no rows: no menu")
+            root.Dispatch([8, 3, 30, y])
+            root.Dispatch([11, 3, 30, y])
+        }
+        Testing.Assert.IsTrue(seen.Contains("0") && seen.Contains("1"), ",".Join(seen))
+        Testing.Assert.AreEqual(1, grid.SelectedIndex)
+        Testing.Assert.AreEqual(1, root.Popups.Count)
+    }
+
+    [Test "a column of symbols: Icon draws the geometry of a value in the colour IconBrush (only there, not in the text columns), the column sorts by its member"]
+    undefined IconColumn() {
+        var root = Shots.Root(300, 140)
+        var grid = new UI.DataGrid(0, 0, 300, 140)
+        var sym = grid.AddColumn("", "Age", 30)
+        sym.Icon = func (any v) => { return v!int > 30 ? UI.Geometry.Parse("M 1 1 L 15 1 L 15 15 L 1 15 Z") : undefined }
+        sym.IconBrush = func (any v) => { return new SolidBrush(UI.Color.Rgb(255, 0, 0)) }
+        grid.AddColumn("Name", "Name", 120)
+        grid.Add(new Person("Carol", 41))
+        grid.Add(new Person("Alice", 33, false))
+        grid.Add(new Person("Bob", 27))
+        root.Add(grid)
+        root.Draw()
+        var r = new Renderer(root.Framebuffer)
+        var red = UI.Color.Rgb(255, 0, 0) & 0xFFFFFF
+        // red pixels per row of the grid: the two rows with an age over 30 have the symbol (inside the symbol column), the third has none, the text column has none
+        var inSymbols = 0
+        var outside = 0
+        for (var y = 20; y < 140; y = y + 1) {
+            for (var x = 1; x < 300; x = x + 1) {
+                if ((r.GetPixel(x, y) & 0xFFFFFF) == red) {
+                    if (x < 30) { inSymbols = inSymbols + 1 } else { outside = outside + 1 }
+                }
+            }
+        }
+        Testing.Assert.IsTrue(inSymbols > 2 * 100, "the symbols are drawn: " + inSymbols)
+        Testing.Assert.AreEqual(0, outside)
+        // sorted by the member of the symbol column
+        grid.Sort(0, false)
+        Testing.Assert.AreEqual("Bob", grid.RowAt(0).Name)
+        Testing.Assert.AreEqual("Carol", grid.RowAt(2).Name)
+    }
+
+    [Test]
+    undefined ResizeColumn() {
+        var root = Shots.Root(300, 140)
+        var grid = DataGridTests.Make(root)
+        // the line at the right of "Name" (x 120) dragged by 30, then far to the left: not below MinWidth
+        root.Dispatch([9, 120, 8])
+        root.Dispatch([8, 1, 120, 8])
+        root.Dispatch([9, 150, 8])
+        root.Dispatch([11, 1, 150, 8])
+        Testing.Assert.AreEqual(150, grid.Column(0).Width)
+        Testing.Assert.AreEqual("Carol", grid.RowAt(0).Name)
+        root.Draw()
+        root.Dispatch([8, 1, 150, 8])
+        root.Dispatch([9, 0, 8])
+        root.Dispatch([11, 1, 0, 8])
+        Testing.Assert.AreEqual(24, grid.Column(0).Width)
+    }
+
+    [Test]
+    undefined EditInPlace() {
+        var root = Shots.Root(300, 140)
+        var grid = DataGridTests.Make(root)
+        var edited = new List<any>()
+        root.SetFocus(grid)
+        grid.Select(1)
+        grid.CurrentColumn = 1
+        // F2 opens the field over Alice's age; a wrong number is dropped, 34 is taken
+        root.Dispatch([24, 1073741883, 0, 0, false])
+        Testing.Assert.IsTrue(grid.IsEditing)
+        Testing.Assert.IsTrue(grid.Editor.Focused)
+        root.Dispatch([3, "old"])
+        root.Dispatch([24, UI.Keys.Enter, 40, 0, false])
+        root.Draw()
+        Testing.Assert.IsFalse(grid.IsEditing)
+        Testing.Assert.AreEqual(33, grid.RowAt(1).Age)
+        Testing.Assert.IsTrue(grid.Focused)
+        grid.BeginEdit(1, 1)
+        root.Dispatch([3, "34"])
+        root.Dispatch([24, UI.Keys.Enter, 40, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual(34, grid.RowAt(1).Age)
+        // Escape drops the edit
+        grid.BeginEdit(1, 0)
+        root.Dispatch([3, "Zed"])
+        root.Dispatch([24, UI.Keys.Escape, 41, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual("Alice", grid.RowAt(1).Name)
+        // OnCommit refuses a negative age
+        grid.OnCommit = func (any row, UI.DataGridColumn column, any value) => { return !(value is of int) || value >= 0 }
+        grid.BeginEdit(1, 1)
+        root.Dispatch([3, "-5"])
+        root.Dispatch([24, UI.Keys.Enter, 40, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual(34, grid.RowAt(1).Age)
+        // a double click on a cell edits it; a click on a check box toggles it
+        root.Dispatch([8, 1, 20, 30 + 22 * 0])
+        root.Dispatch([11, 1, 20, 30])
+        Testing.Assert.AreEqual(0, grid.SelectedIndex)
+        root.Dispatch([8, 1, 20, 30])
+        root.Dispatch([11, 1, 20, 30])
+        Testing.Assert.IsTrue(grid.IsEditing)
+        grid.CancelEdit()
+        root.Draw()
+        Testing.Assert.IsTrue(grid.RowAt(0).Active)
+        root.Dispatch([8, 1, 210, 30])
+        root.Dispatch([11, 1, 210, 30])
+        Testing.Assert.IsFalse(grid.RowAt(0).Active)
+    }
+
+    [Test]
+    undefined OnlyVisibleRowsAreDrawn() {
+        var root = Shots.Root(300, 140)
+        var grid = new UI.DataGrid(0, 0, 300, 140)
+        grid.AddColumn("N", "", 100)
+        var rows = new List<any>()
+        for (var i = 0; i < 100000; i = i + 1) { rows.Add(i) }
+        grid.ItemsSource = rows
+        root.Add(grid)
+        root.Draw()
+        Testing.Assert.IsTrue(grid.DrawnRows <= 7)
+        Testing.Assert.IsTrue(grid.ShowV)
+        root.SetFocus(grid)
+        grid.Select(0)
+        root.Dispatch([24, UI.Keys.End, 0, 0, false])
+        root.Draw()
+        Testing.Assert.AreEqual(99999, grid.SelectedIndex)
+        Testing.Assert.AreEqual(99999, grid.RowAt(99999))
+        Testing.Assert.IsTrue(grid.DrawnRows <= 7)
+        Testing.Assert.AreEqual(grid.Vbar.Max(), grid.Vbar.Offset)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = Shots.Root(300, 140)
+        var grid = DataGridTests.Make(root)
+        grid.Sort(0)
+        grid.Select(1)
+        Shots.Check(root, "datagrid")
+    }
+}
+
+class ShortcutTests {
+    [Test]
+    undefined Names() {
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Ctrl+S", UI.Keys.S, UI.KeyMods.LeftCtrl))
+        Testing.Assert.IsFalse(UI.Shortcut.Matches("Ctrl+S", UI.Keys.S, UI.KeyMods.LeftCtrl | UI.KeyMods.LeftShift))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Ctrl+Shift+N", UI.Keys.N, UI.KeyMods.LeftCtrl | UI.KeyMods.LeftShift))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("F5", UI.Keys.F5, UI.KeyMods.None))
+        Testing.Assert.IsFalse(UI.Shortcut.Matches("F5", UI.Keys.F5, UI.KeyMods.LeftCtrl))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Alt+F4", UI.Keys.F4, UI.KeyMods.LeftAlt))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Ctrl++", 43!UI.Keys, UI.KeyMods.LeftCtrl))
+        Testing.Assert.IsTrue(UI.Shortcut.Matches("Del", UI.Keys.Delete, UI.KeyMods.None))
+    }
+
+    [Test]
+    undefined MenuBarRunsTheRow() {
+        var root = Shots.Root(200, 60)
+        var bar = new UI.MenuBar(0, 0, 200, -1)
+        var file = new UI.MenuItem("File")
+        any save = file.Add(new UI.MenuItem("Save"))
+        save.Shortcut = "Ctrl+S"
+        save.Checkable = true
+        any more = file.Add(new UI.MenuItem("More"))
+        any deep = more.Add(new UI.MenuItem("Deep"))
+        deep.Shortcut = "F6"
+        deep.Checkable = true
+        bar.Add(file)
+        root.Add(bar)
+        root.Draw()
+        root.Dispatch([24, 115, 22, 0x40, false])
+        Testing.Assert.IsTrue(save.IsChecked)
+        root.Dispatch([24, 1073741887, 0, 0, false])
+        Testing.Assert.IsTrue(deep.IsChecked)
+        // a plain letter is no short key
+        root.Dispatch([24, 115, 22, 0, false])
+        Testing.Assert.IsTrue(save.IsChecked)
+        save.Enabled = false
+        root.Dispatch([24, 115, 22, 0x40, false])
+        Testing.Assert.IsTrue(save.IsChecked)
+    }
+}
+
+class TreeMenuTests {
+    // A right click on a row of a tree: its node is selected, OnContextMenu fills the rows (a menu shows); no rows - no menu.
+    [Test]
+    undefined ContextMenuOfANode() {
+        var root = Shots.Root(240, 160)
+        var tree = new UI.TreeView(0, 0, 240, 160)
+        var a = tree.AddNode(new UI.TreeNode("a", "A"))
+        tree.AddNode(new UI.TreeNode("b", "B"))
+        root.Add(tree)
+        root.Draw()
+        var seen = new List<string>()
+        tree.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on seen => {
+            this.Add(node == undefined ? "-" : node.Value)
+            if (node != undefined && node.Value == "B") { holder.Add(new UI.MenuItem("Rename")) }
+        }
+        var h = tree.RowHeight(root)
+        root.Dispatch([8, 3, 20, tree.Ay + 1 + h + 3])
+        root.Dispatch([11, 3, 20, tree.Ay + 1 + h + 3])
+        Testing.Assert.AreEqual("B", seen[0])
+        Testing.Assert.AreEqual("B", tree.Selected.Value)
+        Testing.Assert.IsTrue(root.Popups.Count == 1, "no menu")
+        root.Dispatch([24, UI.Keys.Escape, 0, 0, false])
+        // the first row: no rows, no menu
+        root.Dispatch([8, 3, 20, tree.Ay + 1 + 3])
+        root.Dispatch([11, 3, 20, tree.Ay + 1 + 3])
+        Testing.Assert.AreEqual("A", seen[1])
+        Testing.Assert.IsTrue(tree.Selected == a)
+        Testing.Assert.AreEqual(0, root.Popups.Count)
+        Testing.Assert.IsTrue(tree.NodeAt(root, 20, tree.Ay + 1 + 5 * h) == undefined)
+    }
+}
+
+// UI.Label with WordWrap: the lines that fit the width it gets, a stack grows with them (F4: the explanations of spark's panels).
+class LabelTests {
+    [Test]
+    undefined WrapsAtSpaces() {
+        var root = Shots.Root(160, 120)
+        var stack = new UI.StackPanel(0, 0, 160, 120, false, 4, 4)
+        var plain = new UI.Label("one line that is far too long for it")
+        var wrapped = new UI.Label("a text that breaks at its spaces into lines\nand at a new line")
+        wrapped.WordWrap = true
+        var after = new UI.Label("after")
+        stack.Add(plain)
+        stack.Add(wrapped)
+        stack.Add(after)
+        root.Add(stack)
+        root.Draw()
+        var h = wrapped.TextHeight(root)
+        Testing.Assert.AreEqual(h, plain.ActualHeight)
+        var lines = wrapped.Lines(root, wrapped.ActualWidth)
+        Testing.Assert.IsTrue(lines.Count >= 3, "lines: " + lines.Count)
+        Testing.Assert.AreEqual("and at a new line", lines[lines.Count - 1])
+        Testing.Assert.AreEqual(lines.Count * h, wrapped.ActualHeight)
+        foreach (l in lines) { Testing.Assert.IsTrue(wrapped.TextWidth(root, l) <= wrapped.ActualWidth, "too wide: " + l) }
+        // the next element comes below the last line
+        Testing.Assert.IsTrue(after.Ay >= wrapped.Ay + wrapped.ActualHeight, "overlaps")
+        // without a width (-1) only the new lines break; a word longer than the room keeps a line of its own
+        Testing.Assert.AreEqual(2, wrapped.Lines(root, -1).Count)
+        var longWord = new UI.Label("supercalifragilistic x")
+        longWord.WordWrap = true
+        var ws = longWord.Lines(root, 20)
+        Testing.Assert.AreEqual("supercalifragilistic", ws[0])
+        Testing.Assert.AreEqual("x", ws[1])
+        Shots.Check(root, "label-wrap")
+    }
+}
+
+// The documented members of UI.ComboBox, UI.RadioButtons and UI.AutoSuggestBox are public (members without a modifier are private).
+class ChoiceApiTests {
+    [Test]
+    undefined ComboBoxMembers() {
+        var root = Shots.Root(200, 200)
+        var box = new UI.ComboBox(0, 0, 160, 24)
+        root.Add(box)
+        box.Add("a")
+        box.Add("b")
+        Testing.Assert.AreEqual(2, box.Count)
+        box.Remove("a")
+        Testing.Assert.AreEqual(1, box.Count)
+        box.SetItems(new List<any>(["x", "y", "z"]))
+        Testing.Assert.AreEqual(3, box.Count)
+        box.Select(2)
+        Testing.Assert.AreEqual("z", box.Text)
+        Testing.Assert.AreEqual("z", box.SelectedItem)
+        Testing.Assert.AreEqual("y", box.ItemText(box.ItemsSource[1]))
+        box.Clear()
+        Testing.Assert.AreEqual(0, box.Count)
+        Testing.Assert.AreEqual(-1, box.SelectedIndex)
+        var people = new List<any>(Owns.Values)
+        people.Add(new Person("Ada", 36))
+        people.Add(new Person("Alan", 41))
+        box.DisplayMember = "Name"
+        box.ItemsSource = people
+        box.MaxDropDownItems = 4
+        Testing.Assert.IsTrue(box.SelectText("Alan"))
+        Testing.Assert.AreEqual(1, box.SelectedIndex)
+        root.Draw()
+        box.OpenDropDown()
+        Testing.Assert.IsTrue(box.IsDropDownOpen())
+        box.CloseDropDown()
+        Testing.Assert.IsFalse(box.IsDropDownOpen())
+        Testing.Assert.IsTrue(box.TakeChanged())
+    }
+
+    [Test]
+    undefined RadioAndSuggestMembers() {
+        var radio = new UI.RadioButtons(0, 0)
+        var heard = new List<int>()
+        radio.OnChange = func () on heard => { this.Add(1) }
+        radio.DisplayMember = ""
+        radio.Add("one")
+        radio.Add("two")
+        radio.Select(1)
+        Testing.Assert.AreEqual("two", radio.SelectedItem)
+        radio.TakeChanged()
+        var suggest = new UI.AutoSuggestBox("A")
+        suggest.DisplayMember = ""
+        suggest.MaxSuggestions = 3
+        suggest.OnChosen = func () => { }
+        suggest.Provider = func (string t) => { return new List<any>(["Ada"]) }
+        Testing.Assert.IsFalse(suggest.TakeChosen())
+        Testing.Assert.IsTrue(suggest.ChosenItem == undefined)
+    }
+}
+
+// The frames of containers and controls lie over their content (Root.Frame): a child that fills its container, a view that reaches the edge or a frame of
+// focus 2 pixels wide never covers them.
+class FrameTests {
+    [Test]
+    undefined FramesLieOverTheContent() {
+        var root = Shots.Root(120, 80)
+        var red = new SolidBrush(UI.Color.Rgb(255, 0, 0))
+        // a panel with a frame and a child over all of it
+        var panel = new UI.Panel(0, 0, 60, 40)
+        panel.ShowBorder = true
+        panel.Pen = new Pen(UI.Color.Rgb(0, 0, 255), 1)
+        var fill = new UI.Rectangle(0, 0, 60, 40)
+        fill.Fill = red
+        panel.Add(fill)
+        root.Add(panel)
+        // a border with a frame 2 pixels wide (as the focus) and a child that reaches into it
+        var border = new UI.Border(60, 0, 60, 40)
+        border.Pen = new Pen(UI.Color.Rgb(0, 160, 0), 2)
+        var inner = new UI.Rectangle(0, 0, 60, 40)
+        inner.Fill = red
+        border.SetChild(inner)
+        root.Add(border)
+        root.Draw()
+        var r = new Renderer(root.Framebuffer)
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 255) & 0xFFFFFF, r.GetPixel(0, 20) & 0xFFFFFF)
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 255) & 0xFFFFFF, r.GetPixel(30, 0) & 0xFFFFFF)
+        Testing.Assert.AreEqual(UI.Color.Rgb(255, 0, 0) & 0xFFFFFF, r.GetPixel(30, 20) & 0xFFFFFF)
+        // (both pixels of the wide frame)
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 160, 0) & 0xFFFFFF, r.GetPixel(90, 0) & 0xFFFFFF)
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 160, 0) & 0xFFFFFF, r.GetPixel(90, 1) & 0xFFFFFF)
+        Testing.Assert.AreEqual(UI.Color.Rgb(255, 0, 0) & 0xFFFFFF, r.GetPixel(90, 20) & 0xFFFFFF)
+        // outside DrawChild a frame is drawn at once
+        root.Frame(0, 60, 10, 10, panel.Pen, 0)
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 255) & 0xFFFFFF, r.GetPixel(0, 65) & 0xFFFFFF)
+    }
+}
+
+// UI.InvertLightnessConverter: the lightness turns round, hue, saturation and alpha stay - white symbols for a light look.
+class InvertLightnessTests {
+    [Test]
+    undefined ColoursAndPictures() {
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 0), UI.ImageEffects.InvertLightness(UI.Color.Rgb(255, 255, 255)))
+        Testing.Assert.AreEqual(UI.Color.Rgb(255, 255, 255), UI.ImageEffects.InvertLightness(UI.Color.Rgb(0, 0, 0)))
+        // (a pure colour keeps its colour; a light one becomes the dark one of the same hue; alpha stays)
+        Testing.Assert.AreEqual(UI.Color.Rgb(255, 0, 0), UI.ImageEffects.InvertLightness(UI.Color.Rgb(255, 0, 0)))
+        Testing.Assert.AreEqual(UI.Color.Rgb(127, 0, 0), UI.ImageEffects.InvertLightness(UI.Color.Rgb(255, 128, 128)))
+        Testing.Assert.AreEqual(UI.Color.Rgb(55, 55, 55) & 0x7FFFFFFF, UI.ImageEffects.InvertLightness(UI.Color.Rgb(200, 200, 200) & 0x7FFFFFFF))
+        var c = new UI.InvertLightnessConverter()
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 0), c.Convert(UI.Color.Rgb(255, 255, 255)))
+        Testing.Assert.AreEqual(UI.Color.Rgb(10, 20, 30), c.ConvertBack(c.Convert(UI.Color.Rgb(10, 20, 30))))
+        // a picture: a white pixel and a transparent one
+        var white = new Framebuffer(2, 1)
+        byte px[] = new byte[8]
+        for (var i = 0; i < 4; i = i + 1) { px[i] = 255!byte }
+        white.WriteBytes(px)
+        Framebuffer dark = c.Convert(white)
+        var r = new Renderer(dark)
+        Testing.Assert.AreEqual(0, r.GetPixel(0, 0) & 0xFFFFFF)
+        Testing.Assert.AreEqual(255, (r.GetPixel(0, 0) >> 24) & 255)
+        Testing.Assert.AreEqual(0, (r.GetPixel(1, 0) >> 24) & 255)
+        // an Image with the converter only in the light look: black on light, white on dark
+        var root = Shots.Root(20, 10)
+        var image = new UI.Image(white, 0, 0, 2, 1)
+        image.Stretch = UI.Stretch.None
+        image.SourceConverter = new UI.InvertLightnessConverter(true)
+        root.Add(image)
+        root.Draw()
+        var shot = new Renderer(root.Framebuffer)
+        Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 0) & 0xFFFFFF, shot.GetPixel(0, 0) & 0xFFFFFF)
+        root.Dark = true
+        root.Draw()
+        Testing.Assert.AreEqual(UI.Color.Rgb(255, 255, 255) & 0xFFFFFF, shot.GetPixel(0, 0) & 0xFFFFFF)
+    }
+}
+
+// UI.TitleBar: the buttons that are off by the rules of each system, its height, the parts it gives the desktop, a dialog moved by its bar.
+class TitleBarTests {
+    [Test]
+    undefined ButtonsOffByTheSystemsRules() {
+        var root = Shots.Root(400, 100)
+        var bar = new UI.TitleBar(0, 0, 400, -1)
+        root.Add(bar)
+        root.Draw()
+        // all on: minimize, maximize, close; the height is BarHeight
+        Testing.Assert.AreEqual(3, bar.Shown(root).Count)
+        Testing.Assert.AreEqual(32, bar.ActualHeight)
+        bar.BarHeight = 40
+        root.Draw()
+        Testing.Assert.AreEqual(40, bar.ActualHeight)
+        // Windows: one of minimize/maximize off - shown greyed (no click); both off - neither shown; close off - greyed
+        bar.ButtonRule = "windows"
+        bar.CanMaximize = false
+        Testing.Assert.AreEqual(3, bar.Shown(root).Count)
+        Testing.Assert.IsFalse(bar.ButtonOn(root, 1))
+        bar.CanMinimize = false
+        Testing.Assert.AreEqual(1, bar.Shown(root).Count)
+        bar.CanClose = false
+        Testing.Assert.AreEqual(1, bar.Shown(root).Count)
+        Testing.Assert.IsFalse(bar.ButtonOn(root, 2))
+        // macOS: the traffic lights stay, greyed
+        bar.ButtonRule = "macos"
+        Testing.Assert.AreEqual(3, bar.Shown(root).Count)
+        // Linux: what is off is left out
+        bar.ButtonRule = "linux"
+        Testing.Assert.AreEqual(0, bar.Shown(root).Count)
+        bar.CanClose = true
+        bar.CanMaximize = true
+        Testing.Assert.AreEqual(2, bar.Shown(root).Count)
+        Testing.Assert.AreEqual(1, bar.Shown(root)[0])
+        // a click on a greyed button does nothing
+        bar.ButtonRule = "windows"
+        bar.CanMaximize = false
+        bar.CanMinimize = true
+        root.Draw()
+        root.Dispatch([8, 1, 400 - 46 * 2 + 10, 10])
+        root.Dispatch([11, 1, 400 - 46 * 2 + 10, 10])
+        Testing.Assert.AreEqual("", bar.LastAction)
+        root.Dispatch([8, 1, 400 - 46 * 3 + 10, 10])
+        root.Dispatch([11, 1, 400 - 46 * 3 + 10, 10])
+        Testing.Assert.AreEqual("minimize", bar.LastAction)
+    }
+
+    [Test]
+    undefined AreasForTheDesktop() {
+        var root = Shots.Root(400, 100)
+        var bar = new UI.TitleBar(0, 0, 400, -1)
+        var title = new UI.Label("Title")
+        title.Dock = UI.Dock.Left
+        bar.Add(title)
+        var search = new UI.TextBox("", 0, 0, 120, 24)
+        search.Dock = UI.Dock.Left
+        bar.Add(search)
+        root.Add(bar)
+        root.Draw()
+        int a[] = bar.Areas(root)
+        // the bar drags, the text field is the program's, then minimize, maximize, close
+        Testing.Assert.AreEqual(5 * 5, a.length)
+        Testing.Assert.AreEqual(1, a[0])
+        Testing.Assert.AreEqual(400, a[3])
+        Testing.Assert.AreEqual(0, a[5])
+        Testing.Assert.AreEqual(search.Ax, a[6])
+        Testing.Assert.AreEqual(120, a[8])
+        Testing.Assert.AreEqual(2, a[10])
+        Testing.Assert.AreEqual(400 - 46 * 3, a[11])
+        Testing.Assert.AreEqual(3, a[15])
+        Testing.Assert.AreEqual(4, a[20])
+        Testing.Assert.AreEqual(400 - 46, a[21])
+        // a button that is off (greyed) is the program's
+        bar.ButtonRule = "windows"
+        bar.CanMaximize = false
+        a = bar.Areas(root)
+        Testing.Assert.AreEqual(0, a[15])
+    }
+
+    [Test "the areas are pixels of the framebuffer: with a scale (150 %) the logical layout is converted - else the desktop's hit test missed the buttons"]
+    undefined AreasInPixelsOfTheFramebuffer() {
+        var root = Shots.Root(400, 100)
+        root.SetScale(1.5)
+        var bar = new UI.TitleBar(0, 0, 400, -1)
+        root.Add(bar)
+        root.Draw()
+        Testing.Assert.AreEqual(600, root.Framebuffer.Width())
+        int a[] = bar.Areas(root)
+        // the bar: 400 x 32 logical = 600 x 48 pixels; close: the last 46 logical = 69 pixels
+        Testing.Assert.AreEqual(600, a[3])
+        Testing.Assert.AreEqual(48, a[4])
+        Testing.Assert.AreEqual(4, a[a.length - 5])
+        Testing.Assert.AreEqual(600 - 69, a[a.length - 4])
+        Testing.Assert.AreEqual(69, a[a.length - 2])
+        Testing.Assert.AreEqual(600, a[a.length - 4] + a[a.length - 2])
+    }
+
+    [Test "close under the pointer is red (#C42B1C - a colour of the renderer is r + g*256 + b*65536, the literal was blue); the light goes when the pointer leaves the window"]
+    undefined CloseLightsRedAndGoesWithTheLeave() {
+        var root = Shots.Root(400, 100)
+        var bar = new UI.TitleBar(0, 0, 400, -1)
+        root.Add(bar)
+        root.Draw()
+        var r = new Renderer(root.Framebuffer)
+        root.Dispatch([9, 400 - 10, 4])
+        root.Draw()
+        Testing.Assert.AreEqual(0xC42B1C, UI.Theme.RgbOf(r.GetPixel(400 - 4, 2)))
+        // minimize: the hover face of the theme
+        root.Dispatch([9, 400 - 46 * 3 + 4, 4])
+        root.Draw()
+        Testing.Assert.AreEqual(UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.FaceHover, 0)), UI.Theme.RgbOf(r.GetPixel(400 - 46 * 3 + 2, 2)))
+        Testing.Assert.IsFalse(UI.Theme.RgbOf(r.GetPixel(400 - 4, 2)) == 0xC42B1C)
+        // the pointer leaves the window (EventType.MouseLeave): nothing stays lit
+        root.Dispatch([14])
+        root.Draw()
+        Testing.Assert.IsTrue(root.HoverElement == undefined)
+        Testing.Assert.IsFalse(UI.Theme.RgbOf(r.GetPixel(400 - 46 * 3 + 2, 2)) == UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.FaceHover, 0)))
+    }
+
+    [Test "an element destroyed while the root remembers it (under the pointer, without Forget) is forgotten: clearing another panel and the next event do not touch it (spark: the title bar's tools made anew after a choice in a selector - DestroyedException in Root.Holds)"]
+    undefined DestroyedRememberedElementIsForgotten() {
+        var root = Shots.Root(200, 100)
+        var outer = new UI.StackPanel(0, 0, 200, 100)
+        var first = new UI.StackPanel(0, 0, 200, 40)
+        var b = new UI.Button("Gone", 0, 0, 100, 30)
+        first.Add(b)
+        outer.Add(first)
+        var second = new UI.StackPanel(0, 0, 200, 40)
+        second.Add(new UI.Button("Other", 0, 0, 100, 30))
+        outer.Add(second)
+        root.Add(outer)
+        root.Draw()
+        root.Dispatch([9, 10, 10])
+        Testing.Assert.IsTrue(root.HoverElement == b)
+        // destroyed behind the root's back
+        first.Children.RemoveAt(0)
+        delete b
+        second.Clear()
+        Testing.Assert.IsTrue(root.HoverElement == undefined)
+        root.Dispatch([9, 12, 12])
+        root.Draw()
+    }
+
+    [Test "a button with a face of its own (Background: a flat button in a title bar, a tile) answers the pointer too - lighter on a dark face, darker on a light one, more while pressed"]
+    undefined ButtonWithItsOwnFaceHovers() {
+        var root = Shots.Root(200, 60)
+        var dark = new UI.Button("Dark", 0, 0, 100, 40)
+        dark.Background = new SolidBrush(UI.Color.Rgb(40, 30, 50))
+        dark.Pen = new Pen(UI.Color.Rgb(40, 30, 50), 1)
+        var light = new UI.Button("Light", 100, 0, 100, 40)
+        light.Background = new SolidBrush(UI.Color.Rgb(240, 240, 240))
+        light.Pen = new Pen(UI.Color.Rgb(240, 240, 240), 1)
+        root.Add(dark)
+        root.Add(light)
+        root.Draw()
+        var r = new Renderer(root.Framebuffer)
+        Testing.Assert.AreEqual(0x281E32, UI.Theme.RgbOf(r.GetPixel(4, 4)))
+        root.Dispatch([9, 10, 10])
+        root.Draw()
+        var hot = r.GetPixel(4, 4)
+        Testing.Assert.IsTrue(UI.Theme.Luminance(UI.Theme.RgbOf(hot)) > UI.Theme.Luminance(0x281E32), "not lighter")
+        root.Dispatch([8, 1, 10, 10])
+        root.Draw()
+        Testing.Assert.IsTrue(UI.Theme.Luminance(UI.Theme.RgbOf(r.GetPixel(4, 4))) > UI.Theme.Luminance(UI.Theme.RgbOf(hot)), "not lighter while pressed")
+        root.Dispatch([11, 1, 10, 10])
+        root.Dispatch([9, 110, 10])
+        root.Draw()
+        Testing.Assert.AreEqual(0x281E32, UI.Theme.RgbOf(r.GetPixel(4, 4)))
+        Testing.Assert.IsTrue(UI.Theme.Luminance(UI.Theme.RgbOf(r.GetPixel(104, 4))) < UI.Theme.Luminance(0xF0F0F0), "not darker")
+        // the colour helpers: a colour of the renderer as 0xRRGGBB
+        Testing.Assert.AreEqual(0x123456, UI.Theme.RgbOf(UI.Theme.FromRgb(0x123456)))
+    }
+
+    [Test]
+    undefined MovesTheDialogItIsIn() {
+        var root = Shots.Root(400, 300)
+        var dialog = new UI.Border(0, 0, 200, 120)
+        var body = new UI.DockPanel(0, 0, -1, -1)
+        var bar = new UI.TitleBar(0, 0, -1, -1)
+        bar.Dock = UI.Dock.Top
+        bar.Add(new UI.Label("Dialog"))
+        body.Add(bar)
+        dialog.SetChild(body)
+        root.ShowPopup(dialog, 50, 40, false)
+        root.Draw()
+        // in a floating element: only close (minimize and maximize are the window's)
+        Testing.Assert.AreEqual(1, bar.Shown(root).Count)
+        // dragged by its bar inside the window
+        root.Dispatch([9, 80, 50])
+        root.Dispatch([8, 1, 80, 50])
+        root.Dispatch([9, 130, 90])
+        root.Dispatch([11, 1, 130, 90])
+        root.Draw()
+        Testing.Assert.AreEqual(100, dialog.Left)
+        Testing.Assert.AreEqual(80, dialog.Top)
+        Testing.Assert.AreEqual("move", bar.LastAction)
+        // not above the window
+        root.Dispatch([9, 120, 85])
+        root.Dispatch([8, 1, 120, 85])
+        root.Dispatch([9, 120, 0])
+        root.Dispatch([11, 1, 120, 0])
+        Testing.Assert.AreEqual(0, dialog.Top)
+        // close closes it
+        root.Draw()
+        root.Dispatch([9, dialog.Left + 200 - 20, 10])
+        root.Dispatch([8, 1, dialog.Left + 200 - 20, 10])
+        root.Dispatch([11, 1, dialog.Left + 200 - 20, 10])
+        Testing.Assert.IsFalse(root.IsPopup(dialog))
+    }
+}
+
+// FontSize with the built-in bitmap fonts: the text grows, a click finds the character, "8x8" and "8x16" without a size keep theirs.
+class BitmapSizeTests {
+    // (a fraction of a logical pixel is rounded up)
+    static undefined About(defined int want, defined int got, defined float scale) {
+        Testing.Assert.IsTrue(got == want || (scale == 1.25 && got == want + 1), "scale " + scale + ": " + got + ", expected " + want)
+    }
+
+    [Test]
+    undefined ConsoleFontHasSizes() {
+        foreach (scale in [1.0, 1.25, 2.0]) {
+            var root = Shots.Root(800, 500)
+            root.Scaling = scale
+            var plain = new UI.Label("abcd", 4, 4)
+            var big = new UI.Label("abcd", 4, 30)
+            big.FontSize = 28
+            var hint = new UI.Label("abcd", 4, 70)
+            hint.Font = "8x8"
+            var box = new UI.TextBox("abcdefgh", 4, 90, 200, 40)
+            box.FontSize = 28
+            var area = new UI.TextArea("abcdefgh", 4, 134, 200, 60)
+            area.FontSize = 28
+            foreach (e in [plain, big, hint]) { root.Add(e) }
+            root.Add(box)
+            root.Add(area)
+            root.Draw()
+            BitmapSizeTests.About(14, plain.ActualHeight, scale)
+            // (scaled by 1.25 the letters are 18 and 35 pixels high, from 8x16: 9 and 18 wide)
+            BitmapSizeTests.About(scale == 1.25 ? 28 : 32, plain.ActualWidth, scale)
+            BitmapSizeTests.About(28, big.ActualHeight, scale)
+            BitmapSizeTests.About(scale == 1.25 ? 57 : 64, big.ActualWidth, scale)
+            BitmapSizeTests.About(8, hint.ActualHeight, scale)
+            hint.Font = "8x16"
+            root.Draw()
+            BitmapSizeTests.About(16, hint.ActualHeight, scale)
+            any fields[] = [box, area]
+            foreach (field in fields) {
+                var x = root.Renderer.Px(field.Ax + 4 + root.Renderer.TextWidth("abc", undefined, 28) + 3)
+                var y = root.Renderer.Px(field.Ay + 16)
+                root.Dispatch([9, x, y])
+                root.Dispatch([8, 1, x, y])
+                root.Dispatch([11, 1, x, y])
+                Testing.Assert.AreEqual(3, field.SelectionStart, field.StyleKey() + " " + scale)
+            }
+        }
+    }
+}

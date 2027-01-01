@@ -1,0 +1,7 @@
+temporary: radius 2
+argument: Area 12
+local: radius 2
+passed on: radius
+method, temporary: radius
+method, argument: Area
+end

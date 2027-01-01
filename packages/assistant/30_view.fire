@@ -33,39 +33,39 @@ namespace Assistant {
         Framebuffer branchWhite
         Framebuffer folderIcon
         Framebuffer branchIcon
-        defined int headerTint = -1
+        defined int[32] headerTint = -1
         // the accent and dark/light the bubble was last painted for (FollowLook)
-        defined int lookAccent = -1
+        defined int[32] lookAccent = -1
         bool lookDark = false
         // a session chosen in the popup ("new": a new one), taken in the next cycle
         string pickedSession = ""
         // a row of the context menu that was chosen ("history", "folder", "git:status", "character:flint", "quit"), taken in the next cycle
         string pickedMenu = ""
-        List menuRows
+        List<UI.MenuItem> menuRows
         // a menu is open: the window has room for it above the character (and is laid out again when it closes)
         bool menuOpen = false
         UI.Button closeButton
         // the animations go by the clock (milliseconds since the start): `frame` counts 60 a second whatever the cycles are - the character is painted
         // again only when its next picture is due (30 a second while it thinks or talks, fewer while it waits or sleeps), and while nothing happens the
         // view rests between the cycles (see Rest)
-        defined int frame = 0
+        defined int[64] frame = 0
         defined int cycles = 0
-        defined int startMs = 0
-        defined int nowMs = 0
-        defined int nextFigure = 0
-        defined int nextFlame = 0
+        defined int[64] startMs = 0
+        defined int[64] nowMs = 0
+        defined int[64] nextFigure = 0
+        defined int[64] nextFlame = 0
         // the events of the window seen last (UIRoot.Events), and until when the view cycles at full speed after one (or after a change of the brain)
         defined int seenEvents = 0
-        defined int activeUntil = 0
+        defined int[64] activeUntil = 0
         // FIRE_ASSISTANT_FPS=1: once a second the cycles, the pictures of the character and where the time of a cycle went (stdout)
         bool fpsLog = false
-        defined int fpsSince = 0
+        defined int[64] fpsSince = 0
         defined int fpsCycles = 0
         defined int fpsFigures = 0
-        defined int fpsTickUs = 0
-        defined int fpsRestUs = 0
-        defined int fpsOutsideUs = 0
-        defined int fpsLeft = 0
+        defined int[64] fpsTickUs = 0
+        defined int[64] fpsRestUs = 0
+        defined int[64] fpsOutsideUs = 0
+        defined int[64] fpsLeft = 0
         // a press on the character: a click pokes it, a drag moves the window
         bool pressed = false
         defined int pressX = 0
@@ -95,6 +95,7 @@ namespace Assistant {
             this.win.Frameless = true
             this.win.TopMost = true
             this.win.ShowInTaskbar = false   // (a helper, not a program of its own)
+            this.win.ActivateOnShow = false   // (it appears by itself: the keyboard stays where it is)
             this.win.ClickThrough = true     // (clicks next to the bubble and the character reach the windows below)
             this.PaintIcon()
             this.UIRoot = new UI.Root(this.fb, this.win)
@@ -102,8 +103,8 @@ namespace Assistant {
             this.UIRoot.WindowBackground = new SolidBrush(UI.Color.Transparent())   // (nothing behind the bubble and the character)
             // double clicks, tooltips and the caret count real milliseconds (the cycles are fewer while the view rests)
             this.startMs = Assistant.Brain.Clock()
-            this.UIRoot.clock = func () => { return Assistant.Brain.Clock() }
-            any fps = Environment.Get("FIRE_ASSISTANT_FPS")
+            this.UIRoot.Clock = func () => { return Assistant.Brain.Clock()$int }
+            var fps = Environment.Get("FIRE_ASSISTANT_FPS")
             this.fpsLog = fps != undefined && fps != "" && fps != "0"
             this.Build()
         }
@@ -127,7 +128,7 @@ namespace Assistant {
         undefined Build() {
             // the bubble: a rounded box with a tail towards the character (behind everything)
             this.bubble = new UI.DrawingCanvas(0, 0, this.W, this.H)
-            this.bubble.blendMode = 2
+            this.bubble.BlendMode = 2
             this.bubble.OnPaint = func (UI.DrawingCanvas c) on this => PaintBubble(c)
             this.UIRoot.Add(this.bubble)
             // the header: folder and branch, the small buttons at the right (history, sessions, close)
@@ -137,8 +138,8 @@ namespace Assistant {
             this.branchLabel = new UI.Label("", 34, 35)
             this.branchLabel.FontSize = 13
             // the branch in bold (the bold file of the theme's font, where there is one)
-            string bold = this.UIRoot.theme.font + " Bold"
-            if (this.UIRoot.theme.font != "" && Fonts.Has(bold)) { this.branchLabel.Font = bold }
+            string bold = this.UIRoot.Theme.Font + " Bold"
+            if (this.UIRoot.Theme.Font != "" && Fonts.Has(bold)) { this.branchLabel.Font = bold }
             this.folderWhite = Framebuffer.FromResource(new Resource("icons/folder16.png"))
             this.branchWhite = Framebuffer.FromResource(new Resource("icons/branch16.png"))
             this.UIRoot.Add(this.branchLabel)
@@ -177,34 +178,34 @@ namespace Assistant {
             this.UIRoot.Add(this.question)
             // the character (it moves: painted again when its next picture is due, see Animate); a click pokes it
             this.flame = new UI.DrawingCanvas(14, 38, 14, 18)
-            this.flame.blendMode = 2
+            this.flame.BlendMode = 2
             this.flame.Visible = false
             this.flame.OnPaint = func (UI.DrawingCanvas c) on this => PaintFlame(c)
             this.UIRoot.Add(this.flame)
             this.figure = new UI.DrawingCanvas(4, this.MaxBH, 100, this.FH)
-            this.figure.blendMode = 2
+            this.figure.BlendMode = 2
             this.figure.OnPaint = func (UI.DrawingCanvas c) on this => PaintFigure(c)
             this.figure.OnMouseDown = func (int x, int y, int b) on this => Press(x, y, b)
             this.figure.OnMouseMove = func (int x, int y) on this => Drag(x, y)
             this.figure.OnMouseUp = func (int x, int y, int b) on this => Release()
             this.UIRoot.Add(this.figure)
-            this.UIRoot.onTick = func () on this => Cycle()
+            this.UIRoot.OnTick = func () on this => Cycle()
         }
 
-        defined int Fill() { return this.UIRoot.Dark ? UI.Color.Rgb(52, 52, 56) : UI.Color.Rgb(255, 253, 240) }
+        defined int[32] Fill() { return (this.UIRoot.Dark ?? false) ? UI.Color.Rgb(52, 52, 56) : UI.Color.Rgb(255, 253, 240) }
         // the header in the accent colour of the system (UIRoot.Accent: 0xRRGGBB)
-        defined int HeaderFill() {
-            defined int a = this.UIRoot.Accent
+        defined int[32] HeaderFill() {
+            defined int[32] a = this.UIRoot.Accent
             return UI.Color.Rgb((a >> 16) & 255, (a >> 8) & 255, a & 255)
         }
 
         // The text and the pictures of the header in the colour of text on the accent (UIRoot.AccentForeground: white, or black on a light accent) -
         // made again when it changes (a new accent of the system or of the program).
         undefined TintHeader() {
-            defined int fg = this.UIRoot.AccentForeground
+            defined int[32] fg = this.UIRoot.AccentForeground
             if (fg == this.headerTint) { return }
             this.headerTint = fg
-            defined int color = UI.Color.Rgb((fg >> 16) & 255, (fg >> 8) & 255, fg & 255)
+            defined int[32] color = UI.Color.Rgb((fg >> 16) & 255, (fg >> 8) & 255, fg & 255)
             replace this.folderLabel.Color = new SolidBrush(color)
             replace this.branchLabel.Color = new SolidBrush(color)
             replace this.folderIcon = this.folderWhite.Tinted(color)
@@ -214,7 +215,7 @@ namespace Assistant {
         // Every cycle: a new accent or dark/light (of the system or of the program) shows at once - the header's text and pictures tinted anew,
         // the bubble (header band, fill) painted again.
         undefined FollowLook() {
-            defined int accent = this.UIRoot.Accent
+            defined int[32] accent = this.UIRoot.Accent
             bool dark = this.UIRoot.Dark
             if (accent == this.lookAccent && dark == this.lookDark && this.UIRoot.AccentForeground == this.headerTint) { return }
             this.lookAccent = accent
@@ -260,15 +261,15 @@ namespace Assistant {
         }
 
         undefined PaintBubble(UI.DrawingCanvas c) {
-            var r = c.renderer
+            var r = c.Renderer
             r.ClearTo(UI.Color.Transparent())
             if (!this.Brain.Visible) { return }
             defined int w = this.W
             // (the bubble from o down to the tail; the window above it is transparent)
             defined int o = this.O
             defined int h = o + this.BH - 12
-            defined int fill = this.Fill()
-            defined int edge = this.UIRoot.Dark ? UI.Color.Rgb(90, 90, 96) : UI.Color.Rgb(214, 204, 160)
+            defined int[32] fill = this.Fill()
+            defined int[32] edge = (this.UIRoot.Dark ?? false) ? UI.Color.Rgb(90, 90, 96) : UI.Color.Rgb(214, 204, 160)
             if (this.Brain.Phase == Assistant.Phase.Thinking) {
                 // a thought bubble: rounder, and small circles that rise from the character instead of the tail
                 r.DrawShadow(4, o + 4, w - 8, this.BH - 16, 24, 6, 0x30000000, 2)
@@ -294,7 +295,7 @@ namespace Assistant {
 
         // A flame of a few strokes whose tip and sides move a little every frame - white inside, a black edge, a black core.
         undefined PaintFlame(UI.DrawingCanvas c) {
-            var r = c.renderer
+            var r = c.Renderer
             r.ClearTo(UI.Color.Transparent())
             float t = this.frame * 0.25
             float sway = Math.Sin(t) * 1.6 + Math.Sin(t * 2.3) * 0.8
@@ -310,9 +311,9 @@ namespace Assistant {
 
         undefined PaintFigure(UI.DrawingCanvas c) {
             this.fpsFigures++
-            var r = c.renderer
+            var r = c.Renderer
             r.ClearTo(UI.Color.Transparent())
-            this.Brain.Character.Paint(r, 0.0, 0.0, c.framebuffer.Width() * 1.0, c.framebuffer.Height() * 1.0, this.frame, this.Brain.Mood())
+            this.Brain.Character.Paint(r, 0.0, 0.0, c.Framebuffer.Width() * 1.0, c.Framebuffer.Height() * 1.0, this.frame, this.Brain.Mood())
         }
 
         undefined Press(defined int x, defined int y, defined int button) {
@@ -342,7 +343,7 @@ namespace Assistant {
 
         // At the start: the bottom right corner of the desktop (the work area comes with a cycle of the window).
         undefined Place() {
-            int area[] = this.win.WorkArea()
+            defined int area[] = this.win.WorkArea()
             this.win.Position()   // (from now on the window says where it is: the bubble grows upwards from there)
             if (area[2] <= 0) { return }
             this.placed = true
@@ -368,7 +369,7 @@ namespace Assistant {
         // Every cycle: the brain works a little, the bubble follows it, the character moves when its next picture is due - and while nothing happens
         // the view rests a little.
         undefined Cycle() {
-            defined int entered = 0
+            defined int[64] entered = 0
             if (this.fpsLog) {
                 entered = Assistant.View.Micros()
                 if (this.fpsLeft > 0) { this.fpsOutsideUs += entered - this.fpsLeft }
@@ -378,12 +379,12 @@ namespace Assistant {
         }
 
         // Microseconds of the clock (FIRE_ASSISTANT_FPS).
-        static defined int Micros() { return DateTime.UtcNow.Ticks / 10 }
+        static defined int[64] Micros() { return DateTime.UtcNow.Ticks / 10 }
 
         // FIRE_ASSISTANT_FPS: counts the cycle (its work began at `entered`) and once a second writes "fps: <cycles> cycles, <pictures> pictures, tick <ms>,
         // rest <ms>, outside <ms>" - outside is the time between two cycles that the interface and the window took (events, painting, showing the frame).
-        undefined FpsCount(defined int entered) {
-            defined int now = Assistant.View.Micros()
+        undefined FpsCount(defined int[64] entered) {
+            defined int[64] now = Assistant.View.Micros()
             this.fpsCycles++
             this.fpsLeft = now
             if (this.fpsSince == 0) { this.fpsSince = now }
@@ -417,16 +418,22 @@ namespace Assistant {
                 this.activeUntil = this.nowMs + 1000
             }
             this.FollowLook()
-            if (!this.placed && this.frame < 120) { this.Place() }
+            if (!this.placed && this.cycles < 600) { this.Place() }   // (cycles, not time: a slow start is placed as well; Wayland never says where)
             if (this.picked >= 0) { this.TakePicked() }
             if (this.pickedSession != "") { this.TakeSession() }
             if (this.pickedMenu != "") { this.TakeMenu() }
+            // another character that spark chose (Tools > Assistant, the MCP event "settings")
+            if (this.Brain.WantedCharacter != "") {
+                string wanted = this.Brain.WantedCharacter
+                this.Brain.WantedCharacter = ""
+                this.SetCharacter(wanted)
+            }
             // the menu closed
-            if (this.menuOpen && this.UIRoot.popups.Count == 0) {
+            if (this.menuOpen && this.UIRoot.Popups.Count == 0) {
                 this.menuOpen = false
                 this.Show()
             }
-            defined int tickStart = this.fpsLog ? Assistant.View.Micros() : 0
+            defined int[64] tickStart = (this.fpsLog ?? false) ? Assistant.View.Micros() : 0
             bool changed = this.Brain.Tick()
             if (this.fpsLog) { this.fpsTickUs += Assistant.View.Micros() - tickStart }
             if (this.Brain.Quit) {
@@ -451,7 +458,7 @@ namespace Assistant {
 
         // The character (and the small flame while it thinks) painted again when its next picture is due - not in every cycle.
         undefined Animate() {
-            defined int now = this.nowMs
+            defined int[64] now = this.nowMs
             if (now >= this.nextFigure) {
                 this.figure.Invalidate()
                 defined int step = 1000 / this.FigureRate()
@@ -470,12 +477,12 @@ namespace Assistant {
         // it cycle at full speed again). Without the rest the idle assistant would run its whole cycle 60 times a second.
         undefined Rest() {
             if (this.Brain.Busy || this.pressed || this.menuOpen || this.nowMs < this.activeUntil) { return }
-            defined int due = this.nextFigure
+            defined int[64] due = this.nextFigure
             if (this.flame.Visible && this.nextFlame < due) { due = this.nextFlame }
             // (the next frame waits for the screen too: about 16 ms)
-            defined int wait = UI.M.Clamp(due - this.nowMs - 16, 0, this.Brain.Visible ? 100 : 250)
+            defined int wait = UI.M.Clamp((due - this.nowMs - 16)$int, 0, (this.Brain.Visible ?? false) ? 100 : 250)
             if (wait > 0) {
-                defined int restStart = this.fpsLog ? Assistant.View.Micros() : 0
+                defined int[64] restStart = (this.fpsLog ?? false) ? Assistant.View.Micros() : 0
                 Sleep(wait)
                 if (this.fpsLog) { this.fpsRestUs += Assistant.View.Micros() - restStart }
             }
@@ -484,7 +491,7 @@ namespace Assistant {
         // Lays the bubble out for what it shows: the text takes the room the choices and the question line leave.
         undefined Show() {
             bool shownNow = this.Brain.Visible
-            defined int fill = this.Fill()
+            defined int[32] fill = this.Fill()
             this.text.Background = new SolidBrush(fill)
             this.text.Pen = new Pen(fill, 1)
             this.text.Visible = shownNow
@@ -508,14 +515,14 @@ namespace Assistant {
             defined int count = 0
             defined int choicesHeight = 0
             for (int i = 0; i < 4; i++) {
-                UI.Button b = this.choices.children[i]
+                UI.Button b = this.choices.Children[i]!UI.Button
                 bool used = shownNow && !this.showHistory && i < this.Brain.Choices.Count
                 b.Visible = used
                 if (used) {
                     // (a long choice breaks into lines)
                     b.Text = this.Brain.Choices[i]
                     b.Measure(this.UIRoot, this.W - 28, -1)
-                    choicesHeight = choicesHeight + UI.M.Max(24, b.dh) + 4
+                    choicesHeight = choicesHeight + UI.M.Max(24, b.Dh) + 4
                     count++
                 }
             }
@@ -545,8 +552,8 @@ namespace Assistant {
             // thinking: the flame left of the text, the text a little to the right
             bool thinking = shownNow && this.Brain.Phase == Assistant.Phase.Thinking
             this.flame.Visible = thinking
-            this.text.Left = thinking ? 30 : 12
-            this.text.Width = thinking ? this.W - 42 : this.W - 24
+            this.text.Left = (thinking ?? false) ? 30 : 12
+            this.text.Width = (thinking ?? false) ? this.W - 42 : this.W - 24
             if (asking) { this.UIRoot.SetFocus(this.question) }
             this.bubble.Invalidate()
             this.UIRoot.Invalidate()
@@ -556,16 +563,16 @@ namespace Assistant {
 
         // The sessions as a menu at the sessions button: a new one, then the sessions (the current one checked), the one used last first.
         undefined ShowSessions() {
-            var items = new List()
+            var items = new List<UI.MenuItem>()
             items.Add(new UI.MenuItem("New session", func () on this => ChooseSession("new")))
             items.Add(UI.MenuItem.Separator())
-            List ids = Assistant.Session.All()
+            generic List ids = Assistant.Session.All()
             defined int shownCount = 0
             foreach (x in ids) {
                 string id = x
                 any s = Assistant.Session.Load(id)
                 if (s == undefined) { continue }
-                Assistant.Session session = s
+                Assistant.Session session = s!Assistant.Session
                 string title = session.Title
                 if (title.Length > 26) { title = title.Substring(0, 23) + "..." }
                 var item = new UI.MenuItem(title, func () on this => ChooseSession((taking id)))
@@ -585,10 +592,10 @@ namespace Assistant {
 
         // The menu of a right click on the character: folder, history, git, another character, quit.
         undefined ShowContextMenu(defined int x, defined int y) {
-            var items = new List()
+            var items = new List<UI.MenuItem>()
             items.Add(new UI.MenuItem("Change folder...", func () on this => ChooseMenu("folder")))
             // the open sparks: the assistant works with one of them (its tools, its folder)
-            List sparks = this.Brain.SparkIds()
+            generic List sparks = this.Brain.SparkIds()
             if (sparks.Count > 0) {
                 var sparkMenu = new UI.MenuItem("spark")
                 foreach (x in sparks) {
@@ -636,7 +643,7 @@ namespace Assistant {
                 this.shown = ""
             }
             else if (what == "folder") {
-                any chosen = Dialogs.FolderBrowserDialog.Show("The folder the assistant works in", this.Brain.Folder)
+                var chosen = Dialogs.FolderBrowserDialog.Show("The folder the assistant works in", this.Brain.Folder)
                 if (chosen != undefined) {
                     this.Brain.SetFolder(chosen)
                     this.Brain.Say("Now working in " + chosen + ".")
@@ -650,7 +657,7 @@ namespace Assistant {
             else if (what.StartsWith("character:")) { this.SetCharacter(what.Substring(10)) }
             else if (what.StartsWith("spark:")) {
                 string id = what.Substring(6)
-                this.Brain.UseSpark(id, true)
+                this.Brain.UseSpark(id)
                 this.Brain.Say("Now with " + this.Brain.SparkTitle(id) + ".")
                 this.Brain.Asking = true
             }
@@ -718,6 +725,7 @@ namespace Assistant {
         undefined SetCharacter(string id) {
             if (id == this.Brain.Character.Id) { return }
             Assistant.Character next = Assistant.Character.Find(id)
+            Assistant.Probe.Trace("character " + next.Id)
             this.Brain.Character = next
             this.PaintIcon()
             this.Brain.Settings.Character = next.Id
@@ -728,7 +736,7 @@ namespace Assistant {
         }
 
         // Shows the window until it is closed.
-        undefined Run() {
+        public undefined Run() {
             this.UIRoot.Run()
             this.Brain.Close()
         }

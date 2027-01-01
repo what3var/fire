@@ -1,0 +1,1 @@
+<Button Class="Title" namespace="App" Text="Hello" FontSize="20" OnClick="Clicked"/>

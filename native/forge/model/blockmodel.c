@@ -1,8 +1,7 @@
-/* native/forge/model/blockmodel.c - the block models (`.fblocks`, docs/graphics/models.md) as forge turns them into the model file (Phase D 4):
- * src/fire.Compiler/BlockModel.cs (commit 6c1b0f0e), the part a build uses - CreateDefault, Set, Parse (with ParseParts, ParseAnimations, ParseColor,
- * which the mesh models share), FaceVisible, Quads (the greedy rectangles), ToF3d, Rotation, Mul, PoseOf. The editing (regions, copy, fill, the
- * text of ToJson, picking) is spark's and stays in C#. The blocks: a cell of the grid holds the index of its block + 1 (the dictionary of C#; only
- * looked up - the order of its entries does not reach the file). */
+/* native/forge/model/blockmodel.c - the block models (`.fblocks`, docs/graphics/models.md) as forge turns them into the model file:
+ * the part a build uses - bmCreateDefault, bmParse (with the parts, the animations and the colors,
+ * which the mesh models share), which faces are visible, the greedy rectangles, the model file, the poses. The editing (regions, copy, fill,
+ * writing the text, picking) is in spark (tools/spark/ext/blocks). The blocks: a cell of the grid holds the index of its block + 1. */
 
 typedef struct BmPart { const char* name; int parent; double pivot[3]; } BmPart;
 typedef struct BmKey { int part; double time; double rotate[3], move[3], scale[3]; } BmKey;
@@ -84,15 +83,18 @@ static uint32_t bmParseColor(const char* s) {
     while (a < b && u.p[a] == '#') a++;
     if (b - a != 6) ok = false;
     else {
-        int x = a, y = b;
-        while (x < y && (u.p[x] == ' ' || (u.p[x] >= 0x09 && u.p[x] <= 0x0D))) x++;
-        while (y > x && (u.p[y - 1] == ' ' || (u.p[y - 1] >= 0x09 && u.p[y - 1] <= 0x0D))) y--;
-        if (x == y) ok = false;
-        for (i = x; ok && i < y; i++) {
+        /* the six units: white space of TryParse around the digits (leading, then trailing), the hex digits between. (One pass over the six:
+         * gcc 13 -O2 dropped the loop of digits of the earlier form - two trimming loops, then the digits - and gave every palette colour 0, black) */
+        int digits = 0, trailing = 0;
+        for (i = a; i < b && ok; i++) {
             uint16_t ch = u.p[i];
+            bool space = ch == ' ' || (ch >= 0x09 && ch <= 0x0D);
             int d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
-            if (d < 0) ok = false; else v = v * 16 + (uint32_t)d;
+            if (space) { if (digits > 0) trailing = 1; }
+            else if (d < 0 || trailing) ok = false;
+            else { v = v * 16 + (uint32_t)d; digits++; }
         }
+        if (digits == 0) ok = false;
     }
     fcU16Free(&u);
     return ok ? v : 0xFFFFFF;
@@ -198,11 +200,12 @@ static bool bmBlank(const char* text) {
     return true;
 }
 
-/* JsonDocument.Parse with AllowTrailingCommas and comments skipped: the root, or the InvalidDataException with `what` before the reader's message */
+/* the root (trailing commas and comments are allowed), or the error with `what` before the reader's message */
 static FjValue* bmParseJson(FcCtx* c, const char* text, const char* what) {
     FjError e;
     FjValue* root = fjParse(c, text, &e, NULL);
-    if (!root) mdInvalidData(c, fcFmt(c, "%s%s", what, e.message));
+    if (!root) mdInvalidData(c, fcFmt(c, "%s%s", what, fjErrorText(c, &e)));
+    c->modelRoot = root;
     return root;
 }
 
@@ -378,7 +381,7 @@ static MdClip* bmClips(FcCtx* c, const BmPart* parts, int partCount, const int* 
     int fps = MD_FPS, a, f, k, i;
     for (a = 0; a < animCount; a++) {
         const BmAnimation* anim = &anims[a];
-        int frames = (int)((uint32_t)mdToInt(mdRound(anim->length * fps)) + (anim->loop ? 0u : 1u));   /* (int arithmetic of C#: wraps) */
+        int frames = (int)((uint32_t)mdToInt(mdRound(anim->length * fps)) + (anim->loop ? 0u : 1u));   /* (int arithmetic wraps) */
         MdVec** poses;
         if (frames < 1) frames = 1;
         poses = (MdVec**)fcAlloc(c, sizeof(MdVec*) * (size_t)frames);

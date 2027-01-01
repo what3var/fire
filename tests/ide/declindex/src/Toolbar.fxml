@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<!-- the root of a markup file is a class: <Stack Class="Toolbar"> gives class ToolbarBase : UI.Stack -->
+<Stack Class="Toolbar" namespace="App" Orientation="Horizontal" Spacing="4" Padding="4">
+  <Button Name="backButton" Text="Back" OnClick="Back"/>
+</Stack>

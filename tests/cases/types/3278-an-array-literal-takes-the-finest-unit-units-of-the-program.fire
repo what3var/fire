@@ -1,0 +1,30 @@
+#import "linq"
+unit Inch: in { coerce m => 0.0254 }
+unit Foot: ft { coerce to in => value * 12 }
+unit Kelvin: K
+unit Celsius: C { coerce K => value + 273.15 }
+unit Fahrenheit: F { coerce C => (value - 32) * 5 / 9 }
+undefined lambda<any> p = (any a) => { string s = ""
+ foreach (x in a) { s = s + x + " " }
+ print(s) }
+p([1ft, 1in])
+print([1ft, 1in].Sum() + " " + Math.Sum([1ft, 1in]) + " " + (1ft + 1in))
+p([1ft, 1cm])
+print((1ft + 1cm) + " " + Math.Sum([1ft, 1cm]))
+p([20.0C, 68.0F])
+p([68F, 20C])
+print((68F + 20C) + " " + Math.Sum([68F, 20C]) + " " + [68F, 20C].Sum())
+var t = [20C, 293K]
+p(t)
+int:ft y[] = [1ft, 24in, 7in]
+p(y)
+int:ft z = 24in
+undefined lambda<> f = () => {
+ print([1, 2].Select(x => x * 2).ToList()[0])
+ print([1m, 2m].Select(x => x * 2).ToList()[0]) }
+try { f() } catch (e) { print(e.Message) }
+print([1m, 2m].Select(x => x * 2).ToList()[0])
+undefined lambda<> g = () => { print([1m, 50cm].Max()) 
+ print([1m, 50cm].Select(x => x * 2).ToList()[0]) }
+try { g() } catch (e) { print(e.Message) }
+//# name: the finest unit of a literal: units of the program (in, ft, C, F) and methods on a literal

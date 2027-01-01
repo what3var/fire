@@ -1,0 +1,18 @@
+<!-- Binding="strict": a typo in the path of a row of a list is an exception when the row is synchronised; the good row shows its item. -->
+<Window Class="StrictRow4860" Binding="strict" Title="Strict" Width="200" Height="150">
+  <Resources>
+    <DataTemplate Key="Row">
+      <StackPanel Horizontal="true">
+        <Label Text="{Binding Name}"/>
+        <Label Text="{Binding Missing.Name}"/>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate Key="Bad">
+      <Label Text="{Binding Nmae}"/>
+    </DataTemplate>
+  </Resources>
+  <Stack>
+    <ListBox Name="good" Height="40" ItemTemplate="Row"/>
+    <ListBox Name="bad" Height="40" ItemTemplate="Bad"/>
+  </Stack>
+</Window>

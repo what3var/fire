@@ -1,0 +1,218 @@
+namespace UI {
+    // The brushes, pens and shapes the faces of circuits.ui are drawn with (UI.CircuitFace). Positions and lengths are units of the drawing, which are logical pixels at
+    // the zoom 1; the ink places them on the pixels of the framebuffer, so that the faces are sharp at every zoom and scaling. Colours are 0xRRGGBB, `alpha` 0 to 255.
+    class FaceInk {
+        public Renderer Renderer
+        // the pixel of the framebuffer where the drawing starts, and pixels per unit
+        defined float left = 0.0
+        defined float top = 0.0
+        defined float scale = 1.0
+        // the theme is dark: what stands on the ground of the window (texts, legs, scales) is light then; the things themselves look the same in both
+        public defined bool Dark = false
+        Font font
+        SolidBrush brush
+        Pen pen
+
+        construct() {
+            this.brush = new SolidBrush(UI.Color.Rgb(0, 0, 0))
+            this.pen = new Pen(UI.Color.Rgb(0, 0, 0), 1)
+        }
+
+        // Starts a drawing at the pixel (left, top) of the framebuffer.
+        public undefined Begin(Root root, defined float left, defined float top, defined float scale, Font font) {
+            this.Renderer = root.Renderer
+            this.left = left
+            this.top = top
+            this.scale = scale
+            this.Dark = root.Dark ?? false
+            this.font = font
+        }
+
+        /// Goes on drawing on another canvas, what comes moved by (dx, dy) pixels.
+        public undefined Into(defined Renderer canvas, defined int dx, defined int dy) {
+            this.Renderer = canvas
+            this.left = this.left + dx
+            this.top = this.top + dy
+        }
+
+        public defined float Scale { get { return this.scale } }
+        public defined int X(defined float x) { return Math.Round(this.left + x * this.scale)!int }
+        public defined int Y(defined float y) { return Math.Round(this.top + y * this.scale)!int }
+        // a length: at least one pixel
+        public defined int L(defined float v) { return UI.M.Max(1, Math.Round(v * this.scale)!int) }
+
+        // ---- colours ----
+
+        // what the texts beside a thing are written in, the quieter ones, and metal (legs of parts)
+        public defined int[32] TextColor { get { return this.Dark ? 0xF4F0F2 : 0x201C24 } }
+        public defined int[32] DimColor { get { return this.Dark ? 0xA094A8 : 0x6E6475 } }
+        public defined int[32] MetalColor { get { return this.Dark ? 0xB9B4BE : 0x8A8590 } }
+
+        public static defined int[32] Mix(defined int[32] a, defined int[32] b, defined float t) {
+            if (t <= 0.0) { return a }
+            if (t >= 1.0) { return b }
+            var r = ((a >> 16) & 255) * (1.0 - t) + ((b >> 16) & 255) * t
+            var g = ((a >> 8) & 255) * (1.0 - t) + ((b >> 8) & 255) * t
+            var l = (a & 255) * (1.0 - t) + (b & 255) * t
+            return (Math.Round(r)!int[32] << 16) | (Math.Round(g)!int[32] << 8) | Math.Round(l)!int[32]
+        }
+        // The colour of "#RRGGBB" or of a name the LED knows (red, yellow, green, blue, white); `fallback` for anything else.
+        public static defined int[32] Parse(string text, defined int[32] fallback) {
+            var t = text.Trim().ToLower()
+            if (t == "red") { return 0xFF3B30 }
+            if (t == "yellow") { return 0xFFC02E }
+            if (t == "green") { return 0x3BE06A }
+            if (t == "blue") { return 0x4C8DFF }
+            if (t == "white") { return 0xF4F6FF }
+            if (t.Length != 7 || !t.StartsWith("#")) { return fallback }
+            defined int[32] v = 0
+            for (var i = 1; i < 7; i = i + 1) {
+                var d = "0123456789abcdef".IndexOf(t.Substring(i, 1))
+                if (d < 0) { return fallback }
+                v = v * 16 + d
+            }
+            return v
+        }
+
+        SolidBrush Fill(defined int[32] rgb, defined int alpha) {
+            this.brush.Color = UI.Color.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) & 0xFFFFFF | alpha$int[32] << 24
+            return this.brush
+        }
+        Pen Line(defined int[32] rgb, defined float width, defined int alpha) {
+            this.pen.Color = UI.Color.Rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) & 0xFFFFFF | alpha$int[32] << 24
+            var w = this.L(width)
+            if (this.pen.Width != w) { this.pen.Width = w }
+            return this.pen
+        }
+
+        // ---- shapes ----
+
+        public undefined Rect(defined float x, defined float y, defined float w, defined float h, defined int[32] rgb, defined int alpha = 255) {
+            var x0 = this.X(x)
+            var y0 = this.Y(y)
+            this.Renderer.FillRect(x0, y0, UI.M.Max(1, this.X(x + w) - x0), UI.M.Max(1, this.Y(y + h) - y0), this.Fill(rgb, alpha))
+        }
+        public undefined Round(defined float x, defined float y, defined float w, defined float h, defined float radius, defined int[32] rgb, defined int alpha = 255) {
+            var x0 = this.X(x)
+            var y0 = this.Y(y)
+            this.Renderer.FillRoundRect(x0, y0, UI.M.Max(1, this.X(x + w) - x0), UI.M.Max(1, this.Y(y + h) - y0), this.L(radius), this.Fill(rgb, alpha))
+        }
+        public undefined RoundLine(defined float x, defined float y, defined float w, defined float h, defined float radius, defined int[32] rgb, defined float width = 1.0) {
+            var x0 = this.X(x)
+            var y0 = this.Y(y)
+            this.Renderer.DrawRoundRect(x0, y0, UI.M.Max(1, this.X(x + w) - x0), UI.M.Max(1, this.Y(y + h) - y0), this.L(radius), this.Line(rgb, width, 255))
+        }
+        public undefined Circle(defined float cx, defined float cy, defined float radius, defined int[32] rgb, defined int alpha = 255) {
+            this.Renderer.FillCircle(this.X(cx), this.Y(cy), this.L(radius), this.Fill(rgb, alpha))
+        }
+        public undefined CircleLine(defined float cx, defined float cy, defined float radius, defined int[32] rgb, defined float width = 1.0) {
+            this.Renderer.DrawCircle(this.X(cx), this.Y(cy), this.L(radius), this.Line(rgb, width, 255))
+        }
+        public undefined Ellipse(defined float cx, defined float cy, defined float rx, defined float ry, defined int[32] rgb, defined int alpha = 255) {
+            this.Renderer.FillEllipse(this.X(cx), this.Y(cy), this.L(rx), this.L(ry), this.Fill(rgb, alpha))
+        }
+
+        // [x, y, x, y, ...] as positions of the framebuffer
+        float[] Placed(defined float points[]) {
+            var a = new float[points.length]
+            for (var i = 0; i + 1 < points.length; i = i + 2) {
+                a[i] = this.left + points[i] * this.scale
+                a[i + 1] = this.top + points[i + 1] * this.scale
+            }
+            return a
+        }
+        public undefined Polygon(defined float points[], defined int[32] rgb, defined int alpha = 255) { this.Renderer.FillPolygon(this.Placed(points), this.Fill(rgb, alpha)) }
+        public undefined Path(defined float points[], defined int[32] rgb, defined float width = 1.0, bool closed = false, defined int alpha = 255) {
+            this.Renderer.DrawPath(this.Placed(points), this.Line(rgb, width, alpha), closed)
+        }
+
+        /// A rounded box with a gradient from top to bottom and an edge.
+        public undefined Body(defined float x, defined float y, defined float w, defined float h, defined float radius, defined int[32] above, defined int[32] below, defined int[32] edge) {
+            var x0 = this.X(x)
+            var y0 = this.Y(y)
+            var wide = this.X(x + w) - x0
+            var high = this.Y(y + h) - y0
+            var r = this.L(radius)
+            // the rows with a rounded end one by one, the rest in bands of a colour
+            var row = 0
+            while (row < high) {
+                var rows = 1
+                var inset = 0
+                var d = 0.0
+                if (row < r) { d = r - row - 0.5 }
+                else if (row >= high - r) { d = row + 0.5 - (high - r) }
+                else { rows = UI.M.Min(UI.M.Max(1, high / 48), high - r - row) }
+                if (d > 0.0) { inset = Math.Ceiling(r - Math.Sqrt(Math.Max(0.0, r * r - d * d)!float))!int }
+                if (wide > 2 * inset) { this.Renderer.FillRect(x0 + inset, y0 + row, wide - 2 * inset, rows, this.Fill(UI.FaceInk.Mix(above, below, row * 1.0 / high), 255)) }
+                row = row + rows
+            }
+            this.Renderer.DrawRoundRect(x0, y0, wide, high, r, this.Line(edge, 1.0, 255))
+        }
+        /// A round body that is lit from the upper left.
+        public undefined Dome(defined float cx, defined float cy, defined float radius, defined int[32] rim, defined int[32] middle) {
+            var steps = UI.M.Min(24, UI.M.Max(6, this.L(radius)))
+            for (var i = 0; i < steps; i = i + 1) {
+                var t = i * 1.0 / steps
+                var shift = t * radius * 0.22
+                this.Circle(cx - shift, cy - shift, radius * (1.0 - t), UI.FaceInk.Mix(rim, middle, t))
+            }
+        }
+        /// Light around something that shines, `level` 0 to 1.
+        public undefined Glow(defined float cx, defined float cy, defined float inner, defined float outer, defined int[32] rgb, defined float level) {
+            var steps = 14
+            for (var i = 0; i < steps; i = i + 1) { this.Circle(cx, cy, outer - (outer - inner) * i / steps, rgb, Math.Round(2.0 + 10.0 * level)!int) }
+        }
+
+        // ---- on a circle: the angle in degrees, 0 up, clockwise ----
+
+        public static defined float Px(defined float cx, defined float angle, defined float radius) { return (cx + Math.Sin(angle * Math.PI / 180.0) * radius)!float }
+        public static defined float Py(defined float cy, defined float angle, defined float radius) { return (cy - Math.Cos(angle * Math.PI / 180.0) * radius)!float }
+        public undefined Ray(defined float cx, defined float cy, defined float angle, defined float start, defined float end, defined int[32] rgb, defined float width) {
+            this.Path([UI.FaceInk.Px(cx, angle, start), UI.FaceInk.Py(cy, angle, start), UI.FaceInk.Px(cx, angle, end), UI.FaceInk.Py(cy, angle, end)], rgb, width)
+        }
+
+        // ---- text ----
+
+        defined int Pixels(defined float size) { return UI.M.Max(6, Math.Round(size * this.scale)!int) }
+        public defined float TextWidth(string text, defined float size) { return this.Renderer.TextWidth(text, this.font, this.Pixels(size)) / this.scale }
+        /// A text; `align` 0: it starts at x, 1: it ends there, 2: around it. `y` is the middle of its line.
+        public undefined Text(defined float x, defined float y, string text, defined int[32] rgb, defined float size = 11.0, defined int align = 0) {
+            if (text == "") { return }
+            var px = this.Pixels(size)
+            var at = this.X(x)
+            if (align > 0) { at = at - this.Renderer.TextWidth(text, this.font, px) / align }
+            this.Renderer.DrawText(at, this.Y(y) - this.Renderer.TextHeight(this.font, px) / 2, text, this.Fill(rgb, 255), undefined, this.font, px)
+        }
+
+        /// A digit of seven segments in the box (x, y, w, h); `lit` has a bit per segment (1 a, 2 b, ... 64 g); `faint` -1: the others are not drawn.
+        public undefined Digit(defined float x, defined float y, defined float w, defined float h, defined float thick, defined int lit, defined int[32] bright, defined int[32] faint) {
+            var s = h / 9.0                                                      // (slanted a little, as the real ones are)
+            var t = thick
+            var m = h / 2.0
+            // first the dark ones, so that a lit one is whole where two meet
+            for (var pass = 0; pass < 2; pass = pass + 1) {
+                for (var seg = 0; seg < 7; seg = seg + 1) {
+                    if (((lit & (1 << seg)) != 0) != (pass == 1) || (pass == 0 && faint < 0)) { continue }
+                    defined float x0 = 0.0
+                    defined float y0 = 0.0
+                    defined float x1 = 0.0
+                    defined float y1 = 0.0
+                    if (seg == 0) { x0 = t; x1 = w - t }
+                    if (seg == 1) { x0 = w; x1 = w; y0 = t; y1 = m - t / 2 }
+                    if (seg == 2) { x0 = w; x1 = w; y0 = m + t / 2; y1 = h - t }
+                    if (seg == 3) { x0 = t; x1 = w - t; y0 = h; y1 = h }
+                    if (seg == 4) { y0 = m + t / 2; y1 = h - t }
+                    if (seg == 5) { y0 = t; y1 = m - t / 2 }
+                    if (seg == 6) { x0 = t; x1 = w - t; y0 = m; y1 = m }
+                    this.Path([x + x0 + s * (1.0 - y0 / h), y + y0, x + x1 + s * (1.0 - y1 / h), y + y1], pass == 1 ? bright : faint, thick)
+                }
+            }
+        }
+        /// The segments of a digit or a minus sign (0 for anything else).
+        public static defined int Segments(string c) {
+            var at = "0123456789-".IndexOf(c)
+            if (at < 0 || c == "") { return 0 }
+            return [63, 6, 91, 79, 102, 109, 125, 7, 127, 111, 64][at]
+        }
+    }
+}

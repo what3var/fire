@@ -2,7 +2,7 @@ interface IAnimal { string Name() }
 interface IPet { }
 interface IRobot { }
 class Animal { }
-class Dog : Animal, IAnimal { string Name() { return "Rex" } }
+class Dog : Animal, IAnimal { public string Name() { return "Rex" } }
 class Puppy : Dog, IPet { }
 class Cat : Animal { }
 class Car { }

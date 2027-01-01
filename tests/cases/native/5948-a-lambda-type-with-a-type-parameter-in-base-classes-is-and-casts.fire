@@ -1,0 +1,27 @@
+class Dog { }
+class Cat { }
+interface IHold<T> { T Get() }
+class Base<T> { public string What<Q>(Q x) { return "base" } public string Has() { return "" + (this is of Base<undefined lambda<Dog>>) } }
+class Mid<T> : Base<undefined lambda<T>> { }
+class Leaf : Mid<Dog> { }
+class Leaf2 : Mid<Cat> { }
+class H<T> : IHold<undefined lambda<T>> { public undefined lambda<T> F; public undefined lambda<T> Get() { return this.F } }
+class M {
+	public static string B(Base<undefined lambda<Dog>> b) { return "base of dog" }
+	public static string H(IHold<undefined lambda<Dog>> b) { return "hold of dog" }
+	public static string Is<T>(any l) { return "" + (l is of List<undefined lambda<T>>) }
+	public static List<undefined lambda<T>> Cast<T>(any l) { return l!List<undefined lambda<T>> }
+	public static string Par<T>(T x, List<undefined lambda<T>> l) { return "par" }
+}
+class P { public static undefined Try(string what, string lambda<> f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message) } } }
+P.Try("leaf", () => { any x = new Leaf(); return M.B(x) })
+P.Try("leaf2", () => { any x = new Leaf2(); return M.B(x) })
+P.Try("mid", () => { any x = new Mid<Dog>(); return M.B(x) })
+P.Try("mid2", () => { any x = new Mid<Cat>(); return M.B(x) })
+P.Try("has", () => new Leaf().Has() + new Leaf2().Has())
+P.Try("hold", () => { any x = new H<Dog>(); return M.H(x) })
+P.Try("hold2", () => { any x = new H<Cat>(); return M.H(x) })
+P.Try("is", () => { any x = new List<undefined lambda<Dog>>(); return M.Is<Dog>(x) + M.Is<Cat>(x) })
+P.Try("cast", () => { any x = new List<undefined lambda<Dog>>(); M.Cast<Dog>(x); M.Cast<Cat>(x); return "both" })
+P.Try("par", () => { any x = new List<undefined lambda<Dog>>(); M.Par(new Dog(), x); M.Par(new Cat(), x); return "both" })
+//# name: A lambda type with a type parameter in base classes, 'is of' and casts

@@ -1,0 +1,31 @@
+// `x is of R`, `x!R`: the type argument passed on by a generic method; a call through `any` knows none - nothing is refused
+class A {
+  public undefined Of<R>(any x, R sample) { print(x is of R)
+    any z = x!R
+    print(z) }
+  public undefined Pass<Q>(any x, Q s) { this.Of(x, s) }
+  public undefined Raw<R>(any x) { print(x is of R)
+    any z = x!R
+    print(z)
+    print(x is of R[]) }
+  public R Get<R>(any x) { return x!R }
+  public undefined Pat<R>(any x) { if (x is of R r) { print("is " + r) } else { print("no") } }
+  public undefined Cp<R>(any x) { any q[] = [1.0, 2.0]
+    int n = 0
+    while (x is of R && n < 2) { n += 1 }
+    print(n) }
+}
+A a = new A()
+a.Pass(3, 4)
+try { a.Pass("x", 4) } catch (e) { print(e.Message) }
+any d = a
+d.Raw("s")
+d.Raw([1])
+d.Of("s", 4)
+int i = a.Get<int>(5)
+print(i)
+float f = a.Get<float>(5)
+print(f / 2)
+a.Pat<string>("u")
+a.Pat<string>(1)
+a.Cp<int>(4)

@@ -1,9 +1,9 @@
 actor Counter {
-    int value
+    public int value
     construct() {
         this.value = 0
     }
-    increment() {
+    public increment() {
         this.value = this.value + 1
     }
 }

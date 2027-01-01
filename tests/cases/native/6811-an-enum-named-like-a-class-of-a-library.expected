@@ -1,0 +1,5 @@
+{"$type":"Note","tag":{"text":"t"},"tags":[{"text":"t"}],"sure":{"text":"t"}}
+one two three
+False
+{"$type":"App.Inner","tag":1} AA
+{"$type":"Dictionary<string,List<int>>","x":[3]}

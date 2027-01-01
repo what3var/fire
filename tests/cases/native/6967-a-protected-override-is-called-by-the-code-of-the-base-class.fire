@@ -1,0 +1,47 @@
+// SPEC 5.1.1: who may use a protected member is decided by the class that declares it first, which method runs by the object
+#import "reflection"
+class Shape {
+    protected int size = 1
+    protected int Level { get { return this.size } set { this.size = value } }
+    protected int Size() { return 1 }
+    protected string Name(string text, int times = 2) { return "shape " + text + times }
+    protected string Of(int n) { return "shape int " + n }
+    protected string Of(string s) { return "shape text " + s }
+    private string Own() { return "shape" }
+    public string Ask() { return this.Size() + " " + this.Name("a") + " " + this.Name("b", 3) + " " + this.Name(times: 4, text: "c") + " " + this.Own() }
+    public string Overloads(any x) { return this.Of(1) + ", " + this.Of("t") + ", " + this.Of(x) }
+    public int Change() { this.Level = this.Level + 5; return this.Level }
+    public string Later() { var f = func () on this => Size() + Level; return "" + f() }
+    public string Any(any other) { return other.Size() + " " + other.Level + " " + other.Name("any") }
+    public any Reflected(any other) { return Reflect.Call(other, "Size", []) }
+    public any Got(any other) { return Reflect.Get(other, "Level") }
+}
+class Square : Shape {
+    protected override int Size() { return 20 + base.Size() }
+    protected override int Level { get { return 100 + this.size } set { this.size = value * 2 } }
+    protected override string Name(string text, int times = 7) { return "square " + text + times }
+    protected override string Of(string s) { return "square text " + s }
+}
+class Small : Square { protected override int Size() { return 300 + base.Size() } }
+class Plain : Square { }
+class Round : Shape { public string Sibling(Shape s) { return s.Size() + " " + s.Name("r") } }
+class Stranger { public static any Try(any s) { return s.Size() } }
+class Loose : Shape { protected int Extra() { return 5 } }
+class Asker : Shape { public any Extra2(any s) { return s.Extra() } }
+
+class Check { public static string Denied(any f, any s) { try { return "" + f(s) } catch (AccessDeniedException e) { return e.Message } } }
+
+Shape shapes[] = [new Shape(), new Square(), new Small(), new Plain()]
+foreach (s in shapes) {
+    print(s.Ask())
+    print(s.Overloads("x"))
+    print(s.Change() + " " + s.Later() + " " + new Shape().Any(s) + " " + new Shape().Reflected(s) + " " + new Shape().Got(s))
+    print(new Round().Sibling(s))
+    print(Check.Denied(x => Stranger.Try(x), s))
+    any outside = s
+    print(Check.Denied(x => x.Size(), s))
+    print(Check.Denied(x => x.Level, s))
+    try { print(Reflect.Call(outside, "Size", [])) } catch (AccessDeniedException e) { print("not by reflection") }
+}
+// (a member only the other class declares is not the caller's)
+print(Check.Denied(x => new Asker().Extra2(x), new Loose()))

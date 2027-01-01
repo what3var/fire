@@ -1,0 +1,33 @@
+// SPEC 4.1.1 "Color Color": a field Color of the class Color - `Color.Count()`, `Color.Red` and `Color.made` are static members of the type (the type is
+// meant), `Color.Twice()` and `Color.value` are members of the object in the field (the field is meant); a static field is also written through the type.
+class Color {
+    public int value = 0
+    construct(int v) { this.value = v }
+    public static Color Red = new Color(1)
+    public static int made = 0
+    public static int Count() { return 3 }
+    public int Twice() { return this.value * 2 }
+}
+
+class Brush {
+    public Color Color = new Color(7)
+
+    public undefined Show() {
+        print(Color.value)
+        print(Color.Twice())
+        print(Color.Count())
+        print(Color.Red.value)
+        Color.made = Color.made + 1
+        Color = Color.Red
+        print(Color.value + Color.made)
+    }
+    public static undefined Static() {
+        // (no 'this' here: Color is the type)
+        print(Color.Count() + Color.made)
+    }
+}
+
+new Brush().Show()
+Brush.Static()
+//# modes: Release
+//# name: types: Color Color - a field of a class with its name: static members name the type, the others the object

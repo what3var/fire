@@ -1,0 +1,15 @@
+// The access of a referenced method is checked where the reference is written, as for a call there (SPEC 4.2.2): a private method outside its
+// class, a protected one outside its class and the classes derived from it are TC012.
+class Clock {
+    private int Tick(int t) { return t }
+    protected int Tock(int t) { return t }
+    private static int Secret(int x) { return x }
+    public int Open(int t) { return t }
+}
+var clock = new Clock()
+int lambda<int> a = clock.Tick
+int lambda<int> b = clock.Tock
+int lambda<int> c = Clock.Secret
+int lambda<int> d = clock.Open
+//# modes: Release
+//# name: types: a private or protected method referenced where it cannot be called is an error (TC012)

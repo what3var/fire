@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "evilres",
+  "type": "library",
+  "import": "evilres",
+  "files": ["evilres.fire"],
+  "generators": [ { "files": ["*.res"], "class": "EvilRes.Embed" } ]
+}

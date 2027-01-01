@@ -1,0 +1,15 @@
+// `!` is a prefix (`!x`) or a suffix (`x!int`, `x!`), never alone (TYPING 4.2.1): every form of the not stays as it was.
+class T { public static bool Pass(bool flag) { return flag } }
+bool b = true
+int n = 5
+print(!b)
+print(n != 4)
+print(n!float / 2)
+int y = 3.4!
+print(y)
+print(b && !b)
+print(copy !b)
+print(T.Pass(flag: !b))
+print(!(n == 5) || !b)
+print(! b)
+//# name: a not before its operand and a cast after its value - !x, a != b, x!int, copy !x, f(flag: !x)

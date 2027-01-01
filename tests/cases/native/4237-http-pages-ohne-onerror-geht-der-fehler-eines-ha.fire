@@ -3,11 +3,11 @@
 class Boom : Exception { construct(string m) : base(m) { } }
 [Page "/bad"]
 class BadPage {
-    UI.Panel view
+    public UI.Panel View
     UI.Label title
     int n = 0
     construct() {
-        this.view = new UI.Panel(0, 0, 400, 300)
+        this.View = new UI.Panel(0, 0, 400, 300)
         var s = new UI.StackPanel(0, 0, -1, -1)
         var l = new UI.Label("zero", 0, 0)
         s.Add(l)
@@ -21,7 +21,7 @@ class BadPage {
         var worse = new UI.Button("worse", 0, 0)
         worse.OnClick = func () on this => { any nothing = undefined; this.title.Text = nothing.name }
         s.Add(worse)
-        this.view.Add(s)
+        this.View.Add(s)
     }
 }
 var server = new Http.AppServer("127.0.0.1", 0)
@@ -44,7 +44,7 @@ fire taking port {
     var ws = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/_fire/ws?c=" + circuit, 5000, h)
     var ws2 = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/_fire/ws?c=" + circuit2, 5000, h)
     var ws3 = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/_fire/ws?c=" + circuit3, 5000, h)
-    var out = "script knows 4500 " + (html.IndexOf("ev.code!=4500") > 0) + "\n"
+    var out = "script knows 4500 " + (c.Get("http://127.0.0.1:" + port + "/_fire/fire.js").Text().IndexOf("ev.code == 4500") > 0) + "\n"
     ws.Send("{\"e\": 3, \"k\": \"click\"}")
     out = out + "ok " + ws.ReceiveText(5000) + "\n"
     ws.Send("{\"e\": 4, \"k\": \"click\"}")
@@ -56,7 +56,7 @@ fire taking port {
     var again = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/_fire/ws?c=" + circuit, 5000, h)
     out = out + "forgotten " + (again.ReceiveText(5000) == undefined) + " " + again.CloseCode + "\n"
     var r4 = c.Get("http://127.0.0.1:" + port + "/bad", h)
-    out = out + "new page " + r4.status + " same session " + (r4.Header("Set-Cookie") == undefined) + "\n"
+    out = out + "new page " + r4.Status + " same session " + (r4.Header("Set-Cookie") == undefined) + "\n"
     ws2.Send("{\"e\": 3, \"k\": \"click\"}")
     out = out + "still " + ws2.ReceiveText(5000) + "\n"
     ws2.Close()

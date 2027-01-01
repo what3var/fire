@@ -1,5 +1,5 @@
 #import "linq"
-class P { string name; int price; construct(string n, int p) { this.name = n; this.price = p } }
+class P { public string name; public int price; construct(string n, int p) { this.name = n; this.price = p } }
 var arr = Linq.From([3, 1, 2]).OrderBy(x => x).ToArray()
 var s = ""
 foreach (x in Linq.From(arr).Select(x => x * 2)) { s = s + x + " " }

@@ -1,0 +1,79 @@
+namespace Circuits {
+    /// <summary>Frequency analysis of samples (from a Scope): a fast Fourier transform.</summary>
+    class Fft {
+        /// <summary>The amplitudes of the frequencies 0 .. sampleRate/2 (the samples are padded with zeros to a power of two; bin k is k * sampleRate / n).</summary>
+        public static float[] Magnitudes(float samples[]) {
+            var n = 1
+            while (n < samples.length) { n = n * 2 }
+            var re = new float[n]
+            var im = new float[n]
+            for (int i = 0; i < n; i++) {
+                re[i] = 0.0
+                im[i] = 0.0
+                if (i < samples.length) { re[i] = samples[i] }
+            }
+            // bit reversal
+            var j = 0
+            for (int i = 1; i < n; i++) {
+                var bit = n >> 1
+                while ((j & bit) != 0) {
+                    j = j # bit
+                    bit = bit >> 1
+                }
+                j = j # bit
+                if (i < j) {
+                    var tr = re[i]
+                    re[i] = re[j]
+                    re[j] = tr
+                    var ti = im[i]
+                    im[i] = im[j]
+                    im[j] = ti
+                }
+            }
+            var len = 2
+            while (len <= n) {
+                var angle = -2.0 * Math.PI / len
+                var wr = Math.Cos(angle)
+                var wi = Math.Sin(angle)
+                for (int start = 0; start < n; start = start + len) {
+                    var cr = 1.0
+                    var ci = 0.0
+                    for (int k = 0; k < len / 2; k++) {
+                        var ar = re[start + k]
+                        var ai = im[start + k]
+                        var br = re[start + k + len / 2] * cr - im[start + k + len / 2] * ci
+                        var bi = re[start + k + len / 2] * ci + im[start + k + len / 2] * cr
+                        re[start + k] = ar + br
+                        im[start + k] = ai + bi
+                        re[start + k + len / 2] = ar - br
+                        im[start + k + len / 2] = ai - bi
+                        var ncr = cr * wr - ci * wi
+                        ci = cr * wi + ci * wr
+                        cr = ncr
+                    }
+                }
+                len = len * 2
+            }
+            var half = n / 2 + 1
+            var mags = new float[half]
+            for (int k = 0; k < half; k++) {
+                var m = Math.Sqrt(re[k] * re[k] + im[k] * im[k])!float / samples.length
+                if (k > 0 && k < n / 2) { m = m * 2.0 }
+                mags[k] = m
+            }
+            return mags
+        }
+
+        /// <summary>The frequency of the strongest component other than DC (Hz).</summary>
+        public static defined float:Hz Dominant(float samples[], defined float sampleRate : any) {
+            var rate = Circuits.Units.Hertz(sampleRate)
+            var mags = Circuits.Fft.Magnitudes(samples)
+            var n = (mags.length - 1) * 2
+            var best = 1
+            for (int k = 2; k < mags.length; k++) {
+                if (mags[k] > mags[best]) { best = k }
+            }
+            return best * rate / n * 1Hz
+        }
+    }
+}

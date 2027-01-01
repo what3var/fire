@@ -1,0 +1,179 @@
+#import "spark.api"
+#import "ui"
+#import "i18n"
+#import "circuits.ui"
+
+// A device on the page (docs/spec/SIM_OUTPUT.md, section 6): its state - the pins of a GPIO port as boxes, the channels of a converter, the bits of a shift register -, or its last
+// messages.
+namespace SparkSimulation {
+    class DeviceCard : UI.FacePart {
+        SparkSimulation.LiveFace face
+        // "" the state, "log" the last messages
+        public string As = ""
+        defined int seen = -1
+        Spark.DeviceState device
+        List<string> lines
+        // a bus of the program or a device on it: what the circuits have there
+        List<SparkSimulation.BusValue> values = new List<SparkSimulation.BusValue>(Owns.Values)
+        string valuesText = ""
+
+        construct(SparkSimulation.LiveFace face) : base(face, 344, 96) {
+            this.face = face
+            this.CanSize = true
+            this.MinWidth = 160
+            this.MinHeight = 64
+            this.lines = new List<string>()
+        }
+        Spark.IDevices Devices { get {
+            var host = this.face.Page.Editor.Host
+            return host == undefined ? undefined : host.Devices
+        } }
+        public override bool Operable() { return false }
+
+        bool IsBus { get { return this.face.Shown == "i2c:sim" || this.face.Shown.StartsWith("i2c:sim/") || this.face.Shown == "spi:sim" } }
+
+        public override bool Sample(bool slow) {
+            var d = this.Devices
+            if (this.IsBus && this.As != "log") {
+                if (!slow && this.valuesText != "") { return false }
+                replace this.values = this.face.Page.Editor.BusValues(this.face.Shown)
+                var text = d != undefined && d.IsLinked ? "on" : "off"
+                foreach (v in this.values) { text = text + "|" + v.Name + " " + v.Text }
+                if (text == this.valuesText) { return false }
+                this.valuesText = text
+                return true
+            }
+            if (d == undefined || d.Version == this.seen) { return false }
+            // (the numbers of a log are read, not watched)
+            if (!slow && this.seen >= 0 && this.As == "log") { return false }
+            this.seen = d.Version
+            this.device = d.Find(this.face.Shown)
+            this.lines.Clear()
+            if (this.device == undefined) { return true }
+            if (this.As != "log" && this.device.Driver == "gpio") {
+                foreach (line in SparkSimulation.DeviceCard.Active(d)) { this.lines.Add(line) }
+            } else { foreach (line in this.device.Log) { this.lines.Add(line) } }
+            return true
+        }
+
+        // What the lines do, in words: "17 = 1", "22 = 62 % at 200 Hz".
+        static List<string> Active(Spark.IDevices d) {
+            var out = new List<string>()
+            var text = ""
+            for (var i = 0; i < 32; i = i + 1) {
+                var p = d.Pin(i)
+                if (p == undefined || p.Mode == 0) { continue }
+                text = text + (text == "" ? "" : "   ") + i + " = " + SparkSimulation.DeviceCard.LevelText(p)
+            }
+            if (text != "") { out.Add(text) }
+            return out
+        }
+        public static string LevelText(Spark.PinState p) {
+            if (p.Mode == 4 && p.Hz > 0.0) {
+                var hz = p.Hz >= 1000.0 ? SparkSimulation.DeviceCard.Round(p.Hz / 1000.0) + " kHz" : SparkSimulation.DeviceCard.Round(p.Hz) + " Hz"
+                return I18n.Format("spark.simulation", "level.pwm", "duty", SparkSimulation.DeviceCard.Round(p.Duty * 100.0), "hz", hz)
+            }
+            return p.Level ? "1" : "0"
+        }
+        static string Round(defined float v) { return Circuits.Schematic.Trim(Math.Round(v * 10.0) / 10.0) }
+
+        public override string State() {
+            if (this.IsBus && this.As != "log") {
+                if (this.values.Count == 0) { return SparkSimulation.SimEditor.T("card.noChannels") }
+                var parts = new List<string>()
+                foreach (v in this.values) { parts.Add(v.Name + ": " + v.Text) }
+                return ", ".Join(parts)
+            }
+            if (this.device == undefined) { return SparkSimulation.SimEditor.T("card.missing") }
+            if (this.lines.Count == 0) { return SparkSimulation.SimEditor.T(this.device.Driver == "gpio" ? "card.noPins" : "card.noMessages") }
+            return this.lines[this.lines.Count - 1]
+        }
+
+        // A row for every channel, with a bar that is as full as its voltage is high; the bits of a shift register as boxes, the highest first.
+        undefined DrawValues(UI.FaceInk ink, defined float w, defined float h) {
+            var y = 28.0
+            var left = 8.0
+            foreach (v in this.values) { left = Math.Max(left, ink.TextWidth(v.Name, 10) + 18.0) }
+            defined int[32] off = ink.Dark ? 0x4A4152 : 0xDAD4DF
+            foreach (v in this.values) {
+                if (y + 16 > h) { break }
+                ink.Text(10, y + 8, v.Name, ink.TextColor, 10, 0)
+                if (v.IsText) {
+                    ink.Text(left, y + 8, v.Text, ink.TextColor, 10, 0)
+                    y = y + 16
+                    continue
+                }
+                if (v.Bits.Count == 0) {
+                    var room = Math.Max(20.0, w - left - 126)
+                    ink.Round(left, y + 4, room, 8, 3, off)
+                    if (v.Share > 0.0) { ink.Round(left, y + 4, Math.Max(4.0, room * v.Share), 8, 3, (v.IsGiven ?? false) ? 0xB02A44 : 0x3A7CC8) }
+                    ink.Text(w - 10, y + 8, v.Text, ink.TextColor, 10, 1)
+                    y = y + 18
+                    continue
+                }
+                var x = left
+                for (var i = v.Bits.Count - 1; i >= 0; i = i - 1) {
+                    if (x + 13 > w - 8) { break }
+                    var level = trust v.Bits[i]
+                    ink.Round(x, y + 1, 13, 14, 3, level == 1 ? ((v.IsGiven ?? false) ? 0xB02A44 : 0x3A7CC8) : off)
+                    ink.Text(x + 6.5, y + 8, level < 0 ? "-" : "" + level, level == 1 ? 0xFFFFFF : ink.TextColor, 9, 2)
+                    x = x + (i % 8 == 0 ? 21 : 15)
+                }
+                var at = v.Text.LastIndexOf(" ")
+                if (at > 0 && v.Bits.Count >= 8 && x + 34 < w) { ink.Text(x, y + 8, v.Text.Substring(at + 1), ink.TextColor, 10, 0) }
+                y = y + 20
+            }
+        }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            var bus = this.IsBus && this.As != "log"
+            var there = this.device != undefined || (bus && this.values.Count > 0)
+            var runs = bus ? this.Devices != undefined && this.Devices.IsLinked : there && (this.device.Connected ?? false)
+            ink.Round(0, 0, w, h, 6, ink.Dark ? 0x2A2430 : 0xFFFFFF)
+            ink.RoundLine(0.5, 0.5, w - 1, h - 1, 6, ink.Dark ? 0x5A5064 : 0xB7AFBF)
+            ink.Circle(13, 13, 4, (runs ?? false) ? 0x3FA45B : 0x8A8190)
+            ink.Text(24, 13, this.face.Shown, (there ?? false) ? ink.TextColor : ink.DimColor, 12, 0)
+            ink.Text(w - 10, 13, SparkSimulation.SimEditor.T(this.As == "log" ? "card.log" : "card.state"), ink.DimColor, 10, 1)
+            if (bus && this.values.Count > 0) {
+                this.DrawValues(ink, w, h)
+                return
+            }
+            var y = 32.0
+            if (there && this.As != "log" && this.device.Driver == "gpio") {
+                var d = this.Devices
+                var box = 15.0
+                var x = 10.0
+                foreach (n in this.device.Pins) {
+                    if (x + box > w - 8) {
+                        x = 10.0
+                        y = y + box + 4
+                    }
+                    if (y + box > h - 4) { break }
+                    var p = d.Pin(trust n)
+                    var pwm = p != undefined && p.Mode == 4 && p.Hz > 0.0
+                    var level = 0.0
+                    if (p != undefined && p.Mode != 0) { level = pwm ? p.Duty : (p.Level ?? false) ? 1.0 : 0.0 }
+                    defined int[32] off = ink.Dark ? 0x4A4152 : 0xDAD4DF
+                    ink.Round(x, y, box, box, 3, UI.FaceInk.Mix(off, 0xB02A44, trust level!float))
+                    if (p != undefined && p.Mode == 1) { ink.RoundLine(x, y, box, box, 3, ink.DimColor) }
+                    ink.Text(x + box / 2, y + box / 2, "" + n, level > 0.4 ? 0xFFFFFF : (p == undefined || p.Mode == 0) ? ink.DimColor : ink.TextColor, 8, 2)
+                    x = x + box + 3
+                }
+                y = y + box + 12
+            }
+            if (this.lines.Count == 0) {
+                ink.Text(10, y + 4, this.State(), ink.DimColor, 10, 0)
+                return
+            }
+            // as many of the last lines as fit
+            var fit = UI.M.Max(1, Math.Floor((h - y + 4) / 14.0)!int)
+            for (var i = UI.M.Max(0, this.lines.Count - fit); i < this.lines.Count; i = i + 1) {
+                if (y > h - 4) { break }
+                var text = this.lines[i]
+                while (text.Length > 1 && ink.TextWidth(text, 10) > w - 18) { text = text.Substring(0, text.Length * 9 / 10) }
+                ink.Text(10, y + 2, text, ink.TextColor, 10, 0)
+                y = y + 14
+            }
+        }
+    }
+}

@@ -1,0 +1,4 @@
+warning TC074: The private field 'n' of 'B' has the name of a private field of its base class 'A': these are two fields, which is easily confused - give it another name (line 10)
+error TC041: The field 'open' of 'B' is private, but its base class 'A' has a public one of that name: give the field another name (line 11)
+error TC041: The field 'less' of 'B' is private, but its base class 'A' has a protected one of that name: give the field another name (line 13)
+error TC041: The field 'inner' of 'B' is public, but its base class 'A' has a private one of that name: give the field another name (line 14)

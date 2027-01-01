@@ -1,0 +1,5 @@
+12
+8
+10
+False
+The lambda takes 'int' as parameter 1, its declaration passes 'string' - a lambda must take every value its declaration passes.

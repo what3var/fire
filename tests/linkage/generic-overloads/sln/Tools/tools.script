@@ -1,0 +1,18 @@
+// A generic class of a library with methods overloaded by type (one takes the T), by the type of a ref variable and with named arguments.
+class Picker<T> {
+    public T kept
+    public string Take(T x) { this.kept = x; return "T" }
+    public string Take(string x) { return "string" }
+    public string Fill(ref int x, string how) { x = x + 1; return "int " + how }
+    public string Fill(ref string x, string how) { x = x + "!"; return "string " + how }
+    public undefined Give(ref T x) { x = this.kept }
+}
+class Calls {
+    public static string Take(any p, any x) { return "" + p.Take(x) }
+    public static string Fill(any p) {
+        int i = 1
+        string s = "s"
+        return p.Fill(how: "a", x: i) + " " + i + ", " + p.Fill(how: "b", x: s) + " " + s
+    }
+    public static string Known(Picker<int> p) { int i = 1; return p.Fill(how: "k", x: i) + " " + i }
+}

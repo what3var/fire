@@ -127,7 +127,7 @@ if [ -n "$forgedir" ]; then
     say "forge-c: $REPO/native/forge/forge.c -> $forgedir/forge-c"
     mkdir -p "$forgedir" || exit 1
     forgedir=$(cd "$forgedir" && pwd)
-    ${CC:-cc} -O2 "$REPO/native/forge/forge.c" -o "$forgedir/forge-c.partial" -lm -lpthread > "$forgedir/build.log" 2>&1 \
+    ${CC:-cc} -O2 -fwrapv "$REPO/native/forge/forge.c" -o "$forgedir/forge-c.partial" -lm -lpthread > "$forgedir/build.log" 2>&1 \
         || { echo "building forge-c failed:"; tail -20 "$forgedir/build.log"; exit 1; }
     mv "$forgedir/forge-c.partial" "$forgedir/forge-c"
     ln -sfn "$REPO/native" "$forgedir/native"

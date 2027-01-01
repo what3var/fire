@@ -1,0 +1,28 @@
+// Only the running program knows the number: every place declared as a plain int throws, nothing is cut
+#intwidth 16
+class C { public int F; public int Arr[] = new int[2]; public int P { get; set; } 
+  public int Ret(any a) { return a }
+  public int Par(int a) { return a } }
+int[64] b = 3000000000!int[64]
+any a = b
+C c = new C()
+any d = c
+print("var"); try { int q = a; print(q) } catch (Exception x) { print(x.Message) }
+print("assign"); try { int q = 1; q = a; print(q) } catch (Exception x) { print(x.Message) }
+print("field"); try { c.F = a; print(c.F) } catch (Exception x) { print(x.Message) }
+print("dynfield"); try { d.F = a; print(c.F) } catch (Exception x) { print(x.Message) }
+print("prop"); try { c.P = a; print(c.P) } catch (Exception x) { print(x.Message) }
+print("dynprop"); try { d.P = a; print(c.P) } catch (Exception x) { print(x.Message) }
+print("elem"); try { c.Arr[0] = a; print(c.Arr[0]) } catch (Exception x) { print(x.Message) }
+print("ret"); try { print(c.Ret(a)) } catch (Exception x) { print(x.Message) }
+print("par"); try { print(c.Par(a)) } catch (Exception x) { print(x.Message) }
+print("dynpar"); try { print(d.Par(a)) } catch (Exception x) { print(x.Message) }
+print("list"); try { List<int> l = new List<int>(); l.Add(a); print(l[0]) } catch (Exception x) { print(x.Message) }
+print("dynlist"); try { any l = new List<int>(); l.Add(a); print(l[0]) } catch (Exception x) { print(x.Message) }
+print("lambda"); try { int lambda<int> f = (int x) => x; any g = f; print(g(a)) } catch (Exception x) { print(x.Message) }
+print("defined"); try { defined int q = a; print(q) } catch (Exception x) { print(x.Message) }
+print("cast"); try { print(a!int) } catch (Exception x) { print(x.Message) }
+print("int32"); try { int[32] q = a; print(q) } catch (Exception x) { print(x.Message) }
+print("compound"); try { int q = 1; q += a; print(q) } catch (Exception x) { print(x.Message) }
+print("array"); try { any arr[] = [a, 2]; any z = arr; int m[] = z!int[]; print(m[0]) } catch (Exception x) { print(x.Message) }
+//# name: #intwidth 16: a wide number out of an any does not go into an int

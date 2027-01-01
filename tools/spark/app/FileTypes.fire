@@ -1,0 +1,202 @@
+#import "spark.services"
+#import "i18n"
+#import "filesystem"
+#import "process"
+#import "setup"
+#import "platform"
+#import "ui"
+
+namespace SparkApp {
+    // fire's file types opened with spark, for the user (the assistant of the first start and Tools > Options - not the installer); Windows and Linux.
+    // Each type is chosen on its own (FileTypeChoice: a box per type, in groups); Apply registers the chosen ones and takes out the others.
+    //
+    // The types are those spark.fireproj declares (`fileTypes`) - the one list, for both systems: forge puts them into spark (Setup.FileType.Declared(),
+    // docs/tools/projects.md "File types"), each with its key (`id`: the key of the choice and of its text, i18n spark:filetypes.<id>, else its `name`),
+    // its group in the choice (`group`: i18n spark:filetypes.group.<group>), its ProgID, the ID of its icon in spark.exe and whether spark is only offered
+    // for it (`openWithOnly`, Markdown).
+    //
+    // The work is done by Platform.FileTypeSet (docs/packages/platform.md, "File types"): Windows - the registry of the user, icons from spark.exe; Linux - what forge
+    // wrote next to spark goes into the XDG data folder of the user, noted in fire/spark-filetypes.txt there. Only what spark registered is taken out again.
+    class FileTypes {
+        public static string Owner() { return "spark" }
+        // (the tests: another data folder and config folder - "": the user's -, and no programs run - the desktop of the machine stays as it is)
+        public static string DataHomeOverride = ""
+        public static string ConfigHomeOverride = ""
+        public static bool RunTools = true
+
+        // (the tests: other types than those of spark.fireproj - undefined: the declared ones)
+        public static List<Setup.FileType> Override = undefined
+        static List<Setup.FileType> declared = undefined
+
+        // The types spark declares (spark.fireproj `fileTypes`, put into spark by forge), in their order (read once; the list keeps them).
+        public static List<Setup.FileType> All() {
+            if (FileTypes.Override != undefined) { return FileTypes.Override }
+            if (FileTypes.declared == undefined) { FileTypes.declared = Setup.FileType.Declared() }
+            return FileTypes.declared
+        }
+        // the type of a key (undefined: none)
+        public static Setup.FileType Of(string key) {
+            foreach (t in FileTypes.All()) { if (t.Id == key) { return t } }
+            return undefined
+        }
+        // the text of a type: i18n spark:filetypes.<key>, else the name the declaration gives, else the key
+        public static string TextOf(Setup.FileType t) {
+            if (I18n.Has("spark", "filetypes." + t.Id)) { return I18n.Text("spark", "filetypes." + t.Id) }
+            return t.Name != "" ? t.Name : t.Id
+        }
+        // the caption of a group: i18n spark:filetypes.group.<group>, else the group itself
+        public static string GroupText(string group) {
+            if (I18n.Has("spark", "filetypes.group." + group)) { return I18n.Text("spark", "filetypes.group." + group) }
+            return group
+        }
+
+        // The groups of the choice in the order they first come in the declaration ("": the types without a group, last) and the keys in each.
+        public static List<string> Groups() {
+            var g = new List<string>()
+            var none = false
+            foreach (t in FileTypes.All()) {
+                if (t.Group == "") { none = true } else if (!g.Contains(t.Group)) { g.Add(t.Group) }
+            }
+            if (none) { g.Add("") }
+            return g
+        }
+        public static List<string> KeysOf(string group) {
+            var k = new List<string>()
+            foreach (t in FileTypes.All()) { if (t.Group == group && !k.Contains(t.Id)) { k.Add(t.Id) } }
+            return k
+        }
+        // every key once, in the order of All()
+        public static List<string> Keys() {
+            var k = new List<string>()
+            foreach (t in FileTypes.All()) { if (!k.Contains(t.Id)) { k.Add(t.Id) } }
+            return k
+        }
+        // what is ticked when nothing was chosen yet: all but those only in "Open with" (Markdown)
+        public static List<string> DefaultChoice() {
+            var k = new List<string>()
+            foreach (t in FileTypes.All()) { if (!t.OpenWithOnly && !k.Contains(t.Id)) { k.Add(t.Id) } }
+            return k
+        }
+        // ".fire, .script" of a key
+        public static string Extensions(string key) {
+            any t = FileTypes.Of(key)
+            return t == undefined ? "" : t.ExtensionText()
+        }
+        public static string MimeOf(string key) {
+            var t = FileTypes.Of(key)
+            return t == undefined ? "" : t.MimeType
+        }
+        // the choice as the settings keep it ("script,fxml"; "-": none) and back (undefined: none saved)
+        public static string ChoiceText(List<string> keys) {
+            var r = ""
+            foreach (k in keys) { r = r == "" ? k : r + "," + k }
+            return r == "" ? "-" : r
+        }
+        public static List<string> ParseChoice(any text) {
+            if (text == undefined || text == "") { return undefined }
+            var r = new List<string>()
+            var known = FileTypes.Keys()
+            foreach (k in ("" + text).Split(",")) { if (known.Contains(k.Trim()) && !r.Contains(k.Trim())) { r.Add(k.Trim()) } }
+            return r
+        }
+
+        // Can the file types be registered here (Windows: a registry; Linux: the XDG folders of the user)?
+        public static bool Available { get { return Platform.FileTypes.Available } }
+
+        // spark's program that runs (undefined: spark does not run as its own program here - as a script of the VM, a test -, the file types could not point
+        // at it): spark.exe on Windows, spark (no extension) on Linux.
+        public static string Program() {
+            var p = Environment.ProgramPath
+            if (p == undefined || p == "") { return undefined }
+            var name = IO.Path.GetFileName(p).ToLower()
+            if (!name.StartsWith("spark")) { return undefined }
+            if (Environment.Platform == "linux") { return IO.Path.GetExtension(name) == "" ? p : undefined }
+            if (!name.EndsWith(".exe")) { return undefined }
+            return p
+        }
+
+        // spark's file types for the spark at `exe`
+        static Platform.FileTypeSet Set(string exe) {
+            var set = new Platform.FileTypeSet(FileTypes.Owner(), exe, FileTypes.All())
+            set.Text = (Setup.FileType t) => { return FileTypes.TextOf(t) }
+            set.Runner = (string program, any args) => { return Spark.Services.SparkTrace.Run(program, args) }
+            set.RunTools = FileTypes.RunTools
+            set.DataHome = FileTypes.DataHomeOverride
+            set.ConfigHome = FileTypes.ConfigHomeOverride
+            return set
+        }
+
+        // The keys of the types spark has registered for the user.
+        public static List<string> RegisteredKeys() {
+            if (!FileTypes.Available) { return new List<string>() }
+            return FileTypes.Set("").Registered()
+        }
+        // Whether any of spark's file types is registered for the user.
+        public static bool IsRegistered() { return FileTypes.RegisteredKeys().Count > 0 }
+
+        // Registers the types `keys` for spark's program at `exe` and takes out the others ("" when it worked, else why not; no keys: only takes out).
+        public static string Apply(string exe, List<string> keys) {
+            switch (FileTypes.Set(exe).Apply(keys)) {
+                case Platform.FileTypeProblem.None: return ""
+                case Platform.FileTypeProblem.NotAvailable: return I18n.Text("spark", "filetypes.notAvailable")
+                case Platform.FileTypeProblem.NoProgram: return I18n.Text("spark", "filetypes.noProgram")
+                case Platform.FileTypeProblem.NoDesktopFile: return I18n.Text("spark", "filetypes.noDesktopFile")
+                case Platform.FileTypeProblem.NotWritten, Platform.FileTypeProblem.OtherProgram, Platform.FileTypeProblem.Invalid: return I18n.Text("spark", Environment.Platform == "windows" ? "filetypes.notWritten" : "filetypes.notCopied")
+            }
+            return ""
+        }
+
+        // DefaultIcon of a type: its icon group in spark.exe ("spark.exe,-104"), else the first icon of spark.exe ("spark.exe,0")
+        public static string IconOf(string exe, Setup.FileType t) { return Platform.FileTypeSet.IconOf(exe, t) }
+
+        // All but Markdown (the choice when nothing else was chosen) / everything spark wrote taken out.
+        public static string Register(string exe) { return FileTypes.Apply(exe, FileTypes.DefaultChoice()) }
+        public static string Unregister() { return FileTypes.Apply("", new List<string>()) }
+
+        // Linux: spark's note of what it installed
+        public static string Manifest() { return FileTypes.Set("").Note() }
+    }
+
+    // The choice of the file types: a card per type (FileTypeCard.fxml: its icon, a box, its extensions), two beside each other under the caption of their group (the
+    // `group` of the declaration: Code, Projects, Models, Documents). The first-start assistant and Tools > Options show it; Selected() is what is ticked.
+    class FileTypeChoice {
+        public UI.StackPanel Panel
+        public List<UI.CheckBox> Boxes = new List<UI.CheckBox>()
+        public List<string> Keys = new List<string>()
+        construct(List<string> ticked, bool enabled) {
+            this.Panel = new UI.StackPanel(0, 0, -1, -1, false, 4, 0)
+            foreach (g in FileTypes.Groups()) {
+                if (g != "") {
+                    var caption = new UI.Label(FileTypes.GroupText(g))
+                    caption.Margin = new UI.Thickness(0, this.Keys.Count == 0 ? 0 : 6, 0, 0)
+                    this.Panel.Add(caption)
+                }
+                var keys = FileTypes.KeysOf(g)
+                var grid = new UI.Grid(0, 0, -1, -1)
+                grid.SetColumns("*, 10, *")
+                var rows = "auto"
+                for (var i = 2; i < keys.Count; i = i + 2) { rows = rows + ", auto" }
+                grid.SetRows(rows)
+                for (var i = 0; i < keys.Count; i = i + 1) {
+                    var card = new FileTypeCard()
+                    card.Fill(keys[i], ticked.Contains(keys[i]), enabled)
+                    this.Boxes.Add(card.Box)
+                    this.Keys.Add(keys[i])
+                    grid.AddAt(card, i / 2, i % 2 == 0 ? 0 : 2)
+                }
+                this.Panel.Add(grid)
+            }
+        }
+        // the keys that are ticked, in the order of the boxes
+        public List<string> Selected() {
+            var r = new List<string>()
+            for (var i = 0; i < this.Boxes.Count; i = i + 1) { if (this.Boxes[i].IsChecked) { r.Add(this.Keys[i]) } }
+            return r
+        }
+        public UI.CheckBox BoxOf(string key) {
+            var i = this.Keys.IndexOf(key)
+            return i >= 0 ? this.Boxes[i] : undefined
+        }
+        public undefined SetAll(bool ticked) { foreach (b in this.Boxes) { b.IsChecked = ticked } }
+    }
+}

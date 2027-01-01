@@ -1,0 +1,24 @@
+// A generic method is referenced with its type parameters inferred from the target type (SPEC 4.2.2): from the parameter types and the result, as
+// a call infers them from its arguments; the reference then calls the method with these type arguments. A method that is not generic goes first.
+class Util {
+    public T Id<T>(T x) { return x }
+    public static string Describe<T>(T x) { return "a value: " + x }
+    public static string Pair<T>(T a, T b) { return "(" + a + ", " + b + ")" }
+    public string Show(int x) { return "int " + x }
+    public string Show<T>(T x) { return "generic " + x }
+}
+var u = new Util()
+int lambda<int> idInt = u.Id
+string lambda<string> idString = u.Id
+print(idInt(41) + 1)
+print(idString("text"))
+string lambda<float> describe = Util.Describe
+print(describe(2.5))
+string lambda<int, int> pair = Util.Pair
+print(pair(1, 2))
+string lambda<int> exact = u.Show
+string lambda<string> generic = u.Show
+print(exact(1) + ", " + generic("s"))
+int lambda<int> idAgain = u.Id
+print(idInt == idAgain)
+//# name: method references: the type parameters of a generic method come from the target type

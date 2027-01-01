@@ -1,0 +1,20 @@
+// `Sleep(t)` lasts at least t - its clock counts whole milliseconds, the end is looked at with a finer one. In the main program, in a thread, with a part of a millisecond
+#import "time"
+class C { public static defined int Early(defined float want, any t, defined int times) {
+    defined int early = 0
+    for (var i = 0; i < times; i++) {
+        defined int[64] from = DateTime.UtcNow.Ticks
+        Sleep(t)
+        if ((DateTime.UtcNow.Ticks - from) / 10000.0 < want) early++
+    }
+    return early
+} }
+print(C.Early(20.0, 20ms, 20))
+print(C.Early(3.0, 3ms, 30))
+print(C.Early(0.4, 0.4ms, 30))
+print(C.Early(5.0, 5, 10))
+int inThread = -1
+fire { defined int n = C.Early(7.0, 7ms, 20); sync global { inThread = n } }
+while (inThread == -1) { Sleep(1ms) }
+print(inThread)
+//# name: Sleep never ends early

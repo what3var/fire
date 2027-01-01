@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "fire-generator",
+  "type": "library",
+  "import": "generator",
+  "standard": true,
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The standard library 'generator' of fire: Forge.IGenerator - the interface of the source generators and resource converters that packages bring (forge runs them in the VM, docs/spec/GENERATORS.md)."
+  }
+}

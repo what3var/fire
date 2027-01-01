@@ -3,10 +3,10 @@
  * The runtime (fire_rt.h) holds a trace on the exception object and formats it; the VM gives it the pairs (function, line) at the first throw of an object
  * (fire_vmTraceThrow, the hook of throwValueR behind FIRE_VM): its frames from the top down, a catch block as the function that owns its `try` (the frames
  * of the throw site above that function are skipped), the line of each frame at the instruction it runs (the top) or the call it made (the others) from
- * the line tables of its chunk. The names of the functions follow TraceNames (src/fire/Bytecode/TraceNames.cs) - the same as the VM in C#: `<main>`,
+ * the line tables of its chunk. The names of the functions are those of a native build (forge/gen/trace.c): `<main>`,
  * `Class.Method`, `Class.construct`, `Class.destruct`, `Class.<init>`, `<lambda>`, and `<fire>` for the base of a fire thread. */
 
-/* A class as a trace shows it: without the arity of a generic class (`List`1`) or type arguments (TraceNames.ClassDisplay). */
+/* A class as a trace shows it: without the arity of a generic class (`List`1`) or type arguments. */
 static const char* vmTraceClass(VmProgram* p, const char* name) {
     size_t cut = strcspn(name, "`<");
     return cut > 0 && name[cut] ? vmIntern(p, name, cut) : name;
@@ -14,7 +14,7 @@ static const char* vmTraceClass(VmProgram* p, const char* name) {
 static const char* vmTraceJoin(VmProgram* p, const char* cls, const char* member) {
     size_t a = strlen(cls), b = strlen(member);
     char small[256];
-    char* t = a + b + 2 <= sizeof small ? small : (char*)malloc(a + b + 2);
+    char* t = a + b + 2 <= sizeof small ? small : (char*)fire_malloc(a + b + 2);
     const char* r;
     if (!t) outOfMemory();
     memcpy(t, cls, a); t[a] = '.'; memcpy(t + a + 1, member, b);
@@ -114,12 +114,14 @@ static int32_t vmTraceBelow(const Vm* vm, int32_t i) {
     return i - 1;
 }
 /* The callbacks of natives (vm_pkg.c vmPkgRunLambda: a lambda that a native of a package calls back while the program waits for it): the frame of the lambda
- * on this VM and the native, whose frame stands below the lambda's in a trace - `at __GRPHWinTick (native)` (as the C# VM's CallbackBoundary and the native
+ * on this VM and the native, whose frame stands below the lambda's in a trace - `at __GRPHWinTick (native)` (as the native
  * build's fire_cbLam). */
 #define VM_TRACE_NATS 16
+#ifndef FIRE_TLS_STRUCT   /* (else a part of g_vmTls: vm.h) */
 typedef struct VmTraceNat { const Vm* vm; int32_t frame; const FireFnInfo* fn; } VmTraceNat;
 static FIRE_TLS VmTraceNat g_vmTraceNats[VM_TRACE_NATS];
 static FIRE_TLS int g_vmTraceNnats = 0;
+#endif
 static void vmTraceNatPush(const FireFnInfo* fn) {
     Vm* vm = g_vmCur;
     if (g_vmTraceNnats < VM_TRACE_NATS) {
@@ -145,12 +147,13 @@ static FireTrace* vmTraceCapture(Vm* vm) {
     FireTrace* t;
     const VmTraceNat* at;
     bool cut = false;
-    for (i = vm->nframes - 1; i >= 0; i = vmTraceBelow(vm, i)) {
+    int32_t top = vm->nframes - 1 - (vm->traceSkip && vm->nframes > 1 ? 1 : 0);
+    for (i = top; i >= vm->low; i = vmTraceBelow(vm, i)) {
         total++;
         if ((at = vmTraceNatAt(vm, i)) != NULL) { if (!at->fn) { cut = true; break; } total++; }
     }
     t = fire_traceNew(total, vm->threadTrailer);
-    for (i = vm->nframes - 1; i >= 0; i = vmTraceBelow(vm, i), k++) {
+    for (i = top; i >= vm->low; i = vmTraceBelow(vm, i), k++) {
         FireTraceFrame* slot = fire_traceSlot(t, k);
         const VmFrame* f = &vm->frames[i];
         int32_t src, line;
@@ -158,7 +161,7 @@ static FireTrace* vmTraceCapture(Vm* vm) {
         at = vmTraceNatAt(vm, i);
         if (slot) {
             vmTraceLocationEntry(vm->prog, f->chunk, f->ip > f->chunk->code ? (uint32_t)(f->ip - f->chunk->code) - 1 : 0, &src, &line);
-            fn = vmTraceFn(f->chunk, src, k == total - 1 && !cut && vm->isStrand);   /* (the base of a thread: the body of `fire { }` - TraceNames.Fire) */
+            fn = vmTraceFn(f->chunk, src, k == total - 1 && !cut && vm->isStrand);   /* (the base of a thread: the body of `fire { }`) */
             slot->fn = fn;
             slot->line = fn && fn->file && vm->prog->stackTrace == FIRE_TRACE_LINES ? line : 0;
         }
@@ -170,8 +173,8 @@ static FireTrace* vmTraceCapture(Vm* vm) {
 
 void fire_vmTraceThrow(Obj* o) {
     Vm* vm = g_vmCur;
-    if (!vm || vm->prog->stackTrace == FIRE_TRACE_OFF || fire_traceOf(o) || vm->nframes <= 0) return;
-    fire_traceSet(o, vmTraceCapture(vm));
+    if (vm && !(vm->prog->stackTrace == FIRE_TRACE_OFF || fire_traceOf(o) || vm->nframes <= 0)) fire_traceSet(o, vmTraceCapture(vm));
+    if (vm) vm->traceSkip = 0;   /* (only the StackOverflowException's own trace leaves out the frame just pushed - not a throw in its catch block, which runs on top) */
 }
 void fire_vmTraceAwaited(Obj* o) {
     Vm* vm = g_vmCur;
@@ -197,7 +200,63 @@ static char* vmTraceThreadLine(Vm* vm, VmFrame* fr) {
     else snprintf(where, sizeof where, "%s", file);
     snprintf(text, sizeof text, "in thread 'Fire #%u', started at %s", number, where);
     n = strlen(text);
-    r = (char*)malloc(n + 1);
+    r = (char*)fire_malloc(n + 1);
     if (r) memcpy(r, text, n + 1);
     return r;
+}
+
+/* (a number in decimal, without stdio) */
+static void vmCrashNum(char* out, int32_t v) {
+    char rev[16];
+    int d = 0, p;
+    if (v < 0) v = -v;
+    do { rev[d++] = (char)('0' + v % 10); v /= 10; } while (v > 0 && d < 15);
+    for (p = 0; p < d; p++) out[p] = rev[d - 1 - p];
+    out[d] = 0;
+}
+/* A crash (fire_rt.h fire_crashTrace, from the handler of a signal - no allocator, no stdio): the frames of the VM of this thread, innermost first, as far as
+ * they can be read - `put` writes one line `   at Function (file:line)`; at most the 48 innermost and the 16 outermost, like a trace. The instruction of the
+ * top frame is the one it last synced (vm_run.c SYNC). */
+void fire_vmCrashTrace(void (*put)(const char* text)) {
+    const Vm* vm = g_vmCur;
+    int32_t i, k = 0, total = 0;
+    if (!vm || !vm->frames || vm->nframes <= 0 || vm->nframes > VM_FRAMES) return;
+    for (i = vm->nframes - 1; i >= vm->low; i = vmTraceBelow(vm, i)) total++;
+    for (i = vm->nframes - 1; i >= vm->low; i = vmTraceBelow(vm, i), k++) {
+        const VmFrame* f = &vm->frames[i];
+        const FireFnInfo* fn;
+        int32_t src = 0, line = 0;
+        char text[600], num[20];
+        size_t n = 0;
+        const char* parts[6];
+        int p, np = 0;
+        if (total > FIRE_TRACE_MAX && k >= FIRE_TRACE_INNER && k < total - FIRE_TRACE_OUTER) {
+            if (k == FIRE_TRACE_INNER) {
+                vmCrashNum(num, total - FIRE_TRACE_MAX);
+                parts[np++] = "   ... "; parts[np++] = num; parts[np++] = " more frames ...\n";
+            }
+        }
+        else if (f->chunk) {
+            if (f->chunk->nlines > 0 && f->ip >= f->chunk->code && f->ip <= f->chunk->code + f->chunk->ncode)
+                vmTraceLocationEntry(vm->prog, f->chunk, f->ip > f->chunk->code ? (uint32_t)(f->ip - f->chunk->code) - 1 : 0, &src, &line);
+            fn = vmTraceFn(f->chunk, src, k == total - 1 && vm->isStrand);   /* (the base of a thread: `<fire>`, as vmTraceCapture) */
+            parts[np++] = "   at ";
+            parts[np++] = fn && fn->name ? fn->name : (f->chunk->traceName ? f->chunk->traceName : "?");
+            parts[np++] = " (";
+            parts[np++] = !fn || !fn->file ? "prelude" : fn->file;
+            num[0] = 0;
+            if (fn && fn->file && vm->prog->stackTrace == FIRE_TRACE_LINES && line != 0) { num[0] = ':'; vmCrashNum(num + 1, line); }
+            parts[np++] = num;
+            parts[np++] = ")\n";
+        }
+        if (np == 0) continue;
+        for (p = 0; p < np; p++) {
+            size_t l = strlen(parts[p]);
+            if (n + l >= sizeof text - 1) l = sizeof text - 1 - n;
+            memcpy(text + n, parts[p], l);
+            n += l;
+        }
+        text[n] = 0;
+        put(text);
+    }
 }

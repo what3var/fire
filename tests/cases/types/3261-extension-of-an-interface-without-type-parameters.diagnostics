@@ -1,0 +1,1 @@
+error E3000: 'class extends IEnumerable': 'IEnumerable' is a generic interface - the extension names its type parameters: 'class extends IEnumerable<T>' (line 2)

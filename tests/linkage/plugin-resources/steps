@@ -1,0 +1,14 @@
+title: Plugins and resources: `new Resource("path")` in a plugin is the file of the plugin, not the one of the program with the same number - natively and in the VM
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/host $OUT/kit && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge build All.firesln -p RHost --engine native --toolchain gcc -o $OUT/host/host
+forge build All.firesln -p RKit --engine native --toolchain gcc --host $OUT/host/host -o $OUT/kit/kit
+env FIRE_TEST_PLUGIN=$OUT/kit/kit.so
+run $OUT/host/host
+expect $CASE/resources.expected
+forge bytecode All.firesln -p RHost -o $OUT/host.fbc
+env FIRE_TEST_PLUGIN=$OUT/kit/kit.fireplugin
+vm $OUT/host.fbc
+expect $CASE/resources.expected

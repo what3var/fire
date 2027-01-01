@@ -1,0 +1,110 @@
+Of: 4
+Two: 7
+Of: 3
+Two: Parameter 'b' is of type Sq, not Ci.
+Of: Parameter 's' is of type IShape, not Other.
+Two: Parameter 'b' is of type Sq, not Other.
+Of: 2
+Two: Parameter 'b' is of type Sq, not Tri.
+Of: 4
+Two: 7
+Of: Parameter 's' is of type IShape, not String.
+Two: Parameter 'b' is of type Sq, not String.
+Of: Parameter 's' is of type IShape, not Int.
+Two: Parameter 'b' is of type Sq, not Int.
+Of: 'Area' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+Two: 'Area' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+Of: Parameter 's' is of type IShape, not Other.
+Two: Parameter 'b' is of type Sq, not Other.
+Of: 2
+Two: Parameter 'b' is of type Sq, not Tri.
+Shape: ok
+Always: ok
+Square: ok
+Count: Field 'Count' is an int, not Class.
+Name: ok
+Weight: Field 'Weight' is a float, not Class.
+On: Field 'On' is a bool, not Class.
+Length: Field 'Length' is an int, not Class.
+Shape: ok
+Always: ok
+Square: Field 'Square' is of type Sq, not Ci.
+Count: Field 'Count' is an int, not Class.
+Name: ok
+Weight: Field 'Weight' is a float, not Class.
+On: Field 'On' is a bool, not Class.
+Length: Field 'Length' is an int, not Class.
+Shape: Field 'Shape' is of type IShape, not Other.
+Always: Field 'Always' is of type IShape, not Other.
+Square: Field 'Square' is of type Sq, not Other.
+Count: Field 'Count' is an int, not Class.
+Name: ok
+Weight: Field 'Weight' is a float, not Class.
+On: Field 'On' is a bool, not Class.
+Length: Field 'Length' is an int, not Class.
+Shape: ok
+Always: ok
+Square: Field 'Square' is of type Sq, not Tri.
+Count: Field 'Count' is an int, not Class.
+Name: ok
+Weight: Field 'Weight' is a float, not Class.
+On: Field 'On' is a bool, not Class.
+Length: Field 'Length' is an int, not Class.
+Shape: ok
+Always: ok
+Square: ok
+Count: Field 'Count' is an int, not Class.
+Name: ok
+Weight: Field 'Weight' is a float, not Class.
+On: Field 'On' is a bool, not Class.
+Length: Field 'Length' is an int, not Class.
+Shape: Field 'Shape' is of type IShape, not String.
+Always: Field 'Always' is of type IShape, not String.
+Square: Field 'Square' is of type Sq, not String.
+Count: Field 'Count' is an int, not String.
+Name: ok
+Weight: Field 'Weight' is a float, not String.
+On: Field 'On' is a bool, not String.
+Length: Field 'Length' is an int, not String.
+Shape: Field 'Shape' is of type IShape, not Int.
+Always: Field 'Always' is of type IShape, not Int.
+Square: Field 'Square' is of type Sq, not Int.
+Count: 5
+Name: ok
+Weight: 5
+On: Field 'On' is a bool, not Int.
+Length: Expected unit 'cm', got: (no unit).
+Shape: ok
+Always: Field 'Always' is of type IShape and never undefined.
+Square: ok
+Count: Field 'Count' is an int and never undefined.
+Name: Field 'Name' is a string and never undefined.
+Weight: undefined
+On: undefined
+Length: undefined:cm
+Shape: Field 'Shape' is of type IShape, not Other.
+Always: Field 'Always' is of type IShape, not Other.
+Square: Field 'Square' is of type Sq, not Other.
+Count: Field 'Count' is an int, not Class.
+Name: ok
+Weight: Field 'Weight' is a float, not Class.
+On: Field 'On' is a bool, not Class.
+Length: Field 'Length' is an int, not Class.
+Shape: ok
+Always: ok
+Square: Field 'Square' is of type Sq, not Tri.
+Count: Field 'Count' is an int, not Class.
+Name: ok
+Weight: Field 'Weight' is a float, not Class.
+On: Field 'On' is a bool, not Class.
+Length: Field 'Length' is an int, not Class.
+Next int: ok
+Next string: Field 'Next' is of type Bag<string>, not Bag<int>.
+Item int: Field 'Item' is of type T (int), not String.
+Item string: ok
+Next int: ok
+Next string: Field 'Next' is of type Bag<string>, not Bag<int>.
+Item int: Field 'Item' is of type T (int), not String.
+Item string: ok
+destroyed: Access to a destroyed object.
+destroyed field: Access to a destroyed object.

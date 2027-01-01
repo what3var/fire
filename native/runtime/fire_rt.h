@@ -1,7 +1,7 @@
-/* fire native runtime - the core that the code `fire.Native` generates from the bytecode is built on.
+/* fire native runtime - the core that the C that forge generates from the bytecode is built on.
  *
  * Design rules (see docs/spec/NATIVE_BACKEND.md):
- *  * Same semantics as the C# VM; the test suite runs programs on both and compares the output.
+ *  * Same semantics as the VM (native/vm, which runs on this file too); the test suite runs programs on both and compares the output.
  *  * Plain C11 (no exceptions, no RTTI, no C++): the generated program is C and builds with any C compiler - gcc, clang, MSVC, TinyCC, the compilers of
  *    microcontrollers. The file compiles as C++ as well: the natives of packages that are written in C++ include it (their functions are then in namespace
  *    `fire`, with C linkage, so that the C program and the C++ packages share one runtime).
@@ -37,11 +37,12 @@
  * it (FIRE_PLATFORM_HEADER, from the target configuration); without a name the host's own is taken. */
 /* What the platform layer keeps once per program (the scheduler of fire, the coroutine of a worker, the key of the thread slots of TinyCC): a static of the one
  * file - a program in several translation units (FIRE_SPLIT, docs/spec/NATIVE_SPLIT.md) defines it in unit 0 (FIRE_RT_IMPLEMENTATION), the others declare it.
+ * With DLLs (linkage "shared" on Windows) the runtime is a file of its own (FIRE_DLL_RUNTIME): unit 0 of a DLL or of the program in units says FIRE_SPLIT_HOME.
  * `FIRE_ONCE T name FIRE_ONCE_INIT(value);` */
 #if !defined(FIRE_SPLIT)
 #define FIRE_ONCE static
 #define FIRE_ONCE_INIT(value) = value
-#elif defined(FIRE_RT_IMPLEMENTATION)
+#elif defined(FIRE_RT_IMPLEMENTATION) || defined(FIRE_SPLIT_HOME)
 #define FIRE_ONCE
 #define FIRE_ONCE_INIT(value) = value
 #else
@@ -88,9 +89,38 @@
 #if defined(FIRE_TASK_STATE) && defined(FIRE_PLAT_CORO) && !defined(FIRE_NO_TASKS)
 #define FIRE_TASKS 1
 #endif
+/* The VM has no tasks (the GIL, one system thread per fire thread), but what a program sees of them is the same: FIRE_AWAIT_THREADS - the calls of
+ * `await [ ... ]` run beside each other, each on a system thread of its own; FIRE_VM_GROUP - an event handler of a window that waits stops only itself
+ * (a coroutine on the main program's thread: native/vm/vm_group.c). */
+#if defined(FIRE_VM) && defined(FIRE_THREADS) && !defined(FIRE_TASKS) && defined(FIRE_PLAT_PARALLEL)
+#define FIRE_AWAIT_THREADS 1
+#ifdef FIRE_PLAT_CORO
+#define FIRE_VM_GROUP 1
+#endif
+#endif
 
 FIRE_CC_RUNTIME_BEGIN
 #define FIRE_FN static inline
+
+/* Without an optimiser (docs/spec/NATIVE_BACKEND.md, "Ohne Optimierung"): a C compiler that does not optimise - gcc and clang at -O0 (`__NO_INLINE__`), TinyCC -
+ * makes a real call of every small function below and passes a 16-byte Value through memory, where the program builds a number, tests a handle or reaches a field;
+ * the generated code, made of such calls, runs 10 to 30 times slower than at -O2. The functions whose body is one expression are macros there, right behind their
+ * definition: the same expression in place (the function stays: its address can be taken, the call with parentheses around the name is the function). Nothing
+ * changes with an optimiser (the same instructions) and not for MSVC or C++ (compound literals; MSVC has /Od only with the debug build, which keeps its calls).
+ * A macro of this kind evaluates its argument once - where it does not (leafAlive, leave: the end of the file) the argument is a name or `&name`.
+ * FIRE_NO_UNOPT_MACROS switches them off (to find out whether a failure is one of them). */
+#if !defined(FIRE_NO_UNOPT_MACROS) && !defined(__cplusplus) && (defined(__TINYC__) || (defined(__GNUC__) && defined(__NO_INLINE__)))
+#define FIRE_UNOPT_MACROS 1
+#endif
+
+/* A comparison as the last argument of a call that also takes a Value (any struct) by value: TinyCC 0.9.27 on Windows leaves the comparison in the flags, makes the
+ * copy of the struct meanwhile and then writes the 0 or 1 over the address of that copy (an access to address 0 or 1). FIRE_TRUTH makes a value of it before
+ * the call; with every other compiler it is the comparison itself. The generated code writes its truth values with it too. */
+#if defined(__TINYC__) && defined(_WIN32)
+#define FIRE_TRUTH(x) ({ bool t_ = (x) != 0; t_; })   /* (a variable: every conversion to `bool` is a comparison again) */
+#else
+#define FIRE_TRUTH(x) ((x) != 0)
+#endif
 
 /* Thread-local storage of the compiler (only with fire threads; FIRE_TLS_STRUCT platforms keep the state on the task instead). */
 #if defined(FIRE_THREADS) && !defined(FIRE_TLS_STRUCT) && !defined(FIRE_TLS_EMULATED)
@@ -122,8 +152,8 @@ FIRE_CC_RUNTIME_BEGIN
 #define FIRE_RT_DATA
 #define FIRE_RT_FN
 #endif
-#if defined(FIRE_DLL_LINKED) && !defined(FIRE_DLL_LINKED_ELSEWHERE)
-#define FIRE_HOST_EXTERN   /* (a pointer of this DLL, see above) */
+#if defined(FIRE_DLL_LINKED) && !defined(FIRE_DLL_LINKED_ELSEWHERE) && (!defined(FIRE_SPLIT) || defined(FIRE_SPLIT_HOME))
+#define FIRE_HOST_EXTERN   /* (a pointer of this DLL, see above; a DLL in units: defined in its unit 0) */
 #else   /* (FIRE_DLL_LINKED_ELSEWHERE: the natives in C++ of a fire plugin - the pointers are those of its C file) */
 #define FIRE_HOST_EXTERN extern
 #endif
@@ -150,8 +180,8 @@ typedef char16_t fire_char16;
 typedef uint16_t fire_char16;
 #endif
 
-/* Precision of `float`: double by default, `float` when the program is generated with `#floatwidth 32` (the generator then defines FIRE_FLOAT32). The C# VM
- * rounds every float result to 32 bits in that mode, so both give the same numbers. */
+/* Precision of `float`: double by default, `float` when the program is generated with `#floatwidth 32` (the generator then defines FIRE_FLOAT32). The VM
+ * of that width (fire-f32) is built with it too, so both give the same numbers. */
 #ifdef FIRE_FLOAT32
 typedef float Real;
 #else
@@ -161,9 +191,22 @@ typedef double Real;
 #ifdef FIRE_DEBUG
 FIRE_RT_FN void fire_dbgExited(int code);   /* the debugger hears that the program ends (fire_debug.h) */
 #endif
+/* A debug build on a PC with a COM port (dos16, dos32: FIRE_DEBUG_TRANSPORT_COM, fire_debug.h): the console output of the program goes over the line, between the
+ * frames of the agent, once the agent is connected (and onto the screen as before) (bios16: its console is COM1 already). Everything the program writes to stdout or stderr goes through fire_conWrite. */
+#if defined(FIRE_DEBUG_TRANSPORT_COM) && !defined(FIRE_TARGET_BIOS16) && !defined(FIRE_TARGET_BIOS16_DOS)
+#define FIRE_DEBUG_CONSOLE_CAPTURE 1
+extern FIRE_RT_DATA volatile int g_dbgConsole;
+FIRE_RT_FN void fire_dbgConsole(const void* p, int64_t n, FILE* f);   /* (over the line and onto the screen) */
+static inline size_t fire_conWrite(const void* p, size_t size, size_t n, FILE* f) {
+    if (g_dbgConsole && (f == stdout || f == stderr)) { fire_dbgConsole(p, (int64_t)size * (int64_t)n, f); return n; }
+    return fwrite(p, size, n, f);
+}
+#else
+#define fire_conWrite fwrite
+#endif
 #ifdef FIRE_VM
-/* The VM in C (native/vm, docs/spec/VM_SPIKE.md): what would end the process ends the running script only - the VM goes back to the code that started it
- * (ROADMAP_C_PORT L6: no exit, no fatal for the host). */
+/* The VM in C (native/vm, docs/spec/VM_C.md): what would end the process ends the running script only - the VM goes back to the code that started it
+ * (no exit, no fatal for the host). */
 FIRE_NORETURN void fire_vmExit(int code);
 void fire_vmNoteError(const char* message);   /* (an error of the runtime as data for the host of libfirevm, fire_embed.h; before it is printed) */
 #endif
@@ -182,9 +225,11 @@ FIRE_NORETURN FIRE_FN void exitNow(int code) {
 
 /* The kinds of a value. A pointer has one kind per target (see "`ref` parameters"): a variable or a field, an element of a byte buffer, an element of an
  * array. They follow one another, so that `isPtr` is a single comparison. */
-enum { K_Bool, K_Int, K_Float, K_Char, K_String, K_Class, K_Lambda, K_PtrVar, K_PtrByte, K_PtrElem, K_Array, K_Buffer, K_Undefined, K_Word, K_PtrField };
-/* (K_PtrField: a pointer to a field declared `defined` - a packed C number or a Value slot, written like an assignment to the field: fieldPtrV) */
-#define FIRE_IS_PTR_KIND(k) ((unsigned)(k) - (unsigned)K_PtrVar <= (unsigned)(K_PtrElem - K_PtrVar) || (k) == K_PtrField)
+enum { K_Bool, K_Int, K_Float, K_Char, K_String, K_Class, K_Lambda, K_PtrVar, K_PtrByte, K_PtrElem, K_Array, K_Buffer, K_Undefined, K_Word, K_PtrField, K_PtrObj };
+/* (K_PtrObj: a pointer to a field of an object - objFieldPtr; K_PtrField: one to a variable whose declaration checks what is written - fieldPtrV) */
+/* a value nothing has to own: a number, a bool, a char, a text, undefined */
+#define FIRE_OWNLESS(v) ((unsigned)(v).kind <= (unsigned)K_String || (v).kind == K_Undefined || (v).kind == K_Word)
+#define FIRE_IS_PTR_KIND(k) ((unsigned)(k) - (unsigned)K_PtrVar <= (unsigned)(K_PtrElem - K_PtrVar) || (unsigned)(k) - (unsigned)K_PtrField <= 1u)
 
 /* The width of `int`: 64 bits, 32 when the program is generated with `#intwidth 32` (FIRE_INT32; SPEC 8.2.1), 16 with `#intwidth 16` (FIRE_INT16: the
  * storage stays 32 bits - the field also holds chars up to 10FFFFh - and every int that is made is cut to 16, FIRE_INT_CUT). An operation computes in 64 bits
@@ -221,7 +266,7 @@ typedef uint64_t FireUInt;
  * FIRE_WORD_BITS from the target (`wordWidth`); without it (a package library for the VM) the width of a pointer. An operation on words wraps at the
  * width (wordOp). */
 #if defined(FIRE_WORD_DYNAMIC)
-/* (the VM in C: the width of the program it runs - `wordWidth` of the program file, set by fireSetWordBits before it starts, as the C# VM's Value.WordBits;
+/* (the VM in C: the width of the program it runs - `wordWidth` of the program file, set by fireSetWordBits before it starts;
  * a word is kept in 64 bits, its bits above the width zero) */
 typedef uint64_t FireWord;
 static int g_fireWordBits = 64;
@@ -289,6 +334,10 @@ FIRE_FN bool isPtr(Value v) { return FIRE_IS_PTR_KIND(v.kind); }
  * Construction
  * --------------------------------------------------------------------------------------------------------------------- */
 FIRE_FN Value fire_IntU(int64_t v, uint32_t unit) { Value r; r.kind = K_Int; FIRE_PAD0(r) r.reserved = 0; r.unit = unit; r.i = FIRE_INT_CUT(v); return r; }
+#ifdef FIRE_UNOPT_MACROS
+/* (the fields by name: TinyCC 0.9.27 for Windows makes the whole value 0 when the union without a name gets its value by position) */
+#define fire_IntU(v, u_) ((Value){.kind = K_Int, .unit = (u_), .i = FIRE_INT_CUT(v)})
+#endif
 /* An int that keeps the width `wide` (64, 32; 0: the program's) - Value.CutInt of the VM. Without `#intwidth` every int has 64 bits and the mark says nothing. */
 #ifdef FIRE_INT32
 FIRE_FN Value IntW(int64_t v, uint32_t unit, uint8_t wide) {
@@ -301,7 +350,8 @@ FIRE_FN Value IntW(int64_t v, uint32_t unit, uint8_t wide) {
 #define IntOp(v, unit, a, b) IntW((v), (unit), FIRE_W2(a, b))
 #define IntOp1(v, unit, a) IntW((v), (unit), (a).wide)
 /* A whole number from native code (a package; its ints have 64 bits): one that does not fit the program's int keeps its 64 bits (Value.MakeNativeInt) -
- * the native meant it (the ticks of a clock, the size of a file). */
+ * the native meant it (the ticks of a clock, the size of a file). Also every address the runtime hands out as a number (a channel, a token, a completion, a library
+ * and its functions, a pointer an extern function gives): what keeps one is declared `int[64]` or `any`. */
 FIRE_FN Value IntNativeU(int64_t v, uint32_t unit) { return IntW(v, unit, FIRE_INT_CUT(v) == v ? 0 : 64); }
 #else
 FIRE_FN Value IntW(int64_t v, uint32_t unit, uint8_t wide) { Value r = fire_IntU(v, unit); (void)wide; return r; }
@@ -310,13 +360,71 @@ FIRE_FN Value IntW(int64_t v, uint32_t unit, uint8_t wide) { Value r = fire_IntU
 #define IntNativeU(v, unit) fire_IntU((v), (unit))
 #endif
 #define IntNative(v) IntNativeU((v), 0)
+/* The number of elements of an array, a buffer or a string, an index into them, a size of their data in bytes: 64 bits on a system with 64 bits (FIRE_LONG_LEN), 32 on
+ * the smaller ones - 32 and not `size_t`, which has 16 bits in real mode, where an array may be larger. */
+#if UINTPTR_MAX > 0xFFFFFFFFu
+#define FIRE_LONG_LEN 1
+typedef uint64_t FireLen;
+#else
+typedef uint32_t FireLen;
+#endif
+/* The width of arrays (`#arraywidth`, SPEC 8.2.3): FIRE_ARRAY_WIDE is 32 or 64 where a length has more bits than the program's `int`, else 0 - the generated
+ * file says it, the VM takes it from its program. LenV(n): the length of an array, a buffer or a string; it always carries its width (`a.length * 2` computes in
+ * it). FIRE_LEN_MAX: the most elements one can have - 2^48 - 1 where a length has 64 bits and the system too (the memory ends long before; 16 bytes for each of them, or the
+ * lengths of two added, stay far below 2^63), 2147483647 with 32 bits, 32767 with 16. */
+#ifdef FIRE_INT32
+#ifdef FIRE_VM
+static uint8_t g_arrayWide = 0;
+#undef FIRE_ARRAY_WIDE
+#define FIRE_ARRAY_WIDE g_arrayWide
+#elif !defined(FIRE_ARRAY_WIDE)
+#define FIRE_ARRAY_WIDE 0
+#endif
+#define LenV(n) IntW((int64_t)(n), 0, (uint8_t)FIRE_ARRAY_WIDE)
+#else
+#define LenV(n) Int(n)
+#endif
+#ifdef FIRE_LONG_LEN
+#define FIRE_LEN_LONG 0xFFFFFFFFFFFFull
+#else
+#define FIRE_LEN_LONG 0x7FFFFFFFu
+#endif
+#ifdef FIRE_INT16
+#define FIRE_LEN_MAX (FIRE_ARRAY_WIDE == 64 ? FIRE_LEN_LONG : FIRE_ARRAY_WIDE ? 0x7FFFFFFFu : 32767u)
+#elif defined(FIRE_INT32)
+#define FIRE_LEN_MAX (FIRE_ARRAY_WIDE == 64 ? FIRE_LEN_LONG : 0x7FFFFFFFu)
+#else
+#define FIRE_LEN_MAX FIRE_LEN_LONG
+#endif
+/* (what is made without a question can be longer than the program allows only where that is less than the system can) */
+#if defined(FIRE_INT16) || (defined(FIRE_INT32) && defined(FIRE_LONG_LEN))
+#define FIRE_LEN_ASKED 1
+#endif
 FIRE_FN Value fire_Int1(int64_t v) { return fire_IntU(v, 0); }
+#ifdef FIRE_UNOPT_MACROS
+#define fire_Int1(v) ((Value){.kind = K_Int, .i = FIRE_INT_CUT(v)})
+#endif
 FIRE_FN Value fire_FloatU(Real v, uint32_t unit) { Value r; r.kind = K_Float; FIRE_PAD0(r) r.reserved = 0; r.unit = unit; r.f = v; return r; }
+#ifdef FIRE_UNOPT_MACROS
+#define fire_FloatU(v, u_) ((Value){.kind = K_Float, .unit = (u_), .f = (v)})
+#endif
 FIRE_FN Value fire_Float1(Real v) { return fire_FloatU(v, 0); }
+#ifdef FIRE_UNOPT_MACROS
+#define fire_Float1(v) ((Value){.kind = K_Float, .f = (v)})
+#endif
 FIRE_FN Value Bool(bool v) { Value r; r.kind = K_Bool; FIRE_PAD0(r) r.reserved = 0; r.unit = 0; r.i = v ? 1 : 0; return r; }
+#ifdef FIRE_UNOPT_MACROS
+#define Bool(v) ((Value){.kind = K_Bool, .i = (v) ? 1 : 0})
+#endif
 FIRE_FN Value Char(uint32_t c) { Value r; r.kind = K_Char; FIRE_PAD0(r) r.reserved = 0; r.unit = 0; r.i = c; return r; }
 FIRE_FN Value UndefU(uint32_t unit) { Value r; r.kind = K_Undefined; FIRE_PAD0(r) r.reserved = 0; r.unit = unit; r.i = 0; return r; }
+#ifdef FIRE_UNOPT_MACROS
+#define UndefU(u_) ((Value){.kind = K_Undefined, .unit = (u_)})
+#endif
 FIRE_FN Value Undef(void) { return UndefU(0); }
+#ifdef FIRE_UNOPT_MACROS
+#define Undef() ((Value){.kind = K_Undefined})
+#endif
 /* A machine word (SPEC 8.10): the bits cut to FIRE_WORD_BITS. */
 FIRE_FN Value WordV(uint64_t v) { Value r; r.kind = K_Word; FIRE_PAD0(r) r.reserved = 0; r.unit = 0; r.i = 0; r.w = (FireWord)(v & FIRE_WORD_MASK); return r; }
 
@@ -326,8 +434,8 @@ typedef struct FireEnumMember { const char* name; int64_t value; } FireEnumMembe
 typedef struct FireEnum { const char* name; uint8_t flags; const FireEnumMember* members; uint32_t count; } FireEnum;
 extern FIRE_RT_DATA const FireEnum* g_enums;
 extern FIRE_RT_DATA uint32_t g_enumCount;
-/* A value of the enum `index` (1-based, the generated table). */
-FIRE_FN Value EnumV(int64_t v, uint16_t index) { Value r; r.kind = K_Int; FIRE_PAD0(r) r.reserved = index; r.unit = 0; r.i = FIRE_INT_CUT(v); return r; }
+/* A value of the enum `index` (1-based, the generated table). Its number is whole in a program with a narrower `int` too: one that does not fit it is an `int[64]`. */
+FIRE_FN Value EnumV(int64_t v, uint16_t index) { Value r = IntNativeU(v, 0); r.reserved = index; return r; }
 /* The enum of a value (null: none). */
 FIRE_FN const FireEnum* enumOf(Value v) { return v.kind == K_Int && v.reserved != 0 && v.reserved <= g_enumCount ? &g_enums[v.reserved - 1] : NULL; }
 /* `undefined` as a constant initializer (a global or static of the generated program: C has no dynamic initialization) */
@@ -344,16 +452,17 @@ FIRE_FN const FireEnum* enumOf(Value v) { return v.kind == K_Int && v.reserved !
  * and, if it is set, leaves its scopes and returns.
  * --------------------------------------------------------------------------------------------------------------------- */
 /* (UW_DEFER: an exception of a callback that a native of a package called, kept until the native returns - fire_cbCall; SPEC 8.1.4) */
-enum { UW_NONE, UW_JUMP, UW_RETURN, UW_RETHROW, UW_RESUME, UW_LEAVE, UW_DEFER };
+enum { UW_NONE, UW_JUMP, UW_RETURN, UW_RETHROW, UW_RESUME, UW_LEAVE, UW_DEFER, UW_RESUMED };   /* (RESUMED: nothing unwinds - the program goes on behind the place that threw `value`, FIRE_RESUMES) */
 typedef struct Handler Handler;
 typedef struct UnwindState {
     uint8_t active;
     uint8_t kind;
     Handler* target;      /* the frame that is being unwound to */
-    Value value;          /* the exception, the return value or the resume value */
+    Value value;          /* the exception or the return value */
     uint32_t label;       /* JUMP: the bytecode address to continue at */
     uint64_t token;       /* RESUME: which throw is resumed */
     Value regs[4];        /* JUMP: operand stack slots that the jump takes along (the completion of a finally block) */
+    Value gave;   /* (of a store `h.s = v` through the helpers of a field whose value is used: what the field took - "3" for `r = (h.s = 3)` of a `string s`) */
 } UnwindState;
 
 /* The temporary pool: every entry holds one count of a reference value; a scope releases the entries above its mark when it ends. (One pool per thread of
@@ -363,6 +472,7 @@ typedef struct Pool {
     Ref** items;
     uint32_t top;
     uint32_t cap;
+    uint32_t kept;   /* places behind `cap` that wait for the way to the OutOfMemoryException (poolGrow) */
 } Pool;
 
 /* ---- The state of one thread of execution. One list, two ways to hold it: thread-local variables (hosts), or - FIRE_TLS_STRUCT, for platforms whose
@@ -383,9 +493,10 @@ typedef struct Zombies { Owned* head; int32_t depth; uint32_t nleaves, capLeaves
 /* Property accessors (SPEC 2.2 "Ownership in property accessors"): what the `this` of the running getters took over (a `return` of it goes to the caller after
  * all), and the argument list in which a property assignment of an accessor hands a value to the setter it calls (the setter takes it on entry). */
 typedef struct AccEntry { Owned* o; uint32_t slot; FireGen gen; } AccEntry;
-typedef struct AccState { AccEntry* items; uint32_t top, cap; OwnList* handOff; } AccState;
-/* A record that is being constructed (its writes are allowed): the chain of `new` on the running task (step 9). */
-typedef struct RecInit { struct Obj* o; struct RecInit* next; } RecInit;
+/* (objects with probes, SPEC 4.2: `refused`, the value the last store into one did not take - nobody claims it for the object; `took`: what `o.f = take x` moved to one before that store) */
+typedef struct AccState { AccEntry* items; uint32_t top, cap; OwnList* handOff; AccEntry refused, took; } AccState;
+/* A frozen object that is being constructed (its writes are allowed): the chain of `new` on the running task (step 9). */
+typedef struct FrzInit { struct Obj* o; struct FrzInit* next; } FrzInit;
 #ifdef __cplusplus
 #define FIRE_ZERO_INIT {}
 #else
@@ -398,7 +509,15 @@ typedef struct DbgThread DbgThread;
 typedef struct FireTFrame FireTFrame;
 typedef struct FireFnInfo FireFnInfo;
 #ifdef FIRE_DEBUG
+#ifdef FIRE_VM
+/* (the VM looks at both before every instruction, with one load: a debugger is attached; a fire thread is inside a section of the globals - see g_sectRun) */
+typedef union VmLook { volatile uint16_t any; struct { volatile uint8_t dbg, sect; } on; } VmLook;
+extern FIRE_RT_DATA VmLook g_vmLook;
+#define g_dbgArmed g_vmLook.on.dbg
+#else
 extern FIRE_RT_DATA volatile int g_dbgArmed;     /* a debugger is attached */
+#endif
+extern FIRE_RT_DATA volatile int g_dbgThrown;    /* it stops at a caught `throw` too */
 #define FIRE_DEBUG_THREAD_VARS(X) \
     X(DbgFrame*, g_dbgTop, NULL) \
     X(int32_t, g_dbgNest, 0) \
@@ -417,14 +536,60 @@ typedef struct SlotCache { uint32_t n; uint32_t slot[FIRE_SLOT_CACHE]; } SlotCac
     X(uint8_t, g_domHeld, 0)     /* ... it holds it (until its next safe point) */ \
     X(fire_mutex*, g_pkgHeld, NULL)   /* the lock of the package whose native runs on this thread (see FIRE_PKG_ENTER) */ \
     X(uint8_t, g_natDom, 0)      /* a fire thread in a native that got something of the shared domain: it keeps the read side for it (fire_natBegin) */ \
-    X(struct ThreadRec*, g_self, NULL)  /* this fire thread as an owner of originals that other threads `sync` into (see ThreadRec) */ \
-    X(struct LentReader*, g_lentRd, NULL)  /* this strand reads records lent to it (see the lent records): its epoch */
+    X(struct LentReader*, g_lentRd, NULL)  /* this strand reads frozen objects lent to it (see the lent frozen objects): its epoch */
 #else
 #define FIRE_SLOT_THREAD_VARS(X)
 #endif
+#if defined(FIRE_VM) && defined(FIRE_TLS_STRUCT)
+/* The VM's own state of a thread where the compiler has no thread-local storage (TinyCC): a member like the others (native/vm/vm.h names its parts). */
+typedef struct VmTraceNat { const struct Vm* vm; int32_t frame; const FireFnInfo* fn; } VmTraceNat;
+typedef struct VmTls {
+    struct Vm* cur; const char* castElem; const char* paramElem; const FireFnInfo* pkgNat;
+    int pkgDepth, pkgBarrier, sbHitCap, traceNnats;
+    char sbHitWhat[900];
+    VmTraceNat traceNats[16];
+} VmTls;
+#define FIRE_VM_THREAD_VARS(X) X(VmTls, g_vmTls, FIRE_ZERO_INIT)
+#else
+#define FIRE_VM_THREAD_VARS(X)
+#endif
+/* The pool of the small objects (see "The memory of small objects" at objMemAlloc) - with tasks: the part of a strand. For each size a list that is taken from
+ * and added to (`n` of them), and a full one of FIRE_OBJ_BATCH as a reserve: a strand that makes and destroys at a border does not go to the shared part each
+ * time. `bump`: the piece of a block new objects are cut from, `next`: the size of the next piece. ThreadSanitizer sees the pool as it is; AddressSanitizer
+ * gets malloc (it finds a use after the end only there). */
+#if (!defined(FIRE_THREADS) || defined(FIRE_TASK_STATE)) && !defined(FIRE_NO_OBJ_POOL) && !defined(__SANITIZE_ADDRESS__) \
+    && (defined(__linux__) || defined(__APPLE__) || defined(_WIN32) || defined(__FreeBSD__)) && SIZE_MAX > 0xFFFFu
+#if defined(__clang__) && defined(__has_feature)
+#if !__has_feature(address_sanitizer) && !__has_feature(memory_sanitizer)
+#define FIRE_OBJ_POOL 1
+#endif
+#else
+#define FIRE_OBJ_POOL 1
+#endif
+#endif
+#ifdef FIRE_OBJ_POOL
+#define FIRE_OBJ_POOL_MAX 256u
+#define FIRE_OBJ_SIZES (FIRE_OBJ_POOL_MAX / 8u + 1u)
+#ifdef FIRE_TASK_STATE
+#define FIRE_OBJ_BATCH 64u
+typedef struct ObjPool { void* free[FIRE_OBJ_SIZES]; void* full[FIRE_OBJ_SIZES]; char* bump; char* end; size_t next; uint8_t n[FIRE_OBJ_SIZES]; } ObjPool;
+#define FIRE_POOL_THREAD_VARS(X) X(ObjPool, g_objPool, FIRE_ZERO_INIT)
+FIRE_COLD FIRE_RT_FN void objPoolLeave(void);   /* the end of a strand: its part goes to the others */
+#endif
+#endif
+#ifndef FIRE_POOL_THREAD_VARS
+#define FIRE_POOL_THREAD_VARS(X)
+#endif
 #define FIRE_THREAD_VARS(X) \
+    FIRE_VM_THREAD_VARS(X) \
     FIRE_DEBUG_THREAD_VARS(X) \
     FIRE_SLOT_THREAD_VARS(X) \
+    FIRE_POOL_THREAD_VARS(X) \
+    X(uintptr_t, g_stackLimit, 0)       /* the guards (FIRE_STACK_LOW): a call whose stack pointer is below this address trips them - the reserve of the stack \
+                                         * begins there (0: no check on this strand; UINTPTR_MAX: a guard is pending, the next call or safe point trips it) */ \
+    X(uintptr_t, g_stackSoft, 0)        /* ... where the StackOverflowException is thrown (g_stackLimit while none is being handled) */ \
+    X(uintptr_t, g_stackHard, 0)        /* ... while one is being handled: the last part of the reserve, for the catch block - below it the program ends */ \
+    X(uint8_t, g_guard, 0)              /* the guards of this strand (FIRE_GUARD_*): a stack overflow is being handled, an OutOfMemoryException is pending */ \
     X(UnwindState, g_unwind, FIRE_ZERO_INIT) \
     X(Pool, g_pool, FIRE_ZERO_INIT) \
     X(Handler*, g_handlers, NULL) \
@@ -438,7 +603,8 @@ typedef struct SlotCache { uint32_t n; uint32_t slot[FIRE_SLOT_CACHE]; } SlotCac
     X(uint32_t, g_attnMask, 7u)         /* the signals this thread looks at (ATTN_ALL|ATTN_MAIN|ATTN_SECT); fire threads clear all but ATTN_ALL */ \
     X(int32_t, g_tick, 4096) \
     X(uint8_t, g_leaving, 0)            /* unwinding because of leave/terminate (or an unhandled exception): no more signals */ \
-    X(uint8_t, g_threadFailed, 0)       /* the thread ends with an unhandled exception: its global scope stays */ \
+    X(uint8_t, g_failExit, 0)           /* the program ends with exit code 1: an exception that nothing caught is unwinding the stack and the globals are destroyed after it (fire_failEnd) */ \
+    X(uint8_t, g_halting, 0)            /* the main program has ended and destroys its globals (the generated end of the program) */ \
     X(OwnList*, g_travel, NULL) \
     X(int32_t, g_dedicated, 0)          /* `await dedicated`: how deep (fire_dedicateEnter) */ \
     X(uint8_t, g_dedMoved, 0)           /* ... the task went to a system thread of its own for it */ \
@@ -447,7 +613,10 @@ typedef struct SlotCache { uint32_t n; uint32_t slot[FIRE_SLOT_CACHE]; } SlotCac
     X(struct CancelNode*, g_token, NULL)     /* the token of this task (`fire until x`); NULL: none */ \
     X(struct TokFrame*, g_tokTop, NULL)      /* the frames of `await ... until x` (innermost first) */ \
     X(struct CancelNode*, g_fireToken, NULL) /* `fire ... until x`: the node the next thread follows */ \
+    X(struct ValueQueue*, g_exitExc, NULL)    /* the exceptions that end this fire thread: they wait (owned by nobody) until the thread has ended, then go to the main program (threadEntry) */ \
+    X(struct ValueQueue*, g_jobExc, NULL)     /* the exceptions that end the job that runs here: they go to the main program when the job's scopes are gone (runJob) */ \
     X(Value, g_awaitReplyTo, FIRE_ZERO_INIT)  /* `await a.M()`: the actor whose next message (the call right after) gets a way back (with its generation: never a later object) */ \
+    X(struct ThreadRec*, g_self, NULL)  /* this fire thread as an owner of originals that other threads `sync` into (see ThreadRec) */ \
     X(SectionReq*, g_curSection, NULL) \
     X(int32_t, g_secDepth, 0) \
     X(OwnList* const*, g_scopeLists, NULL)   /* a call of an ownership method with a `Takes` mode through the dispatcher: the scopes of the call (see ownMethodT) */ \
@@ -462,12 +631,20 @@ typedef struct SlotCache { uint32_t n; uint32_t slot[FIRE_SLOT_CACHE]; } SlotCac
     X(BridgeError, g_deviceError, FIRE_ZERO_INIT)  /* the device bridge */ \
     X(BridgeError, g_gfxError, FIRE_ZERO_INIT)     /* the graphics bridge: the message of the last failed image function */ \
     X(AccState, g_acc, FIRE_ZERO_INIT)             /* property accessors: what their `this` took over, the hand-over to a setter */ \
-    X(RecInit*, g_recInit, NULL)                   /* the records that are being constructed (step 9) */ \
+    X(FrzInit*, g_frzInit, NULL)                   /* the frozen objects that are being constructed (step 9) */ \
     X(FireTFrame*, g_traceTop, NULL)               /* stack traces: the innermost frame of a fire function on this strand (NULL: none, or `#stacktrace off`) */ \
     X(char*, g_traceTrailer, NULL)                 /* ... a fire thread: the line that ends its traces (`in thread 'Fire #1', started at main.fire:40`) */ \
     X(const char*, g_traceStartAt, NULL)           /* ... where the `fire` that starts a thread right now stands (set right before fireThread) */ \
     X(const FireFnInfo*, g_traceNat, NULL)         /* ... the native of a package or a bridge that runs right now (its callbacks: `at __GRPHWinTick (native)`) */
 
+#if defined(FIRE_VM_GROUP) && !defined(FIRE_TLS_STRUCT)
+/* (the state of a strand as one structure: what a switch between the main program and a handler of it saves and loads) */
+typedef struct FireStrandVars {
+#define FIRE_X(type, name, init) type name;
+    FIRE_THREAD_VARS(FIRE_X)
+#undef FIRE_X
+} FireStrandVars;
+#endif
 #if defined(FIRE_THREADS) && (defined(FIRE_TLS_STRUCT) || defined(FIRE_DLL) || defined(FIRE_TASK_STATE))
 typedef struct ThreadLocals {
 #define FIRE_X(type, name, init) type name;
@@ -525,7 +702,13 @@ static void fire_strandAttach(void) { if (!fire_curTask) fire_tlNew(); }
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((noinline))
 #endif
-static void fire_strandDetach(void) { free(fire_curTask); fire_curTask = NULL; }   /* (never inlined either: called after the task's switches) */
+static void fire_strandDetach(void) {   /* (never inlined either: called after the task's switches) */
+#ifdef FIRE_OBJ_POOL
+    if (fire_curTask) objPoolLeave();
+#endif
+    free(fire_curTask);
+    fire_curTask = NULL;
+}
 #define FIRE_TLV(name) (fire_tl()->name)
 #else
 /* The structure of the calling task (made when the task first asks). */
@@ -556,9 +739,12 @@ FIRE_FN ThreadLocals* fire_tl(void) {
 #define g_attnMask FIRE_TLV(g_attnMask)
 #define g_tick FIRE_TLV(g_tick)
 #define g_leaving FIRE_TLV(g_leaving)
-#define g_threadFailed FIRE_TLV(g_threadFailed)
+#define g_failExit FIRE_TLV(g_failExit)
+#define g_halting FIRE_TLV(g_halting)
 #define g_isFire FIRE_TLV(g_isFire)
 #define g_travel FIRE_TLV(g_travel)
+#define g_exitExc FIRE_TLV(g_exitExc)
+#define g_jobExc FIRE_TLV(g_jobExc)
 #define g_awaitReplyTo FIRE_TLV(g_awaitReplyTo)
 #define g_token FIRE_TLV(g_token)
 #define g_tokTop FIRE_TLV(g_tokTop)
@@ -569,6 +755,7 @@ FIRE_FN ThreadLocals* fire_tl(void) {
 #define g_homeOff FIRE_TLV(g_homeOff)
 #define g_curSection FIRE_TLV(g_curSection)
 #define g_secDepth FIRE_TLV(g_secDepth)
+#define g_self FIRE_TLV(g_self)
 #define g_argIn FIRE_TLV(g_argIn)
 #define g_pendingTake FIRE_TLV(g_pendingTake)
 #define g_scopeLists FIRE_TLV(g_scopeLists)
@@ -581,18 +768,22 @@ FIRE_FN ThreadLocals* fire_tl(void) {
 #define g_deviceError FIRE_TLV(g_deviceError)
 #define g_gfxError FIRE_TLV(g_gfxError)
 #define g_acc FIRE_TLV(g_acc)
-#define g_recInit FIRE_TLV(g_recInit)
+#define g_frzInit FIRE_TLV(g_frzInit)
 #define g_traceTop FIRE_TLV(g_traceTop)
 #define g_traceTrailer FIRE_TLV(g_traceTrailer)
 #define g_traceStartAt FIRE_TLV(g_traceStartAt)
 #define g_traceNat FIRE_TLV(g_traceNat)
+#define g_stackLimit FIRE_TLV(g_stackLimit)
+#define g_stackSoft FIRE_TLV(g_stackSoft)
+#define g_stackHard FIRE_TLV(g_stackHard)
+#define g_guard FIRE_TLV(g_guard)
 #if defined(FIRE_THREADS) && defined(FIRE_NO_GIL)
 #define g_slotCache FIRE_TLV(g_slotCache)
+#define g_objPool FIRE_TLV(g_objPool)
 #define g_domReader FIRE_TLV(g_domReader)
 #define g_domHeld FIRE_TLV(g_domHeld)
 #define g_pkgHeld FIRE_TLV(g_pkgHeld)
 #define g_natDom FIRE_TLV(g_natDom)
-#define g_self FIRE_TLV(g_self)
 #define g_lentRd FIRE_TLV(g_lentRd)
 #endif
 #ifdef FIRE_DEBUG
@@ -606,10 +797,171 @@ FIRE_THREAD_VARS(FIRE_X)
 #undef FIRE_X
 #endif
 
+#ifdef FIRE_VM_GROUP
+#ifdef FIRE_TLS_STRUCT
+typedef ThreadLocals FireStrandVars;
+FIRE_FN void fire_strandSave(FireStrandVars* s) { *s = *fire_tl(); }
+FIRE_FN void fire_strandLoad(const FireStrandVars* s) { *fire_tl() = *s; }
+#else
+FIRE_FN void fire_strandSave(FireStrandVars* s) {
+#define FIRE_X(type, name, init) s->name = name;
+    FIRE_THREAD_VARS(FIRE_X)
+#undef FIRE_X
+}
+FIRE_FN void fire_strandLoad(const FireStrandVars* s) {
+#define FIRE_X(type, name, init) name = s->name;
+    FIRE_THREAD_VARS(FIRE_X)
+#undef FIRE_X
+}
+#endif
+FIRE_COLD FIRE_FN void fire_strandFresh(FireStrandVars* s) {
+#define FIRE_X(type, name, init) init,
+    static const FireStrandVars fresh = { FIRE_THREAD_VARS(FIRE_X) };
+#undef FIRE_X
+    *s = fresh;
+}
+#endif
+
 #if !(defined(FIRE_THREADS) && defined(FIRE_TASK_STATE))
 #define fire_strandAttach() ((void)0)   /* (a thread of a package that calls into the runtime: nothing to do here - see FIRE_TASK_STATE) */
 #define fire_strandDetach() ((void)0)
 #endif
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * The guards (docs/spec/STACKTRACE.md section 14, VM_C.md "Die Wächter"): what would end the process becomes an exception where the program can still go on,
+ * and a crash that cannot be turned into one is reported with the fire stack trace and a fixed exit code.
+ *  * StackOverflowException: every fire function compares the stack pointer with g_stackLimit at its entry (FIRE_STACK_LOW, generated) - the limit is a
+ *    margin above the low end of the strand's stack (the system thread's, a task's coroutine). The first time it is passed, the exception is thrown and the
+ *    limit goes down to g_stackHard: the catch block runs on top of the deep stack and has the margin between them. When a catch block ends the limit is the
+ *    soft one again; passing the hard one while a stack overflow is being handled ends the program (fire_crash). The VM in C counts its frames as well.
+ *  * OutOfMemoryException: memory (FIRE_OOM_RESERVE, in four parts) is held from the start. An allocation of the runtime that fails gives one part after the
+ *    other back and tries again; if that works, the exception is pending on the strand (g_guard) and thrown at its next safe point - the entry of a fire
+ *    function, the jump back of a loop with threads or of one that allocates by itself, the end of a `try` block, the VM's calls and jumps back - where the
+ *    runtime is in a state it can unwind from. The reserve is taken again when a catch block ends.
+ *    An allocation too large to ever succeed (an array of a billion elements) throws at once where the program asks for it.
+ *  * The crash handler (fire_guardInit): SIGSEGV, SIGBUS, SIGFPE, SIGILL on POSIX (on a stack of its own, sigaltstack), a vectored exception handler on
+ *    Windows. It writes `Fatal error: <what>` and the fire stack trace as far as it can be read (else the raw return addresses) to stderr and ends the
+ *    process with FIRE_CRASH_EXIT.
+ * Only where the platform has what it takes (Linux, macOS, the BSDs, Windows; gcc, clang, MSVC, TinyCC); FIRE_NO_GUARDS leaves them out.
+ * The small targets (DOS, the microcontrollers) have neither the check at the entry of a function nor the crash handler, but a small reserve of their own
+ * (FIRE_OOM_SMALL bytes, written by the generator: `--memory-reserve`, only for a program with a catch block that takes the exception): the pending
+ * exception is thrown at a loop's jump back, at the end of a `try` block (its `return` too) and at the end of the program (fire_oomPoll, generated;
+ * with threads also pollSignals/pollLoop). Without FIRE_OOM_SMALL the allocations are malloc itself. */
+#define FIRE_CRASH_EXIT 70   /* the exit code of a crash (EX_SOFTWARE of sysexits.h) - spark reports it as one */
+enum { FIRE_GUARD_SO = 1, FIRE_GUARD_OOM = 2, FIRE_GUARD_FRAMES = 4, FIRE_GUARD_RESERVE = 8, FIRE_GUARD_RETAKE = 16 };
+#if !defined(FIRE_NO_GUARDS) && !defined(FIRE_LIBRARY) && !defined(__cplusplus) && !defined(__EMSCRIPTEN__) && !defined(FIRE_GREEN_THREADS) \
+    && !defined(FIRE_TLS_STRUCT) && (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(_WIN32)) \
+    && (defined(__GNUC__) || defined(__clang__) || defined(_MSC_VER) || defined(__TINYC__))
+#define FIRE_GUARDS 1
+#endif
+#if defined(FIRE_OOM_SMALL) && (defined(FIRE_GUARDS) || defined(FIRE_LIBRARY) || defined(__cplusplus))
+#undef FIRE_OOM_SMALL
+#endif
+/* (what a safe point looks at: the exception, a reserve that could not be taken again yet) */
+#ifdef FIRE_OOM_SMALL
+#define FIRE_GUARD_POLL (FIRE_GUARD_OOM | FIRE_GUARD_RETAKE)
+#elif defined(FIRE_GUARDS)
+#define FIRE_GUARD_POLL (FIRE_GUARD_OOM | FIRE_GUARD_RETAKE)
+#else
+#define FIRE_GUARD_POLL FIRE_GUARD_OOM
+#endif
+#ifdef FIRE_GUARDS
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#define FIRE_SP() ((uintptr_t)_AddressOfReturnAddress())
+#elif (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__) || defined(__aarch64__))
+/* (the stack pointer itself: __builtin_frame_address(0) would make every function set up a frame pointer - fib(38) 50 % slower) */
+static inline uintptr_t fire_spNow(void) {
+    uintptr_t sp;
+#if defined(__x86_64__)
+    __asm__("movq %%rsp, %0" : "=r"(sp));
+#elif defined(__i386__)
+    __asm__("movl %%esp, %0" : "=r"(sp));
+#else
+    __asm__("mov %0, sp" : "=r"(sp));
+#endif
+    return sp;
+}
+#define FIRE_SP() fire_spNow()
+#if defined(FIRE_UNOPT_MACROS) && defined(__GNUC__) && defined(__x86_64__)
+#undef FIRE_SP
+#define FIRE_SP() ({ uintptr_t sp_; __asm__("movq %%rsp, %0" : "=r"(sp_)); sp_; })   /* (the entry of every function: not a call) */
+#endif
+#else
+#define FIRE_SP() ((uintptr_t)__builtin_frame_address(0))
+#endif
+/* (generated at the entry of every fire function: true when its stack is in the reserve or a guard is pending - then it calls fire_guardTrip and returns) */
+#define FIRE_STACK_LOW() FIRE_UNLIKELY(FIRE_SP() < g_stackLimit)
+#ifndef FIRE_OOM_RESERVE
+#define FIRE_OOM_RESERVE (1024u * 1024u)
+#endif
+FIRE_COLD FIRE_RT_FN void* fire_mallocSlow(size_t n);
+FIRE_COLD FIRE_RT_FN void* fire_callocSlow(size_t count, size_t size);
+FIRE_COLD FIRE_RT_FN void* fire_reallocSlow(void* p, size_t n);
+/* (generated, where FIRE_OOM_DUE: the jump back of a loop that allocates without entering a fire function, the end of a `try` block) Throws the pending
+ * OutOfMemoryException - true: something is unwinding now. */
+FIRE_COLD FIRE_RT_FN bool fire_oomPoll(void);
+#define FIRE_OOM_DUE() (g_guard & FIRE_GUARD_POLL)
+/* (behind a catch block that takes the exception, at a safe point) Tries again to take the reserve that a catch block could not get back whole. */
+FIRE_COLD FIRE_RT_FN void fire_oomRetake(void);
+/* The exception is pending without an allocation that needed the reserve: a table of the runtime cannot grow, but still has room (FIRE_TABLE_KEPT). */
+FIRE_COLD FIRE_RT_FN void fire_oomPending(void);
+/* The tables of the runtime that grow with the program (the slots, the counted temporaries) are not doubled at any price: they grow to the double size, else by
+ * an eighth, both without the reserve - and where there is no room for that either, the last places, held back until then, serve until the exception is thrown. */
+#define FIRE_TABLE_KEPT 256u
+/* The allocations of the runtime: on failure the reserve is given back and the allocation tried again (see above). */
+FIRE_FN void* fire_malloc(size_t n) { void* p = malloc(n); return FIRE_LIKELY(p != NULL) ? p : fire_mallocSlow(n); }
+FIRE_FN void* fire_calloc(size_t count, size_t size) { void* p = calloc(count, size); return FIRE_LIKELY(p != NULL) ? p : fire_callocSlow(count, size); }
+FIRE_FN void* fire_realloc(void* q, size_t n) { void* p = realloc(q, n); return FIRE_LIKELY(p != NULL) ? p : fire_reallocSlow(q, n); }
+#else
+#define FIRE_SP() ((uintptr_t)0)
+#define FIRE_STACK_LOW() 0
+#define FIRE_OOM_DUE() (g_guard)   /* (without a reserve always 0) */
+#ifdef FIRE_OOM_SMALL
+/* (functions, not inline: a call of them is as long as one of malloc) */
+FIRE_RT_FN void* fire_malloc(size_t n);
+FIRE_RT_FN void* fire_calloc(size_t count, size_t size);
+FIRE_RT_FN void* fire_realloc(void* p, size_t n);
+/* (generated, where g_guard is not 0: a loop's jump back, the end of a `try` block, the end of the program) Throws the pending OutOfMemoryException -
+ * true: something is unwinding now - or tries again to take the reserve that a catch block could not get back. */
+FIRE_RT_FN bool fire_oomPoll(void);
+/* (generated, behind a catch block that takes the exception) Only the latter: what the `try` block made is destroyed there. */
+FIRE_RT_FN void fire_oomRetake(void);
+/* The exception is pending without an allocation that needed the reserve (a table of the runtime cannot grow, but still has room). Not while it is handled. */
+FIRE_RT_FN void fire_oomPending(void);
+#else
+#define fire_malloc malloc
+#define fire_calloc calloc
+#define fire_realloc realloc
+#define fire_oomPoll() (false)
+#define fire_oomRetake() ((void)0)
+#endif
+#endif
+/* The guards of the calling strand: the bounds of its stack (`low`, `size` bytes above it - NULL: those of the system thread it runs on). */
+FIRE_RT_FN void fire_stackGuardSet(const void* low, size_t size);
+FIRE_RT_FN void fire_stackGuardEnd(void);   /* (the end of a system thread of its own: the stack of its crash handler goes - 64 KB that every thread of `fire dedicated`, in the VM every `fire`, leaked) */
+/* At the start of the program (the generated fire_init, the VM's main): the stack of the main thread, the reserve, the crash handler. */
+FIRE_RT_FN void fire_guardInit(void);
+/* A guard tripped (FIRE_STACK_LOW at a function's entry, a safe point): throws the pending OutOfMemoryException or the StackOverflowException (the result
+ * of the throw: undefined, with the unwinding started unless a handler resumed it), or ends the program at the hard limit. */
+FIRE_RT_FN Value fire_guardTrip(void);
+/* (the entry of a generated function: the guard above - `r` its result then; a function returning nothing gives no `r`) */
+#define FIRE_STACK_GUARD(r) do { if (FIRE_STACK_LOW()) { fire_guardTrip(); return r; } } while (0)
+/* A catch block ended (throwValueR): the stack limit is the soft one again, the reserve is taken again. */
+FIRE_RT_FN void fire_guardCaught(void);
+/* The end of the program after a crash the runtime noticed itself (the hard limit of the stack, memory that is gone with the reserve): `Fatal error: what`,
+ * the fire stack trace, FIRE_CRASH_EXIT. */
+FIRE_NORETURN FIRE_RT_FN void fire_crash(const char* what);
+/* The crash report of a program with a window (docs/spec/STACKTRACE.md section 15): it has no console, so the end of an unhandled exception or a crash also
+ * shows a message that lets the user save the report (`crash-<date>_<time>.txt`). fire_crashWindowed: generated into fire_init of a `#noconsole` program
+ * (`name`: its #name, NULL: the file's; `about`: "native, target linux, version 1.2.0.0"), and on Windows taken from the subsystem of the executable itself
+ * (the C VM bundled with a program). FIRE_CRASH_DIALOG=0 turns it off, `save` writes the file without asking (FIRE_CRASH_DIR: the folder to try first).
+ * fire_crashOffer: the report is on stderr - `first` (its first line, or the whole text) and `rest` (the trace, NULL: none) go to the message and the file. */
+FIRE_RT_FN void fire_crashWindowed(const char* name, const char* about);
+FIRE_RT_FN void fire_crashOffer(const char* first, const char* rest);
+/* The OutOfMemoryException where the program asked for a block that cannot be had (an array, a buffer, a string of that size): thrown, the result is that
+ * of the throw. */
+FIRE_RT_FN Value fire_oomThrow(void);
 
 /* A run-time error that the language reports as an exception (see the exceptions section): the exception is thrown, or - when the program has no exceptions
  * at all - it ends the program. */
@@ -617,7 +969,7 @@ FIRE_FN Value indexError(const char* what, int64_t index, int64_t length);
 /* The use of a destroyed object, array or buffer (SPEC 2.3, 2.5): a DestroyedException, or the end of the program when there are no exceptions. */
 FIRE_FN Value destroyedError(Value leaf);
 /* An integer division or modulo by zero: a DivideByZeroException, or the end of the program when there are no exceptions. */
-FIRE_FN Value divideByZero(void);
+FIRE_FN Value divideByZero(uint8_t kind, uint32_t unit);
 
 #if defined(FIRE_LIBRARY) && defined(__cplusplus)
 FIRE_END
@@ -651,6 +1003,11 @@ FIRE_NORETURN FIRE_FN Value fireError(const char* cls, const char* utf8) {
 /* (in a package library an exception of the language goes to the VM, which throws it there) */
 FIRE_NORETURN FIRE_FN void fatalException(const char* cls, const char* message) { fireError(cls, message); }
 #elif defined(FIRE_LIBRARY)
+/* (the callbacks of a window's events as members of the main program's group - the VM does it: fire_host.group_call; fire_pkg_wrapper.h. false: the VM does not
+ * take it here, the caller calls the lambda itself) */
+#define FIRE_RT_GROUP_CALL 1
+FIRE_MAYBE_UNUSED static bool fire_groupCall(Value lam, int argc, const Value* args);
+FIRE_MAYBE_UNUSED static void fire_groupRun(void);
 /* The natives of a package in C built as a shared library for the virtual machine (native/abi/fire_pkg_wrapper.h): a run-time error does not end the process - it
  * jumps back (longjmp) to the wrapper of the entry point, which reports it to the VM. (So a native that calls fireError or fatal must not hold anything it has to
  * release first: memory it allocated with malloc, a lock.) The calls into the library are serialised: one jump target is enough. */
@@ -708,24 +1065,40 @@ FIRE_NORETURN FIRE_COLD FIRE_FN void fatal(const char* message) {
 #ifdef FIRE_VM
     fire_vmNoteError(message);
 #endif
+    char first[600];
     fflush(stdout);
-    fprintf(stderr, "fire runtime error: %s\n", message);
+    snprintf(first, sizeof first, "fire runtime error: %s", message);
+    fprintf(stderr, "%s\n", first);
+    fflush(stderr);
+    fire_crashOffer(first, NULL);   /* (a program with a window: the message, docs/spec/STACKTRACE.md section 15) */
     exitNow(1);
 }
 
 FIRE_FN void fire_tracePrintHere(void);
+FIRE_FN char* fire_traceTextHere(void);
 /* An exception of the language that nothing catches (a program without exceptions ends at the first one): the text and the exit code of the VM's command line
  * runner (UncaughtScriptException: "Unhandled exception of type 'Class': message", exit code 1). */
 FIRE_NORETURN FIRE_COLD FIRE_FN void fatalException(const char* cls, const char* message) {
+    char first[1200];
+    char* trace;
     fflush(stdout);
-    fprintf(stderr, "Unhandled exception of type '%s': %s\n", cls, message);
-    fire_tracePrintHere();   /* (the stack trace of the place where it ends, docs/spec/STACKTRACE.md) */
+    snprintf(first, sizeof first, "Unhandled exception of type '%s': %s", cls, message);
+    fprintf(stderr, "%s\n", first);
+    trace = fire_traceTextHere();   /* (the stack trace of the place where it ends, docs/spec/STACKTRACE.md) */
+    if (trace) fputs(trace, stderr);
+    fflush(stderr);
+    fire_crashOffer(first, trace);
+    free(trace);
     exitNow(1);
 }
 
 FIRE_NORETURN FIRE_COLD FIRE_FN void unsupported(const char* what) {
+    char first[600];
     fflush(stdout);
-    fprintf(stderr, "fire runtime error: '%s' is not supported by the native backend yet\n", what);
+    snprintf(first, sizeof first, "fire runtime error: '%s' is not supported by the native backend yet", what);
+    fprintf(stderr, "%s\n", first);
+    fflush(stderr);
+    fire_crashOffer(first, NULL);
     exitNow(1);
 }
 /* An exception of the program that a native of a package throws (`fireError("TimeException", "text")`): thrown, or - when the program has no exceptions - the
@@ -741,22 +1114,41 @@ FIRE_FN int64_t fire_natI(Value v) { return v.kind == K_Float ? (int64_t)v.f : (
 #define FIRE_NATI(v) ((v).kind == K_Float ? (int64_t)(v).f : (int64_t)(v).i)
 #define FIRE_NATR(v) ((v).kind == K_Float ? (v).f : (Real)(v).i)
 
-/* The fewest digits (`%.*e`) that read back as the same number: `digits` is d.ddde+XX. `single`: the number is a float32. */
+/* Does the text read back as the number? (stored through volatile: a compiler that keeps the x87 registers - Open Watcom - would compare with more bits than a
+ * float or a double has) */
+FIRE_FN bool fire_readsBack(const char* text, double v, bool single) {
+    volatile double back = strtod(text, NULL);
+    volatile float backF = (float)back, vF = (float)v;
+    return single ? backF == vF : back == v;
+}
+/* The fewest digits (`%.*e`) that read back as the same number: `sci` is d.ddde+XX. `single`: the number is a float32. */
 /* (the precision is at most 16; where gcc inlines this into a small caller - a unit of a split program - it does not see that and warns about truncation) */
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-truncation"
 #endif
 FIRE_FN void fire_shortestE(double v, bool single, char* sci, size_t cap) {
-    int lo = 0, hi = single ? 8 : 16;
+    int lo = 0, hi = single ? 8 : 16, e2;
+    /* A power of two: the numbers below it lie twice as close as those above it, so the nearest text of a length may read back as the number below while the next
+     * text of the same length reads back as the number itself (2^-24: 5.960464477539063E-08). Each length is tried with both, from the shortest on. */
+    if (fabs(frexp(v, &e2)) == 0.5) {
+        for (; lo < hi; lo++) {
+            char* e;
+            snprintf(sci, cap, "%.*e", lo, v);
+            if (fire_readsBack(sci, v, single)) return;
+            for (e = strchr(sci, 'e') - 1; e >= sci && (*e == '9' || *e == '.'); e--) if (*e == '9') *e = '0';
+            if (e < sci || *e == '-') continue;   /* (only nines: the next text is one of fewer digits, which was tried) */
+            (*e)++;
+            if (fire_readsBack(sci, v, single)) return;
+        }
+        snprintf(sci, cap, "%.*e", hi, v);
+        return;
+    }
     /* (more digits never read back worse: the smallest precision that works is found by bisection) */
     while (lo < hi) {
         int mid = (lo + hi) / 2;
         snprintf(sci, cap, "%.*e", mid, v);
-        /* (stored through volatile: a compiler that keeps the x87 registers - Open Watcom - would compare with more bits than a float or a double has) */
-        volatile double back = strtod(sci, NULL);
-        volatile float backF = (float)back, vF = (float)v;
-        if (single ? backF == vF : back == v) hi = mid; else lo = mid + 1;
+        if (fire_readsBack(sci, v, single)) hi = mid; else lo = mid + 1;
     }
     snprintf(sci, cap, "%.*e", lo, v);
 }
@@ -764,7 +1156,7 @@ FIRE_FN void fire_shortestE(double v, bool single, char* sci, size_t cap) {
 #pragma GCC diagnostic pop
 #endif
 
-/* Real -> text like .NET Core 3.0+ `double.ToString()` / `float.ToString()`: shortest round-trip digits, positional notation for 1E-4 <= |x| < 1E17 (double)
+/* Real -> text: shortest round-trip digits, positional notation for 1E-4 <= |x| < 1E17 (double)
  * or 1E9 (float), otherwise `d.dddE+XX`. */
 FIRE_FN int formatFloating(double v, bool single, char* out) {
     char sci[40];
@@ -868,7 +1260,17 @@ FIRE_FN void unitDimOrder(int* order) {
 /* The text printed after a number: nothing for a unit without dimensions. */
 FIRE_FN const char* unitSuffix(uint32_t u) { return unitIsUnitless(u) ? "" : g_ud[u].name; }
 
-FIRE_NORETURN FIRE_COLD FIRE_FN void outOfMemory(void) { fatal("Out of memory."); }
+/* Memory that cannot be had any more, where the runtime cannot go on without it (and the reserve did not help - it is used up, or the strand could not
+ * take the exception): a native program ends as after a crash (fire_crash); the VM ends the script (fatal). */
+FIRE_NORETURN FIRE_COLD FIRE_FN void outOfMemory(void) {
+#if defined(FIRE_GUARDS) && !defined(FIRE_VM) && FIRE_OOM_RESERVE == 0
+    fire_crash("Out of memory.");
+#elif defined(FIRE_GUARDS) && !defined(FIRE_VM)
+    fire_crash("Out of memory (the reserve for the OutOfMemoryException is used up).");
+#else
+    fatal("Out of memory.");
+#endif
+}
 
 typedef struct fire_TextBuf { char buf[384]; size_t n; } fire_TextBuf;
 FIRE_FN void fire_put(fire_TextBuf* t, const char* text) { for (; *text && t->n + 1 < sizeof t->buf; text++) t->buf[t->n++] = *text; }
@@ -908,7 +1310,7 @@ FIRE_FN char* unitBuildName(const int32_t* dims, double scale, const char* displ
             fire_put(&t, ")");
         }
     }
-    out = (char*)malloc(t.n + 1);
+    out = (char*)fire_malloc(t.n + 1);
     if (!out) outOfMemory();
     memcpy(out, t.buf, t.n);
     out[t.n] = 0;
@@ -920,7 +1322,7 @@ FIRE_FN void unitsInit(const UnitInit* init, uint32_t count, const UnitConvFn* t
     g_unitTo = to;
     g_unitFrom = from;
     g_udCap = count + 32;
-    g_ud = (UnitDef*)malloc(sizeof(UnitDef) * g_udCap);
+    g_ud = (UnitDef*)fire_malloc(sizeof(UnitDef) * g_udCap);
     if (!g_ud) outOfMemory();
     for (i = 0; i < count; i++) {
         memcpy(g_ud[i].dims, init[i].dims, sizeof g_ud[i].dims);
@@ -940,7 +1342,7 @@ FIRE_FN uint32_t unitAppend(const int32_t* dims, double scale, const char* displ
     if (FIRE_UNLIKELY(g_udCount >= FIRE_UNIT_MAX)) fatal("Too many units.");
     if (g_udCount == g_udCap) {
         g_udCap = g_udCap ? g_udCap * 2 : 32;
-        g_ud = (UnitDef*)realloc(g_ud, sizeof(UnitDef) * g_udCap);
+        g_ud = (UnitDef*)fire_realloc(g_ud, sizeof(UnitDef) * g_udCap);
         if (!g_ud) outOfMemory();
     }
     d = &g_ud[g_udCount];
@@ -1062,7 +1464,7 @@ FIRE_FN bool unitTermsOfText(const char* text, UnitTerms* out) {
                 size_t digits;
                 i++;
                 if (text[i] == '-') { negative = true; i++; }
-                digits = i;
+                digits = (uint32_t)i;
                 power = 0;
                 while (text[i] >= '0' && text[i] <= '9') { power = power * 10 + (text[i] - '0'); i++; if (power > 100000) return false; }
                 if (i == digits) return false;
@@ -1211,7 +1613,7 @@ FIRE_FN char* unitRenderTerms(const UnitTerms* terms) {
         for (k = 0; k < terms->n; k++)
             if (terms->t[k].exp < 0) { fire_put(&t, first ? "/" : "*"); first = false; fire_put(&t, terms->t[k].sym); if (terms->t[k].exp != -1) { snprintf(tmp, sizeof tmp, "^%d", -terms->t[k].exp); fire_put(&t, tmp); } }
     }
-    out = (char*)malloc(t.n + 1);
+    out = (char*)fire_malloc(t.n + 1);
     if (!out) outOfMemory();
     memcpy(out, t.buf, t.n);
     out[t.n] = 0;
@@ -1291,9 +1693,9 @@ FIRE_FN bool unitPrefixAllowed(fire_char16 prefix, const char* symbol) {
     return !((prefix == 'd' || prefix == 'h') && (strcmp(symbol, "b") == 0 || strcmp(symbol, "B") == 0));
 }
 /* The UTF-8 of unit letters (and `*`, `/`, `^`, digits, `-`) into `out` (size `cap`); false when it does not fit. */
-FIRE_FN bool unitTextUtf8(const fire_char16* s, uint32_t n, char* out, size_t cap) {
+FIRE_FN bool unitTextUtf8(const fire_char16* s, FireLen n, char* out, size_t cap) {
     size_t k = 0;
-    uint32_t i;
+    FireLen i;
     for (i = 0; i < n; i++) {
         fire_char16 c = s[i];
         if (c < 0x80) { if (k + 1 >= cap) return false; out[k++] = (char)c; }
@@ -1307,7 +1709,7 @@ FIRE_FN uint32_t unitInternText(const int32_t* dims, double scale, const char* d
     uint32_t before = g_udCount, id = unitIntern(dims, scale, display);
     if (id == before && g_udCount == before + 1) {
         size_t l = strlen(display);
-        char* copy = (char*)malloc(l + 1);
+        char* copy = (char*)fire_malloc(l + 1);
         if (!copy) outOfMemory();
         memcpy(copy, display, l + 1);
         g_ud[id].display = copy;
@@ -1316,7 +1718,7 @@ FIRE_FN uint32_t unitInternText(const int32_t* dims, double scale, const char* d
 }
 /* Unit.ParseWith for one word: an exact symbol (of fire first, then of the program - the unit wins over a prefix), then a prefix in front of a
  * prefixable row. */
-FIRE_FN bool unitOfWord(const fire_char16* w, uint32_t n, uint32_t* out) {
+FIRE_FN bool unitOfWord(const fire_char16* w, FireLen n, uint32_t* out) {
     char word[64];
     uint32_t i;
     double f;
@@ -1336,11 +1738,12 @@ FIRE_FN bool unitOfWord(const fire_char16* w, uint32_t n, uint32_t* out) {
     return false;
 }
 /* Unit.ParseKnown: the unit a text names after its number (`mm`, `km/h`, `kg*m/s^2`, `m^2`); a unit with an offset or conversion functions only alone. */
-FIRE_FN bool unitOfText(const fire_char16* s, uint32_t n, uint32_t* out) {
+FIRE_FN bool unitOfText(const fire_char16* s, FireLen n, uint32_t* out) {
     int32_t dims[FIRE_NDIMS];
     double scale = 1.0;
     bool divide = false, combined = false;
-    uint32_t i, f;
+    FireLen i;
+    uint32_t f;
     char display[128];
     int d;
     fire_char16 caret[128];
@@ -1368,7 +1771,7 @@ FIRE_FN bool unitOfText(const fire_char16* s, uint32_t n, uint32_t* out) {
     memset(dims, 0, sizeof dims);
     i = 0;
     for (;;) {
-        uint32_t start = i, p, count;
+        FireLen start = i; uint32_t p, count;
         int power = 1;
         const UnitDef* u;
         while (i < n && unitIsLetter(s[i])) i++;
@@ -1379,7 +1782,7 @@ FIRE_FN bool unitOfText(const fire_char16* s, uint32_t n, uint32_t* out) {
             uint32_t digits;
             i++;
             if (i < n && s[i] == '-') { negative = true; i++; }
-            digits = i;
+            digits = (uint32_t)i;
             power = 0;
             while (i < n && s[i] >= '0' && s[i] <= '9') power = power * 10 + (s[i++] - '0');
             if (i == digits || i - digits > 2) return false;
@@ -1454,7 +1857,7 @@ struct Ref {
 /* Immutable UTF-16 string. A heap string stores its characters right behind the header. */
 typedef struct Str {
     Ref h;
-    uint32_t length;
+    FireLen length;
     const fire_char16* data;
 } Str;
 
@@ -1462,13 +1865,32 @@ typedef struct Str {
  * (generated once per text, see DeclaredType of the VM). A number type argument also has its kind and the conversion into its unit (`int`: into no unit,
  * `int : cm`: into cm; null for `int : any`). */
 /* `arrElem`: the element type + 1 of a typed array for this type argument (`int`, `float`, `bool`, `char` without a unit: `new T[n]` of `List<int>` is
- * raw, OpCode.TypeArrayOfParam); 0 for any other. */
+ * raw); 0 for any other. */
 /* `arrClass`: for a class, an interface or `string` (arrElem is E_CLASS + 1 then) the 1-based index of the entry in g_arrClasses (ROADMAP 19). */
 /* `isA`: for a class the names of the types it is (itself, its bases, their interfaces; NULL-terminated) - a `List<Dog>` goes where a `List<Animal>` is
  * declared (typeNameIn); NULL for anything else. */
 /* `arrMap`: a TArg of a library module (linkage static/shared, FIRE_MODULES): `arrClass` is the module's number, the entry is `arrMap[arrClass]` (the
  * program's table fire_arrc_M - g_arrClasses has the entries of every module); NULL: `arrClass` is the entry. */
-typedef struct TArg { const char* display; bool (*holds)(Value); bool isFloat; uint8_t kind; Value (*adapt)(Value); uint8_t arrElem; uint32_t arrClass; const char* const* isA; const uint32_t* arrMap; } TArg;
+/* `variance`: for a generic interface that declares one (TYPING 3.2) a character per type parameter - '+' `out T`, '-' `in T`, '=' none; NULL: invariant
+ * (a class, an interface without one). */
+/* A type argument that is a generic type with type arguments of its own, "List<int>" (DECISIONS Nachtrag 19.12.2026 (3)): `args`/`nargs` those (NULL: `any`);
+ * of an array type ("Dog[]") `args[0]` its element type, `nargs` 0;
+ * `head` the name of its class or interface as the program knows it ("List", "Box`1") - for every class type argument; `objArg` the k-th type argument of
+ * an object as that class (its targOf_ functions; for the check of an element); `asArg` the k-th type argument of `cls` - the class itself, a base class or
+ * an interface - for this type argument (NULL: no generic type in its chain). A nested one the code makes at run time (`new List<List<T>>()`): fireTArgCompose. */
+typedef struct TArg TArg;
+struct TArg { const char* display; bool (*holds)(Value); bool isFloat; uint8_t kind; Value (*adapt)(Value); uint8_t arrElem; uint32_t arrClass; const char* const* isA; const uint32_t* arrMap;
+    const char* head; const TArg* const* args; uint32_t nargs; const TArg* (*objArg)(struct Obj* o, int k); const TArg* (*asArg)(const TArg* self, const char* cls, int k);
+    const char* variance;
+    const TArg* plain; /* `defined int` as a type argument (`List<defined int>`): the TArg of `int` - a value of it is never undefined, the rest is that of the plain one; NULL: a plain one */
+    Value (*first)(const TArg* self, OwnList* list); /* what a `T v` without a value starts with for a `defined` type argument: a `new K()`, 0, ""; NULL: none, or not asked for */
+    bool elems; /* `defined int[]` (`plain`: the TArg of `int[]`): the elements are never undefined, the array itself may be */
+    const TArg* arr; /* of a number with a unit, `byte` and `word`: the TArg of its arrays, where the program makes a `T[]` (fireTArgArray); NULL: made at run time */
+    const char* lam; uint32_t nlam; /* a lambda type made at run time (fireTArgLambda, `holds` NULL): the text of CheckLambdaTypes and the number of its parameters */
+    const TArg* numOf; uint32_t unit; /* a number type made at run time with the unit a value has (fireTArgUnit, `holds` NULL): the one without a unit, and the unit */ };
+/* does the value have the type `t`: the generated test, or - of an array type or a lambda type made at run time, `holds` NULL - by its element type, its types */
+FIRE_FN bool targArrayHolds(Value v, const TArg* t);
+FIRE_FN bool targHolds(Value v, const TArg* t) { return t->holds ? t->holds(v) : targArrayHolds(v, t); }
 /* The type arguments of an object or a call, one per type parameter (null: not known); interned, never freed. */
 typedef const TArg* const* TArgs;
 
@@ -1485,12 +1907,18 @@ struct Owned {
     uint8_t okind;     /* O_Object / O_Array / O_Buffer / O_Lambda */
     uint8_t flags;     /* bit 0: destroyed (or being destroyed) */
 };
+/* (an array, Owned.flags) No element of it is a string or a lambda, and none ever was: such an array is copied and freed without a look at its elements. Set when
+ * the array is made full of `undefined`; whoever stores a counted value takes it away, and so does everyone who gets the elements as an address (arrItems - natives,
+ * `ref a[i]`, JSON, the debugger): nobody knows what is written through it. Without the flag nothing is wrong, only the elements are looked at. An array of the
+ * shared domain has it no more (markArrayShared). For an object the bit means something else (ctorEnd). */
+#define F_PLAIN ((uint8_t)16)
 
+#define FIRE_VM_SCOPE_LIST 0x5C09u   /* (OwnList.depth of a scope of the VM: a scope of a call or block, vm_dangle.c) */
 struct OwnList {
     Owned* head;
     Owned* tail;
     uint32_t mark;     /* scopes: height of the temporary pool when the scope was entered */
-    uint32_t depth;    /* (unused: kept for the layout of OwnList) */
+    uint32_t depth;    /* (unused by the runtime: the VM in C marks the lists of its scopes with it, FIRE_VM_SCOPE_LIST) */
     OwnList* parent;   /* scopes: the enclosing scope (TakeUpwards; set only when the program uses it) */
     Owned* holder;     /* object lists: the object that owns the list (null for a scope) */
     OwnList* home;     /* the statement temporaries of a scope (SPEC 2.1): that scope's list (null for any other list) */
@@ -1509,11 +1937,16 @@ typedef struct Lam {
     uint32_t nreq;     /* parameters without a default value (they come first) */
     uint32_t home;     /* where its calls run (docs/ROADMAP_TASKS.md step 8 (e)): 0 here, 1 its target is an object of the main program (a call in a fire thread
                         * is a job there), 2 an object of another fire thread (homeBox) or an actor - set when it goes to another thread */
+    uint32_t refs;     /* its `ref` parameters (bit i: the parameter i): the call passes them the address of a variable (callLamRefs) */
     void* homeBox;     /* home 2: the fire thread its target lives in (its ThreadRec, counted; NULL: an actor, or a build with the GIL) */
     Value on;
     Value (*fn)(Value lam, const Value* args);
     Value (*dflt)(Value lam, uint32_t index);   /* the default value of parameter `index` (null: the lambda has none) */
     TArgs targs;      /* the type arguments of the generic code it was made in that its body uses (null: none) */
+    const char* origin;   /* a method reference (`obj.Method`, `Class.Method` as a value - SPEC 4.2.2): the method it calls (null: a lambda written as one) */
+    const char* const* ptypes;   /* the types of its parameters as overload descriptors ("k:int", "c:Dog", "": any; nparams of them - TYPING phase 4), null: not known */
+    const char* const* psigs;    /* its full signature (lambdaSigFits): per parameter the full type ("int[]", "List<int>", "any"), at index nparams that of its result
+                                  * ("": not known before it is called); with it `ptypes` has nparams + 1 entries, the last the descriptor of the result. null: not known */
 #ifdef FIRE_REFLECTION
     const char* const* sel;   /* a selector lambda (`c => c.radius`): the member chain (SPEC 8.13), else null */
     uint32_t nsel;
@@ -1547,6 +1980,9 @@ FIRE_FN OwnList scopeList(uint32_t mark) {
     l.home = NULL;
     return l;
 }
+#ifdef FIRE_UNOPT_MACROS
+#define scopeList(mark) ((OwnList){NULL, NULL, (mark), 0, NULL, NULL, NULL})
+#endif
 /* The lists of the scopes of a generated function, all at once (a function optimised for size: one call instead of one per list). `kinds`: two characters per list -
  * its mark ('f' the end of the pool: a list of statement temporaries, 'p' the pool's height now, 'z' 0) and its home ('-' none, else '0' + the index of the list). */
 FIRE_FN uint32_t poolMark(void);
@@ -1564,18 +2000,44 @@ FIRE_FN void ownListInit(OwnList* l, uint32_t mark, Owned* holder) {
     l->depth = 0;
     l->parent = NULL;
     l->holder = holder;
+    l->home = NULL;
 }
 
 /* The element types of typed arrays (`int a[]`, `int[8] a[]`, `float[32] a[]`, `bool a[]`, `char a[]`, `byte a[]`; SPEC 8.4.2) - the same numbers as
  * Values.ArrayElem of the VM. */
 enum { E_None, E_I8, E_I16, E_I32, E_I64, E_F8, E_F16, E_F32, E_F64, E_Bool, E_Char, E_U8 };
-/* An array of a class, an interface, a record, a string or an enum (`Dog pets[]`, ROADMAP 19; Values.ArrayElem.Class): the elements stay Values; with TU_CLASS
+/* An array of a class, an interface, a frozen object, a string or an enum (`Dog pets[]`, ROADMAP 19; Values.ArrayElem.Class): the elements stay Values; with TU_CLASS
  * the `unit` of its ArrTyped is the 1-based index of its entry in g_arrClasses (what fits, the name, what a defined one starts with). */
 enum { E_CLASS = 13 };
+/* `int[64] a[]` where the program's `int` is narrower (feature level 17): 64 bits per element, INT64_MIN stands for `undefined`; the numbers keep their width
+ * (`wide`). Where `int` has 64 bits it is E_I64, the plain kind, and this code never comes. */
+enum { E_W64 = 15 };
+#ifdef FIRE_INT32
+#define FIRE_IS_W64(e) ((e) == E_W64)
+#define FIRE_E_INT64 E_W64   /* (what "int[64]" is as an element) */
+#else
+#define FIRE_IS_W64(e) false
+#define FIRE_E_INT64 E_I64
+#endif
+/* an int of the element `e` may be larger than the program's `int`: such an array is not read as one of `int` */
+#ifdef FIRE_INT16
+#define FIRE_INT_BITS 16
+#define FIRE_ELEM_WIDER(e) ((e) == E_W64 || (e) == E_I32)
+#elif defined(FIRE_INT32)
+#define FIRE_INT_BITS 32
+#define FIRE_ELEM_WIDER(e) ((e) == E_W64)
+#else
+#define FIRE_ELEM_WIDER(e) false
+#endif
 /* (`isA`: like TArg.isA - a Dog array goes where an Animal array is declared and keeps its element type) */
-typedef struct ArrClass { bool (*fits)(Value v); const char* display; Value (*zero)(void); const char* const* isA; } ArrClass;
+typedef struct ArrClass { bool (*fits)(Value v); const char* display; Value (*zero)(void); const char* const* isA;
+    const struct TArg* targ; /* (an entry fire_arrClassOfComposed made: the type arguments an element has to have too; else NULL) */
+    const struct TArg* elem;   /* (programs of modules: the type of the elements as a type argument, for a module that does not know the class - `T` in its
+                                * `class extends T[]`; else NULL) */ } ArrClass;
 extern FIRE_RT_DATA const ArrClass* g_arrClasses;
-extern FIRE_RT_DATA uint32_t g_arrClassCount;   /* (its entries: set by a program that can load plugins - a plugin adds its own) */
+extern FIRE_RT_DATA uint32_t g_arrClassCount;   /* (its entries; a plugin adds its own) */
+/* what `T` is for the elements of an array of the entry `id` (NULL: not known) */
+static inline const struct TArg* arrClassTArg(uint32_t id) { const ArrClass* c = &g_arrClasses[id - 1]; return c->targ ? c->targ : c->elem; }
 
 /* What a typed array has more than an untyped one. Its elements are usually packed: one C number per element (int8_t ... int64_t, float, Real, bool as
  * uint8_t, char as uint16_t) instead of a Value. `undefined` is a rarely used value of the type (the hint: INT8_MIN ..., a NaN with a fixed payload, 0xFF for
@@ -1591,7 +2053,7 @@ typedef struct ArrTyped {
     uint8_t flags;           /* TU_*, below */
     uint8_t own;             /* AT_*: what is a block of its own (freed with the array) */
 } ArrTyped;
-enum { TU_UNIT = 1, TU_DIMONLY = 2, TU_ANY = 4, TU_DEFINED = 8, TU_CLASS = 16 };   /* a unit demand; of its dimension only (`: any m`); any unit (`: any`) - the two keep Values;
+enum { TU_UNIT = 1, TU_DIMONLY = 2, TU_ANY = 4, TU_DEFINED = 8, TU_CLASS = 16, TU_FROZEN = 32 };   /* (TU_FROZEN: `frozen int a[]` - its elements never change, docs/spec/FROZEN_ARRAYS.md) */   /* a unit demand; of its dimension only (`: any m`); any unit (`: any`) - the two keep Values;
                                                                     * `defined int a[]`: the elements are never undefined (they start at 0) */
 enum { AT_DATA = 1, AT_SELF = 2, AT_INLINE = 4 };   /* `data` / the ArrTyped itself are blocks of their own; AT_INLINE: the array has Values after its header */
 
@@ -1601,8 +2063,7 @@ struct Arr;
 FIRE_FN Value* arrItems(struct Arr* a);
 typedef struct Arr {
     Owned h;
-    uint32_t length;
-    uint8_t open;      /* `new int[n]` before a declaration typed it: the kind it was made for (E_I64, E_F64, E_Bool, E_Char; 0: none) - arrOpenFits */
+    FireLen length;
     OwnList* parts;
     ArrTyped* typed;
 #ifdef __cplusplus
@@ -1610,12 +2071,23 @@ typedef struct Arr {
 #endif
 } Arr;
 FIRE_COLD FIRE_FN Value* arrUnpack(Arr* a);
+#if defined(FIRE_THREADS) && defined(FIRE_NO_GIL) && (defined(__GNUC__) || defined(__clang__))
+#define arrIsPlain(a) ((__atomic_load_n(&(a)->h.flags, __ATOMIC_RELAXED) & F_PLAIN) != 0)
+FIRE_COLD FIRE_FN void arrPlainEnd(Arr* a) { (void)__atomic_fetch_and(&a->h.flags, (uint8_t)~F_PLAIN, __ATOMIC_RELAXED); }
+#else
+#define arrIsPlain(a) (((a)->h.flags & F_PLAIN) != 0)
+FIRE_COLD FIRE_FN void arrPlainEnd(Arr* a) { a->h.flags &= (uint8_t)~F_PLAIN; }
+#endif
+/* (a counted value goes into the array: F_PLAIN) */
+#define FIRE_ARR_COUNTED(a) do { if (FIRE_UNLIKELY(arrIsPlain(a))) arrPlainEnd(a); } while (0)
 /* The elements as Values. Of a packed typed array that unpacks it (once): code that knows typed arrays reads them with arrayGet/arrElemGet instead. */
 FIRE_FN Value* arrItems(Arr* a) {
+    FIRE_ARR_COUNTED(a);
     if (FIRE_LIKELY(!a->typed)) return (Value*)((char*)a + FIRE_HDR(Arr));
     return a->typed->packed ? arrUnpack(a) : (Value*)a->typed->data;
 }
-/* The Values of an array without unpacking it: null for a packed one (which holds numbers only - nothing that is owned or counted). */
+/* The Values of an array without unpacking it: null for a packed one (which holds numbers only - nothing that is owned or counted). To read them: who stores a
+ * string or a lambda through it says so (FIRE_ARR_COUNTED). */
 FIRE_FN Value* arrValues(Arr* a) {
     if (FIRE_LIKELY(!a->typed)) return (Value*)((char*)a + FIRE_HDR(Arr));
     return a->typed->packed ? NULL : (Value*)a->typed->data;
@@ -1624,17 +2096,25 @@ FIRE_FN Value* arrValues(Arr* a) {
 /* Byte buffer (`byte[]`). */
 typedef struct Buf {
     Owned h;
-    uint32_t length;   /* the number of elements: bytes, or the words of a buffer of machine words */
-    uint8_t little;    /* the byte order the buffer is tagged with (metadata only: the bytes never change by themselves) */
-    uint8_t elem;      /* the bytes of an element: 1, or the width of `word` for `word a[]` (FIRE_WORD_ELEM: sizeof(FireWord), in the VM the width of its program; SPEC 8.10; the words in the byte order of the machine) */
+    FireLen length;    /* the number of elements: bytes, or the words of a buffer of machine words */
     uint8_t* data;     /* the bytes: right behind the header - or, in a package library, the memory of the buffer of the VM (see allocBufExternal) */
 #ifdef __cplusplus
     uint8_t* bytes() { return data; }
 #endif
 } Buf;
 FIRE_FN uint8_t* bufBytes(Buf* b) { return b->data; }
+/* (a buffer, Owned.flags) What else a buffer knows of itself - in the flags, so that its header needs no more room for a length of 64 bits. Set when it is made.
+ * bufElem: the bytes of an element: 1, or the width of `word` for `word a[]` (FIRE_WORD_ELEM: sizeof(FireWord), in the VM the width of its program; SPEC 8.10; the words
+ * in the byte order of the machine). bufLittle: the byte order the buffer is tagged with (metadata only: the bytes never change by themselves). */
+#define F_BUF_LITTLE ((uint8_t)4)
+#define F_BUF_ELEM_SHIFT 3   /* (two bits, 8 and 16: the power of two) */
+#define bufElem(b) (1u << (((b)->h.flags >> F_BUF_ELEM_SHIFT) & 3u))
+#define bufIsBytes(b) (((b)->h.flags & (3u << F_BUF_ELEM_SHIFT)) == 0)
+#define bufLittle(b) (((b)->h.flags & F_BUF_LITTLE) != 0)
+#define bufFlags(elem, little) ((uint8_t)((((elem) == 8 ? 3u : (elem) == 4 ? 2u : (elem) == 2 ? 1u : 0u) << F_BUF_ELEM_SHIFT) | ((little) ? 4u : 0u)))
+FIRE_FN void bufSetLittle(Buf* b, bool little) { if (little) b->h.flags |= F_BUF_LITTLE; else b->h.flags &= (uint8_t)~F_BUF_LITTLE; }
 /* The size of a buffer in bytes (elements times their size). */
-FIRE_FN uint32_t bufSize(const Buf* b) { return b->length * (uint32_t)b->elem; }   /* (in 32 bits: a size_t of 16-bit DOS would cut it) */
+FIRE_FN FireLen bufSize(const Buf* b) { return b->length << ((b->h.flags >> F_BUF_ELEM_SHIFT) & 3u); }
 /* The words of a buffer of machine words. */
 FIRE_FN FireWord* bufWords(Buf* b) { return (FireWord*)(void*)b->data; }
 
@@ -1642,8 +2122,8 @@ FIRE_FN FireWord* bufWords(Buf* b) { return (FireWord*)(void*)b->data; }
  * header in a table of generations (`unit` = slot, `reserved` = generation); the slot of a
  * destroyed value gets a new generation, so a stale Value is recognized before the freed memory is touched. With FIRE_UNCHECKED (`#performance`) nothing
  * is checked and there is no table - unless the program takes pointers into arrays (FIRE_ELEMPTRS): those find their array in the table. */
-/* FIRE_ELEMPTRS: the program takes pointers into arrays (`ref a[i]`) - they find their array in the slot table (a typed array converts what is written
- * through them), also with `#performance`, where FIRE_PTRBOUNDS (the bounds checks) is off. */
+/* FIRE_ELEMPTRS: the program takes pointers into arrays or to fields (`ref a[i]`, `ref o.f`) - they find their array or object in the slot table (a typed array
+ * converts what is written through them), also with `#performance`, where FIRE_PTRBOUNDS (the checks of a pointer) is off. */
 #if defined(FIRE_PTRBOUNDS) && !defined(FIRE_ELEMPTRS)
 #define FIRE_ELEMPTRS 1
 #endif
@@ -1671,14 +2151,15 @@ typedef struct SlotEntry {
     Owned* hdr;
 #endif
     FireGen gen;
+#ifdef FIRE_SLOT_DOM
+    uint8_t dom;    /* (1: an object or array of the shared domain - see slotDomGet) */
+    uint8_t zero_;  /* (always 0: slotEntryPlain) */
+#endif
 #ifdef FIRE_SLOT_SEGMENTS
     FireGen born;   /* (see SlotTable.born) */
 #endif
-#ifdef FIRE_SLOT_DOM
-    uint8_t dom;    /* (1: an object or array of the shared domain - see slotDomGet) */
-#ifndef FIRE_SLOT_HDR
-    uint8_t pad_[3];   /* (8 bytes: an entry is found with a shift) */
-#endif
+#if defined(FIRE_SLOT_DOM) && !defined(FIRE_SLOT_HDR)
+    uint8_t pad_[2];   /* (8 bytes: an entry is found with a shift) */
 #endif
 } SlotEntry;
 #ifdef FIRE_SLOT_SEGMENTS
@@ -1732,6 +2213,12 @@ extern FIRE_RT_DATA fire_mutex g_slotM;
 #define slotDomSet(slot, x) (*(volatile uint8_t*)&slotEntry(slot).dom = (uint8_t)(x))
 #endif
 #define slotDomGet(slot) slotEntryDomGet(&slotEntry(slot))
+/* Has the slot this generation and no mark? The generation, the mark and the 0 behind it as one number: one load, so the two are of one moment, and one comparison.
+ * (Where the bytes of a number lie the other way round, or a load of four bytes is no single one: the two loads.) */
+#if (defined(__GNUC__) || defined(__clang__)) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && (defined(__x86_64__) || defined(__aarch64__) || defined(__i386__))
+typedef uint32_t __attribute__((may_alias)) fire_slotWord;
+#define slotEntryPlain(e, g) (__atomic_load_n((const fire_slotWord*)&(e)->gen, __ATOMIC_ACQUIRE) == (uint32_t)(g))
+#endif
 #endif
 /* Takes up to `want` slots for this thread's cache (under g_slotM): freed ones first, then new ones - a new segment is made before its slots are handed out. */
 FIRE_COLD FIRE_FN void slotRefill(uint32_t want) {
@@ -1742,7 +2229,7 @@ FIRE_COLD FIRE_FN void slotRefill(uint32_t want) {
         uint32_t seg = next >> FIRE_SLOT_SEG_SHIFT;
         if (FIRE_UNLIKELY(seg >= FIRE_SLOT_SEGS)) { fire_mutex_unlock(&g_slotM); fatal("Too many objects, arrays and buffers at once."); }
         if (!g_slots.seg[seg]) {
-            SlotEntry* e = (SlotEntry*)calloc(FIRE_SLOT_SEG, sizeof(SlotEntry));
+            SlotEntry* e = (SlotEntry*)fire_calloc(FIRE_SLOT_SEG, sizeof(SlotEntry));
             if (!e) { fire_mutex_unlock(&g_slotM); outOfMemory(); }
             g_slots.seg[seg] = e;   /* (a thread reads it only for a slot it got after this, through the mutex or a Value handed over after it) */
         }
@@ -1757,8 +2244,14 @@ FIRE_COLD FIRE_FN void slotSpill(uint32_t keep) {
     while (g_slotCache.n > keep) {
         if (g_slots.nfree == g_slots.freedCap) {
             uint32_t cap = g_slots.freedCap ? g_slots.freedCap * 2 : 256;
+#if defined(FIRE_OOM_SMALL) || defined(FIRE_GUARDS)
+            /* (destroying never fails for want of memory: a small step, else the slots are not used again) */
             uint32_t* freed = (uint32_t*)realloc(g_slots.freed, cap * sizeof(uint32_t));
+            if (!freed && !(freed = (uint32_t*)realloc(g_slots.freed, (cap = g_slots.freedCap + 32) * sizeof(uint32_t)))) { g_slotCache.n = keep; break; }
+#else
+            uint32_t* freed = (uint32_t*)fire_realloc(g_slots.freed, cap * sizeof(uint32_t));
             if (!freed) { fire_mutex_unlock(&g_slotM); outOfMemory(); }
+#endif
             g_slots.freed = freed;
             g_slots.freedCap = cap;
         }
@@ -1798,6 +2291,10 @@ typedef struct SlotTable {
     FireGen* born;
     uint32_t* freed;
     uint32_t count, cap, nfree, freedCap;
+#ifdef FIRE_GUARDS
+    uint32_t nkept;                      /* free slots held back for the way to the OutOfMemoryException (slotGrow) */
+    uint32_t kept[FIRE_TABLE_KEPT];
+#endif
 } SlotTable;
 extern FIRE_RT_DATA SlotTable g_slots;
 #define slotGenGet(slot) (g_slots.e[slot].gen)
@@ -1809,28 +2306,92 @@ extern FIRE_RT_DATA SlotTable g_slots;
 #define slotHdr(slot) (g_slots.e[slot].hdr)
 #endif
 
+#ifdef FIRE_OOM_SMALL
+/* Little memory: the reserve is smaller than a big table, so the table grows while FIRE_SLOT_SPARE slots are still free - to the double size, else by a
+ * step; when there is no room for either, the OutOfMemoryException is pending and those slots serve the program until its next safe point. */
+#define FIRE_SLOT_SPARE 32u
+FIRE_FN bool slotTableTo(uint32_t cap) {
+    SlotEntry* e = (SlotEntry*)realloc(g_slots.e, cap * sizeof(SlotEntry));
+    FireGen* born;
+    if (!e) return false;
+    g_slots.e = e;
+    born = (FireGen*)realloc(g_slots.born, cap * sizeof(FireGen));
+    if (!born) {   /* (the entries keep the size they had) */
+        if (g_slots.cap && (e = (SlotEntry*)realloc(g_slots.e, g_slots.cap * sizeof(SlotEntry))) != NULL) g_slots.e = e;
+        return false;
+    }
+    g_slots.born = born;
+    g_slots.cap = cap;
+    return true;
+}
+FIRE_COLD FIRE_FN void slotGrow(void) {
+    if (slotTableTo(g_slots.cap ? g_slots.cap * 2 : 256) || slotTableTo(g_slots.cap + g_slots.cap / 8 + FIRE_SLOT_SPARE)) return;
+    if (g_slots.count >= g_slots.cap) outOfMemory();
+    fire_oomPending();
+}
+#elif defined(FIRE_GUARDS)
+/* (a table that could not grow is left as it is; a part of it that could stays larger than `cap` says) */
+FIRE_FN bool slotTableTo(uint32_t cap) {
+    SlotEntry* e;
+    FireGen* born;
+    if (cap <= g_slots.cap || (uint64_t)cap * sizeof(SlotEntry) > (uint64_t)SIZE_MAX) return false;
+    e = (SlotEntry*)realloc(g_slots.e, cap * sizeof(SlotEntry));
+    if (!e) return false;
+    g_slots.e = e;   /* (the new entries are written when they are handed out - slotAcquire: pages of the table that no slot reached yet stay untouched) */
+    born = (FireGen*)realloc(g_slots.born, cap * sizeof(FireGen));
+    if (!born) return false;
+    g_slots.born = born;
+    g_slots.cap = cap;
+    return true;
+}
+/* Holds free slots back again: of those that were freed (a catch block ended), or new ones of a table that just grew. */
+FIRE_COLD FIRE_RT_FN void slotsKeep(void);
+/* No free slot is left: the table grows - or the slots held back are free now, and the exception is pending. */
+FIRE_COLD FIRE_FN void slotGrow(void) {
+    uint32_t i;
+    if (slotTableTo(g_slots.cap ? g_slots.cap * 2 : 256) || slotTableTo(g_slots.cap + g_slots.cap / 8 + 256)) { slotsKeep(); return; }
+    fire_oomPending();
+    if (g_slots.nkept && g_slots.freedCap >= FIRE_TABLE_KEPT) {
+        for (i = 0; i < g_slots.nkept; i++) g_slots.freed[i] = g_slots.kept[i];
+        g_slots.nfree = g_slots.nkept;
+        g_slots.nkept = 0;
+    }
+    else if (!slotTableTo(g_slots.cap + 256)) outOfMemory();   /* (a small table: it fits the reserve) */
+}
+#define FIRE_SLOT_SPARE 0u
+#else
 FIRE_COLD FIRE_FN uint32_t slotGrow(void) {
     uint32_t cap = g_slots.cap ? g_slots.cap * 2 : 256;
-    SlotEntry* e = (SlotEntry*)realloc(g_slots.e, cap * sizeof(SlotEntry));
+    SlotEntry* e = (SlotEntry*)fire_realloc(g_slots.e, cap * sizeof(SlotEntry));
     FireGen* born;
     if (!e) outOfMemory();
     g_slots.e = e;   /* (the new entries are written when they are handed out - slotAcquire: pages of the table that no slot reached yet stay untouched) */
-    born = (FireGen*)realloc(g_slots.born, cap * sizeof(FireGen));
+    born = (FireGen*)fire_realloc(g_slots.born, cap * sizeof(FireGen));
     if (!born) outOfMemory();
     g_slots.born = born;
     g_slots.cap = cap;
     return cap;
 }
+#define FIRE_SLOT_SPARE 0u
+#endif
 FIRE_FN void slotAcquire(Owned* o) {
     uint32_t slot;
     if (g_slots.nfree) slot = g_slots.freed[--g_slots.nfree];
     else {
-        if (FIRE_UNLIKELY(g_slots.count >= g_slots.cap)) slotGrow();
+        if (FIRE_UNLIKELY(g_slots.count + FIRE_SLOT_SPARE >= g_slots.cap)) {
+            slotGrow();
+#ifdef FIRE_GUARDS
+            if (g_slots.nfree) { slot = g_slots.freed[--g_slots.nfree]; goto have; }   /* (one that was held back) */
+#endif
+        }
         if (FIRE_UNLIKELY(g_slots.count >= FIRE_SLOT_MAX)) fatal("Too many objects, arrays and buffers at once.");
         slot = g_slots.count++;
         memset(&g_slots.e[slot], 0, sizeof(SlotEntry));
         g_slots.born[slot] = 0;
     }
+#ifdef FIRE_GUARDS
+have:
+#endif
     o->slot = slot;
     o->gen = slotGenGet(slot);
 #ifdef FIRE_SLOT_HDR
@@ -1846,8 +2407,15 @@ FIRE_FN void slotRelease(Owned* o) {
     slotBornSet(slot, slotGenGet(slot));
     if (g_slots.nfree == g_slots.freedCap) {
         uint32_t cap = g_slots.freedCap ? g_slots.freedCap * 2 : 256;
+#if defined(FIRE_OOM_SMALL) || defined(FIRE_GUARDS)
+        /* (destroying never fails for want of memory - what a caught OutOfMemoryException leaves is destroyed while there is none: a small step, else the
+         * slot is not used again) */
         uint32_t* freed = (uint32_t*)realloc(g_slots.freed, cap * sizeof(uint32_t));
+        if (!freed && !(freed = (uint32_t*)realloc(g_slots.freed, (cap = g_slots.freedCap + 32) * sizeof(uint32_t)))) return;
+#else
+        uint32_t* freed = (uint32_t*)fire_realloc(g_slots.freed, cap * sizeof(uint32_t));
         if (!freed) outOfMemory();
+#endif
         g_slots.freed = freed;
         g_slots.freedCap = cap;
     }
@@ -1880,7 +2448,7 @@ FIRE_FN void leafSet(Value* r, const Owned* h) {
 /* (docs/ROADMAP_TASKS.md 1e) A fire thread that touches an object, array or buffer of the shared domain (flag 64, the global scope of the main program) takes the
  * read side of the globals' lock first; it keeps it until its next safe point. The main program and a thread that holds it pay one test of a flag. */
 FIRE_FN void domReadEnter(void);
-/* (the flags are read atomically: a record lent to this thread may be destroyed by its owner meanwhile - see the lent records) */
+/* (the flags are read atomically: a frozen object lent to this thread may be destroyed by its owner meanwhile - see the lent frozen objects) */
 #if defined(__GNUC__) || defined(__clang__)
 #define FIRE_FLAGS_READ(h) __atomic_load_n(&((Owned*)(h))->flags, __ATOMIC_RELAXED)
 #define FIRE_FLAGS_OR(h, bits) ((void)__atomic_fetch_or(&((Owned*)(h))->flags, (uint8_t)(bits), __ATOMIC_RELAXED))
@@ -1893,15 +2461,29 @@ FIRE_FN void domReadEnter(void);
 /* ... the same from the slot of a Value (see slotDomGet): the memory of the value is not touched before the thread holds the read side */
 #define FIRE_SLOT_TOUCH(slot) do { if (FIRE_UNLIKELY(slotDomGet(slot)) && g_domReader == 1) domReadEnter(); } while (0)
 #endif
-/* A read of a global variable or a static field of the main program (the generator puts it before the read in code that may run on a fire thread). */
-#define FIRE_DOM_READ() do { if (FIRE_UNLIKELY(g_domReader == 1)) domReadEnter(); } while (0)
+/* A read of a global variable or a static field in code that may run on a fire thread (see FIRE_DOM_LOAD): does this thread have to ask for the read side? */
+#define FIRE_DOM_WAITS FIRE_UNLIKELY(g_domReader == 1)
+FIRE_FN void sectReadWait(void);
+FIRE_FN bool domReadObject(void);
 #define FIRE_DOM_THREAD FIRE_UNLIKELY(g_domReader)   /* (is this a fire thread: the byte the reads look at anyway) */
 #else
 #define FIRE_DOM_TOUCH(h) ((void)0)
 #define FIRE_FLAGS_READ(h) (((const Owned*)(h))->flags)
 #define FIRE_FLAGS_OR(h, bits) ((void)(((Owned*)(h))->flags |= (uint8_t)(bits)))
-#define FIRE_DOM_READ() ((void)0)
 #define FIRE_DOM_THREAD FIRE_UNLIKELY(g_isThread)
+#if defined(FIRE_THREADS) && !defined(FIRE_VM)
+/* With the GIL a thread that reads the domain waits for a section another thread runs just so: the GIL goes round at the safe points, inside a section too
+ * (g_sectRun: one test of a flag). The VM asks before the instruction (vm_threads.c vmSectReads). */
+#define FIRE_SECT_READS 1
+extern FIRE_RT_DATA volatile int g_sectRun;
+FIRE_FN void sectReadWait(void);
+#define FIRE_DOM_WAITS FIRE_UNLIKELY(g_sectRun)
+#else
+#define FIRE_DOM_WAITS 0
+#ifndef FIRE_THREADS
+#define sectReadWait() ((void)0)
+#endif
+#endif
 #endif
 /* What a fire thread reads out of the shared domain it *takes* (the rule of the loads, see "Strings without the GIL" at struct Ref): a string or a lambda
  * gets a count of the thread's own while the thread holds the read side (or the GIL) - on its temporary pool, let go of when the scope ends, like any
@@ -1911,17 +2493,21 @@ FIRE_FN void domReadEnter(void);
 #ifdef FIRE_THREADS
 FIRE_FN void domTake(Value v);
 #define FIRE_DOM_TAKE(h, v) do { if (FIRE_DOM_THREAD && ((0x50u >> (v).kind) & 1u) != 0 && (FIRE_FLAGS_READ(h) & 64)) domTake(v); } while (0)
-/* ... the read of a global or a static field itself, `dst = src` (of a number: FIRE_DOM_READ and the plain move). */
+/* (a field of an object read directly - the class is known, no field helper) */
+FIRE_NOINLINE FIRE_FN Value fieldTakenBy(const Owned* h, Value v) { if (((0x50u >> v.kind) & 1u) != 0 && (FIRE_FLAGS_READ(h) & 64)) domTake(v); return v; }
+static inline Value fieldTaken(const void* h, Value v) { return FIRE_DOM_THREAD ? fieldTakenBy((const Owned*)h, v) : v; }   /* (gives `v` back: nothing to keep over the call) */
+/* ... the read of a global or a static field itself, `dst = src`. The generator (xLoadShared) puts it into the branch of a fire thread, after the wait:
+ *     if (FIRE_DOM_THREAD) { if (FIRE_DOM_WAITS) { ...; sectReadWait(); ...; FIRE_UW(exit); } FIRE_DOM_LOAD(dst, src); } else dst = src;
+ * The wait may let another thread write into the originals of this one and run a call on them, and it may end with an exception (terminate, the token of the
+ * thread): the generated code holds what it borrowed from them before it, looks at the arrays it knows after it and leaves. */
 #define FIRE_DOM_LOAD(dst, src) do { \
-    if (FIRE_DOM_THREAD) { \
-        FIRE_DOM_READ(); \
-        (dst) = (src); \
-        if (((0x50u >> (dst).kind) & 1u) != 0) domTake(dst);   /* (isRef: a string, a lambda) */ \
-    } else (dst) = (src); \
+    (dst) = (src); \
+    if (((0x50u >> (dst).kind) & 1u) != 0) domTake(dst);   /* (isRef: a string, a lambda) */ \
 } while (0)
 #else
 #define FIRE_DOM_LOAD(dst, src) ((dst) = (src))
 #define FIRE_DOM_TAKE(h, v) ((void)0)
+#define fieldTaken(h, v) (v)
 #endif
 /* A lock for a table of a package that says it is thread safe (`"threadSafe": true`: its natives run side by side on fire threads), held for a few
  * instructions only (it spins; a static one starts free). Where natives never run side by side - no threads, the GIL, the library of a package for the
@@ -1941,9 +2527,25 @@ FIRE_FN Owned* leafOf(Value v) {
     FIRE_DOM_TOUCH(v.p);
     return (Owned*)v.p;
 }
+#if defined(FIRE_UNOPT_MACROS) && !(defined(FIRE_THREADS) && defined(FIRE_NO_GIL))   /* (not with the flag of the shared domain of the threads) */
+#define leafOf(v) ((Owned*)(v).p)
+#endif
 /* Do two Values of objects, arrays or buffers name the same one? (A `fire handover` gives a value the next generation; the address stays: `==` is true, as in the VM.) */
+/* The address alone is not the identity: a destroyed one's memory (and its slot) can be had by a new one, and a stale reference must not equal it (SPEC 2.3:
+ * `==` answers for a dead reference, it compares the object). The handle decides - the same slot and generation; another generation of the same slot only
+ * when both are of the value that lives in the slot now (born .. gen: the generations a handover gave it). A dead reference equals what it referred to. */
 FIRE_FN bool sameLeaf(Value a, Value b) {
+#ifdef FIRE_SLOTS
+    FireGen born, now;
+    if (a.p != b.p) return false;
+    if (FIRE_LIKELY(FIRE_VGEN(a) == FIRE_VGEN(b) && FIRE_VSLOT(a) == FIRE_VSLOT(b))) return true;
+    if (FIRE_VSLOT(a) != FIRE_VSLOT(b) || !slotInTable(FIRE_VSLOT(a))) return false;
+    born = slotBornGet(FIRE_VSLOT(a));
+    now = (FireGen)((slotGenGet(FIRE_VSLOT(a)) - born) & FIRE_GEN_MASK);
+    return ((FIRE_VGEN(a) - born) & FIRE_GEN_MASK) <= now && ((FIRE_VGEN(b) - born) & FIRE_GEN_MASK) <= now;
+#else
     return a.p == b.p;
+#endif
 }
 /* The same reference: the same object, array or buffer (sameLeaf), the same string or lambda (not the same text). */
 FIRE_FN bool sameRef(Value a, Value b) {
@@ -1952,20 +2554,39 @@ FIRE_FN bool sameRef(Value a, Value b) {
     return a.p == b.p;
 }
 /* What tells a live Value of an object, array or buffer apart (its address) - as a key. 0: none. */
+/* (With the handle: the address and the generation the value was made with - `born` of its slot while it lives there, else its own - so a new one at the
+ * address of a destroyed one gets another key (a hash table that still holds the dead one does not compare them), and a handover keeps the key: sameLeaf.) */
 FIRE_FN uintptr_t leafKey(Value v) {
+#ifdef FIRE_SLOTS
+    FireGen gen = FIRE_VGEN(v);
+    if (slotInTable(FIRE_VSLOT(v))) {
+        FireGen born = slotBornGet(FIRE_VSLOT(v));
+        if (((gen - born) & FIRE_GEN_MASK) <= ((slotGenGet(FIRE_VSLOT(v)) - born) & FIRE_GEN_MASK)) gen = born;
+    }
+    return (uintptr_t)v.p ^ ((uintptr_t)gen << 3) ^ ((uintptr_t)FIRE_VSLOT(v) << 19);
+#else
     return (uintptr_t)v.p;
+#endif
 }
 
 /* Is the array or buffer behind this value still alive? (On a fire thread, for an object or array of the shared domain: it takes the read side of the
  * globals' lock first - a value it sees alive stays so, and its memory with it, until the thread's next safe point: see slotDomGet.) */
 #ifdef FIRE_SLOT_DOM
-/* (a value of the domain: out of line - leafAlive stays a leaf of a few instructions) */
+/* (a value of the domain, or a dead one: out of line - leafAlive stays a leaf of a few instructions) */
 FIRE_COLD FIRE_FN bool leafAliveDom(Value v) {
-    if (g_domReader == 1) domReadEnter();
+    if (!slotDomGet(FIRE_VSLOT(v))) return slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v);
+    if (g_domReader == 1 && !domReadObject()) return false;   /* (the wait has ended with an exception: nothing of the value is touched) */
     return slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v);
 }
 #endif
+#ifdef FIRE_SECT_READS
+/* (an object or array while a section runs: a fire thread waits for the end of another thread's before it reads one of the domain) */
+FIRE_COLD FIRE_FN bool leafAliveSect(Value v);
+#endif
 FIRE_FN bool leafAlive(Value v) {
+#ifdef FIRE_SECT_READS
+    if (FIRE_UNLIKELY(g_sectRun)) return leafAliveSect(v);
+#endif
 #ifdef FIRE_UNCHECKED
     (void)v;
     return true;
@@ -1974,13 +2595,25 @@ FIRE_FN bool leafAlive(Value v) {
     {
         /* (the entry once: its mark and its generation are then two loads side by side - the generation after the mark, see slotDomGet) */
         SlotEntry* e = &slotEntry(FIRE_VSLOT(v));
+#ifdef slotEntryPlain
+        if (FIRE_LIKELY(slotEntryPlain(e, FIRE_VGEN(v)))) return true;
+        return leafAliveDom(v);
+#else
         if (FIRE_UNLIKELY(slotEntryDomGet(e))) return leafAliveDom(v);
         return FIRE_LIKELY(slotEntryGenGet(e) == FIRE_VGEN(v));
+#endif
     }
 #else
     return FIRE_LIKELY(slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v));
 #endif
 #endif
+}
+/* `x is alive` (SPEC 6, bytecode IsFrom 4): false for undefined, for a destroyed (or handed-over) object, array or buffer and for a destroyed lambda, true for every other value - one
+ * load and compare of the generation, like leafAlive (in `#performance` natively leafAlive is true: there only undefined is false). */
+FIRE_FN bool fireIsAlive(Value v) {
+    if (v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) return leafAlive(v);
+    if (v.kind == K_Lambda) return !(((Lam*)v.p)->o.flags & 1);   /* (its header is in the counted memory: it is there as long as a value refers to it) */
+    return v.kind != K_Undefined;
 }
 /* A dead Value of an object, array or buffer that still lives - in a fire thread it was handed over to (`fire handover`, handOverAll): the sender's reference
  * from before the handover. (A destroyed one is false.) */
@@ -2001,9 +2634,17 @@ FIRE_FN Value ArrV(Arr* a) { Value r; r.kind = K_Array; FIRE_PAD0(r) leafSet(&r,
 FIRE_FN Value BufV(Buf* b) { Value r; r.kind = K_Buffer; FIRE_PAD0(r) leafSet(&r, &b->h); return r; }
 
 FIRE_FN bool isRef(Value v) { return ((0x50u >> v.kind) & 1u) != 0; }  /* String, Lambda (counted values) */
+#ifdef FIRE_UNOPT_MACROS
+#define isRef(v) ((((0x50u) >> (v).kind) & 1u) != 0)
+#endif
 FIRE_FN Ref* refOf(Value v) { return (Ref*)v.p; }
 FIRE_FN const Str* strOf(Value v) { return (const Str*)v.p; }
 FIRE_FN Arr* arrOf(Value v) { return (Arr*)leafOf(v); }
+/* The length of an array of arguments (Reflect.Call, a call through a library) as an `int` of C: more than any function has stays more. */
+FIRE_FN int arrCountInt(const Arr* a) { return a->length > 0x7FFF ? 0x7FFF : (int)a->length; }
+#ifdef FIRE_UNOPT_MACROS
+#define arrOf(v) ((Arr*)leafOf(v))
+#endif
 /* An element of a buffer, read or written in place (the generated code, arrayGet/arraySet, ptrRead/ptrWrite). Plain C - a buffer of the shared domain is
  * shared memory without any guarantee between threads (docs/language/15-threads-and-actors.md "Global buffers: shared memory"). Under ThreadSanitizer
  * without the GIL they are relaxed atomic operations: they compile to the same loads and stores, and they tell the sanitizer that such a race is
@@ -2021,29 +2662,32 @@ FIRE_FN Arr* arrOf(Value v) { return (Arr*)leafOf(v); }
 #define FIRE_BUF_ST(p, x) ((void)(*(p) = (x)))
 #endif
 /* The bytes of an element of a buffer of machine words: the width of `word` - sizeof(FireWord) in a native build; in the VM (FIRE_WORD_DYNAMIC, a word kept
- * in 64 bits) the width of the program it runs, 2, 4 or 8 bytes, so a word buffer has the size and the bytes of the native build of that target (and of the
- * C# VM: width/8) - `ToLittleEndian`, `ToString`, JSON see the same bytes. */
+ * in 64 bits) the width of the program it runs, 2, 4 or 8 bytes, so a word buffer has the size and the bytes of the native build of that target
+ * (width/8) - `ToLittleEndian`, `ToString`, JSON see the same bytes. */
 #if defined(FIRE_WORD_DYNAMIC)
 #define FIRE_WORD_ELEM ((uint8_t)(FIRE_WORD_BITS / 8))
-FIRE_FN uint64_t bufWordGet(Buf* b, uint32_t i) {
-    if (b->elem == 2) return (uint64_t)FIRE_BUF_LD(&((uint16_t*)(void*)b->data)[i]);
-    if (b->elem == 4) return (uint64_t)FIRE_BUF_LD(&((uint32_t*)(void*)b->data)[i]);
+FIRE_FN uint64_t bufWordGet(Buf* b, FireLen i) {
+    if (bufElem(b) == 2) return (uint64_t)FIRE_BUF_LD(&((uint16_t*)(void*)b->data)[i]);
+    if (bufElem(b) == 4) return (uint64_t)FIRE_BUF_LD(&((uint32_t*)(void*)b->data)[i]);
     return (uint64_t)FIRE_BUF_LD(&((uint64_t*)(void*)b->data)[i]);
 }
-FIRE_FN void bufWordSet(Buf* b, uint32_t i, uint64_t w) {
-    if (b->elem == 2) FIRE_BUF_ST(&((uint16_t*)(void*)b->data)[i], (uint16_t)w);
-    else if (b->elem == 4) FIRE_BUF_ST(&((uint32_t*)(void*)b->data)[i], (uint32_t)w);
+FIRE_FN void bufWordSet(Buf* b, FireLen i, uint64_t w) {
+    if (bufElem(b) == 2) FIRE_BUF_ST(&((uint16_t*)(void*)b->data)[i], (uint16_t)w);
+    else if (bufElem(b) == 4) FIRE_BUF_ST(&((uint32_t*)(void*)b->data)[i], (uint32_t)w);
     else FIRE_BUF_ST(&((uint64_t*)(void*)b->data)[i], w);
 }
 #else
 #define FIRE_WORD_ELEM ((uint8_t)sizeof(FireWord))
-FIRE_FN uint64_t bufWordGet(Buf* b, uint32_t i) { return (uint64_t)FIRE_BUF_LD(&bufWords(b)[i]); }
-FIRE_FN void bufWordSet(Buf* b, uint32_t i, uint64_t w) { FIRE_BUF_ST(&bufWords(b)[i], (FireWord)w); }
+FIRE_FN uint64_t bufWordGet(Buf* b, FireLen i) { return (uint64_t)FIRE_BUF_LD(&bufWords(b)[i]); }
+FIRE_FN void bufWordSet(Buf* b, FireLen i, uint64_t w) { FIRE_BUF_ST(&bufWords(b)[i], (FireWord)w); }
 #endif
 /* (no FIRE_DOM_TOUCH: a buffer of the shared domain is shared memory - its elements are read and written without the lock of the globals, by any thread;
  * its memory lives on until no thread can be in an access any more - see "Global buffers" at bufRetire) */
 FIRE_FN Buf* bufOf(Value v) { return (Buf*)v.p; }
 FIRE_FN Lam* lamOf(Value v) { return (Lam*)v.p; }
+#ifdef FIRE_UNOPT_MACROS
+#define lamOf(v) ((Lam*)(v).p)
+#endif
 FIRE_FN Value LamV(Lam* l) { Value r; r.kind = K_Lambda; FIRE_PAD0(r) r.reserved = 0; r.unit = 0; r.p = l; return r; }
 
 FIRE_FN void freeRef(Ref* r);
@@ -2079,6 +2723,23 @@ FIRE_FN void release(Value v) {
         else if (r->rc != IMMORTAL && --r->rc == 0) freeRef(r);
     }
 }
+/* retain/release where the generated code and the fast paths of arrays count: the test for "a string or lambda" (a shift and a mask) at the call site, the counting
+ * itself out of line - nearly every Value that passes is a number, and a call for nothing is most of what these cost. */
+FIRE_NOINLINE FIRE_FN void retainCounted(Value v) { retain(v); }
+FIRE_NOINLINE FIRE_FN void releaseCounted(Value v) { release(v); }
+/* (FIRE_UNOPT_MACROS: TinyCC inlines nothing, not even FIRE_ALWAYS_INLINE - there the test is a macro; the expression is the one of the function. The argument is
+ * evaluated twice: every caller gives a name or an element.) */
+#define FIRE_RETAINQ_(v) (isRef(v) ? retainCounted(v) : (void)0)
+#define FIRE_RELEASEQ_(v) (isRef(v) ? releaseCounted(v) : (void)0)
+FIRE_ALWAYS_INLINE FIRE_FN void retainQ(Value v) { FIRE_RETAINQ_(v); }
+FIRE_ALWAYS_INLINE FIRE_FN void releaseQ(Value v) { FIRE_RELEASEQ_(v); }
+#ifdef FIRE_UNOPT_MACROS
+#define retainQ(v) FIRE_RETAINQ_(v)
+#define releaseQ(v) FIRE_RELEASEQ_(v)
+#endif
+/* (a value that goes into an array of Values: its count, and F_PLAIN of the array) */
+FIRE_NOINLINE FIRE_FN void arrRetainCounted(Arr* a, Value v) { FIRE_ARR_COUNTED(a); retain(v); }
+#define FIRE_ARR_RETAIN(a, v) (isRef(v) ? arrRetainCounted(a, v) : (void)0)
 #ifdef FIRE_STR_CROSS
 /* A string or lambda that goes into the shared domain (a global, a static field, a field or an element of the global scope's objects and arrays, once there
  * is a fire thread): fire threads may count it from now on - its counts are atomic (R_SHARED). Set by whoever writes the domain: the main program, or a
@@ -2093,6 +2754,7 @@ FIRE_COLD FIRE_FN void refShareSlow(Ref* r) {
             Value x = ((Value*)((char*)l + FIRE_HDR(Lam)))[c];
             if (isRef(x) && refOf(x)->rc != IMMORTAL && !(refOf(x)->type & R_SHARED)) refShareSlow(refOf(x));
         }
+        if (l->on.kind == K_String && refOf(l->on)->rc != IMMORTAL && !(refOf(l->on)->type & R_SHARED)) refShareSlow(refOf(l->on));
     }
 }
 FIRE_FN void refShare(Value v) { if (isRef(v) && !(refOf(v)->type & R_SHARED) && refOf(v)->rc != IMMORTAL) refShareSlow(refOf(v)); }
@@ -2105,9 +2767,27 @@ FIRE_FN void refShare(Value v) { if (isRef(v) && !(refOf(v)->type & R_SHARED) &&
 #endif
 
 FIRE_COLD FIRE_FN void poolGrow(void) {
-    uint32_t cap = g_pool.cap ? g_pool.cap * 2 : 256;
+#ifdef FIRE_OOM_SMALL
+    /* (the first string of a thread may be the message of the OutOfMemoryException: the first step fits the reserve, and where the double size is not there a small one) */
+    uint32_t cap = g_pool.cap ? g_pool.cap * 2 : 32;
     Ref** items = (Ref**)realloc(g_pool.items, cap * sizeof(Ref*));
-    if (!items) fatal("Out of memory.");
+    if (!items) items = (Ref**)fire_realloc(g_pool.items, (cap = g_pool.cap + 32) * sizeof(Ref*));
+#elif defined(FIRE_GUARDS)
+    /* (`kept` places lie behind `cap`: poolKeep) */
+    uint32_t cap = g_pool.cap ? g_pool.cap * 2 : 256;
+    Ref** items = (Ref**)realloc(g_pool.items, (cap + FIRE_TABLE_KEPT) * sizeof(Ref*));
+    if (!items) items = (Ref**)realloc(g_pool.items, ((cap = g_pool.cap + g_pool.cap / 8 + 64) + FIRE_TABLE_KEPT) * sizeof(Ref*));
+    if (items) g_pool.kept = FIRE_TABLE_KEPT;
+    else {
+        fire_oomPending();
+        if (g_pool.kept) { g_pool.cap += g_pool.kept; g_pool.kept = 0; return; }
+        items = (Ref**)realloc(g_pool.items, (cap = g_pool.cap + 64) * sizeof(Ref*));   /* (a small one: it fits the reserve) */
+    }
+#else
+    uint32_t cap = g_pool.cap ? g_pool.cap * 2 : 256;
+    Ref** items = (Ref**)fire_realloc(g_pool.items, cap * sizeof(Ref*));
+#endif
+    if (!items) outOfMemory();
     g_pool.items = items;
     g_pool.cap = cap;
 }
@@ -2116,6 +2796,9 @@ FIRE_FN void poolPush(Ref* r) {
     g_pool.items[g_pool.top++] = r;
 }
 FIRE_FN uint32_t poolMark(void) { return g_pool.top; }
+#ifdef FIRE_UNOPT_MACROS
+#define poolMark() (g_pool.top)
+#endif
 FIRE_FN void poolRelease(uint32_t mark) {
     while (g_pool.top > mark) {
         Ref* r = g_pool.items[--g_pool.top];
@@ -2181,10 +2864,18 @@ FIRE_COLD FIRE_FN Value kindError(const char* format, uint8_t kind) {
     snprintf(text, sizeof text, format, coerceKindName(kind));
     return fireError("ArgumentException", text);
 }
+/* An operand of an operator that has no meaning for it: a destroyed object (its operator overload is not known any more - `dead < other` in a Sort),
+ * array or buffer is the DestroyedException, like any other use (SPEC 2.3), not the ArgumentException of its kind. True: thrown. */
+FIRE_COLD FIRE_FN bool deadOperandError(Value a, Value b) {
+    if ((a.kind == K_Class || a.kind == K_Array || a.kind == K_Buffer) && !leafAlive(a)) { destroyedError(a); return true; }
+    if ((b.kind == K_Class || b.kind == K_Array || b.kind == K_Buffer) && !leafAlive(b)) { destroyedError(b); return true; }
+    return false;
+}
 /* An operand of an arithmetic operator that is no number (`undefined * 2`, `-"a"`): the ArgumentException of the VM (Value.RequireNumeric) - the first operand
  * that is no number is named. */
 FIRE_COLD FIRE_FN Value opFailed(Value a, Value b) {
     char text[80];
+    if (deadOperandError(a, b)) return Undef();
     snprintf(text, sizeof text, "Type %s is not numeric.", coerceKindName(!(a.kind == K_Int || a.kind == K_Float) ? a.kind : b.kind));
     fireError("ArgumentException", text);
     return Undef();   /* (the generated code tests for undefined, then for the unwinding flag) */
@@ -2262,7 +2953,7 @@ FIRE_COLD FIRE_FN VPair alignUnits(Value a, Value b) {
         /* an offset or conversion functions: the right operand goes into the unit of the left one (`20C + 9F`) */
         double converted;
         if (!unitConvert(b.kind == K_Int ? (double)b.i : (double)b.f, ub, ua, &converted)) return vpair(Undef(), Undef());
-        b = a.kind == K_Int && b.kind == K_Int ? IntOp1((int64_t)nearbyint(converted), ua, b) : Float((Real)converted, ua);
+        b = a.kind == K_Int && b.kind == K_Int ? IntOp((int64_t)nearbyint(converted), ua, a, b) : Float((Real)converted, ua);
         return vpair(a, b);
     }
     if (a.kind == K_Int && b.kind == K_Int) {
@@ -2271,8 +2962,8 @@ FIRE_COLD FIRE_FN VPair alignUnits(Value a, Value b) {
         Value* coarse = aIsFine ? &b : &a;
         uint32_t uFine = aIsFine ? ua : ub, uCoarse = aIsFine ? ub : ua;
         double up = (double)coarse->i * unitFactor(uCoarse, uFine);
-        if (up >= -9.2e18 && up <= 9.2e18) *coarse = IntOp1((int64_t)fire_snapWhole(up), uFine, *coarse);
-        else *fine = IntOp1((int64_t)fire_snapWhole((double)fine->i * unitFactor(uFine, uCoarse)), uCoarse, *fine);
+        if (up >= -9.2e18 && up <= 9.2e18) *coarse = IntOp((int64_t)fire_snapWhole(up), uFine, a, b);   /* (in the wider of the two widths, as the operation itself) */
+        else *fine = IntOp((int64_t)fire_snapWhole((double)fine->i * unitFactor(uFine, uCoarse)), uCoarse, a, b);
         return vpair(a, b);
     }
     factor = unitFactor(ub, ua);
@@ -2296,7 +2987,7 @@ FIRE_COLD FIRE_FN Value modUnits(Value a, Value b) {
     VPair p = alignUnits(a, b);
     if (FIRE_UNLIKELY(p.a.kind == K_Undefined)) return Undef();
     if (p.a.kind == K_Int && p.b.kind == K_Int) {
-        if (FIRE_UNLIKELY(p.b.i == 0)) return divideByZero();
+        if (FIRE_UNLIKELY(p.b.i == 0)) return divideByZero(K_Int, p.a.unit);
         if (FIRE_UNLIKELY(p.b.i == -1)) return IntOp(0, p.a.unit, p.a, p.b);
         return IntOp(p.a.i % p.b.i, p.a.unit, p.a, p.b);
     }
@@ -2313,7 +3004,7 @@ FIRE_COLD FIRE_FN Value foldScale(Value a, Value b, double scale, bool divide) {
             uint64_t s = (uint64_t)scale;
             int64_t xs;
             if (!divide) return IntOp((int64_t)((uint64_t)x * (uint64_t)y * s), 0, a, b);
-            if (FIRE_UNLIKELY(y == 0)) return divideByZero();
+            if (FIRE_UNLIKELY(y == 0)) return divideByZero(K_Int, 0);
             xs = (int64_t)((uint64_t)x * s);
             if (FIRE_UNLIKELY(y == -1)) return IntOp((int64_t)(0 - (uint64_t)xs), 0, a, b);
             return IntOp(xs / y, 0, a, b);
@@ -2324,7 +3015,7 @@ FIRE_COLD FIRE_FN Value foldScale(Value a, Value b, double scale, bool divide) {
             int64_t d;
             if (!divide) return IntOp((int64_t)((uint64_t)x * (uint64_t)y) / (int64_t)s, 0, a, b);
             d = (int64_t)((uint64_t)y * s);
-            if (FIRE_UNLIKELY(d == 0)) return divideByZero();
+            if (FIRE_UNLIKELY(d == 0)) return divideByZero(K_Int, 0);
             if (FIRE_UNLIKELY(d == -1)) return IntOp((int64_t)(0 - (uint64_t)x), 0, a, b);
             return IntOp(x / d, 0, a, b);
         }
@@ -2360,7 +3051,7 @@ FIRE_COLD FIRE_FN Value divUnits(Value a, Value b) {
     u = unitDiv(a.unit, b.unit);
     if (FIRE_UNLIKELY(unitIsUnitless(u) && g_ud[u].scale != 1.0)) return foldScale(a, b, g_ud[u].scale, true);
     if (a.kind == K_Int && b.kind == K_Int) {
-        if (FIRE_UNLIKELY(b.i == 0)) return divideByZero();
+        if (FIRE_UNLIKELY(b.i == 0)) return divideByZero(K_Int, u);
         if (FIRE_UNLIKELY(b.i == -1)) return IntOp((int64_t)(0 - (uint64_t)a.i), u, a, b);
         return IntOp(a.i / b.i, u, a, b);
     }
@@ -2374,6 +3065,7 @@ FIRE_FN Value ptrOffset(Value p, int64_t n) {
     Value r = p;
     if (n == 0) return p;
     if (p.kind == K_PtrVar) r.unit = (uint32_t)(FIRE_UNIT_OFFSET(p) + (int32_t)n);
+    else if (p.kind == K_PtrObj) r.w = p.w + ((uint64_t)n << 48);   /* (a field: objFieldPtr) */
     else if (p.kind == K_PtrField) r.reserved = (uint16_t)((int16_t)p.reserved + (int16_t)n);   /* a variable or a field: an "array" with one element, the offset travels in `unit` */
     else r = leafPtrMove(p, (intptr_t)n * (p.kind == K_PtrByte ? 1 : (intptr_t)sizeof(Value)));
     return r;
@@ -2427,14 +3119,17 @@ FIRE_COLD FIRE_FN Value wordOp(int op, Value a, Value b) {
             default: return power(a, b);
         }
     }
-    if (op == W_POW && b.kind == K_Int && b.i < 0 && a.kind == K_Word) return Float((Real)pow((double)(uint64_t)a.w, (double)b.i));   /* (a negative exponent: like int ^ int) */
     if (!wordOperand(a, op, &x) || !wordOperand(b, op, &y)) return Undef();
+    if (op == W_POW && b.kind == K_Int && b.i < 0) {   /* (a negative exponent: what `/` of words gives, as for int ^ int) */
+        if (FIRE_UNLIKELY(x == 0)) return divideByZero(K_Word, 0);
+        return WordV(x == 1 ? 1 : 0);
+    }
     switch ((int)op) {
         case W_ADD: r = x + y; break;
         case W_SUB: r = x - y; break;
         case W_MUL: r = x * y; break;
-        case W_DIV: if (FIRE_UNLIKELY(y == 0)) return divideByZero(); r = x / y; break;
-        case W_MOD: if (FIRE_UNLIKELY(y == 0)) return divideByZero(); r = x % y; break;
+        case W_DIV: if (FIRE_UNLIKELY(y == 0)) return divideByZero(K_Word, 0); r = x / y; break;
+        case W_MOD: if (FIRE_UNLIKELY(y == 0)) return divideByZero(K_Word, 0); r = x % y; break;
         case W_POW: {
             uint64_t e = y, f = x;
             r = 1;
@@ -2476,6 +3171,22 @@ FIRE_FN uint64_t wordOfReal(double f) {
     return (uint64_t)(int64_t)r;
 }
 
+/* A char in arithmetic, the order and the bit operators is its code, an int (SPEC 1.1; DECISIONS Nachtrag 14.12.2026 (4)): `'a' + 1` is 98, `c < 100`
+ * compares the code, `c & 0x1F` takes its bits. FIRE_BOOL_NUMBER (the decision the owner still confirms; the type checker's TC_BOOL_IS_NUMBER says the
+ * same): 1 - a bool is its number there too (true 1, false 0); 0 - it is one only with `b!int`. True when an operand became its int (the other one is a
+ * number, a word or such an operand: `'a' + "b"` stays text, `'a' * [1]` the error of the operation). */
+#ifndef FIRE_BOOL_NUMBER
+#define FIRE_BOOL_NUMBER 0
+#endif
+FIRE_FN bool fire_codeOperand(Value v) { return v.kind == K_Char || (FIRE_BOOL_NUMBER && v.kind == K_Bool); }
+FIRE_COLD FIRE_FN bool charOperands(Value* a, Value* b) {
+    bool ca = fire_codeOperand(*a), cb = fire_codeOperand(*b);
+    if (!ca && !cb) return false;
+    if (!(ca || isNumeric(*a) || a->kind == K_Word) || !(cb || isNumeric(*b) || b->kind == K_Word)) return false;
+    if (ca) *a = Int((int64_t)a->i);
+    if (cb) *b = Int((int64_t)b->i);
+    return true;
+}
 FIRE_FN Value add(Value a, Value b) {
     if (isPtr(a) && b.kind == K_Int) return ptrOffset(a, b.i);
     if (FIRE_LIKELY(a.unit == b.unit)) {
@@ -2483,6 +3194,7 @@ FIRE_FN Value add(Value a, Value b) {
         if (isNumeric(a) && isNumeric(b)) return Float(toR(a) + toR(b), a.unit);
     } else if (isNumeric(a) && isNumeric(b)) return addUnits(a, b);
     if (a.kind == K_Word || b.kind == K_Word) return wordOp(W_ADD, a, b);
+    if (charOperands(&a, &b)) return add(a, b);
     return opFailed(a, b);
 }
 FIRE_FN Value ptrDiff(Value a, Value b);
@@ -2494,6 +3206,7 @@ FIRE_FN Value sub(Value a, Value b) {
         if (isNumeric(a) && isNumeric(b)) return Float(toR(a) - toR(b), a.unit);
     } else if (isNumeric(a) && isNumeric(b)) return subUnits(a, b);
     if (a.kind == K_Word || b.kind == K_Word) return wordOp(W_SUB, a, b);
+    if (charOperands(&a, &b)) return sub(a, b);
     return opFailed(a, b);
 }
 FIRE_FN Value mul(Value a, Value b) {
@@ -2502,30 +3215,33 @@ FIRE_FN Value mul(Value a, Value b) {
         if (isNumeric(a) && isNumeric(b)) return Float(toR(a) * toR(b));
     } else if (isNumeric(a) && isNumeric(b)) return mulUnits(a, b);
     if (a.kind == K_Word || b.kind == K_Word) return wordOp(W_MUL, a, b);
+    if (charOperands(&a, &b)) return mul(a, b);
     return opFailed(a, b);
 }
 FIRE_FN Value divide(Value a, Value b) {
     if (FIRE_LIKELY(a.unit == 0 && b.unit == 0)) {
         if (a.kind == K_Int && b.kind == K_Int) {
-            if (FIRE_UNLIKELY(b.i == 0)) return divideByZero();
+            if (FIRE_UNLIKELY(b.i == 0)) return divideByZero(K_Int, 0);
             if (FIRE_UNLIKELY(b.i == -1)) return IntOp((int64_t)(0 - (uint64_t)a.i), 0, a, b);
             return IntOp(a.i / b.i, 0, a, b);
         }
         if (isNumeric(a) && isNumeric(b)) return Float(toR(a) / toR(b));
     } else if (isNumeric(a) && isNumeric(b)) return divUnits(a, b);
     if (a.kind == K_Word || b.kind == K_Word) return wordOp(W_DIV, a, b);
+    if (charOperands(&a, &b)) return divide(a, b);
     return opFailed(a, b);
 }
 FIRE_FN Value modulo(Value a, Value b) {
     if (FIRE_LIKELY(a.unit == b.unit)) {
         if (a.kind == K_Int && b.kind == K_Int) {
-            if (FIRE_UNLIKELY(b.i == 0)) return divideByZero();
+            if (FIRE_UNLIKELY(b.i == 0)) return divideByZero(K_Int, a.unit);
             if (FIRE_UNLIKELY(b.i == -1)) return IntOp(0, a.unit, a, b);
             return IntOp(a.i % b.i, a.unit, a, b);
         }
         if (isNumeric(a) && isNumeric(b)) return Float(fmod(toR(a), toR(b)), a.unit);
     } else if (isNumeric(a) && isNumeric(b)) return modUnits(a, b);
     if (a.kind == K_Word || b.kind == K_Word) return wordOp(W_MOD, a, b);
+    if (charOperands(&a, &b)) return modulo(a, b);
     return opFailed(a, b);
 }
 FIRE_FN int64_t intPower(int64_t b, int64_t e) {
@@ -2537,21 +3253,22 @@ FIRE_FN int64_t intPower(int64_t b, int64_t e) {
  * 0 a DivideByZeroException), anything with a float the float power. The units must be equal. */
 FIRE_FN Value power(Value a, Value b) {
     if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(W_POW, a, b);
-    if (FIRE_UNLIKELY(!isNumeric(a) || !isNumeric(b))) return opFailed(a, b);
+    if (FIRE_UNLIKELY(!isNumeric(a) || !isNumeric(b))) return charOperands(&a, &b) ? power(a, b) : opFailed(a, b);
     if (FIRE_UNLIKELY(!unitEq(a.unit, b.unit))) { unitConflict(a.unit, b.unit); return Undef(); }
     if (a.kind == K_Int && b.kind == K_Int) {
         if (b.i < 0) {
-            if (a.i == 0) return divideByZero();
+            if (a.i == 0) return divideByZero(K_Int, a.unit);
             return IntOp(a.i == 1 ? 1 : a.i == -1 ? ((b.i & 1) ? -1 : 1) : 0, a.unit, a, b);
         }
         return IntOp(intPower(a.i, b.i), a.unit, a, b);
     }
     return Float((Real)pow((double)toR(a), (double)toR(b)), a.unit);
 }
-/* `a ^ b` whose target is a float (OpCode.PowerFloat): always the float power, also of two ints (`float f = 2 ^ -1` is 0.5). */
+/* `a ^ b` whose target is a float: always the float power, also of two ints and of words (`float f = 2 ^ -1` is 0.5). */
 FIRE_FN Value powerF(Value a, Value b) {
-    if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(W_POW, a, b);
-    if (FIRE_UNLIKELY(!isNumeric(a) || !isNumeric(b))) return opFailed(a, b);
+    if (FIRE_UNLIKELY(a.kind == K_Word)) a = Float(wordReal(a));
+    if (FIRE_UNLIKELY(b.kind == K_Word)) b = Float(wordReal(b));
+    if (FIRE_UNLIKELY(!isNumeric(a) || !isNumeric(b))) return charOperands(&a, &b) ? powerF(a, b) : opFailed(a, b);
     if (FIRE_UNLIKELY(!unitEq(a.unit, b.unit))) { unitConflict(a.unit, b.unit); return Undef(); }
     return Float((Real)pow((double)toR(a), (double)toR(b)), a.unit);
 }
@@ -2585,8 +3302,9 @@ FIRE_FN Value coerceUnit(Value v, uint32_t target) {
     return UndefU(target);
 }
 /* `value::unit` - the same number with another unit (Value.RelabelUnit). */
+FIRE_COLD FIRE_FN Value relabelFailed(int kind) { return kindError("Type %s carries no unit and cannot be relabelled.", kind); }
 FIRE_FN Value relabelUnit(Value v, uint32_t target) {
-    if (FIRE_UNLIKELY(!(v.kind == K_Int || v.kind == K_Float || v.kind == K_Undefined))) return kindError("Type %s carries no unit and cannot be relabelled.", v.kind);
+    if (FIRE_UNLIKELY(!(v.kind == K_Int || v.kind == K_Float || v.kind == K_Undefined))) return relabelFailed(v.kind);
     v.unit = target;
     return v;
 }
@@ -2594,12 +3312,13 @@ FIRE_FN Value relabelUnit(Value v, uint32_t target) {
 FIRE_FN const char* coerceKindName(uint8_t kind) {
     switch (kind) {
         case K_Bool: return "Bool"; case K_Int: return "Int"; case K_Float: return "Float"; case K_Char: return "Char"; case K_String: return "String";
-        case K_Class: return "Class"; case K_Lambda: return "Lambda"; case K_PtrVar: case K_PtrByte: case K_PtrElem: case K_PtrField: return "Pointer"; case K_Array: return "Array"; case K_Buffer: return "Buffer";
+        case K_Class: return "Class"; case K_Lambda: return "Lambda"; case K_PtrVar: case K_PtrByte: case K_PtrElem: case K_PtrField: case K_PtrObj: return "Pointer"; case K_Array: return "Array"; case K_Buffer: return "Buffer";
         case K_Word: return "Word";
         default: return "Undefined";
     }
 }
-/* `value!type` - int and float into each other, `undefined` into a number (Value.CoerceType); anything else is an ArgumentException. */
+/* `value!type` - int and float into each other (Value.CoerceType); `undefined` stays `undefined` (into every value type - a `defined` target is the
+ * ArgumentException of its store); anything else is an ArgumentException. */
 FIRE_COLD FIRE_FN Value coerceWrong(uint8_t kind, uint8_t target) {
     char text[160];
     if (target == K_String) snprintf(text, sizeof text, "Cannot coerce type %s to String: '!' does not make the text of a value (write \"\" + x or x.ToString()).", coerceKindName(kind));
@@ -2618,20 +3337,19 @@ FIRE_FN int64_t fire_realToInt(double r) {
 }
 FIRE_FN Value coerceType(Value v, uint8_t target) {
     if (v.kind == target) { if (target == K_Int) v.reserved = 0; return v; }   /* (`c!int`: the number of an enum value) */
+    if (v.kind == K_Undefined) return v;   /* (`undefined!int` is undefined, its unit kept) */
     /* a word as an int: the same bits as a signed number (like a cast in C); as a float its unsigned value. Into a word: wordOf */
     if (v.kind == K_Word && target == K_Int) return Int((int64_t)(uint64_t)v.w);
     if (v.kind == K_Word && target == K_Float) return Float(wordReal(v));
     if (v.kind == K_Word && target == K_Char) return Char((uint16_t)v.w);
     if (v.kind == K_Int && target == K_Float) return Float((Real)v.i, v.unit);
     if (v.kind == K_Float && target == K_Int) return Int(fire_realToInt((double)v.f), v.unit);
-    if (v.kind == K_Undefined && target == K_Int) return Int(0, v.unit);
-    if (v.kind == K_Undefined && target == K_Float) return Float(0, v.unit);
     /* characters: the number of the 16-bit code unit; a number outside 0..65535 wraps like a 16-bit cast */
     if (v.kind == K_Int && target == K_Char) return Char((uint16_t)v.i);
     if (v.kind == K_Float && target == K_Char) return Char((uint16_t)(int64_t)nearbyint((double)v.f));
     if (v.kind == K_Char && target == K_Int) return Int(v.i);
     if (v.kind == K_Char && target == K_Float) return Float((Real)v.i);
-    if (v.kind == K_Undefined && target == K_Char) return Char(0);
+    if (v.kind == K_Bool && target == K_Int) return Int((int64_t)(v.i != 0));   /* (`b!int`: true is 1, false 0) */
     return coerceWrong(v.kind, target);
 }
 
@@ -2708,7 +3426,7 @@ FIRE_FN Value convertWidth(Value v, int bits, bool toFloat, bool isUnsigned) {
 }
 
 /* `x!word` and a store into a `word` (OpCode.ConvertWidth with the word flag, Value.ToWord): an int cut to the width (two's complement), a float rounded
- * (wordOfReal), a char its code, `undefined` 0, a unit dropped (raw data); anything else is an ArgumentException. `implicit` (a store): an int is
+ * (wordOfReal), a char its code, `undefined` stays `undefined`, a unit dropped (raw data); anything else is an ArgumentException. `implicit` (a store): an int is
  * converted, `undefined` stays, anything else (a float, a text, ...) is the ArgumentException - a float goes into a word only with `!word`. */
 FIRE_FN Value wordOf(Value v, bool implicit) {
     char text[96];
@@ -2717,63 +3435,310 @@ FIRE_FN Value wordOf(Value v, bool implicit) {
         case K_Int: return WordV((uint64_t)(int64_t)v.i);
         default: break;
     }
+    if (v.kind == K_Undefined) return v;
     if (implicit) {
-        if (v.kind == K_Undefined) return v;
         snprintf(text, sizeof text, "A word takes an int or a word, not %s (convert with '!word').", coerceKindName(v.kind));
         return fireError("ArgumentException", text);
     }
     switch (v.kind) {
         case K_Char: return WordV((uint64_t)v.i);
         case K_Float: return WordV(wordOfReal((double)v.f));
-        case K_Undefined: return WordV(0);
         default: break;
     }
     snprintf(text, sizeof text, "Cannot coerce type %s to Word.", coerceKindName(v.kind));
     return fireError("ArgumentException", text);
 }
-/* `x! + anchor` (OpCode.CoerceTypeDynamic): the value as the kind of the anchor - Value.CoerceType, which makes a word too. */
+/* `x$int`, `x$byte`, ... (docs/spec/TYPING.md 4.2.1): a float becomes a whole number before it is cut to the target - the fraction dropped, then its low 64
+ * bits (two's complement; NaN and infinity: 0); every other value as it is (the conversion after it treats it like `!` does) */
+FIRE_FN Value fire_floatCut(Value x) {
+    double t;
+    uint64_t u;
+    if (x.kind != K_Float) return x;
+    t = trunc((double)x.f);
+    if (t != t || isinf(t)) return Int(0, x.unit);
+    u = t < 0 ? (uint64_t)0 - (uint64_t)fmod(-t, 18446744073709551616.0) : (uint64_t)fmod(t, 18446744073709551616.0);
+    return Int((int64_t)u, x.unit);
+}
+
+/* `x! + anchor`: the value as the kind of the anchor - Value.CoerceType, which makes a word too. */
 FIRE_FN Value coerceTypeTo(Value v, uint8_t target) { return target == K_Word ? wordOf(v, false) : coerceType(v, target); }
+
+/* ---- `!` checks, `$` cuts (docs/spec/TYPING.md 4.2.1, phase 3): the checked conversions of `x!T` and of a store into a width ----
+ * `x!byte`, `x!int[8]`, `x!word`, `x!char`, `x!int`, `x!float[32]` and a store of a value into a declaration of a width convert and THROW the OverflowException
+ * when the number does not fit the target (`300!byte`, `-1!word`, `70000!int[16]`, `1e40!float[32]`, `1e30!int`); `x$T` cuts (convertWidth, coerceType).
+ * A float that goes to a whole number is rounded first (half to even, `2.6!int` is 3), NaN and infinity fit no whole number. The same functions run in the
+ * VM and in a native build (P4). */
+FIRE_COLD FIRE_FN Value widthFailed(Value v, const char* target, const char* range, const char* cut) {
+    char text[240], num[48];
+    int n = 0;
+    if (v.kind == K_Float) n = formatReal(v.f, num);
+    else if (v.kind == K_Word) n = snprintf(num, sizeof num, "%llu", (unsigned long long)(uint64_t)v.w);
+    else if (v.kind == K_Char) n = snprintf(num, sizeof num, "the char %lld", (long long)v.i);
+    else n = snprintf(num, sizeof num, "%lld", (long long)v.i);
+    if (n < 0) n = 0;
+    if (n >= (int)sizeof num) n = (int)sizeof num - 1;
+    num[n] = 0;
+    snprintf(text, sizeof text, "%s does not fit '%s' (%s) - '!' checks the value; '%s' cuts it.", num, target, range, cut);
+    return fireError("OverflowException", text);
+}
+/* the text of a width for widthFailed: "byte", "int[16]", "float[32]" - and its range */
+FIRE_FN void fire_widthTexts(int bits, bool toFloat, bool isUnsigned, char* name, size_t nameCap, char* range, size_t rangeCap, char* cut, size_t cutCap) {
+    if (toFloat) {
+        snprintf(name, nameCap, "float[%d]", bits);
+        snprintf(range, rangeCap, "%s", bits == 32 ? "up to 3.4028235E+38" : bits == 16 ? "up to 65504" : "up to 448");
+        snprintf(cut, cutCap, "x$float[%d]", bits);
+        return;
+    }
+    if (isUnsigned) { snprintf(name, nameCap, "byte"); snprintf(range, rangeCap, "0 to 255"); snprintf(cut, cutCap, "x$byte"); return; }
+    snprintf(name, nameCap, "int[%d]", bits);
+    if (bits >= 64) snprintf(range, rangeCap, "-9223372036854775808 to 9223372036854775807");
+    else snprintf(range, rangeCap, "%lld to %lld", -(long long)(1ull << (bits - 1)), (long long)((1ull << (bits - 1)) - 1));
+    snprintf(cut, cutCap, "x$int[%d]", bits);
+}
+FIRE_COLD FIRE_FN Value widthFailedBits(Value v, int bits, bool toFloat, bool isUnsigned) {
+    char name[24], range[64], cut[24];
+    fire_widthTexts(bits, toFloat, isUnsigned, name, sizeof name, range, sizeof range, cut, sizeof cut);
+    return widthFailed(v, name, range, cut);
+}
+/* an int fits `bits` (two's complement; `isUnsigned`: 0..2^bits-1) */
+FIRE_FN bool fire_intFitsWidth(int64_t i, int bits, bool isUnsigned) {
+    if (isUnsigned) return i >= 0 && (bits >= 64 || (uint64_t)i < (1ull << bits));
+    if (bits >= 64) return true;
+    return i >= -(int64_t)(1ull << (bits - 1)) && i < (int64_t)(1ull << (bits - 1));
+}
+/* the whole number of a float for a checked conversion: rounded half to even; false when it is no whole number of 64 bits (NaN, infinity, out of range) */
+FIRE_FN bool fire_realToIntChecked(double r, int64_t* out) {
+    r = nearbyint(r);
+    if (!(r >= -9223372036854775808.0 && r < 9223372036854775808.0)) return false;
+    *out = (int64_t)r;
+    return true;
+}
+/* `x!int[8]`, `x!byte`, `x!float[32]`, a store into a declaration of a width: convertWidth, but a number that does not fit is the OverflowException */
+FIRE_FN Value convertWidthChecked(Value v, int bits, bool toFloat, bool isUnsigned) {
+    if (v.kind == K_Undefined) return v;
+    if (toFloat) {
+        Value n = coerceType(v, K_Float);
+        double f, max;
+        if (n.kind != K_Float) return n;
+        if (bits >= 64) return n;
+        f = (double)n.f;
+        /* (what rounds to the largest value fits - 65519 is 65504 in a float[16]; from half a step above it on it would be infinity, natively saturated) */
+        max = bits == 32 ? 3.4028235677973366e38 : bits == 16 ? 65520.0 : 464.0;
+        if (f == f && f - f == 0 && (f >= max || f <= -max)) return widthFailedBits(v, bits, true, false);
+        return Float((Real)roundFloatToWidth(f, bits), n.unit);
+    }
+    {
+        int64_t i;
+        uint32_t unit = 0;
+        if (v.kind == K_Int) { i = v.i; unit = v.unit; }
+        else if (v.kind == K_Word) {
+            if (FIRE_WORD_BITS >= 64 && (uint64_t)v.w > 0x7FFFFFFFFFFFFFFFull) return widthFailedBits(v, bits, false, isUnsigned);
+            i = (int64_t)(uint64_t)v.w;
+        } else if (v.kind == K_Float) {
+            if (!fire_realToIntChecked((double)v.f, &i)) return widthFailedBits(v, bits, false, isUnsigned);
+            unit = v.unit;
+        } else if (v.kind == K_Char) i = v.i;
+        else {
+            Value n = coerceType(v, K_Int);   /* (a bool: 1 or 0; anything else the error of coerceType) */
+            if (n.kind != K_Int) return n;
+            i = n.i; unit = n.unit;
+        }
+        if (!fire_intFitsWidth(i, bits, isUnsigned)) return widthFailedBits(v, bits, false, isUnsigned);
+        return intToWidth(IntW(i, unit, 64), bits, isUnsigned);   /* (all 64 bits: `Int` would cut to the program's int first - `int[64]` with `#intwidth 32`) */
+    }
+}
+/* `x!word`, a store into a word (checked): an int that is negative or wider than the word, a float that is no whole number of the word after rounding, is the
+ * ArgumentException; `implicit` (a store): only an int or a word - a float goes into a word only with `!word` (wordOf) */
+FIRE_COLD FIRE_FN Value wordFailed(Value v) {
+    char range[64];
+    snprintf(range, sizeof range, "0 to %llu", (unsigned long long)FIRE_WORD_MASK);
+    return widthFailed(v, "word", range, "x$word");
+}
+FIRE_FN Value wordOfChecked(Value v, bool implicit) {
+    uint64_t max = FIRE_WORD_MASK;
+    if (v.kind == K_Word || v.kind == K_Undefined) return v;
+    if (v.kind == K_Int) {
+        if (v.i < 0 || (uint64_t)v.i > max) return wordFailed(v);
+        return WordV((uint64_t)v.i);
+    }
+    if (v.kind == K_Float && !implicit) {
+        double r = nearbyint((double)v.f);
+        if (!(r >= 0 && r <= (double)max && r < 18446744073709551616.0)) return wordFailed(v);
+        return WordV((uint64_t)r);
+    }
+    return wordOf(v, implicit);
+}
+/* the range of the program's int (`#intwidth`) */
+FIRE_FN const char* fire_intRangeText(void) {
+    if (FIRE_INT_CUT(0x7FFFFFFFFFFFFFFFLL) == 0x7FFFFFFFFFFFFFFFLL) return "-9223372036854775808 to 9223372036854775807";
+    return FIRE_INT_CUT(0x8000LL) == 0x8000 ? "-2147483648 to 2147483647" : "-32768 to 32767";
+}
+/* `x!int`, `x!char` (checked; `x!float`, `x!bool` as coerceType): a float rounded, a word as its unsigned value, a char its code - a value that does not fit
+ * the target (the program's int, a char 0..65535) is the OverflowException; `$` keeps coerceType, which cuts */
+FIRE_FN Value coerceTypeChecked(Value v, uint8_t target) {
+    int64_t i;
+    if (target != K_Int && target != K_Char) return coerceType(v, target);
+    if (v.kind == K_Undefined) return v;
+    if (v.kind == target) {
+        if (target == K_Int) {
+            v.reserved = 0;
+            if (FIRE_INT_CUT(v.i) != v.i) return widthFailed(v, "int", fire_intRangeText(), "x$int");
+#ifdef FIRE_INT32
+            v.wide = 0;   /* (an `int` of the program from here on: what is computed from it is cut) */
+#endif
+        }
+        return v;
+    }
+    if (v.kind == K_Float) {
+        if (!fire_realToIntChecked((double)v.f, &i)) goto fail;
+    } else if (v.kind == K_Word) {
+        if ((uint64_t)v.w > 0x7FFFFFFFFFFFFFFFull) goto fail;
+        i = (int64_t)(uint64_t)v.w;
+    } else if (v.kind == K_Int || v.kind == K_Char) i = v.i;
+    else return coerceType(v, target);
+    if (target == K_Char) {
+        if (i < 0 || i > 0xFFFF) goto fail;
+        return Char((uint16_t)i);
+    }
+    if (FIRE_INT_CUT(i) != i) goto fail;
+    return v.kind == K_Float ? Int(i, v.unit) : Int(i);
+fail:
+    if (target == K_Char) return widthFailed(v, "char", "0 to 65535", "x$char");
+    return widthFailed(v, "int", fire_intRangeText(), "x$int");
+}
+/* `f!int` of a C number: coerceTypeChecked without a Value - what does not fit is its OverflowException */
+FIRE_FN FireInt fire_realToIntThrow(double r, uint32_t unit) {
+    int64_t i;
+    if (FIRE_LIKELY(fire_realToIntChecked(r, &i) && FIRE_INT_CUT(i) == i)) return (FireInt)i;
+    (void)coerceTypeChecked(Float((Real)r, unit), K_Int);
+    return 0;
+}
+FIRE_FN Value coerceTypeToChecked(Value v, uint8_t target) { return target == K_Word ? wordOfChecked(v, false) : coerceTypeChecked(v, target); }
+
+/* (the checks of a store come one after the other - unit, kind, width: where the first has thrown, the next ones say nothing) */
+#ifdef FIRE_EXCEPTIONS
+#define FIRE_THROWN() FIRE_UNLIKELY(g_unwind.active)
+#else
+#define FIRE_THROWN() false
+#endif
+/* A store into a field whose width the place of the store does not know (`o.b = v` through `any`, Reflect.Set): the value as the field holds it - a `byte`, an
+ * `int[16]`, a `word`; what does not fit is the OverflowException, as for a typed store. code: the bits, 0x100 a float, 0x200 without a sign, 0x400 a word. */
+FIRE_FN Value storeWidth(Value v, int code) {
+    int bits = code & 0xFF;
+    if (v.kind == K_Undefined) return v;
+    if (code & 0x400) return v.kind == K_Word || FIRE_THROWN() ? v : wordOfChecked(v, true);
+    if (v.kind == K_Int && !(code & 0x100) && fire_intFitsWidth(v.i, bits, (code & 0x200) != 0)) return v;
+    if ((v.kind != K_Int && v.kind != K_Float && v.kind != K_Word) || FIRE_THROWN()) return v;   /* (not a number: the check of the kind says it) */
+    return convertWidthChecked(v, bits, (code & 0x100) != 0, FIRE_TRUTH(code & 0x200));
+}
+/* A value nothing has checked yet goes into a width (ConvertWidth with the flags 4 and 16: a parameter `byte`, `float[16]` given an `any`): what the check of the kind that
+ * follows would make a number of that kind - a char its code, a whole number a float - has to fit as well; every other value is left to that check. */
+FIRE_FN Value implicitWidth(Value v, int bits, bool toFloat, bool isUnsigned) {
+#ifdef FIRE_INT32
+    if (v.kind == K_Int && !toFloat && !isUnsigned && fire_intFitsWidth(v.i, bits, false)) return IntW(v.i, v.unit, bits >= 64 ? 64 : bits == 32 ? 32 : 0);   /* (the counter of a loop over a long array) */
+#endif
+    if (v.kind != K_Int && v.kind != K_Word && v.kind != (toFloat ? K_Float : K_Char)) return v;
+    if (v.kind == K_Char) v = Int((int64_t)v.i, 0);
+    return convertWidthChecked(v, bits, toFloat, isUnsigned);
+}
+/* The same with the code of storeWidth, in front of the C body of a method (`defined byte`, `defined word`: gen/cabi.c) */
+FIRE_FN Value paramWidth(Value v, int code) {
+    if (code & 0x400) return wordOfChecked(v, true);
+    return implicitWidth(v, code & 0xFF, (code & 0x100) != 0, FIRE_TRUTH(code & 0x200));
+}
+/* the code of storeWidth for the type text of a field ("byte", "int[16]", "word"), 0: no width */
+static inline int storeWidthOfText(const char* t) {
+    static const struct { const char* name; int code; } widths[] = { {"byte", 8 | 0x200}, {"word", 0x400}, {"int[8]", 8}, {"int[16]", 16}, {"int[32]", 32}, {"float[8]", 8 | 0x100}, {"float[16]", 16 | 0x100}, {"float[32]", 32 | 0x100} };
+    unsigned i;
+    if (!t) return 0;
+    if (!strncmp(t, "defined ", 8)) t += 8;
+    if (*t != 'b' && *t != 'w' && *t != 'i' && *t != 'f') return 0;
+    for (i = 0; i < sizeof widths / sizeof *widths; i++) {
+        size_t n = strlen(widths[i].name);
+        if (!strncmp(t, widths[i].name, n) && (!t[n] || t[n] == ':' || t[n] == ' ')) return widths[i].code;
+    }
+    return 0;
+}
+
+/* ---- A number as a type argument (feature level 7, TYPING "width of a type argument"): the text is "int", "float", "byte", with a width "int[16]",
+ * "float[32]", and behind ':' the unit it demands ("int[16]:m", "float:any"). One reader for the VM, the generator's tests and the runtime. ---- */
+typedef struct TNum { bool isFloat, isUnsigned; int bits; /* 0: no width written */ const char* demand; /* behind ':', NULL: none */ size_t head; /* the length up to the ':' */ } TNum;
+FIRE_FN bool targNumParse(const char* t, size_t len, TNum* n) {
+    size_t k;
+    n->isFloat = false; n->isUnsigned = false; n->bits = 0; n->demand = NULL; n->head = 0;
+    if (len > 2 && t[len - 1] == ']' && t[len - 2] == '[') return false;   /* (an array type: "int[8][]", "float:m[]") */
+    if (len >= 4 && !memcmp(t, "byte", 4)) { k = 4; n->bits = 8; n->isUnsigned = true; }
+    else if (len >= 5 && !memcmp(t, "float", 5)) { k = 5; n->isFloat = true; }
+    else if (len >= 3 && !memcmp(t, "int", 3)) k = 3;
+    else return false;
+    if (k < len && t[k] == '[' && n->bits == 0) {
+        size_t j = k + 1;
+        int b = 0;
+        if (j < len && t[j] == 'u') { n->isUnsigned = true; j++; }
+        if (j >= len || t[j] < '0' || t[j] > '9') return false;   /* ("int[]": an array) */
+        while (j < len && t[j] >= '0' && t[j] <= '9' && b < 1000) b = b * 10 + (t[j++] - '0');
+        if (j >= len || t[j] != ']') return false;
+        n->bits = b;
+        k = j + 1;
+    }
+    if (k < len && t[k] != ':') return false;   /* (a name that only starts so, "int[8][]") */
+    n->head = k;
+    if (k < len) n->demand = t + k + 1;
+    return true;
+}
+/* The number type `has` as the element of an array that is read as an enumeration of `want` (type texts, "int[8]:m", or their displays, "int[8] : m"): the
+ * plain kind takes every width - not a `byte`, `byte[]` is a buffer -, `: any` every unit (TYPING 3.4) */
+FIRE_FN bool fireElemNumFits(const char* want, size_t wn, const char* has, size_t hn) {
+    size_t w = 0, h = 0;
+    TNum a, b;
+    while (w < wn && want[w] != ':' && want[w] != ' ') w++;
+    while (h < hn && has[h] != ':' && has[h] != ' ') h++;
+    if (!targNumParse(want, w, &a) || !targNumParse(has, h, &b) || a.isFloat != b.isFloat || a.isUnsigned != b.isUnsigned || (a.bits && a.bits != b.bits)) return false;
+#ifdef FIRE_INT32
+    if (!a.bits && b.bits > FIRE_INT_BITS && !b.isFloat) return false;   /* (an `int[64]` read as a narrower `int` would lose something) */
+#endif
+    while (w < wn && (want[w] == ':' || want[w] == ' ')) w++;
+    while (h < hn && (has[h] == ':' || has[h] == ' ')) h++;
+    if (wn - w == 8 && !memcmp(want + w, "unitless", 8)) w = wn;
+    if (hn - h == 8 && !memcmp(has + h, "unitless", 8)) h = hn;
+    return (wn - w == 3 && !memcmp(want + w, "any", 3)) || (wn - w == hn - h && !memcmp(want + w, has + h, wn - w));
+}
+/* a float that a width holds as it is (what rounding to the width leaves alone; NaN and the infinities too) */
+FIRE_FN bool fire_floatFitsWidth(double f, int bits) {
+    if (bits <= 0 || bits >= 64 || !(f == f) || f - f != 0) return true;
+    return (double)roundFloatToWidth(f, bits) == f;
+}
+/* the kind and the width of a number type argument (not its unit): an int that fits the width, a float the width holds as it is */
+FIRE_FN bool targNumHolds(Value v, const TNum* n) {
+    if (n->isFloat) return v.kind == K_Float && (n->bits == 0 || fire_floatFitsWidth((double)v.f, n->bits));
+    return v.kind == K_Int && v.reserved == 0 && (n->bits == 0 || fire_intFitsWidth(v.i, n->bits, n->isUnsigned));
+}
 
 FIRE_FN Value negate(Value v) {
     if (v.kind == K_Int) return IntOp1((int64_t)(0 - (uint64_t)v.i), v.unit, v);
     if (v.kind == K_Word) return WordV(0 - (uint64_t)v.w);   /* (wraps: -1 as a word is the largest one) */
     if (v.kind == K_Float) return Float(-v.f, v.unit);
+    if (v.kind == K_Char) return Int(0 - (int64_t)v.i);   /* (a char is its code: -'a' is -97) */
     return opFailed(v, v);
 }
+FIRE_COLD FIRE_FN Value lnotOther(int kind) {
+    char text[80];
+    if (kind == K_Undefined) return Undef();   /* (!undefined is undefined) */
+    snprintf(text, sizeof text, "'!' (negation) expects bool, not %s.", coerceKindName(kind));
+    fireError("ArgumentException", text);
+    return Undef();
+}
 FIRE_FN Value lnot(Value v) {
-    if (FIRE_UNLIKELY(v.kind != K_Bool)) {
-        char text[80];
-        snprintf(text, sizeof text, "'!' (negation) expects bool, not %s.", coerceKindName(v.kind));
-        fireError("ArgumentException", text);
-        return Undef();
-    }
+    if (FIRE_UNLIKELY(v.kind != K_Bool)) return lnotOther(v.kind);
     return Bool(v.i == 0);
 }
+#ifdef FIRE_UNOPT_MACROS
+/* (TinyCC calls every function: a bool is turned round before the call - the rest is the function; the generated code gives a name. As one function with the
+ * test in front gcc -O2 inlines otherwise, in the benchmark listint 1 % more instructions.) */
+#define lnot(v) (FIRE_LIKELY((v).kind == K_Bool) ? Bool((v).i == 0) : lnot(v))
+#endif
 
-#define FIRE_BITOP(NAME, OP, SYM, WOP)                                                         \
-    FIRE_FN Value NAME(Value a, Value b) {                                                     \
-        if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(WOP, a, b);     \
-        if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int)) return intOpFailed(SYM, a, b);   \
-        if (FIRE_UNLIKELY(!unitEq(a.unit, b.unit))) { unitConflict(a.unit, b.unit); return Undef(); } \
-        if (FIRE_UNLIKELY(a.reserved != 0) && a.reserved == b.reserved && enumOf(a) && enumOf(a)->flags) return EnumV(a.i OP b.i, a.reserved); \
-        return IntOp(a.i OP b.i, a.unit, a, b);                                                \
-    }
-FIRE_BITOP(bitAnd, &, "&", W_AND)
-FIRE_BITOP(bitOr, |, "|", W_OR)
-FIRE_BITOP(bitXor, ^, "#", W_XOR)
-#undef FIRE_BITOP
-FIRE_FN Value shl(Value a, Value b) {
-    if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(W_SHL, a, b);
-    if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int)) return intOpFailed("<<", a, b);
-    return IntOp1((int64_t)((uint64_t)a.i << (b.i & 63)), a.unit, a);
-}
-FIRE_FN Value shr(Value a, Value b) {
-    if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(W_SHR, a, b);
-    if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int)) return intOpFailed(">>", a, b);
-    return IntOp1(a.i >> (b.i & 63), a.unit, a);
-}
-/* `>>>` (Value.ShiftRightLogical): the int as the unsigned number of its width (the program's int, or the wider width the value keeps), zeros in at the
- * top; a count of the width or more gives 0. A word shifts like `>>`. */
+/* the width an int has: the program's, or the wider one it keeps */
 FIRE_FN int fire_intBitsOf(Value a) {
 #ifdef FIRE_INT32
     if (a.wide >= 64) return 64;
@@ -2788,11 +3753,48 @@ FIRE_FN int fire_intBitsOf(Value a) {
     return 64;
 #endif
 }
+/* The bits of an int beside another one that keeps a wider width (`#intwidth 16/32`: an `int[64]`): zeros above its own (SPEC 1.1a), a number with the wider
+ * width as it is. In a program with 64 bits every int has that width: a narrower declaration (`int[32]`) is known to the compiler alone. */
+#ifdef FIRE_INT32
+FIRE_FN int64_t fire_rawBits(int64_t v, int from, int to) {
+    if (v >= 0 || from >= to || from >= 64 || v < -((int64_t)1 << (from - 1))) return v;
+    return (int64_t)((uint64_t)v & ((1ull << from) - 1));
+}
+#define FIRE_RAW(a, b) fire_rawBits((a).i, fire_intBitsOf(a), fire_intBitsOf(b))
+#define FIRE_WORD_PATTERN(a) (FIRE_UNLIKELY((a).kind == K_Int) ? (a).i = fire_rawBits((a).i, fire_intBitsOf(a), FIRE_WORD_BITS) : 0)
+#else
+#define FIRE_RAW(a, b) ((a).i)
+#define FIRE_WORD_PATTERN(a) ((void)0)
+#endif
+#define FIRE_BITOP(NAME, OP, SYM, WOP)                                                         \
+    FIRE_FN Value NAME(Value a, Value b) {                                                     \
+        if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) { FIRE_WORD_PATTERN(a); FIRE_WORD_PATTERN(b); return wordOp(WOP, a, b); } \
+        if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int) && (!charOperands(&a, &b) || a.kind != K_Int || b.kind != K_Int)) return intOpFailed(SYM, a, b); \
+        if (FIRE_UNLIKELY(!unitEq(a.unit, b.unit))) { unitConflict(a.unit, b.unit); return Undef(); } \
+        if (FIRE_UNLIKELY(a.reserved != 0) && a.reserved == b.reserved && enumOf(a) && enumOf(a)->flags) return EnumV(a.i OP b.i, a.reserved); \
+        return IntOp(FIRE_RAW(a, b) OP FIRE_RAW(b, a), a.unit, a, b);                          \
+    }
+FIRE_BITOP(bitAnd, &, "&", W_AND)
+FIRE_BITOP(bitOr, |, "|", W_OR)
+FIRE_BITOP(bitXor, ^, "#", W_XOR)
+#undef FIRE_BITOP
+FIRE_FN Value shl(Value a, Value b) {
+    if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(W_SHL, a, b);
+    if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int) && (!charOperands(&a, &b) || a.kind != K_Int || b.kind != K_Int)) return intOpFailed("<<", a, b);
+    return IntOp1((int64_t)((uint64_t)a.i << (b.i & 63)), a.unit, a);
+}
+FIRE_FN Value shr(Value a, Value b) {
+    if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(W_SHR, a, b);
+    if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int) && (!charOperands(&a, &b) || a.kind != K_Int || b.kind != K_Int)) return intOpFailed(">>", a, b);
+    return IntOp1(a.i >> (b.i & 63), a.unit, a);
+}
+/* `>>>` (Value.ShiftRightLogical): the int as the unsigned number of its width (the program's int, or the wider width the value keeps), zeros in at the
+ * top; a count of the width or more gives 0. A word shifts like `>>`. */
 FIRE_FN Value ushr(Value a, Value b) {
     int w, c;
     uint64_t bits;
     if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word)) return wordOp(W_SHR, a, b);
-    if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int)) return intOpFailed(">>>", a, b);
+    if (FIRE_UNLIKELY(a.kind != K_Int || b.kind != K_Int) && (!charOperands(&a, &b) || a.kind != K_Int || b.kind != K_Int)) return intOpFailed(">>>", a, b);
     w = fire_intBitsOf(a);
     c = (int)(b.i & 63);
     bits = w >= 64 ? (uint64_t)a.i : (uint64_t)a.i & ((1ull << w) - 1);
@@ -2800,6 +3802,7 @@ FIRE_FN Value ushr(Value a, Value b) {
 }
 FIRE_FN Value bitNot(Value v) {
     if (FIRE_UNLIKELY(v.kind == K_Word)) return WordV(~(uint64_t)v.w);
+    if (FIRE_UNLIKELY(v.kind == K_Char)) return Int(~(int64_t)v.i);   /* (its code: ~'a' is -98) */
     if (FIRE_UNLIKELY(v.kind != K_Int)) return intOpFailed("~", v, v);
     if (FIRE_UNLIKELY(v.reserved != 0) && enumOf(v) && enumOf(v)->flags) return EnumV(~v.i, v.reserved);   /* (the complement of a flag value is one too) */
     return IntOp1(~v.i, v.unit, v);
@@ -2828,7 +3831,7 @@ FIRE_FN int fire_cmpReal(Real x, Real y) {
 FIRE_FN int compareText(Value a, Value b) {
     const Str* x = strOf(a);
     const Str* y = strOf(b);
-    uint32_t n = x->length < y->length ? x->length : y->length, i;
+    FireLen n = x->length < y->length ? x->length : y->length, i;
     for (i = 0; i < n; i++)
         if (x->data[i] != y->data[i]) return x->data[i] < y->data[i] ? -1 : 1;
     return x->length < y->length ? -1 : (x->length > y->length ? 1 : 0);
@@ -2841,6 +3844,8 @@ FIRE_FN int compare(Value a, Value b) {
     if (a.kind == K_Char && b.kind == K_Char) return a.i < b.i ? -1 : (a.i > b.i ? 1 : 0);
     if (a.kind == K_String && b.kind == K_String) return compareText(a, b);   /* texts by their codes (ordinal) */
     if (a.kind == K_Word || b.kind == K_Word) return wordCompare(a, b);
+    if (charOperands(&a, &b)) return compare(a, b);
+    if (deadOperandError(a, b)) return 2;
     snprintf(msg, sizeof msg, "Type %s is not numeric.", coerceKindName(isNumeric(a) ? b.kind : a.kind));
     fireError("ArgumentException", msg);
     return 2;   /* failed (thrown): <, <=, > and >= are all false, the generated code then looks at the unwinding flag */
@@ -2877,7 +3882,29 @@ FIRE_FN bool ge(Value a, Value b) {
     c = compare(a, b);
     return c >= 0 && c != 2;
 }
+/* Two method references (SPEC 4.2.2) are equal when they call the same method (their origin) on the same target - also when it is destroyed; a lambda
+ * written as one is equal only to itself. (A method reference captures nothing - the VM keeps the code of its site as a hidden capture, which is not
+ * compared: two sites that refer to one method are equal.) */
+FIRE_FN bool opEq(Value a, Value b);
+FIRE_FN bool lamSameRef(Value a, Value b) {
+    const Lam* x = (const Lam*)a.p;
+    const Lam* y = (const Lam*)b.p;
+    if (!x || !y || !x->origin || !y->origin || (x->origin != y->origin && strcmp(x->origin, y->origin) != 0)) return false;
+    if (x->on.kind != y->on.kind) return false;
+    if (x->on.kind == K_String) {   /* (a string is its text: `s.Half` of two equal strings) */
+        const Str* s = strOf(x->on);
+        const Str* z = strOf(y->on);
+        return s == z || (s->length == z->length && memcmp(s->data, z->data, s->length * sizeof(fire_char16)) == 0);
+    }
+    if (x->on.kind == K_Int || x->on.kind == K_Float || x->on.kind == K_Bool || x->on.kind == K_Char || x->on.kind == K_Word) return opEq(x->on, y->on);   /* (`n.Twice` of two equal numbers) */
+    return x->on.kind == K_Class ? sameLeaf(x->on, y->on) : x->on.kind == K_Undefined || x->on.p == y->on.p;
+}
 /* Value.Equals: different kinds are never equal (1 != 1.0), units and widths are ignored. */
+FIRE_FN bool strEq(Value a, Value b) {   /* (two strings) */
+    const Str* x = strOf(a);
+    const Str* y = strOf(b);
+    return x == y || (x->length == y->length && memcmp(x->data, y->data, x->length * sizeof(fire_char16)) == 0);
+}
 FIRE_FN bool eq(Value a, Value b) {
     if (a.kind != b.kind) return false;
     switch (a.kind) {
@@ -2885,23 +3912,28 @@ FIRE_FN bool eq(Value a, Value b) {
         case K_Word: return a.w == b.w;
         case K_Float: return isnan(a.f) ? isnan(b.f) : FIRE_CC_FEQ(a.f, b.f);
         case K_Undefined: return true;
-        case K_String: {
-            const Str* x = strOf(a);
-            const Str* y = strOf(b);
-            return x == y || (x->length == y->length && memcmp(x->data, y->data, x->length * sizeof(fire_char16)) == 0);
-        }
+        case K_String: return strEq(a, b);
         case K_PtrVar: return a.p == b.p && a.unit == b.unit;
         case K_PtrField: return a.p == b.p && a.reserved == b.reserved;
+        case K_PtrObj: return a.unit == b.unit && a.reserved == b.reserved && ((a.w ^ b.w) >> 20) == 0;   /* (the place, whatever checks a write) */
         case K_PtrByte: case K_PtrElem: return ptrAddr(a) == ptrAddr(b);
         case K_Class: case K_Array: case K_Buffer: return sameLeaf(a, b);
+        case K_Lambda: return a.p == b.p || lamSameRef(a, b);
         default: return a.p == b.p;
     }
 }
-FIRE_FN bool recordEq(Value a, Value b);
-/* Value.OperatorEquals - the `==` of the language: numbers compare by value (`1 == 1.0`), compatible units are converted (`1m == 100cm`); two records by their
+FIRE_FN bool frozenEq(Value a, Value b);
+FIRE_FN bool arrIsFrozen(Value v);
+FIRE_FN bool arrFreeze(Value v, int depth);
+FIRE_FN Value arrElemGet(Arr* a, FireLen i);
+FIRE_FN bool arrFrozenEq(Value a, Value b);
+/* Value.OperatorEquals - the `==` of the language: numbers compare by value (`1 == 1.0`), compatible units are converted (`1m == 100cm`); two frozen objects by their
  * content (step 9). */
 FIRE_FN bool opEq(Value a, Value b) {
-    if (a.kind == K_Class && b.kind == K_Class && recordEq(a, b)) return true;
+    if (a.kind == K_String && b.kind == K_String) return strEq(a, b);   /* (nothing below asks for two strings) */
+    if (a.kind == K_Class && b.kind == K_Class && frozenEq(a, b)) return true;
+    if (FIRE_UNLIKELY(a.kind == K_Array) && b.kind == K_Array && arrIsFrozen(a) && arrIsFrozen(b)) return arrFrozenEq(a, b);
+    if (FIRE_UNLIKELY(a.kind != b.kind) && (fire_codeOperand(a) || fire_codeOperand(b))) charOperands(&a, &b);   /* (`c == 97`: the code, like `1 == 1.0`) */
     if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word) && (isNumeric(a) || a.kind == K_Word) && (isNumeric(b) || b.kind == K_Word)) {
         /* a word and a number by value: an int taken as a word (`w == -1` for the largest word), a float by its value */
         if (a.kind == K_Float || b.kind == K_Float) return FIRE_CC_FEQ((a.kind == K_Word ? wordReal(a) : toR(a)), (b.kind == K_Word ? wordReal(b) : toR(b)));
@@ -2912,14 +3944,83 @@ FIRE_FN bool opEq(Value a, Value b) {
     if (a.kind == K_Int && b.kind == K_Int) return a.i == b.i;
     return FIRE_CC_FEQ(toR(a), toR(b));
 }
-FIRE_FN bool truthy(Value v) {
-    if (FIRE_UNLIKELY(v.kind != K_Bool)) {
-        char msg[64];
-        snprintf(msg, sizeof msg, "A condition must be a bool, not %s.", coerceKindName(v.kind));
-        fireError("ArgumentException", msg);
-        return false;
+/* `==` and `!=` of two kinds that are never equal (SPEC 5.4.3; DECISIONS Nachtrag 14.12.2026 (5)): a number (int, float, word, char - its code -, an
+ * enum value), a bool, a string, an array (a byte buffer too) and a lambda are five kinds; two values of two of them are never equal, and the result of
+ * comparing them is not defined: `undefined`, for `==` and `!=` alike ("1" == 1, true == 1, "x" != [1]). `undefined`, an object (its class decides with
+ * an operator==, otherwise by identity) and a pointer are compared as before (`x == undefined` is the test for undefined). The cases of a switch do not
+ * take it: a value of another kind does not match there (opEq, OP_EqCase). The kind of a value for it: 0 - none of the five. */
+FIRE_FN int fire_eqKind(Value v) {
+    switch (v.kind) {
+        case K_Int: case K_Float: case K_Word: case K_Char: return 1;
+        case K_Bool: return FIRE_BOOL_NUMBER ? 1 : 2;
+        case K_String: return 3;
+        case K_Array: case K_Buffer: return 4;
+        case K_Lambda: return 5;
+        default: return 0;
     }
-    return v.i != 0;
+}
+FIRE_FN bool fire_neverEqual(Value a, Value b) {
+    int x, y;
+    if (FIRE_LIKELY(a.kind == b.kind)) return false;
+    x = fire_eqKind(a); y = fire_eqKind(b);
+    return x != 0 && y != 0 && x != y;
+}
+FIRE_FN bool truthy(Value v);
+/* `a == b`, `a != b` as a value: a bool, or undefined for two kinds that are never equal */
+FIRE_FN Value opEqV(Value a, Value b) { return FIRE_UNLIKELY(fire_neverEqual(a, b)) ? Undef() : Bool(opEq(a, b)); }
+FIRE_FN Value opNeV(Value a, Value b) { return FIRE_UNLIKELY(fire_neverEqual(a, b)) ? Undef() : Bool(!opEq(a, b)); }
+/* ... as a condition (`if (a == b)`, the fused jumps): undefined is what a condition `undefined` is - not true (false, the `else`) */
+FIRE_FN bool opEqC(Value a, Value b) { if (FIRE_UNLIKELY(fire_neverEqual(a, b))) return false; return opEq(a, b); }
+FIRE_FN bool opNeC(Value a, Value b) { if (FIRE_UNLIKELY(fire_neverEqual(a, b))) return false; return !opEq(a, b); }
+/* The members of an enum (cppgenerator5.c xChainAt): which of `n` constants is equal to a value, -1: none (or the operator== of an object threw). The numbers are
+ * in `keys`; NULL: first, first + 1, ... */
+FIRE_NOINLINE FIRE_FN int32_t constAtNumber(int64_t v, int64_t first, const int64_t* keys, int32_t n) {
+    int32_t i;
+    if (!keys) { uint64_t at = (uint64_t)v - (uint64_t)first; return at < (uint64_t)n ? (int32_t)at : -1; }
+    for (i = 0; i < n; i++) if (keys[i] == v) return i;
+    return -1;
+}
+FIRE_NOINLINE FIRE_FN int32_t constAt(Value v, int64_t first, const int64_t* keys, int32_t n, Value (*equals)(Value, Value, OwnList*), OwnList* list) {
+    int32_t i;
+    if (v.kind == K_Int && v.unit == 0) return constAtNumber(v.i, first, keys, n);
+    if (v.kind != K_Class) equals = NULL;
+    for (i = 0; i < n; i++) {
+        Value key = Int(keys ? keys[i] : first + i);
+        if (equals ? truthy(equals(v, key, list)) : opEqC(v, key)) return FIRE_UNLIKELY(g_unwind.active) ? -1 : i;
+        if (FIRE_UNLIKELY(g_unwind.active)) return -1;
+    }
+    return -1;
+}
+FIRE_NOINLINE FIRE_FN int32_t constAtText(Value v, const Str* const* keys, int32_t n) {
+    int32_t i;
+    if (v.kind != K_String) return -1;
+    for (i = 0; i < n; i++) if (strEq(v, StrV(keys[i]))) return i;
+    return -1;
+}
+/* A condition (`if`, `while`, `for`, `do`, the left side of `&&`/`||`): true goes on; false and undefined do not (a bool that is not `defined` may be
+ * undefined - DECISIONS Nachtrag 14.12.2026 (5): `if` takes true, `else` false and undefined unless an `undefined` branch takes it, a loop ends). Any
+ * other value is the ArgumentException. */
+/* (what is no bool: once, out of the way of the test every condition is) */
+FIRE_COLD FIRE_FN bool truthyOther(int kind) {
+    char msg[64];
+    if (kind == K_Undefined) return false;
+    snprintf(msg, sizeof msg, "A condition must be a bool, not %s.", coerceKindName(kind));
+    fireError("ArgumentException", msg);
+    return false;
+}
+FIRE_FN bool truthy(Value v) { return FIRE_LIKELY(v.kind == K_Bool) ? v.i != 0 : truthyOther(v.kind); }
+/* the test of `&&` (JumpIfFalsePeek): not false - true, and undefined, which runs the right side too (`undefined && false` is false) */
+FIRE_FN bool truthyOrUndef(Value v) { return v.kind == K_Undefined || truthy(v); }
+/* The end of `a && b` and `a || b` once the right side ran (a was true - false for `||` - or undefined): b, but `undefined && true` and `undefined || false` are
+   undefined - three-valued logic, DECISIONS Nachtrag 14.12.2026 (5). A b of another kind is the exception of a condition (truthy; undefined then): the result is
+   always a bool or undefined. */
+FIRE_FN Value fire_andRight(Value a, Value b) {
+    if (FIRE_UNLIKELY(b.kind != K_Bool)) { if (b.kind != K_Undefined) truthy(b); return Undef(); }
+    return a.kind == K_Undefined && b.i ? Undef() : b;
+}
+FIRE_FN Value fire_orRight(Value a, Value b) {
+    if (FIRE_UNLIKELY(b.kind != K_Bool)) { if (b.kind != K_Undefined) truthy(b); return Undef(); }
+    return a.kind == K_Undefined && !b.i ? Undef() : b;
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -2943,7 +4044,10 @@ typedef struct Obj {
 #endif
 } Obj;
 FIRE_FN Value* objFields(Obj* o) { return (Value*)((char*)o + FIRE_HDR(Obj)); }
-/* The packed fields of an object (`defined int n`: a C number, laid out by the generator - CppGenerator.Packed.cs): right behind its Value slots. */
+#ifdef FIRE_UNOPT_MACROS
+#define objFields(o) ((Value*)((char*)(o) + FIRE_HDR(Obj)))
+#endif
+/* The packed fields of an object (`defined int n`: a C number, laid out by the generator - forge/gen/packed.c): right behind its Value slots. */
 FIRE_FN char* objRaw(Obj* o) { return (char*)objFields(o) + (size_t)o->nfields * sizeof(Value); }
 #if defined(FIRE_HEAP_STATS) && defined(FIRE_SLOT_HDR)
 /* `--stats` (ROADMAP 17), `FIRE_STATS=1` when the program starts: what lives on the heap when the main program ends (before its globals go) - the objects with
@@ -2956,6 +4060,7 @@ FIRE_FN char* objRaw(Obj* o) { return (char*)objFields(o) + (size_t)o->nfields *
 #endif
 #endif
 extern FIRE_RT_DATA fire_atomic32 g_heapStrs, g_heapStrUnits;
+FIRE_RT_FN const char* className(uint32_t cls);
 FIRE_FN void fire_heapReport(void) {
     const char* want = getenv("FIRE_STATS");
     uint32_t i, n;
@@ -2996,7 +4101,7 @@ FIRE_FN void fire_heapReport(void) {
                 else arrValues += a->length;
                 break;
             }
-            case O_Buffer: bufs++; bufBytes += (unsigned long)((Buf*)h)->length * ((Buf*)h)->elem; break;
+            case O_Buffer: bufs++; bufBytes += (unsigned long)((Buf*)h)->length * bufElem((Buf*)h); break;
             default: lams++; break;
         }
     }
@@ -3004,6 +4109,22 @@ FIRE_FN void fire_heapReport(void) {
         objs, objSlots, numbers, undefs, refs, rawBytes, withExt);
     fprintf(stderr, "  %lu arrays (%lu Value elements, %lu packed with about %lu bytes), %lu buffers (%lu bytes), %lu lambdas, %u strings (%u characters); a Value is %u bytes\n",
         arrs, arrValues, arrPacked, arrPackedBytes, bufs, bufBytes, lams, fire_atomic_load(&g_heapStrs), fire_atomic_load(&g_heapStrUnits), (unsigned)sizeof(Value));
+    if (want[0] == 'c' || (want[0] == '2' && !want[1])) {   /* (`FIRE_STATS=classes`: the classes with the most live objects - what piles up in a long run, e.g. a field assigned `new X()` again and again, D16) */
+        uint32_t top = 0, *count, k, shown;
+        for (i = 0; i < n; i++) { Owned* h = slotHdr(i); if (h && h->okind == O_Object && ((Obj*)h)->cls >= top) top = ((Obj*)h)->cls + 1; }
+        count = (uint32_t*)calloc(top ? top : 1, sizeof *count);
+        if (count) {
+            for (i = 0; i < n; i++) { Owned* h = slotHdr(i); if (h && h->okind == O_Object) count[((Obj*)h)->cls]++; }
+            for (shown = 0; shown < 25; shown++) {
+                uint32_t best = 0;
+                for (k = 1; k < top; k++) if (count[k] > count[best]) best = k;
+                if (count[best] == 0) break;
+                fprintf(stderr, "  %8u live objects of %s\n", (unsigned)count[best], className(best));
+                count[best] = 0;
+            }
+            free(count);
+        }
+    }
 #ifdef FIRE_HEAP_MALLINFO
     { struct mallinfo2 mi = mallinfo2(); fprintf(stderr, "  the C library's heap: %lu bytes in use, %lu bytes mapped\n", (unsigned long)mi.uordblks, (unsigned long)(mi.arena + mi.hblkhd)); }
 #endif
@@ -3013,7 +4134,7 @@ FIRE_FN void fire_heapReport(void) {
 #endif
 /* ---- Narrow fields (docs/spec/NATIVE_BACKEND.md "Schmale Felder"): a field declared `int` (with `#intwidth 32`/`16`), `float` (with `#floatwidth 32`) or
  * `bool` holds nothing but a number or a bool of that kind, or `undefined` - 8 bytes are enough (kind, a unit of 16 bits, 32 bits of payload), and two such
- * fields share the slot of one Value (the generator lays them out per class: CppGenerator.LayoutOf). Half 0 lies over the head of the slot's Value, so the
+ * fields share the slot of one Value (the generator lays them out per class). Half 0 lies over the head of the slot's Value, so the
  * slot reads as a number there - every generic walk over the fields of an object (release, ownership, copy, handover) sees a value that holds no reference
  * and leaves it alone. Half 1 lies over the payload; its kind is stored XOR K_Undefined, so that the zeros of a fresh slot (Undef()) read as undefined. */
 typedef struct NValue { uint8_t kind; uint8_t pad; uint16_t unit; union { int32_t i; float f; } u; } NValue;
@@ -3072,10 +4193,19 @@ FIRE_FN void rawSetAt(char* r, uint8_t raw, Value v) {
     }
 }
 FIRE_FN void rawSet(Obj* o, uint8_t raw, uint16_t off, Value v) { rawSetAt(objRaw(o) + off, raw, v); }
-/* `&obj.n` of a field declared `defined` (SPEC 8.10b): a K_PtrField - its payload is the address of the number (a packed C number, or the Value slot), `unit` the
- * number of the descriptor of the field (its name, how it is stored, its declaration; each module has its own, the runtime numbers them when they are first
- * used - under the GIL, without it under g_registryM), `reserved` the offset of pointer arithmetic (only 0 can be used). What goes through it is checked like an assignment to the field. */
-typedef struct FireFieldPtr { const char* name; uint8_t raw; uint8_t declared; uint8_t unitless; uint8_t hasUnit; uint32_t unit; Value text; uint32_t id; } FireFieldPtr;   /* (unit: the one it demands - hasUnit; text: that unit for the messages) */
+#define FIRE_PTR_GLOBAL 0x8000u   /* (in `reserved` of a K_PtrVar: a global variable of the program - a fire thread writes it in a section, ptrWriteThread) */
+/* The address of a field (`ref o.f`, `&o.f`): a K_PtrObj - `unit` and `reserved` are the handle of the object, like those of a pointer into an array: with the
+ * object the pointer ends (ptrValid). Its payload `w`: the number of the descriptor of the field (20 bits; 0: a Value slot that takes what comes), the bytes from the
+ * object to the field (28 bits: a packed C number, or the Value slot) and the offset of pointer arithmetic (16 bits, only 0 can be used). The descriptor: the name of
+ * the field, how it is stored, its declaration - what goes through the pointer is checked like an assignment to the field (SPEC 8.10b). Each module has its own, the
+ * runtime numbers them when they are first used - under the GIL, without it under g_registryM.
+ * A pointer to a variable whose declaration checks what is written is a K_PtrField (fieldPtrV): the address in the payload, `unit` the descriptor (its highest bit: a
+ * global variable), `reserved` the offset. */
+typedef struct FireFieldPtr { const char* name; uint8_t raw; uint8_t declared; uint8_t unitless; uint8_t hasUnit; uint32_t unit; Value text; uint32_t id; 
+    /* what `&x` of an `unsafe` block carries for `*p = v` (SPEC 8.3; a `ref` has none of it): a field is written by its setter (`put`: the store of an assignment - its checks, who may
+     * write it, its probes; `caller`, `ctx`: whose code took the address), the value for a variable passes `check` */
+    void (*put)(const struct FireFieldPtr* d, Value obj, Value x); bool (*check)(const struct FireFieldPtr* d, Value* x);
+    uint32_t caller; const void* ctx; struct FireFieldPtr* next; } FireFieldPtr;   /* (unit: the one it demands - hasUnit; text: that unit for the messages) */
 extern FIRE_RT_DATA FireFieldPtr** g_fieldPtrs;
 extern FIRE_RT_DATA uint32_t g_fieldPtrCount, g_fieldPtrCap;
 #ifdef FIRE_NO_GIL
@@ -3094,7 +4224,7 @@ FIRE_FN uint32_t fieldPtrId(FireFieldPtr* d) {
         if (d->id != 0) { fire_mutex_unlock(&g_registryM); return d->id; }
         if (g_fieldPtrCount == g_fieldPtrCap) {
             uint32_t cap = g_fieldPtrCap ? g_fieldPtrCap * 2 : 16;
-            FireFieldPtr** items = (FireFieldPtr**)malloc(cap * sizeof(FireFieldPtr*));
+            FireFieldPtr** items = (FireFieldPtr**)fire_malloc(cap * sizeof(FireFieldPtr*));
             if (!items) outOfMemory();
             if (g_fieldPtrCount) memcpy(items, g_fieldPtrs, g_fieldPtrCount * sizeof(FireFieldPtr*));
             g_fieldPtrs = items;
@@ -3106,7 +4236,7 @@ FIRE_FN uint32_t fieldPtrId(FireFieldPtr* d) {
 #else
         if (g_fieldPtrCount == g_fieldPtrCap) {
             uint32_t cap = g_fieldPtrCap ? g_fieldPtrCap * 2 : 16;
-            FireFieldPtr** items = (FireFieldPtr**)realloc(g_fieldPtrs, cap * sizeof(FireFieldPtr*));
+            FireFieldPtr** items = (FireFieldPtr**)fire_realloc(g_fieldPtrs, cap * sizeof(FireFieldPtr*));
             if (!items) outOfMemory();
             g_fieldPtrs = items;
             g_fieldPtrCap = cap;
@@ -3117,8 +4247,22 @@ FIRE_FN uint32_t fieldPtrId(FireFieldPtr* d) {
     }
     return d->id;
 }
-FIRE_FN Value fieldPtrV(void* addr, FireFieldPtr* d) { Value r; r.kind = K_PtrField; FIRE_PAD0(r) r.reserved = 0; r.unit = fieldPtrId(d); r.p = addr; return r; }
-FIRE_FN const FireFieldPtr* fieldPtrOf(Value p) { return g_fieldPtrs[p.unit - 1]; }
+FIRE_FN Value fieldPtrV(Value p, FireFieldPtr* d) { Value r; r.kind = K_PtrField; FIRE_PAD0(r) r.reserved = 0; r.unit = fieldPtrId(d) | (uint32_t)(p.reserved & FIRE_PTR_GLOBAL) << 16; r.p = p.p; return r; }   /* (`p`: the K_PtrVar) */
+FIRE_FN const FireFieldPtr* fieldPtrOf(Value p) { uint32_t id = p.kind == K_PtrObj ? (uint32_t)(p.w & 0xFFFFFu) : p.unit & 0x7FFFFFFFu; return id ? g_fieldPtrs[id - 1] : NULL; }
+FIRE_FN Value objFieldPtr(Obj* o, const void* addr, FireFieldPtr* d) {
+    Value r;
+    uint32_t id = d ? fieldPtrId(d) : 0;
+    if (FIRE_UNLIKELY(id > 0xFFFFFu)) fatal("The program takes the addresses of too many fields.");
+    r.kind = K_PtrObj; FIRE_PAD0(r) r.reserved = o->h.gen; r.unit = o->h.slot;
+    r.w = (uint64_t)id | (uint64_t)((const char*)addr - (const char*)o) << 20;
+    return r;
+}
+FIRE_FN int fieldPtrOffset(Value p) { return p.kind == K_PtrObj ? (int16_t)(p.w >> 48) : (int16_t)p.reserved; }
+#ifdef FIRE_SLOT_HDR
+#define FIRE_FIELD_PTR_AT(p) ((p).kind == K_PtrObj ? (char*)slotHdr((p).unit) + (uint32_t)((p).w >> 20 & 0xFFFFFFFu) : (char*)(p).p)
+#else
+#define FIRE_FIELD_PTR_AT(p) ((char*)(p).p)   /* (such a program takes no address of a field) */
+#endif
 FIRE_FN Value placeGet(Obj* o, const FirePlace* p) {
     if (p->raw) return rawGet(o, p->raw, p->off, p->unit);
     if (p->half >= 0) return nvGet(&objFields(o)[p->slot], p->half);
@@ -3133,8 +4277,8 @@ FIRE_FN void fire_traceRelease(struct FireTrace* t);
 typedef struct ObjExt { OwnList owned; TArgs targs; struct FireTrace* trace; } ObjExt;
 FIRE_FN ObjExt* objExt(Obj* o) {
     if (FIRE_UNLIKELY(!o->ext)) {
-        o->ext = (ObjExt*)malloc(sizeof(ObjExt));
-        if (FIRE_UNLIKELY(!o->ext)) fatal("Out of memory.");
+        o->ext = (ObjExt*)fire_malloc(sizeof(ObjExt));
+        if (FIRE_UNLIKELY(!o->ext)) outOfMemory();
         ownListInit(&o->ext->owned, 0, &o->h);
         o->ext->targs = NULL;
         o->ext->trace = NULL;
@@ -3151,15 +4295,22 @@ FIRE_FN void objExtFree(Obj* o) {
 FIRE_FN OwnList* objOwned(Obj* o) { return &objExt(o)->owned; }
 /* Does the object own `x` (directly)? */
 FIRE_FN bool objOwns(const Obj* o, const Owned* x) { return o->ext != NULL && x->owner == &o->ext->owned; }
+FIRE_FN void accEntrySet(AccEntry* e, const Owned* o) { e->o = (Owned*)o; if (o) { e->slot = o->slot; e->gen = o->gen; } }
+FIRE_FN bool accEntryIs(const AccEntry* e, const Owned* o) { return e->o == o && e->slot == o->slot && e->gen == o->gen; }
+/* A claim for the object `h` behind a store into it: a `changing` probe refused `o` - it stays with the statement (or the call) that made it and ends with it. */
+FIRE_FN bool accRefused(const Owned* h, const Owned* o) { return FIRE_UNLIKELY(h->flags & 2) && accEntryIs(&g_acc.refused, o); }
 /* The first value the object owns (NULL: none). */
 FIRE_FN Owned* objOwnedHead(const Obj* o) { return o->ext ? o->ext->owned.head : NULL; }
 /* The type arguments the object was created with (NULL: none known), and setting them (no block for none). */
 FIRE_FN TArgs objTArgs(const Obj* o) { return o->ext ? o->ext->targs : NULL; }
+#ifdef FIRE_UNOPT_MACROS
+#define objTArgs(o) ((o)->ext ? (o)->ext->targs : NULL)   /* (twice: the callers give a name) */
+#endif
 FIRE_FN void objSetTArgs(Obj* o, TArgs targs) { if (targs || o->ext) objExt(o)->targs = targs; }
 
 /* A class of the program as the runtime sees it (ROADMAP 9, A0): the generated program fills a table of these (one row per class id, `g_classDescs`) instead of a
  * function with a switch over the class ids for each question. Its name, the number of fields, the field `message` (an exception that nothing catches) and the
- * whole-number field `ticks` (a TimeSpan for the time functions) - -1 when the class has none or the program does not need it -, the destructors of the class
+ * whole-number field `Ticks` (a TimeSpan for the time functions) - -1 when the class has none or the program does not need it -, the destructors of the class
  * and its base classes (derived class first, NULL: none), ToString() (NULL: none) and the exception types (the ids of `catch (T e)`, HandlerInfo.types) an
  * object of the class is, ending with -1 (NULL: none). */
 #ifdef FIRE_MODULES
@@ -3173,7 +4324,29 @@ typedef struct FireMethod { const char* name; uint32_t argc; uint32_t params; Fi
 typedef Value (*FireFieldGetFn)(uint32_t k, Value v, OwnList* list, uint32_t caller);
 typedef void (*FireFieldSetFn)(uint32_t k, Value v, Value x, OwnList* list, uint32_t caller);
 typedef Value (*FireFieldPtrFn)(uint32_t k, Value v);
-typedef struct FireField { const char* name; int32_t index; FireFieldGetFn get; FireFieldSetFn set; FireFieldPtrFn ptr; } FireField;
+/* The fields of one name in the classes of a module, as data: the runtime reads and writes all of them with one function (fireFieldGet, fireFieldSet). A row is where the
+ * field lies in some classes - `at`: its Value slot, or the byte of a packed number (`raw`, FIRE_RAW_*) -, its declared type (`kind`, K_Undefined: any; `flags`: 1 never
+ * undefined, 2 without a unit, 4 the int of the program, 8 private; `width`: as storeWidth), the class that declares it when it is not public (NULL: it is) and the check
+ * of a class, lambda or array type (one function per type). `classes`: a bit for each class that has it (`n` words), NULL: only the class `n`. */
+typedef struct FireSlot {
+    const uint32_t* classes;
+    uint32_t n;
+    uint32_t at;
+    uint8_t raw, kind, flags, plain;   /* (plain: a value of this kind fits, nothing else to check) */
+    uint16_t width;
+    const char* owner;
+    uint32_t ownerClass;   /* (its number in the module, 0x80000000: a class of another module) */
+    Value (*check)(Value x, Obj* o, const char* what);
+} FireSlot;
+/* `first`, `count`: the classes of the module; what a row does not describe (a property, a unit, a frozen object) has functions instead of rows. */
+typedef struct FireFieldDesc {
+    const char* name;
+    const char* what;   /* (for the messages of the checks) */
+    uint32_t first, count, nslots;
+    const FireSlot* slots;
+    FireFieldGetFn get; FireFieldSetFn set; FireFieldPtrFn ptr;
+} FireFieldDesc;
+typedef struct FireField { const char* name; int32_t index; int32_t buffer; /* (1: `byte f[]`, 2: `word f[]`, 3: `T f[]`) */ const FireFieldDesc* desc; } FireField;
 typedef struct FireMembers { uint32_t k; uint32_t nmethods; const FireMethod* methods; uint32_t nfields; const FireField* fields; } FireMembers;
 #endif
 
@@ -3191,11 +4364,12 @@ typedef struct FireClassDesc {
     const FireMembers* const* members;   /* the tables of its members, the class first, then its bases (NULL-terminated; NULL: none) */
     const TArg* (*targOf)(Obj* o, const char* cls, int k);   /* the k-th type argument of its generic base `cls` (NULL: no generic class in its chain) */
 #endif
-    uint32_t flags;   /* 1: `[NoCopy]` on the class or a base class - flat/copy refuse to duplicate it; 2: `Exception` or derived from it (its text, STACKTRACE.md) */
-    /* a record (step 9, NULL: no record): `==` by content, the hash of a key by content, the check at the end of its construction (what it holds) */
-    bool (*recEq)(Value a, Value b);
-    int64_t (*recHash)(Value a);
-    bool (*recCheck)(Value a);
+    uint32_t flags;   /* 1: `[NoCopy]` on the class or a base class - flat/copy refuse to duplicate it; 2: `Exception` or derived from it (its text, STACKTRACE.md);
+                       * 4: derived from a class with `[RawList]` with a GetEnumerator, an operator[] or a [RawList] of its own - `foreach` asks its enumerator (foreachRawClass) */
+    /* a frozen object (step 9, NULL: no frozen object): `==` by content, the hash of a key by content, the check at the end of its construction (what it holds) */
+    bool (*frzEq)(Value a, Value b);
+    int64_t (*frzHash)(Value a);
+    bool (*frzCheck)(Value a);
 } FireClassDesc;
 extern FIRE_RT_DATA const FireClassDesc* g_classDescs;
 extern FIRE_RT_DATA uint32_t g_classDescCount;
@@ -3205,26 +4379,49 @@ FIRE_RT_FN const FireMethod* fireFindMethod(uint32_t cls, const char* name, int 
 FIRE_RT_FN const FireMethod* fireFindValueMethod(Value self, const char* name, int argc, uint32_t* k);
 FIRE_RT_FN Value fireCallMethod(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller);
 FIRE_RT_FN Value fireNoMethod(Value self, const char* name, int argc);
+FIRE_RT_FN Value fireMissed(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller);   /* (a dispatcher that does not serve the object) */
+FIRE_RT_FN bool fireCallFieldLambda(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller, Value* result);
 FIRE_RT_FN Value fireGetField(Value v, const char* name, OwnList* list, uint32_t caller);
 FIRE_RT_FN void fireSetField(Value v, Value x, const char* name, OwnList* list, uint32_t caller);
 FIRE_RT_FN Value fireFieldPtr(Value v, const char* name);
+/* Reflect.Set: an array for a field `byte f[]`/`word f[]` becomes the buffer a store in the program converts it to; false: the exception is set */
+FIRE_RT_FN bool fireFieldBuffer(Value v, Value* x, const char* name, OwnList* list);
+/* The field `f` of an object, for the code of its module (`base`: the number of the first class of the module) */
+FIRE_RT_FN Value fireFieldGet(const FireFieldDesc* f, uint32_t base, Value v, OwnList* list, uint32_t caller);
+FIRE_RT_FN void fireFieldSet(const FireFieldDesc* f, uint32_t base, Value v, Value x, OwnList* list, uint32_t caller);
+FIRE_RT_FN Value fireFieldPtrOf(const FireFieldDesc* f, uint32_t base, Value v);
 FIRE_RT_FN bool fireIsOf(uint32_t cls, const char* name);
 FIRE_RT_FN bool fireClassIsSub(uint32_t cls, const char* name);
+/* A lambda takes (or `result`: gives) the class `have`: can it be used where the class or interface `want` is asked for? By the classes of the running program; one that
+ * is not there passes. */
+FIRE_RT_FN bool fireNamesFit(const char* have, size_t n, const char* want, size_t wn, bool result);
+/* A member that is not public, used by code of the class `caller`: true when it may not be (the AccessDeniedException is thrown). `cls`: a protected member - the class
+ * whose derived classes may use it; NULL: a private one, and `caller` is not its class. FIRE_CALLER_ANY: the runtime itself reads (the old value for a probe). */
+#define FIRE_CALLER_ANY 0xFFFFFFFEu
+FIRE_RT_FN bool fireRefused(uint32_t caller, const char* cls, const char* text);
 FIRE_RT_FN int fireClassScore(uint32_t cls, const char* name, int exact, int none);
 FIRE_RT_FN const TArg* fireTArgOf(Obj* o, const char* cls, int k);
+FIRE_RT_FN bool foreachRawClass(uint32_t cls, const char* name);
 /* A probe on an object of any module (Reflect.Set): the member is written and read by its name (no access check for reading the old value of a field). */
-FIRE_RT_FN void fireProbeRawSet(Value obj, const char* name, Value value, OwnList* list, uint32_t caller);
-FIRE_RT_FN Value fireProbeRawGet(Value obj, const char* name, OwnList* list);
+/* (`f`, `base`: the field where the module knows it, NULL: by its name) */
+FIRE_RT_FN void fireProbeRawSet(const FireFieldDesc* f, uint32_t base, Value obj, const char* name, Value value, OwnList* list, uint32_t caller);
+FIRE_RT_FN Value fireProbeRawGet(const FireFieldDesc* f, uint32_t base, Value obj, const char* name, OwnList* list);
 
 /* ---- fire plugins (ROADMAP 9, phase D b; docs/spec/NATIVE_BACKEND.md "Plugins"): a library module built on its own (`--linkage plugin`), loaded while the program
  * runs (`Library.Load`). Its file exports `fire_module_info`; the runtime checks it against the program (the configuration of the runtime, the interfaces of the
  * modules it needs - ROADMAP 9.6: the hashes only), gives its classes the next ids (g_classDescs grows), maps its catch types and enums to the program's by name and
  * runs its static initialisers. Only a program with linkage "shared" can load one: it fills g_pluginHost. ---- */
-#define FIRE_PLUGIN_FORMAT 7
+#define FIRE_PLUGIN_FORMAT 14   /* (8: with the feature level, 9: with F_PLAIN of an array, 10: with its resources, 11: with ArrClass.elem, 12: with FireField.buffer, 13: with its 3, 14: with K_PtrObj) */
+/* The feature level of this runtime (native/tables/features.def): the generated head of a program of modules says it; a plugin or shared library of a higher one
+ * is refused with what to do (docs/spec/NATIVE_BACKEND.md "Plugins"). */
+#ifndef FIRE_FEATURE_LEVEL
+#define FIRE_FEATURE_LEVEL 1
+#endif
 /* A plugin that calls a native in C of the program (`fire_cn_<function>`) the program does not export: what Load says (the function: %.*s). */
 #define FIRE_PLUGIN_CNATIVE "it calls the native function '%.*s' in C, which this program does not export to plugins (natives in C are the program's: build the program again with the package of the native; of graphics and windows it exports only those its libraries call)."
 typedef struct FirePlugin {
     uint32_t format;                     /* FIRE_PLUGIN_FORMAT */
+    uint32_t level;                      /* the feature level of the runtime it is built for (FIRE_FEATURE_LEVEL) */
     const char* name;                    /* its module */
     const char* head;                    /* the configuration of the runtime it is built for (the hash of the head of its file) */
     uint32_t ndeps;
@@ -3280,6 +4477,9 @@ typedef struct FirePlugin {
     void (*shareGlobals)(void);
     /* lib.Unload() and the end of the program (firePluginsEnd): its own scope goes, its static fields are undefined (docs/spec/PLUGINS.md) */
     void (*unload)(void);
+    /* the files of its `new Resource("path")`: its code names them by resBase + the row (fireResourceBase of its name) */
+    uint32_t nres;
+    const struct ResEntry* resources;
 } FirePlugin;
 /* What a program that can load plugins tells the runtime (linkage "shared"; NULL: it cannot). */
 typedef struct FirePluginHost {
@@ -3319,61 +4519,73 @@ FIRE_FN Obj* asObj(Value v) {
     if (FIRE_UNLIKELY(v.kind != K_Class)) fatal("A member was accessed on something that is not an object.");
     return (Obj*)leafOf(v);
 }
-/* ---- Records (docs/ROADMAP_TASKS.md step 9): unchangeable after their construction; `==` and the hash of a key by content (the VM: RecordValues) ---- */
-FIRE_FN const FireClassDesc* recordDesc(Value v) {
+/* (the class a message of the domain runs as: its private members too; 0xFFFFFFFF: no object - an array, a string) */
+FIRE_FN uint32_t selfClass(Value self) { return self.kind == K_Class ? asObj(self)->cls : 0xFFFFFFFFu; }
+/* ---- Frozen objects (docs/ROADMAP_TASKS.md step 9): unchangeable after their construction; `==` and the hash of a key by content (the VM: RecordValues) ---- */
+FIRE_FN const FireClassDesc* frozenDesc(Value v) {
     if (v.kind != K_Class || !leafAlive(v)) return NULL;
-    return g_classDescs[asObj(v)->cls].recEq ? &g_classDescs[asObj(v)->cls] : NULL;
+    return g_classDescs[asObj(v)->cls].frzEq ? &g_classDescs[asObj(v)->cls] : NULL;
 }
-FIRE_FN bool recordEq(Value a, Value b) {
-    const FireClassDesc* d = recordDesc(a);
-    if (!d || !recordDesc(b)) return false;
+FIRE_FN bool frozenEq(Value a, Value b) {
+    const FireClassDesc* d = frozenDesc(a);
+    if (!d || !frozenDesc(b)) return false;
     if (sameLeaf(a, b)) return true;
     if (asObj(a)->cls != asObj(b)->cls) return false;
-    return d->recEq(a, b);
+    return d->frzEq(a, b);
 }
-/* (a field of two records: records by their content, the rest as `==`) */
-FIRE_FN bool recFieldEq(Value a, Value b) { return (recordDesc(a) && recordDesc(b)) ? recordEq(a, b) : opEq(a, b); }
-FIRE_FN bool recInit(const Obj* o) {
-    RecInit* r;
-    for (r = g_recInit; r; r = r->next) if (r->o == o) return true;
+/* (a field of two frozen objects: frozen objects by their content, the rest as `==`) */
+FIRE_FN bool frzFieldEq(Value a, Value b) { return (frozenDesc(a) && frozenDesc(b)) ? frozenEq(a, b) : opEq(a, b); }
+FIRE_FN bool frzInit(const Obj* o) {
+    FrzInit* r;
+    for (r = g_frzInit; r; r = r->next) if (r->o == o) return true;
     return false;
 }
 FIRE_FN Value accessDenied(const char* text);
-FIRE_COLD FIRE_FN void recordWriteError(const Obj* o, const char* field) {
+FIRE_COLD FIRE_FN void frozenWriteError(const Obj* o, const char* field) {
     char text[400];
-    snprintf(text, sizeof text, "The record '%s' is unchangeable: its field '%s' is written only while it is constructed - a changed copy is 'copy r with { .%s = ... }'.",
+    snprintf(text, sizeof text, "'%s' is frozen: its field '%s' is written only while it is constructed - a changed copy is 'copy r with { .%s = ... }'.",
         g_classDescs[o->cls].name, field, field);
     accessDenied(text);
 }
-/* What a record may hold (checked at the end of its construction): numbers, texts, chars, bools, enums, undefined, records, lambdas without captures. */
-FIRE_FN bool recFieldOk(Value v);
-FIRE_COLD FIRE_FN bool recordFieldError(Value rec, const char* field, Value v) {
+/* What a frozen object may hold (checked at the end of its construction): numbers, texts, chars, bools, enums, undefined, frozen objects, lambdas without captures. */
+FIRE_FN bool frzFieldOk(Value v);
+FIRE_COLD FIRE_FN bool frozenFieldError(Value rec, const char* field, Value v) {
     char text[400], what[160];
     if (v.kind == K_Class) snprintf(what, sizeof what, "an object of the class '%s'", g_classDescs[asObj(v)->cls].name);
     else snprintf(what, sizeof what, "%s", v.kind == K_Array ? "an array" : v.kind == K_Buffer ? "a buffer" : "a lambda with captures");
-    snprintf(text, sizeof text, "The field '%s' of the record '%s' holds %s: a record holds only what does not change - numbers, texts, enums, records, lambdas without captures.",
+    snprintf(text, sizeof text, "The field '%s' of the frozen class '%s' holds %s: a frozen object holds only what does not change - numbers, texts, enums, frozen objects, lambdas without captures.",
         field, g_classDescs[asObj(rec)->cls].name, what);
     fireError("ArgumentException", text);
     return false;
 }
-/* The end of `copy x with { ... }` (step 9): what a record holds; `r with { ... }` without a word: r must be a record (an object of a class needs `copy`/`flat`). */
-FIRE_FN bool recordCheckV(Value v) {
-    const FireClassDesc* d = recordDesc(v);
-    return !d || d->recCheck(v);
+/* The end of `copy x with { ... }` (step 9): what a frozen object holds; `r with { ... }` without a word: r must be a frozen object (an object of a class needs `copy`/`flat`). */
+FIRE_FN bool frozenCheckV(Value v) {
+    const FireClassDesc* d = frozenDesc(v);
+    return !d || d->frzCheck(v);
 }
-FIRE_FN void recordRequire(Value v) {
-    if (v.kind == K_Class && leafAlive(v) && !recordDesc(v))
-        fireError("ArgumentException", "'with' without 'copy' or 'flat' is for records: write 'copy x with { ... }' (a deep copy) or 'flat x with { ... }'.");
+FIRE_FN void frozenRequire(Value v) {
+    if (v.kind == K_Class && leafAlive(v) && !frozenDesc(v))
+        fireError("ArgumentException", "'with' without 'copy' or 'flat' is for frozen objects: write 'copy x with { ... }' (a deep copy) or 'flat x with { ... }'.");
 }
-/* The end of a constructor of class `cls`: the check of the record, when it is the class of the object (not a base constructor that runs first). */
-FIRE_FN bool recordCtorEnd(Value self, uint32_t cls) {
+/* The end of a constructor of class `cls`: the check of the frozen object, when it is the class of the object (not a base constructor that runs first). */
+FIRE_FN bool frozenCtorEnd(Value self, uint32_t cls) {
     const FireClassDesc* d;
     if (g_unwind.active || self.kind != K_Class || !leafAlive(self) || asObj(self)->cls != cls) return true;
     d = &g_classDescs[cls];
-    return !d->recCheck || d->recCheck(self);
+    return !d->frzCheck || d->frzCheck(self);
 }
 /* The object of a value the generator proved to be one (an object of a known class). */
 FIRE_FN Obj* objAt(Value v) { return (Obj*)leafOf(v); }
+#ifdef FIRE_UNOPT_MACROS
+#define objAt(v) ((Obj*)leafOf(v))
+#endif
+/* ... of a value the generated code has just seen to live, with no safe point in between: leafAlive has taken the read side for one of the shared domain (the mark of
+ * its slot, slotDomGet), so its flag needs no look. Where leafAlive does not look at the slot (#performance) or the slot has no mark: objAt. */
+#if defined(FIRE_SLOT_DOM) && !defined(FIRE_UNCHECKED)
+#define objLive(v) ((Obj*)(v).p)
+#else
+#define objLive(v) objAt(v)
+#endif
 
 #ifdef FIRE_THREADS
 extern FIRE_RT_DATA bool g_domainOn;   /* a fire thread exists: the objects of the global scope are the shared domain (flag 64) */
@@ -3399,14 +4611,14 @@ FIRE_FN void ownUnlink(Owned* o) {
     o->owner = NULL;
 }
 
-FIRE_NORETURN FIRE_COLD FIRE_FN void allocFailed(void) { fatal("Out of memory."); }
+FIRE_NORETURN FIRE_COLD FIRE_FN void allocFailed(void) { outOfMemory(); }
 
 /* `new`: the object belongs to `owner` (the innermost scope of the creator, or - for `field = new X()` - the object that gets it). */
 /* The bytes of a block: a header of `head` bytes and `count` elements of `elem` bytes - computed wide. A block that does not fit a size_t (16-bit DOS: 64 KB)
  * is an error, never a smaller block. (On 32 and 64 bits the compiler drops the check where it cannot happen.) */
-FIRE_FN size_t blockSize(size_t head, uint32_t count, size_t elem) {
+FIRE_FN size_t blockSize(size_t head, FireLen count, size_t elem) {
     uint64_t n = (uint64_t)head + (uint64_t)count * (uint64_t)elem;
-    if (FIRE_UNLIKELY(n > (uint64_t)SIZE_MAX - 8)) fatal("Out of memory: a block larger than this machine can address at once (64 KB in real mode).");
+    if (FIRE_UNLIKELY(n > (uint64_t)SIZE_MAX - 8)) return SIZE_MAX;   /* (more than this machine can address at once - 64 KB in real mode: the allocation fails) */
     return (size_t)n;
 }
 
@@ -3419,7 +4631,7 @@ FIRE_FN size_t blockSize(size_t head, uint32_t count, size_t elem) {
 
 /* The block of an array or a buffer (with its data): it may pass what a size_t holds where the compiler has bigger blocks (16-bit real mode, the huge model:
  * FIRE_CC_BIG_ALLOC - halloc); freed with dataFree. Elsewhere malloc and free. */
-FIRE_FN void* dataAlloc(size_t head, uint32_t count, size_t elem) {
+FIRE_FN void* dataAlloc(size_t head, FireLen count, size_t elem) {
 #ifdef FIRE_CC_BIG_ALLOC
     uint64_t n = (uint64_t)head + (uint64_t)count * (uint64_t)elem;
 #ifndef FIRE_CC_BIG_FROM
@@ -3432,7 +4644,7 @@ FIRE_FN void* dataAlloc(size_t head, uint32_t count, size_t elem) {
         if (p != NULL || n > (uint64_t)SIZE_MAX - 8) return p;
     }
 #endif
-    return malloc(blockSize(head, count, elem));
+    return fire_malloc(blockSize(head, count, elem));
 }
 FIRE_FN void dataFree(void* p) {
 #ifdef FIRE_CC_BIG_FREE
@@ -3443,26 +4655,26 @@ FIRE_FN void dataFree(void* p) {
 /* ... a block whose data starts as zeros (a buffer): calloc - a big block comes from the system already zero, so its pages are not touched (not part of
  * the memory the program uses) until something is written there; a StringBuilder's buffer is used up to its text only. (The dialects of big blocks: zeroed
  * by hand.) */
-FIRE_FN void dataZero(void* p, uint32_t bytes);
-FIRE_FN void* dataAllocZero(size_t head, uint32_t count, size_t elem) {
+FIRE_FN void dataZero(void* p, FireLen bytes);
+FIRE_FN void* dataAllocZero(size_t head, FireLen count, size_t elem) {
 #if defined(FIRE_CC_BIG_ALLOC) || defined(FIRE_CC_ZERO)
     void* p = dataAlloc(head, count, elem);
-    if (p) dataZero((char*)p + head, (uint32_t)((uint64_t)count * elem));
+    if (p) dataZero((char*)p + head, (FireLen)((uint64_t)count * elem));
     return p;
 #else
-    return calloc(1, blockSize(head, count, elem));
+    return fire_calloc(1, blockSize(head, count, elem));
 #endif
 }
 /* Fills / copies the data of an array or a buffer - also more than a size_t holds (the dialect of a compiler with huge blocks does it in steps: FIRE_CC_ZERO,
  * FIRE_CC_COPY; the C library's memset/memcpy of the 16-bit real mode wrap at the end of a segment). */
-FIRE_FN void dataZero(void* p, uint32_t bytes) {
+FIRE_FN void dataZero(void* p, FireLen bytes) {
 #ifdef FIRE_CC_ZERO
     FIRE_CC_ZERO(p, bytes);
 #else
     memset(p, 0, (size_t)bytes);
 #endif
 }
-FIRE_FN void dataCopy(void* to, const void* from, uint32_t bytes) {
+FIRE_FN void dataCopy(void* to, const void* from, FireLen bytes) {
 #ifdef FIRE_CC_COPY
     FIRE_CC_COPY(to, from, bytes);
 #else
@@ -3472,27 +4684,50 @@ FIRE_FN void dataCopy(void* to, const void* from, uint32_t bytes) {
 
 /* The memory of small objects (docs/spec/NATIVE_BACKEND.md "Der Objektkopf"): without fire threads, on the hosted targets, an object of up to
  * FIRE_OBJ_POOL_MAX bytes comes from a pool - one free list per multiple of 8 bytes, refilled from blocks of the C library that grow from 16 KB to 1 MB
- * and are never given back (a freed object goes to the list of its size and is the next one of that size). malloc would add its own 8 bytes and round up
- * to 16: a Point of two packed ints (64 bytes) took 80. With fire threads (an object may be freed on another thread than the one that made it), under a
- * sanitizer (it would not see a use after free) and on the small targets the C library's malloc stays; FIRE_NO_OBJ_POOL turns the pool off. */
-#if !defined(FIRE_THREADS) && !defined(FIRE_NO_OBJ_POOL) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) \
-    && (defined(__linux__) || defined(__APPLE__) || defined(_WIN32) || defined(__FreeBSD__)) && SIZE_MAX > 0xFFFFu
-#if defined(__clang__) && defined(__has_feature)
-#if !__has_feature(address_sanitizer) && !__has_feature(thread_sanitizer) && !__has_feature(memory_sanitizer)
-#define FIRE_OBJ_POOL 1
-#endif
-#else
-#define FIRE_OBJ_POOL 1
-#endif
-#endif
+ * and are given back only when memory runs out (a freed object goes to the list of its size and is the next one of that size; objPoolTrim). malloc would add its own 8 bytes and round up
+ * to 16: a Point of two packed ints (64 bytes) took 80. With tasks every strand has a part of its own, without a lock; an object may be freed on another strand
+ * than the one that made it: it joins the lists of that one, and what a strand has too many of goes to the others in batches (objPoolSpill). Under a sanitizer
+ * (it would not see a use after free), on the small targets and with the GIL the C library's malloc stays; FIRE_NO_OBJ_POOL turns the pool off. */
 #ifdef FIRE_OBJ_POOL
-#define FIRE_OBJ_POOL_MAX 256u
-typedef struct ObjPool { void* free[FIRE_OBJ_POOL_MAX / 8u + 1u]; char* bump; char* end; size_t next; } ObjPool;
+/* (the head of a block: the blocks in a list, the newest first; the rest for objPoolTrim) */
+typedef struct ObjBlock { struct ObjBlock* next; struct ObjBlock* left; struct ObjBlock* right; size_t size, unused; } ObjBlock;
+#define FIRE_OBJ_BLOCK_HEAD ((sizeof(ObjBlock) + 15u) & ~(size_t)15u)
+/* The blocks without a living object go back to the C library (true: there were some) - when memory runs out, for what is not an object. */
+FIRE_COLD FIRE_RT_FN bool objPoolTrim(void);
+#ifdef FIRE_TASK_STATE
+FIRE_COLD FIRE_RT_FN void* objPoolRefill(size_t c);   /* an object of c * 8 bytes: the reserve, a batch of the others, a new piece of a block (NULL: no memory) */
+FIRE_RT_FN void objPoolInit(void);                    /* (its mutex) */
+FIRE_COLD FIRE_RT_FN void objPoolSpill(size_t c);     /* the list of c is full: it becomes the reserve, the one before goes to the others */
+FIRE_FN void* objMemAlloc(size_t n) {
+    if (FIRE_LIKELY(n <= FIRE_OBJ_POOL_MAX)) {
+        ObjPool* pool = &g_objPool;
+        size_t c = (n + 7u) >> 3;
+        void* p = pool->free[c];
+        if (p) { pool->free[c] = *(void**)p; pool->n[c]--; return p; }
+        n = c << 3;
+        if (FIRE_LIKELY((size_t)(pool->end - pool->bump) >= n) && !pool->full[c]) { p = pool->bump; pool->bump += n; return p; }
+        return objPoolRefill(c);
+    }
+    return fire_malloc(n);
+}
+FIRE_FN void objMemFree(void* p, size_t n) {
+    if (FIRE_LIKELY(n <= FIRE_OBJ_POOL_MAX)) {
+        ObjPool* pool = &g_objPool;
+        size_t c = (n + 7u) >> 3;
+        *(void**)p = pool->free[c];
+        pool->free[c] = p;
+        if (FIRE_UNLIKELY(++pool->n[c] == FIRE_OBJ_BATCH)) objPoolSpill(c);
+        return;
+    }
+    free(p);
+}
+#else
+typedef struct ObjPool { void* free[FIRE_OBJ_SIZES]; char* bump; char* end; size_t next; ObjBlock* blocks; } ObjPool;
 extern FIRE_RT_DATA ObjPool g_objPool;
 FIRE_COLD FIRE_FN void* objPoolRefill(size_t n) {
     size_t size = g_objPool.next ? g_objPool.next : (size_t)16384u;
     char* block = (char*)malloc(size);
-    if (FIRE_UNLIKELY(!block)) return NULL;
+    if (FIRE_UNLIKELY(!block) && FIRE_UNLIKELY((block = (char*)fire_malloc(size = (size_t)16384u)) == NULL)) return NULL;   /* (the reserve gives a small one) */
     if (size < (size_t)1048576u) g_objPool.next = size * 2u; else g_objPool.next = size;
     /* (the rest of the old block goes to the free lists - the bump pointer only moves on) */
     while ((size_t)(g_objPool.end - g_objPool.bump) >= 8u) {
@@ -3501,9 +4736,12 @@ FIRE_COLD FIRE_FN void* objPoolRefill(size_t n) {
         g_objPool.free[c] = g_objPool.bump;
         g_objPool.bump += c * 8u;
     }
-    g_objPool.bump = block + n;
+    ((ObjBlock*)block)->next = g_objPool.blocks;
+    ((ObjBlock*)block)->size = size;
+    g_objPool.blocks = (ObjBlock*)block;
+    g_objPool.bump = block + FIRE_OBJ_BLOCK_HEAD + n;
     g_objPool.end = block + size;
-    return block;
+    return block + FIRE_OBJ_BLOCK_HEAD;
 }
 FIRE_FN void* objMemAlloc(size_t n) {
     if (FIRE_LIKELY(n <= FIRE_OBJ_POOL_MAX)) {
@@ -3514,7 +4752,7 @@ FIRE_FN void* objMemAlloc(size_t n) {
         if (FIRE_LIKELY((size_t)(g_objPool.end - g_objPool.bump) >= n)) { p = g_objPool.bump; g_objPool.bump += n; return p; }
         return objPoolRefill(n);
     }
-    return malloc(n);
+    return fire_malloc(n);
 }
 FIRE_FN void objMemFree(void* p, size_t n) {
     if (FIRE_LIKELY(n <= FIRE_OBJ_POOL_MAX)) {
@@ -3525,8 +4763,9 @@ FIRE_FN void objMemFree(void* p, size_t n) {
     }
     free(p);
 }
+#endif
 #else
-#define objMemAlloc(n) malloc(n)
+#define objMemAlloc(n) fire_malloc(n)
 #define objMemFree(p, n) free(p)
 #endif
 /* The bytes of an object (what objMemAlloc got for it). */
@@ -3567,7 +4806,7 @@ FIRE_FN void originFree(Obj* o);   /* flags 4 (has `taking` copies) and 32 (is o
 #endif
 
 #ifdef FIRE_THREADS
-extern FIRE_RT_DATA fire_atomic32 g_lentCount;   /* (the lent records that live: see the lent records) */
+extern FIRE_RT_DATA fire_atomic32 g_lentCount;   /* (the lent frozen objects that live: see the lent frozen objects) */
 FIRE_FN bool lentRetire(Obj* o);
 #ifdef FIRE_NO_GIL
 extern FIRE_RT_DATA fire_atomic32 g_lentReaderN;   /* (the fire strands that announce epochs: every one, see "Global buffers") */
@@ -3600,10 +4839,10 @@ FIRE_FN void batchEnd(void) {
         Value* f = objFields(obj);
         uint32_t i;
 #ifdef FIRE_THREADS
-        /* (a lent record: dead from now on as well - its memory waits for the threads that may be reading it) */
-        if (FIRE_UNLIKELY(fire_atomic_load(&g_lentCount) != 0) && g_classDescs[obj->cls].recEq && lentRetire(obj)) { o = next; continue; }
+        /* (a lent frozen object: dead from now on as well - its memory waits for the threads that may be reading it) */
+        if (FIRE_UNLIKELY(fire_atomic_load(&g_lentCount) != 0) && g_classDescs[obj->cls].frzEq && lentRetire(obj)) { o = next; continue; }
 #endif
-        for (i = 0; i < obj->nfields; i++) release(f[i]);
+        for (i = 0; i < obj->nfields; i++) releaseQ(f[i]);
         slotRelease(&obj->h);   /* from now on a Value of this object is dead: using it is a DestroyedException */
 #ifndef FIRE_KEEP_DESTROYED
         objExtFree(obj);
@@ -3623,8 +4862,15 @@ FIRE_FN void ctorEnd(Value o) { if (FIRE_UNLIKELY(g_unwind.active) && o.kind == 
 extern uint32_t g_vmDangling;
 void fire_vmDangling(Obj* o, OwnList* owner);
 #endif
+FIRE_FN void excDiscard(Value e);
+#ifdef FIRE_DEBUG
+FIRE_RT_FN void fire_dbgForget(const void* object);
+#endif
 FIRE_FN void destroy(Obj* o) {
     if (o->h.flags & 1) return;
+#ifdef FIRE_DEBUG
+    if (FIRE_UNLIKELY(g_dbgArmed)) fire_dbgForget(o);   /* (an exception dies with its handler now, and its memory is used again: the debugger must not take a later one for the same throw) */
+#endif
 #ifdef FIRE_VM
     if (FIRE_UNLIKELY(g_vmDangling != 0)) fire_vmDangling(o, o->h.owner);
 #endif
@@ -3643,6 +4889,7 @@ FIRE_FN void destroy(Obj* o) {
         UnwindState saved = g_unwind;
         g_unwind.active = 0;
         runDestructors(o);
+        if (FIRE_UNLIKELY(g_unwind.active) && g_unwind.kind == UW_RETHROW) excDiscard(g_unwind.value);   /* (an exception that leaves the destructor is dropped: it dies) */
         g_unwind = saved;
     } else runDestructors(o);
     if (o->ext) destroyList(&o->ext->owned);
@@ -3707,12 +4954,13 @@ FIRE_FN void destroyLeaf(Owned* o) {
     if (g_zombies.nleaves == g_zombies.capLeaves && g_zombies.nleaves >= FIRE_ZOMBIE_FEW) {
         uint32_t cap = g_zombies.capLeaves * 2;
         Owned** more = (Owned**)realloc(g_zombies.more, cap * sizeof(Owned*));
-        if (!more) allocFailed();
+        /* (destroying never fails for want of memory: a small step, else the value goes now, not with the batch - a destructor that runs later finds it destroyed) */
+        if (!more && !(more = (Owned**)realloc(g_zombies.more, (cap = g_zombies.capLeaves + 64) * sizeof(Owned*)))) { batchEnd(); leafFree(o); return; }
         g_zombies.more = more;
         g_zombies.capLeaves = cap;
     } else if (g_zombies.nleaves == FIRE_ZOMBIE_FEW && !g_zombies.more) {
         Owned** more = (Owned**)malloc(4 * FIRE_ZOMBIE_FEW * sizeof(Owned*));
-        if (!more) allocFailed();
+        if (!more) { batchEnd(); leafFree(o); return; }
         memcpy(more, g_zombies.few, FIRE_ZOMBIE_FEW * sizeof(Owned*));
         g_zombies.more = more;
         g_zombies.capLeaves = 4 * FIRE_ZOMBIE_FEW;
@@ -3721,14 +4969,73 @@ FIRE_FN void destroyLeaf(Owned* o) {
     batchEnd();
 }
 
+/* Is a string or a lambda (the values that are counted) among the `n` values? Without one a whole block needs no retain and no release: an array of numbers is
+ * copied and freed without a look at each element's owner. */
+FIRE_FN bool anyCounted(const Value* v, FireLen n) {
+    uint32_t any = 0, all = 0xFF, kinds = 0;
+    FireLen i;
+    /* (first what is cheap, one pass each: numbers, bools and chars are the kinds without the bit 4; places never written are all `undefined`) */
+    for (i = 0; i + 4 <= n; i += 4) { any |= v[i].kind; any |= v[i + 1].kind; any |= v[i + 2].kind; any |= v[i + 3].kind; }
+    for (; i < n; i++) any |= v[i].kind;
+    if ((any & 4u) == 0) return false;
+    if (any == K_Undefined) {
+        for (i = 0; i + 4 <= n; i += 4) { all &= v[i].kind; all &= v[i + 1].kind; all &= v[i + 2].kind; all &= v[i + 3].kind; }
+        for (; i < n; i++) all &= v[i].kind;
+        if (all == K_Undefined) return false;
+    }
+    for (i = 0; i < n; i++) kinds |= 1u << v[i].kind;
+    return (kinds & 0x50u) != 0;   /* (isRef) */
+}
+#define FIRE_VALUE_BLOCK 64u
+/* (behind a block with counted values the next one is taken value by value, without the look at all of it first: an array of strings holds strings) */
+FIRE_FN void releaseAll(const Value* v, FireLen n) {
+    FireLen i;
+    uint32_t k;
+    bool counted = false;
+    for (i = 0; i < n; i += FIRE_VALUE_BLOCK) {
+        uint32_t m = n - i < FIRE_VALUE_BLOCK ? (uint32_t)(n - i) : FIRE_VALUE_BLOCK;
+        if (!counted && !anyCounted(v + i, m)) continue;
+        counted = false;
+        for (k = 0; k < m; k++) if (isRef(v[i + k])) { counted = true; releaseCounted(v[i + k]); }
+    }
+}
+/* `n` values from place `si` of the array `s` to place `di` of `d` (arrays of Values, places that hold values already; both may be one array), as a store of each
+ * would do it: the new one is counted, the old one let go. Two arrays without strings and lambdas (F_PLAIN): one block. */
+FIRE_FN void valuesMove(Arr* d, FireLen di, Arr* s, FireLen si, FireLen n) {
+    FireLen done;
+    uint32_t k;
+    Value* to = arrValues(d) + di;
+    const Value* from = arrValues(s) + si;
+    bool back = s == d && di > si;   /* (within one array towards the end: from the last one, so that none is overwritten before it moved) */
+    bool plainFrom = arrIsPlain(s), plainTo = arrIsPlain(d), counted = false;
+#if SIZE_MAX > 0xFFFFu   /* (in 16 bits an array may be larger than one segment: block by block) */
+    if (plainFrom && plainTo) { memmove(to, from, (size_t)n * sizeof(Value)); return; }
+#endif
+    for (done = 0; done < n; done += FIRE_VALUE_BLOCK) {
+        uint32_t m = n - done < FIRE_VALUE_BLOCK ? (uint32_t)(n - done) : FIRE_VALUE_BLOCK;
+        const Value* f = back ? from + (n - done - m) : from + done;
+        Value* t = back ? to + (n - done - m) : to + done;
+        counted = !plainFrom && (counted || anyCounted(f, m));   /* (as in releaseAll) */
+        if (!counted && (plainTo || !anyCounted(t, m))) { memmove(t, f, m * sizeof(Value)); continue; }
+        if (counted) FIRE_ARR_COUNTED(d);
+        for (counted = false, k = 0; k < m; k++) {
+            uint32_t at = back ? m - 1 - k : k;
+            Value v = f[at], old = t[at];
+            t[at] = v;
+            FIRE_DOM_STORE(&d->h, v);
+            if (isRef(v)) { counted = true; retainCounted(v); }
+            releaseQ(old);
+        }
+    }
+}
+
 /* (the end of the batch of a destroyed array or buffer: its memory) */
 FIRE_FN void leafFree(Owned* o) {
     if (o->owner) ownUnlink(o);   /* (a destructor of the batch gave it to an owner after all: it leaves that list) */
     if (o->okind == O_Array) {
         Arr* a = (Arr*)o;
         Value* items = arrValues(a);   /* (a packed array holds numbers: nothing to release) */
-        uint32_t i;
-        if (items) for (i = 0; i < a->length; i++) release(items[i]);
+        if (items && !arrIsPlain(a)) releaseAll(items, a->length);
         if (a->parts) {   /* (a list that came back in the batch: what is on it no longer points into it) */
             while (a->parts->head) ownUnlink(a->parts->head);
             free(a->parts);
@@ -3748,10 +5055,10 @@ FIRE_FN void leafFree(Owned* o) {
     dataFree(o);
 }
 
-/* Leaving a scope: destroys what it owns and lets go of the strings/arrays it created. What reaches the scope while it is destroyed - an exception that a
- * destructor throws and catches (it belongs to the global scope), an object a destructor gives to it - is destroyed as well, but without destructors: the VM's
+/* Leaving a scope: destroys what it owns and lets go of the strings/arrays it created. What reaches the scope while it is destroyed - an object a
+ * destructor gives to it (an exception that a destructor throws and catches belongs to its handler's scope and dies with it) - is destroyed as well, but without destructors: the VM's
  * scope drops it (so this ends: without destructors nothing runs that could add more). */
-FIRE_FN void leaveSlow(OwnList* list) {
+FIRE_NOINLINE FIRE_FN void leaveSlow(OwnList* list) {
     if (list->head) {
         destroyList(list);
         if (FIRE_UNLIKELY(list->head != NULL)) {
@@ -3767,19 +5074,52 @@ FIRE_ALWAYS_INLINE FIRE_FN void leave(OwnList* list) {
     if (FIRE_UNLIKELY(list->head != NULL) || FIRE_UNLIKELY(g_pool.top > list->mark)) leaveSlow(list);
 }
 
+/* The temporaries that came to `list` behind `last` (NULL: all of them) die now and not with their statement: what the operand of a `catch expr` had made when it
+ * threw (SPEC 7.7). (`last` no longer in the list - somebody took it: they stay until the end of the statement.) */
+FIRE_COLD FIRE_FN void leaveTempsAfter(OwnList* list, const Owned* last) {
+    OwnList gone = scopeList(0xFFFFFFFFu);
+    Owned* o = list->head;
+    Owned* next;
+    if (last) {
+        while (o && o != last) o = o->next;
+        if (!o) return;
+        o = o->next;
+    }
+    if (!o) return;
+    gone.home = list->home;
+    gone.parent = list->parent;
+    for (; o; o = next) { next = o->next; ownUnlink(o); ownLink(&gone, o); }
+    leaveSlow(&gone);
+}
+
+/* The list of the temporaries of a scope (its mark is always 0xFFFFFFFF: the pool belongs to the scope's own list): the head alone. */
+FIRE_ALWAYS_INLINE FIRE_FN void leaveT(OwnList* list) {
+    if (FIRE_UNLIKELY(list->head != NULL)) leaveSlow(list);
+}
+/* The same on the way out of an exception, where nothing is in a hurry: calls (`leaveBoth`: the temporaries, then the scope's own list) */
+FIRE_COLD FIRE_FN void leaveCold(OwnList* list) { leaveSlow(list); }
+FIRE_COLD FIRE_FN void leaveBoth(OwnList* temps, OwnList* list) { leaveSlow(temps); leaveSlow(list); }
+
 /* The header of an object, an array or a buffer (null for any other value, and for an array or buffer that is already destroyed). */
 #ifdef FIRE_THREADS
 FIRE_FN bool lentForeign(Value v);
 #endif
 FIRE_FN Owned* ownedOf(Value v) {
-    if ((v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) && leafAlive(v)) {
 #ifdef FIRE_THREADS
-        /* (a record lent to this strand is its owner's: nothing here moves it - not even while it has no owner for a moment, on its way out of a call
-         * of the owner or while the owner destroys it) */
-        if (FIRE_UNLIKELY(v.kind == K_Class && fire_atomic_loadAcquire(&g_lentCount) != 0) && lentForeign(v)) return NULL;
-#endif
+    if (v.kind == K_Class) {
+        /* (a frozen object lent to this strand is its owner's: nothing here moves it - not even while it has no owner for a moment, on its way out of a call
+         * of the owner or while the owner destroys it. The count first, then the generation: a count without the frozen object says that it is dead - lentRetire) */
+        bool lent = fire_atomic_loadAcquire(&g_lentCount) != 0;
+        if (!leafAlive(v)) return NULL;
+        if (FIRE_UNLIKELY(lent) && lentForeign(v)) return NULL;
+#if defined(FIRE_SLOT_DOM) && !defined(FIRE_UNCHECKED)
+        return (Owned*)v.p;   /* (leafAlive has the read side of one of the shared domain: objLive) */
+#else
         return leafOf(v);
+#endif
     }
+#endif
+    if ((v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) && leafAlive(v)) return leafOf(v);
     if (v.kind == K_Lambda && !(((Lam*)v.p)->o.flags & 1)) return &((Lam*)v.p)->o;   /* (a lambda: its header in the counted memory) */
     return NULL;
 }
@@ -3801,7 +5141,7 @@ FIRE_FN void adopt(Value v, OwnList* list) {
     if (o && !o->owner) ownLink(list, o);
     if (isRef(v)) {   /* (a string, a lambda) */
         Ref* r = refOf(v);
-        if (r->rc != IMMORTAL) poolPush(r);   /* the count that came with the value now belongs to the pool */
+        if (FIRE_REF_SHARED(r) || r->rc != IMMORTAL) poolPush(r);   /* (a shared count is read only atomically: retain) the count that came with the value now belongs to the pool */
     }
 }
 
@@ -3844,6 +5184,7 @@ FIRE_FN void freeRef(Ref* r) {
         {   /* (destroyed: its store went already; the captures stay until the memory goes, like the VM's - the runtime may still call it) */
             uint32_t i;
             for (i = 0; i < l->ncaps; i++) release(lamCaps(l)[i]);
+            if (l->on.kind == K_String) release(l->on);
             FIRE_LAM_HOME_DROP(l->homeBox);
         }
     }
@@ -3870,10 +5211,11 @@ FIRE_FN void registerTemp(Ref* r, OwnList* list) {
     (void)list;
 }
 
-FIRE_FN Str* allocStr(uint32_t length, OwnList* list) {
-    Str* s = (Str*)malloc(blockSize(sizeof(Str), length + 1, sizeof(fire_char16)));
+/* A string of `length` characters: NULL when its block cannot be had (allocStr ends the program then, allocStrOr leaves it to the caller). */
+FIRE_FN Str* allocStrRaw(FireLen length, OwnList* list) {
+    Str* s = (Str*)fire_malloc(blockSize(sizeof(Str), length + 1, sizeof(fire_char16)));
     fire_char16* d;
-    if (FIRE_UNLIKELY(!s)) allocFailed();
+    if (FIRE_UNLIKELY(!s)) return NULL;
     s->h.type = R_Str;
     s->length = length;
     d = (fire_char16*)(s + 1);
@@ -3885,14 +5227,43 @@ FIRE_FN Str* allocStr(uint32_t length, OwnList* list) {
 #endif
     return s;
 }
+FIRE_COLD FIRE_FN Value strTooLong(uint64_t length);
+/* What is made longer than it can be where nobody asks first (a buffer or a text of a native): it is made, and the exception is raised with it - the call that made it throws. */
+#ifdef FIRE_LEN_ASKED
+#define FIRE_LEN_CHECK(length, report) if (FIRE_UNLIKELY((length) > FIRE_LEN_MAX) && !g_unwind.active) report
+#define FIRE_LEN_HINT(length) ((uint64_t)(length) > FIRE_LEN_LONG || FIRE_LEN_MAX == FIRE_LEN_LONG ? "" : (length) <= 0x7FFFFFFF ? "; '#arraywidth 32' allows longer ones" : "; '#arraywidth 64' allows longer ones")
+#else
+#define FIRE_LEN_CHECK(length, report)
+#define FIRE_LEN_HINT(length) ""
+#endif
+FIRE_FN Str* allocStr(FireLen length, OwnList* list) {
+    Str* s = allocStrRaw(length, list);
+    if (FIRE_UNLIKELY(!s)) allocFailed();
+    FIRE_LEN_CHECK(length, strTooLong(length));
+    return s;
+}
+/* A string whose length the program decides (a concatenation, Replace, PadLeft, Join - computed wide): NULL when it is longer than a string can be
+ * (FIRE_LEN_MAX characters) or its memory cannot be had; the caller returns strTooLong(length) - the OutOfMemoryException (docs/language/14-exceptions.md). */
+FIRE_FN Str* allocStrOr(uint64_t length, OwnList* list) {
+    if (FIRE_UNLIKELY(length > FIRE_LEN_MAX)) return NULL;
+    return allocStrRaw((FireLen)length, list);
+}
+FIRE_COLD FIRE_FN Value strTooLong(uint64_t length) {
+    char text[200];
+    if (length <= FIRE_LEN_MAX) return fire_oomThrow();
+    snprintf(text, sizeof text, "A string of %llu characters is longer than one can be (at most %llu%s).", (unsigned long long)length, (unsigned long long)FIRE_LEN_MAX, FIRE_LEN_HINT(length));
+    return fireError("OutOfMemoryException", text);
+}
 FIRE_FN fire_char16* strChars(Str* s) { return (fire_char16*)s->data; }
 /* What a string becomes when it goes to another thread (FIRE_STR_CROSS, see struct Ref): a copy that no scope holds yet (count 0 - the place it goes to
- * takes the first count); a literal (immortal) stays itself. Without FIRE_STR_CROSS: the string itself. Anything else: itself. */
+ * takes the first count); a literal (immortal) stays itself. A lambda stays itself too, but from now on its counts are atomic (refShare), like those of
+ * what it holds: the thread that sends it lets go of its own counts when the other one has it already. Without FIRE_STR_CROSS: the value itself. */
 FIRE_FN Value strCross(Value v) {
 #ifdef FIRE_STR_CROSS
+    if (v.kind == K_Lambda) { refShare(v); return v; }
     if (v.kind == K_String && refOf(v)->rc != IMMORTAL) {
         const Str* src = strOf(v);
-        Str* c = (Str*)malloc(blockSize(sizeof(Str), src->length + 1, sizeof(fire_char16)));
+        Str* c = (Str*)fire_malloc(blockSize(sizeof(Str), src->length + 1, sizeof(fire_char16)));
         fire_char16* d;
         if (FIRE_UNLIKELY(!c)) allocFailed();
         c->h.type = R_Str;
@@ -3914,7 +5285,7 @@ FIRE_FN Value strCross(Value v) {
 FIRE_FN void strCrossAt(Value* p) {
 #ifdef FIRE_STR_CROSS
     Value n;
-    if (p->kind == K_String && (refOf(*p)->type & R_SHARED)) return;   /* (counted atomically already: a string of the globals, of a lent record) */
+    if (p->kind == K_String && (refOf(*p)->type & R_SHARED)) return;   /* (counted atomically already: a string of the globals, of a lent frozen object) */
     n = strCross(*p);
     if (n.p != p->p) { retain(n); release(*p); *p = n; }
 #else
@@ -3922,28 +5293,42 @@ FIRE_FN void strCrossAt(Value* p) {
 #endif
 }
 
+/* `n` places of an array become `undefined`: in blocks - a list that grows fills four places per element it gets (docs/BENCHMARKS.md Teil 8). */
+FIRE_FN void undefFill(Value* items, FireLen n) {
+    FireLen i, few = n < 16 ? n : 16;
+    for (i = 0; i < few; i++) items[i] = Undef();
+    while (i < n) {   /* (what is filled already, up to a block, in front of the next ones) */
+        FireLen m = i < FIRE_VALUE_BLOCK ? i : FIRE_VALUE_BLOCK;
+        if (m > n - i) m = n - i;
+        dataCopy(items + i, items, m * (FireLen)sizeof(Value));
+        i += m;
+    }
+}
 /* A new array; it belongs to `list` (the innermost scope of the creator, or the object that it is assigned to directly). */
-FIRE_FN Arr* allocArr(uint32_t length, OwnList* list) {
+FIRE_FN Arr* allocArrOr(FireLen length, OwnList* list, bool soft) {
     Arr* a = (Arr*)dataAlloc(FIRE_HDR(Arr), length, sizeof(Value));
-    Value* items;
-    uint32_t i;
-    if (FIRE_UNLIKELY(!a)) allocFailed();
+    if (FIRE_UNLIKELY(!a)) { if (soft) return NULL; allocFailed(); }
     a->h.okind = O_Array;
     a->h.flags = 0;
     a->length = length;
-    a->open = 0;
     a->parts = NULL;
     a->typed = NULL;
-    items = arrItems(a);
-    for (i = 0; i < length; i++) items[i] = Undef();
+    undefFill(arrValues(a), length);
+    a->h.flags = F_PLAIN;
     slotAcquire(&a->h);
     ownLink(list, &a->h);
+    return a;
+}
+FIRE_COLD FIRE_FN Value sizeTooLarge(int64_t n, bool buffer);
+FIRE_FN Arr* allocArr(FireLen length, OwnList* list) {
+    Arr* a = allocArrOr(length, list, false);
+    FIRE_LEN_CHECK(length, sizeTooLarge(length, false));
     return a;
 }
 
 /* (a lambda without a count, an owner or a place in the pool: allocLam, and the copies for another thread) */
 FIRE_FN Lam* allocLamBare(uint32_t nparams, uint32_t ncaps, Value (*fn)(Value, const Value*)) {
-    Lam* l = (Lam*)malloc(blockSize(FIRE_HDR(Lam), ncaps, sizeof(Value)));
+    Lam* l = (Lam*)fire_malloc(blockSize(FIRE_HDR(Lam), ncaps, sizeof(Value)));
     if (FIRE_UNLIKELY(!l)) allocFailed();
     l->h.type = R_Lam;
     l->o.prev = l->o.next = NULL;
@@ -3958,12 +5343,16 @@ FIRE_FN Lam* allocLamBare(uint32_t nparams, uint32_t ncaps, Value (*fn)(Value, c
     l->ncaps = ncaps;
     l->nreq = nparams;
     l->home = 0;
+    l->refs = 0;
     l->homeBox = NULL;
     l->h.rc = 0;
     l->on = Undef();
     l->fn = fn;
     l->dflt = NULL;
     l->targs = NULL;
+    l->origin = NULL;
+    l->ptypes = NULL;
+    l->psigs = NULL;
 #ifdef FIRE_REFLECTION
     l->sel = NULL;
     l->nsel = 0;
@@ -3977,6 +5366,12 @@ FIRE_FN Lam* allocLam(uint32_t nparams, uint32_t ncaps, Value (*fn)(Value, const
     return l;
 }
 
+/* The target of a lambda (`func () on x`, `x.Method`): a string is counted, the lambda may outlive the variable; an object or an array belongs to its owner. */
+FIRE_FN void lamSetOn(Lam* l, Value on) {
+    if (on.kind == K_String) retain(on);
+    if (l->on.kind == K_String) release(l->on);
+    l->on = on;
+}
 /* The store of a new lambda (docs/ROADMAP_TASKS.md step 8; the VM: OwnStore): what it captured and is still in the statement temporaries `temps` - the
  * copies of `taking` (and of a variable without a word), what `handover` moved - belongs to the lambda and dies with it. */
 FIRE_FN void claimTree(Owned* o, OwnList* from, OwnList* to);
@@ -3995,13 +5390,17 @@ FIRE_FN Value lamCopy(Value lam, bool deep, OwnList* owner) {
     Lam* l = allocLam(a->nparams, a->ncaps, a->fn, owner);
     uint32_t i;
     l->nreq = a->nreq;
+    l->refs = a->refs;
     l->dflt = a->dflt;
     l->targs = a->targs;
+    l->origin = a->origin;
+    l->ptypes = a->ptypes;
+    l->psigs = a->psigs;
 #ifdef FIRE_REFLECTION
     l->sel = a->sel;
     l->nsel = a->nsel;
 #endif
-    l->on = a->on;
+    lamSetOn(l, a->on);
     l->home = a->home;
     l->homeBox = a->homeBox;
     FIRE_LAM_HOME_RETAIN(l->homeBox);
@@ -4042,6 +5441,9 @@ FIRE_FN Value lamKeep(Value v) {
 
 /* The `this` of a lambda body: its `on` target. */
 FIRE_FN Value lamOn(Value lam) { return lamOf(lam)->on; }
+#ifdef FIRE_UNOPT_MACROS
+#define lamOn(lam) (lamOf(lam)->on)
+#endif
 FIRE_FN Value lamCapture(Value lam, uint32_t index) { return lamCaps(lamOf(lam))[index]; }
 
 /* `callee(args...)` with fewer arguments than parameters: the default values fill in. */
@@ -4059,7 +5461,7 @@ FIRE_COLD FIRE_FN Value callLamDefaults(Value callee, int argc, const Value* arg
     for (k = (uint32_t)argc; k < l->nparams; k++) full[k] = adoptV(l->dflt(callee, k), list);
     return l->fn(callee, full);
 }
-/* `a on obj` (OpCode.RebindLambda): a new lambda with the same body, captures and default values, and `on` as its `this`. */
+/* `a on obj`: a new lambda with the same body, captures and default values, and `on` as its `this`. */
 FIRE_FN Value rebindLam(Value lam, Value on, OwnList* list) {
     Lam* a;
     Lam* l;
@@ -4067,7 +5469,7 @@ FIRE_FN Value rebindLam(Value lam, Value on, OwnList* list) {
     a = lamOf(lam);
     if (FIRE_UNLIKELY(a->o.flags & 1)) return destroyedError(lam);
     l = lamOf(lamCopy(lam, true, list));   /* (the captures copied into the new lambda's store, as in the VM) */
-    l->on = on;
+    lamSetOn(l, on);
     return LamV(l);
 }
 /* `callee(args...)` of the generated code. */
@@ -4078,19 +5480,67 @@ FIRE_FN Value callLamV(Value callee, int argc, const Value* args, OwnList* list)
     if (FIRE_UNLIKELY(l->nparams != (uint32_t)argc)) return callLamDefaults(callee, argc, args, list);
     return l->fn(callee, args);
 }
-/* `f(args)` of the generated code: a lambda whose owner ended is the DestroyedException "Access to a destroyed lambda." (docs/ROADMAP_TASKS.md step 8).
- * What the runtime keeps and calls itself (a probe, a job, a callback: callLam) is called as it is - like the VM, which checks only the calls of the
- * language. */
+/* `f(args)` of the generated code: a lambda whose owner ended is the DestroyedException "Access to a destroyed lambda." (docs/ROADMAP_TASKS.md step 8), a
+ * lambda whose `on` target is destroyed the DestroyedException "Access to a destroyed object." (SPEC 4.2). What the runtime keeps and calls itself (a probe,
+ * a callback of a native: probeRun, fire_cbLam) is not called at all when its `on` target is destroyed (lamTargetGone); the jobs of `await` and of a target
+ * in another thread (callLam) are called as they are. */
 #ifdef FIRE_THREADS
 FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* list);
 #endif
-FIRE_FN Value callLamU(Value callee, int argc, const Value* args, OwnList* list) {
+FIRE_FN Value callLamUSlow(Value callee, int argc, const Value* args, OwnList* list) {
     if (FIRE_UNLIKELY(callee.kind == K_Lambda && (lamOf(callee)->o.flags & 1))) return destroyedError(callee);
 #ifdef FIRE_THREADS
     /* (bound to an object that lives elsewhere: the body runs there - docs/ROADMAP_TASKS.md step 8 (e)) */
     if (FIRE_UNLIKELY(callee.kind == K_Lambda && lamOf(callee)->home != 0) && (lamOf(callee)->home == 2 || g_isThread)) return lamCallAtHome(callee, argc, args, list);
 #endif
+    /* (bound with `on` to an object that is destroyed: the call is the DestroyedException of the object - SPEC 4.2; the VM: OP_Call) */
+    if (FIRE_UNLIKELY(callee.kind == K_Lambda && lamOf(callee)->on.kind == K_Class && !leafAlive(lamOf(callee)->on))) return destroyedError(lamOf(callee)->on);
     return callLamV(callee, argc, args, list);
+}
+/* (the call of the generated code, the common case at the call site: a lambda that lives, with the number of arguments it takes, bound to no object - the three tests
+ * of callLamUSlow in one place, and the call itself; everything else is callLamUSlow, the same checks in the same order, the same exceptions) */
+FIRE_FN Value callLamU(Value callee, int argc, const Value* args, OwnList* list) {
+    if (FIRE_LIKELY(callee.kind == K_Lambda)) {
+        Lam* l = lamOf(callee);
+        bool plain = !(l->o.flags & 1) && l->nparams == (uint32_t)argc && l->on.kind != K_Class;
+#ifdef FIRE_THREADS
+        plain = plain && l->home == 0;   /* (no preprocessor line inside the macro argument below: MSVC C5101) */
+#endif
+        if (FIRE_LIKELY(plain)) return l->fn(callee, args);
+    }
+    return callLamUSlow(callee, argc, args, list);
+}
+/* Is this value the lambda made from the literal whose code is `fn`, one that callLamU would call as it is (alive, bound to no object, at home here)? Then the
+ * generated code calls a copy of that code for numbers itself (gen/cppgenerator8.c xCallKnownLambda). */
+FIRE_FN bool lamIs(Value v, Value (*fn)(Value, const Value*)) {
+    const Lam* l;
+    bool plain;
+    if (FIRE_UNLIKELY(v.kind != K_Lambda)) return false;
+    l = lamOf(v);
+    plain = l->fn == fn && !(l->o.flags & 1) && l->on.kind != K_Class;
+#ifdef FIRE_THREADS
+    plain = plain && l->home == 0;
+#endif
+    return plain;
+}
+/* `f(x)` where a `ref` parameter may be: `at` are the arguments that are addresses (bit i: the argument i). A lambda that declares the parameter without
+ * `ref` gets the value. */
+FIRE_FN Value ptrRead(Value p);
+FIRE_FN Value callLamRefs(Value callee, int argc, const Value* args, uint32_t at, OwnList* list) {
+    Value own[16];
+    uint32_t refs = callee.kind == K_Lambda ? lamOf(callee)->refs : 0;
+    int i;
+    if ((at & ~refs) == 0 || argc > 16) return callLamU(callee, argc, args, list);
+    for (i = 0; i < argc; i++) {
+        own[i] = args[i];
+        if (((at & ~refs) >> i) & 1u) { own[i] = ptrRead(args[i]); if (g_unwind.active) return Undef(); }
+    }
+    return callLamU(callee, argc, own, list);
+}
+/* A lambda that the runtime calls itself (a probe's handler, a callback of a native) bound with `on` to an object that is destroyed: it is skipped - not
+ * called at all, its result undefined, no exception (SPEC 4.2; the VM the same, it goes through probeRun and fire_cbCall too). */
+FIRE_FN bool lamTargetGone(Value lam) {
+    return lam.kind == K_Lambda && lamOf(lam)->on.kind == K_Class && !leafAlive(lamOf(lam)->on);
 }
 /* A lambda that the runtime or a native calls (a probe, a job, a callback): in a debug build the VM runs it nested - no stops inside. */
 #ifdef FIRE_NO_GIL
@@ -4111,7 +5561,7 @@ FIRE_FN Value callLam(Value callee, int argc, const Value* args, OwnList* list) 
     return r;
 #elif defined(FIRE_NO_GIL)
     /* (a callback of a native the main program is away in: it is back for the callback) */
-    if (FIRE_UNLIKELY(g_awayDepth != 0) && !g_isThread) {
+    if (FIRE_UNLIKELY(!g_isThread && g_awayDepth != 0)) {   /* (g_awayDepth is the main program's: a thread does not look at it) */
         int32_t away = fire_awayPause();
         Value r = callLamV(callee, argc, args, list);
         fire_awayResume(away);
@@ -4125,7 +5575,8 @@ FIRE_FN Value callLam(Value callee, int argc, const Value* args, OwnList* list) 
 
 /* ---- `await [ f(), g() ]` (docs/ROADMAP_TASKS.md section 3): the parser made every call a lambda (res, fails, i) that keeps its result in res[i] and its
  * exception in fails[i]; the prelude's __Await.All calls this with them, then throws the first exception or gives res. */
-#ifdef FIRE_TASKS
+#if defined(FIRE_TASKS) || defined(FIRE_AWAIT_THREADS)
+#define FIRE_AWAIT_SIDE 1
 FIRE_FN bool awaitRunTasks(Value* lams, uint32_t n, Value res, Value fails, OwnList* list);
 #endif
 /* (a call that runs here, not in a task: its trace ends at its lambda all the same - the waiting one's frames are the section `--- awaited at ---` that
@@ -4139,19 +5590,19 @@ void fire_vmTraceCut(int on);
 FIRE_FN Value awaitRun(Value items, Value res, Value fails, OwnList* list) {
     Arr* a;
     Value* lams;
-    uint32_t i;
+    FireLen i;
     if (items.kind != K_Array || !ownedOf(items)) return Undef();
     a = arrOf(items);
     lams = arrValues(a);
     if (!lams) return Undef();
-#ifdef FIRE_TASKS
-    if (a->length > 1 && awaitRunTasks(lams, a->length, res, fails, list)) return Undef();
+#ifdef FIRE_AWAIT_SIDE
+    if (a->length > 1 && a->length <= 0x7FFFFFFF && awaitRunTasks(lams, (uint32_t)a->length, res, fails, list)) return Undef();
 #endif
-    /* (one after the other: no tasks here, or the calls reach the same objects) */
+    /* (one after the other: no threads here, or the calls reach the same objects) */
     for (i = 0; i < a->length; i++) {
         Value args[3];
         if (lams[i].kind != K_Lambda) continue;
-        args[0] = res; args[1] = fails; args[2] = Int((int64_t)i);
+        args[0] = res; args[1] = fails; args[2] = IntNative((int64_t)i);
         FIRE_TRACE_CUT(callLam(lams[i], 3, args, list));
         if (g_unwind.active) return Undef();   /* (leave, terminate: the lambdas catch the exceptions of their calls) */
     }
@@ -4159,11 +5610,13 @@ FIRE_FN Value awaitRun(Value items, Value res, Value fails, OwnList* list) {
 }
 
 
-/* `T is of X` (OpCode.TypeParamIsOf): is the type `name` (a type argument's display text, `List<int>` too) among `names` (NULL-terminated)? */
+/* `T is of X`: is the type `name` (a type argument's display text, `List<int>` too) among `names` (NULL-terminated)? */
 FIRE_FN bool typeNameIn(const char* name, const char* const* names) {
     size_t n = 0;
+    TNum num;
     while (*name == ' ') name++;
     while (name[n] && name[n] != '<' && name[n] != ' ') n++;
+    if (targNumParse(name, n, &num) && num.bits) { name = num.isFloat ? "float" : "int"; n = strlen(name); }   /* (a number with a width is of its kind: `T is of int` in a Box<byte>) */
     for (; *names; names++) if (strncmp(*names, name, n) == 0 && (*names)[n] == 0) return true;
     return false;
 }
@@ -4182,8 +5635,647 @@ FIRE_FN void checkLambda(Value v, int nparams) {
     }
 }
 
+/* CheckLambdaTypes (TYPING phase 4): a lambda going into a declaration `lambda<P1, ...>` must take every value of each Pi (parameters are `in`):
+ * `declared` holds per parameter (separated by `;`) the descriptors of the lambda parameter types that take Pi (separated by `,`; a parameter that is
+ * not checked is empty; `a` for a declared `any`: only a lambda parameter without a type, `any` or a type parameter takes every value - DECISIONS
+ * Nachtrag 21.12.2026 (4)). A parameter of the lambda that is not typed (or `any`, a type parameter) takes everything; a lambda whose types are not known
+ * (made by code compiled before) passes. `isOf(ctx, a, b)`: the class `a` is `b` or derives from it (the VM; the native code passes null and lists the
+ * base classes in `declared`). */
+/* The full signature (DECISIONS Nachtrag 22.12.2026 (3), typing point 1: "Ja, das ist nötig."): behind the descriptors of a parameter `\x07<signature>` -
+ * the full type of the declared parameter as an overload's signature writes it (`int[]`, `List<int>`, `(int lambda<int>)`; SPEC 5.4.3) -, and after the
+ * parameters `\x08<descriptors>\x07<signature>`: what the lambda may give (empty: every value - `any`, `string`, which takes the text of every value,
+ * `undefined`, which discards it). The lambda carries the same of its own (Lam.psigs; its result at index nparams, in ptypes the descriptor of the result -
+ * in native code with the classes it derives from). A parameter of an array type or of a class with type arguments takes exactly its type (invariant;
+ * `generic X` every X); the result must be one the declaration names: the same kind, a class that is the declared one or derives from it. What the
+ * lambda does not say - a parameter without a type, `any`, a type parameter, a result that is not known before it is called, an array - passes as before
+ * (DECISIONS 21.12.2026 (5)-(7): the call checks). `*exact`: every type is the declared one itself (the choice of an overload ranks it first). */
+FIRE_FN const char* lamPartEnd(const char* d) { while (*d && *d != ';' && *d != '\x08') d++; return d; }
+FIRE_FN bool lamTextHas(const char* s, size_t n, char c) { return n > 0 && memchr(s, c, n) != NULL; }
+/* (two names or full types are the same: a generic class that shares its name with others is "Box`2" in a program's text and "Box" where a TArg shows it) */
+FIRE_FN bool lamSame(const char* a, size_t an, const char* b, size_t bn) {
+    size_t i = 0, k = 0;
+    if (an == bn && memcmp(a, b, an) == 0) return true;
+    for (;;) {
+        if (i < an && a[i] == '`') { for (i++; i < an && a[i] >= '0' && a[i] <= '9'; i++) {} continue; }
+        if (k < bn && b[k] == '`') { for (k++; k < bn && b[k] >= '0' && b[k] <= '9'; k++) {} continue; }
+        if (i >= an || k >= bn) return i >= an && k >= bn;
+        if (a[i++] != b[k++]) return false;
+    }
+}
+/* (the full types of two parameters or results whose kinds fit: false where the kind is one whose type is invariant and the texts differ) */
+FIRE_FN bool lamSigRefine(const char* taker, size_t tn, const char* given, size_t gn, const char* kind, size_t kn, bool* exact) {
+    if (lamSame(taker, tn, given, gn)) return true;
+    *exact = false;
+    if (tn == 0 || gn == 0 || lamTextHas(taker, tn, '$') || lamTextHas(given, gn, '$')) return true;
+    if (kn == 7 && memcmp(kind, "k:array", 7) == 0) return false;
+    if (kn > 2 && kind[0] == 'c' && (lamTextHas(taker, tn, '<') || lamTextHas(given, gn, '<')) && !(tn > 8 && memcmp(taker, "generic ", 8) == 0)) return false;
+    return true;
+}
+/* The unit in the full type of a result or a parameter, "float:m", "int:any", "int:any m" (DECISIONS Nachtrag 25.12.2026 (10)); NULL: none ("int"), or the type is no single number */
+FIRE_FN const char* lamUnitText(const char* sig, size_t n, size_t* un) {
+    size_t k = n > 3 && !memcmp(sig, "int", 3) ? 3 : n > 5 && !memcmp(sig, "float", 5) ? 5 : 0;
+    if (!k || sig[k] != ':' || lamTextHas(sig, n, '[')) return NULL;
+    *un = n - k - 1;
+    return sig + k + 1;
+}
+/* (the unit by its text: one of the program's, else one that a text may name) */
+FIRE_FN bool lamUnitId(const char* t, size_t n, uint32_t* out) {
+    fire_char16 w[128];
+    uint32_t i, k = 0;
+    size_t p = 0;
+    for (i = 1; i < g_udCount; i++) if (g_ud[i].display && strlen(g_ud[i].display) == n && !memcmp(g_ud[i].display, t, n)) { *out = i; return true; }
+    while (p < n && k < 128) {
+        unsigned char c = (unsigned char)t[p++];
+        if (c < 0x80) w[k++] = c;
+        else if ((c & 0xE0) == 0xC0 && p < n) w[k++] = (fire_char16)(((c & 0x1F) << 6) | ((unsigned char)t[p++] & 0x3F));
+        else return false;
+    }
+    return p == n && k > 0 && unitOfText(w, k, out);
+}
+/* The unit a lambda gives and the one its declaration names: as a value of the first goes into a variable of the second - `:any` takes every unit, one dimension
+ * converts at the call, a result without a unit is none in metres; what the lambda does not know (`:any`) the call checks. */
+FIRE_FN bool lamUnitFits(const char* want, size_t wn, const char* have, size_t hn) {
+    size_t wu = 0, hu = 0;
+    const char* w = lamUnitText(want, wn, &wu);
+    const char* h = lamUnitText(have, hn, &hu);
+    uint32_t a = 0, b = 0;
+    if (w && wu >= 4 && !memcmp(w, "any ", 4)) { w += 4; wu -= 4; }
+    if (h && hu >= 4 && !memcmp(h, "any ", 4)) { h += 4; hu -= 4; }
+    if (w == h || (w && wu == 3 && !memcmp(w, "any", 3)) || (h && hu == 3 && !memcmp(h, "any", 3))) return true;
+    if (h == NULL && !(hn == 3 && !memcmp(have, "int", 3)) && !(hn == 5 && !memcmp(have, "float", 5))) return true;
+    if (w == NULL && !(wn == 3 && !memcmp(want, "int", 3)) && !(wn == 5 && !memcmp(want, "float", 5))) return true;
+    if ((w && !lamUnitId(w, wu, &a)) || (h && !lamUnitId(h, hu, &b))) return true;
+    if (w == NULL || h == NULL) return g_ud[w ? a : b].ulconv >= 0;
+    return unitCompatible(a, b);
+}
+/* A `ref` parameter (docs/spec/SPEC.md 4.3): its part of the text, declared or the lambda's own, starts with `&` ("&k:int", its full type "ref int"; "&" alone:
+ * no type - `any`). It has `ref` on both sides and the same type: the lambda reads and writes the variable. `g:` a type parameter: not known, passes. */
+FIRE_FN bool lamRefPart(const Lam* l, uint32_t i, const char* d, size_t n, const char* sig, size_t sn) {
+    const char* actual = l->ptypes && l->ptypes[i] ? l->ptypes[i] : "";
+    const char* mine = l->ptypes && l->psigs && l->psigs[i] ? l->psigs[i] : "";
+    size_t an, k;
+    if (!((l->refs >> i) & 1u)) return false;
+    if (l->ptypes == NULL || actual[0] != '&') return true;
+    actual++; d++; n--;
+    an = strcspn(actual, ",");
+    if (n == 0 || (an > 0 && actual[0] == 'g')) return true;   /* (a declared type that is not known here) */
+    if (n == 1 && d[0] == 'a') return an == 0;
+    k = 0;
+    while (k < n) {   /* (the declared type itself; of a type parameter bound to a name: a class, an interface or an enum of that name) */
+        const char* sep = (const char*)memchr(d + k, ',', n - k);
+        size_t len = sep ? (size_t)(sep - d) - k : n - k;
+        if (lamSame(d + k, len, actual, an) && (k == 0 || d[k] == 'i' || d[k] == 'e')) break;
+        k += len + 1;
+    }
+    if (k >= n) return false;
+    if (!*mine || sn == 0 || strchr(mine, '$') || memchr(sig, '$', sn) || lamSame(mine, strlen(mine), sig, sn)) return true;
+    /* (a `ref int` of the lambda takes a variable of every unit; `:any`: a unit that is not known) */
+    if ((lamTextHas(sig, sn, '[') || strchr(mine, '[')) && !(an == 5 && !memcmp(actual, "k:int", 5)) && !(an == 7 && !memcmp(actual, "k:float", 7))) return false;   /* (a number: the width stands in it) */
+    k = strcspn(mine, ":");
+    if (!(sn >= k && !memcmp(mine, sig, k) && (sn == k || sig[k] == ':'))) return false;
+    return !mine[k] || !strcmp(mine + k, ":any") || (sn == k + 4 && !memcmp(sig + k, ":any", 4));
+}
+/* lambdaTypesFit: the test of checkLambdaTypes without the exception (`x is of lambda<int>`); a mismatch gives the parameter (1-based; nparams + 1: the
+ * result) in *bad. */
+FIRE_FN bool lambdaSigFits(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx, uint32_t* bad, const char** badParam, bool* exactOut) {
+    const Lam* l;
+    const char* d = declared;
+    const char* res;
+    uint32_t i;
+    bool exact = true;
+    if (exactOut) *exactOut = false;
+    if (v.kind != K_Lambda) return true;
+    l = lamOf(v);
+    if (l->refs != 0 || strchr(declared, '&') != NULL) {
+        for (i = 0; i < l->nparams && i < 32; i++) {
+            const char* end = lamPartEnd(d);
+            const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+            size_t n = sig ? (size_t)(sig - d) : (size_t)(end - d);
+            if (*d == '&' ? !lamRefPart(l, i, d, n, sig ? sig + 1 : "", sig ? (size_t)(end - sig - 1) : 0) : ((l->refs >> i) & 1u) != 0) {
+                if (bad) *bad = i + 1;
+                if (badParam) *badParam = d;
+                return false;
+            }
+            d = *end == ';' ? end + 1 : end;
+        }
+        d = declared;
+    }
+    if (l->ptypes == NULL) return true;
+    for (i = 0; i < l->nparams && *d && *d != '\x08'; i++) {
+        const char* end = lamPartEnd(d);
+        const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+        size_t n = sig ? (size_t)(sig - d) : (size_t)(end - d);
+        const char* actual = l->ptypes[i] ? l->ptypes[i] : "";
+        const char* mine = l->psigs && l->psigs[i] ? l->psigs[i] : "";
+        size_t an = strlen(actual);
+        bool primary = false;
+        if (*d == '&') {   /* (it fits: lamRefPart above) */
+            if (sig == NULL || !lamSame(mine, strlen(mine), sig + 1, (size_t)(end - sig - 1))) exact = false;
+            d = *end == ';' ? end + 1 : end;
+            continue;
+        }
+        if (n > 0 && *actual && actual[0] != 'g') {
+            bool ok = false;
+            const char* alt = d;
+            while (alt < d + n && !ok) {
+                const char* sep = (const char*)memchr(alt, ',', (size_t)(d + n - alt));
+                size_t k = sep ? (size_t)(sep - alt) : (size_t)(d + n - alt);
+                if (k == 1 && alt[0] == 'a') ok = false;   /* (`any` declared: a typed parameter does not take every value) */
+                else if (lamSame(alt, k, actual, an)) { ok = true; primary = alt == d; }
+                /* (a lambda parameter of an interface: which classes and interfaces are of it is not known here - the lambda checks its argument when it is called) */
+                else if ((alt[0] == 'i' || alt[0] == 'c') && actual[0] == 'i') ok = true;
+                /* (the declared class `c:X`: a lambda parameter of a class X derives from; the native code lists those classes in `declared` and has no isOf) */
+                else if (alt[0] == 'c' && actual[0] == 'c' && isOf) {
+                    char name[160];
+                    if (k - 2 < sizeof name) { memcpy(name, alt + 2, k - 2); name[k - 2] = 0; ok = isOf(ctx, name, actual + 2); }
+                }
+                alt = sep ? sep + 1 : d + n;
+            }
+            if (!ok) { if (bad) *bad = i + 1; if (badParam) *badParam = d; return false; }
+        }
+        /* (its unit: what the declaration passes goes into the parameter - a parameter without a unit takes every one; "Lücken der Typisierung" 9) */
+        if (sig != NULL && strchr(mine, ':') && !lamUnitFits(mine, strlen(mine), sig + 1, (size_t)(end - sig - 1))) { if (bad) *bad = i + 1; if (badParam) *badParam = d; return false; }
+        if (sig == NULL || !*mine) exact = false;
+        else if (primary) {
+            if (!lamSigRefine(mine, strlen(mine), sig + 1, (size_t)(end - sig - 1), actual, an, &exact)) { if (bad) *bad = i + 1; if (badParam) *badParam = d; return false; }
+        } else if (!lamSame(mine, strlen(mine), sig + 1, (size_t)(end - sig - 1))) exact = false;
+        d = *end == ';' ? end + 1 : end;
+    }
+    if (i < l->nparams) exact = false;
+    res = strchr(declared, '\x08');
+    if (res == NULL || l->psigs == NULL) exact = false;
+    else {
+        const char* sig = strchr(res + 1, '\x07');
+        const char* actual = l->ptypes[l->nparams] ? l->ptypes[l->nparams] : "";
+        const char* mine = l->psigs[l->nparams] ? l->psigs[l->nparams] : "";
+        size_t n = sig ? (size_t)(sig - res - 1) : strlen(res + 1);
+        size_t mn = strlen(mine), un = 0;
+        const char* unit = lamUnitText(mine, mn, &un);
+        bool primary = false;
+        if (n > 0 && *actual && actual[0] != 'g') {
+            bool ok = false;
+            const char* a = actual;
+            while (*a && !ok) {   /* (each thing the lambda's result is: its kind; in native code a class with the classes it derives from) */
+                const char* asep = strchr(a, ',');
+                size_t ak = asep ? (size_t)(asep - a) : strlen(a);
+                const char* alt = res + 1;
+                while (alt < res + 1 + n && !ok) {
+                    const char* sep = (const char*)memchr(alt, ',', (size_t)(res + 1 + n - alt));
+                    size_t k = sep ? (size_t)(sep - alt) : (size_t)(res + 1 + n - alt);
+                    if (lamSame(alt, k, a, ak)) { ok = true; primary = a == actual && alt == res + 1; }
+                    else if (a[0] == 'i' && (alt[0] == 'i' || alt[0] == 'c')) ok = true;   /* (an interface: what it is at run time the call says) */
+                    else if (a[0] == 'c' && (alt[0] == 'c' || alt[0] == 'i')) {
+                        if (!isOf) ok = alt[0] == 'i';   /* (native code: the classes are listed; which interfaces a class implements is not) */
+                        else {
+                            char want[160], have[160];
+                            if (k - 2 < sizeof want && ak - 2 < sizeof have) {
+                                memcpy(want, alt + 2, k - 2); want[k - 2] = 0;
+                                memcpy(have, a + 2, ak - 2); have[ak - 2] = 0;
+                                ok = isOf(ctx, have, want);
+                            }
+                        }
+                    }
+                    alt = sep ? sep + 1 : res + 1 + n;
+                }
+                a = asep ? asep + 1 : a + ak;
+            }
+            if (!ok) { if (bad) *bad = l->nparams + 1; if (badParam) *badParam = res + 1; return false; }
+        }
+        if (sig != NULL && !lamUnitFits(sig + 1, strlen(sig + 1), mine, mn)) {
+            if (bad) *bad = l->nparams + 1;
+            if (badParam) *badParam = res + 1;
+            return false;
+        }
+        if (unit && un == 3 && !memcmp(unit, "any", 3) && sig != NULL && !strchr(sig, ':')) mn -= 4;   /* (a unit the lambda does not know: an `int` as far as it says) */
+        if (sig == NULL || !*mine) exact = false;
+        else if (primary) {
+            const char* first = strchr(actual, ',');
+            if (!lamSigRefine(sig + 1, strlen(sig + 1), mine, mn, actual, first ? (size_t)(first - actual) : strlen(actual), &exact)) {
+                if (bad) *bad = l->nparams + 1;
+                if (badParam) *badParam = res + 1;
+                return false;
+            }
+        } else if (!lamSame(mine, mn, sig + 1, strlen(sig + 1))) exact = false;
+    }
+    if (exactOut) *exactOut = exact;
+    return true;
+}
+FIRE_FN bool lambdaTypesFit(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx, uint32_t* bad, const char** badParam) {
+    return lambdaSigFits(v, declared, isOf, ctx, bad, badParam, NULL);
+}
+/* (the text of a parameter or a result for the message: its full type where the text carries one, else its first descriptor) */
+FIRE_FN void lamPartText(const char* d, char* out, size_t cap) {
+    const char* end = lamPartEnd(d);
+    const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+    const char* from;
+    size_t k;
+    if (*d == '&') {   /* (a `ref` parameter: "ref int") */
+        if (cap > 5) { memcpy(out, "ref ", 4); out += 4; cap -= 4; }
+        d++;
+        if (d == end || d == sig || *d == 'a') { snprintf(out, cap, "any"); return; }
+        if (sig && (size_t)(end - sig) > 5 && !memcmp(sig + 1, "ref ", 4) && !memchr(sig, '$', (size_t)(end - sig))) {
+            k = (size_t)(end - sig) - 5;
+            if (k >= cap) k = cap - 1;
+            memcpy(out, sig + 5, k); out[k] = 0;
+            return;
+        }
+        if (sig) end = sig;
+        sig = NULL;
+    }
+    /* (the full type where it says more than the kind: an array, a class with type arguments, a lambda type, a unit) */
+    if (sig && (memchr(sig, '$', (size_t)(end - sig)) || !(memchr(sig, '[', (size_t)(end - sig)) || memchr(sig, '<', (size_t)(end - sig)) || memchr(sig, '(', (size_t)(end - sig)) || memchr(sig, ':', (size_t)(end - sig))))) { end = sig; sig = NULL; }
+    from = sig ? sig + 1 : d;
+    k = sig ? (size_t)(end - from) : (size_t)((const char*)(memchr(d, ',', (size_t)(end - d)) ? memchr(d, ',', (size_t)(end - d)) : end) - d);
+    if (!sig && k > 2 && from[1] == ':') { from += 2; k -= 2; }
+    if (k >= cap) k = cap - 1;
+    memcpy(out, from, k); out[k] = 0;
+}
+#ifndef FIRE_LIBRARY
+FIRE_FN Value unitMismatch(Value v, Value expectedText);
+FIRE_FN Value newStrFrom(const fire_char16* p, FireLen n, OwnList* list);
+FIRE_FN FireLen utf8ToUtf16(const char* s, fire_char16* out, FireLen cap);
+/* A result or a parameter refused only for its unit: the UnitMismatchException the call would throw, with the unit the lambda gives (a parameter: the one the
+ * declaration passes). `d`: its part of the declaration. */
+FIRE_FN bool lamUnitRefused(const char* d, const char* own, bool param) {
+    const char* end = lamPartEnd(d);
+    const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+    size_t n, wn = 0, hn = 0;
+    const char* want;
+    size_t tn;
+    const char* w;
+    const char* h;
+    uint32_t have = 0;
+    fire_char16 buffer[100];
+    char text[91];
+    OwnList unused;
+    Value actual;
+    if (!sig || *d == '&') return false;
+    want = sig + 1; tn = (size_t)(end - want); n = strlen(own);
+    if (param) { const char* o = own; own = want; want = o; hn = n; n = tn; tn = hn; }
+    if (!*want || lamUnitFits(want, tn, own, n) || (own[0] == 'f' && want[0] == 'i')) return false;
+    w = lamUnitText(want, tn, &wn);
+    h = lamUnitText(own, n, &hn);
+    if (h && hn > 4 && !memcmp(h, "any ", 4)) { h += 4; hn -= 4; }
+    if (h) lamUnitId(h, hn, &have);
+    ownListInit(&unused, 0, NULL);
+    actual = Int(0);
+    actual.unit = have;
+    snprintf(text, sizeof text, "%.*s", w ? (int)wn : 8, w ? w : "unitless");
+    unitMismatch(actual, newStrFrom(buffer, utf8ToUtf16(text, buffer, 90), &unused));   /* (the unit stands at the end of the text) */
+    return true;
+}
+#endif
+FIRE_FN void checkLambdaTypes(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    uint32_t i = 0;
+    const char* d = declared;
+    if (!lambdaTypesFit(v, declared, isOf, ctx, &i, &d)) {
+        const Lam* l = lamOf(v);
+        const char* type = l->ptypes && l->ptypes[i - 1] ? l->ptypes[i - 1] : "";
+        const char* own = l->ptypes && l->psigs && l->psigs[i - 1] ? l->psigs[i - 1] : "";
+        const char* actual = (strchr(own, '[') || strchr(own, '<') || strchr(own, '(') || (strchr(own, ':') && !strstr(own, ":any"))) && !strchr(own, '$') ? own : type;
+        char text[400], want[120], have[120];
+        size_t hn;
+        if (i <= l->nparams && (*d == '&' || ((l->refs >> (i - 1)) & 1u))) {
+            bool mine = ((l->refs >> (i - 1)) & 1u) != 0;
+            lamPartText(d, want, sizeof want);
+            if (mine != (*d == '&'))
+                snprintf(text, sizeof text, mine ? "The lambda takes parameter %u by 'ref', its declaration passes a value - 'ref' stands on both sides or on none."
+                    : "The lambda takes a value as parameter %u, its declaration passes it by 'ref' - 'ref' stands on both sides or on none.", (unsigned)i);
+            else {
+                if (*own && !strchr(own, '$')) snprintf(have, sizeof have, "%s", own); else lamPartText(type, have, sizeof have);
+                snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration '%s' - a 'ref' parameter has the same type on both sides.", have, (unsigned)i, want);
+            }
+#ifndef FIRE_LIBRARY
+            fireError("ArgumentException", text);
+#else
+            fatal(text);
+#endif
+            return;
+        }
+#ifndef FIRE_LIBRARY
+        if (lamUnitRefused(d, own, i <= l->nparams)) return;
+#endif
+        lamPartText(d, want, sizeof want);
+        if (actual == type && actual[0] && actual[1] == ':') actual += 2;
+        hn = strcspn(actual, ",");
+        if (hn >= sizeof have) hn = sizeof have - 1;
+        memcpy(have, actual, hn); have[hn] = 0;
+        if (i == l->nparams + 1) snprintf(text, sizeof text, "The lambda gives '%s', its declaration '%s' - a lambda gives at most what its declaration says.", have, want);
+        else if (!strcmp(want, "a") || (d[0] == 'a' && (d[1] == 0 || d[1] == ';' || d[1] == '\x07' || d[1] == '\x08')))
+            snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration passes 'any' - a lambda must take every value its declaration passes: give the parameter the type 'any' and narrow it inside, or declare the type it takes.",
+            have, (unsigned)i);
+        else snprintf(text, sizeof text, "The lambda takes '%s' as parameter %u, its declaration passes '%s' - a lambda must take every value its declaration passes.",
+            have, (unsigned)i, want);
+#ifndef FIRE_LIBRARY
+        fireError("ArgumentException", text);
+#else
+        fatal(text);
+#endif
+    }
+}
+
+/* A lambda type as a type argument or as the element of an array, "lambda/<n>/<text>": the text of CheckLambdaTypes it carries, written in letters,
+ * digits and `_XX` (the compiler's fcLambdaTArgText). NULL: "lambda/<n>" alone - a lambda of n parameters. */
+FIRE_FN const char* lamTArgDecode(const char* name, char* out, size_t cap) {
+    const char* s = strncmp(name, "lambda/", 7) == 0 ? strchr(name + 7, '/') : NULL;
+    size_t n = 0;
+    if (!s) return NULL;
+    for (s++; *s && n + 1 < cap; s++) {
+        if (*s == '_' && s[1] && s[2]) {
+            int hi = s[1] <= '9' ? s[1] - '0' : s[1] - 'A' + 10, lo = s[2] <= '9' ? s[2] - '0' : s[2] - 'A' + 10;
+            out[n++] = (char)(hi * 16 + lo);
+            s += 2;
+        } else out[n++] = *s;
+    }
+    out[n] = 0;
+    return *s ? NULL : out;   /* (too long for the buffer: by the number of parameters) */
+}
+/* (the name of a generic class that shares it with others by the number of its type parameters, "Box`2": without the number) */
+FIRE_FN void lamNoTicks(char* t) {
+    char* o = t;
+    while (*t) {
+        if (*t == '`') { for (t++; *t >= '0' && *t <= '9'; t++) {} continue; }
+        *o++ = *t++;
+    }
+    *o = 0;
+}
+/* (the type as a program writes it, for a message: "(int lambda<int,string>)" - `types`: the decoded text) */
+FIRE_FN void lamTypesDisplay(const char* types, int nparams, char* out, size_t cap) {
+    const char* res = strchr(types, '\x08');
+    const char* rsig = res ? strchr(res, '\x07') : NULL;
+    const char* d = types;
+    size_t n;
+    int i;
+    snprintf(out, cap, "(%s lambda<", rsig ? rsig + 1 : "any");
+    for (i = 0; i < nparams; i++) {
+        const char* end = lamPartEnd(d);
+        const char* sig = (const char*)memchr(d, '\x07', (size_t)(end - d));
+        n = strlen(out);
+        if (n + 4 >= cap) break;
+        if (i) out[n++] = ',';
+        if (sig && (size_t)(end - sig - 1) < cap - n - 3) { memcpy(out + n, sig + 1, (size_t)(end - sig - 1)); n += (size_t)(end - sig - 1); out[n] = 0; }
+        else snprintf(out + n, cap - n, "any");
+        d = *end == ';' ? end + 1 : end;
+    }
+    n = strlen(out);
+    snprintf(out + n, cap - n, ">)");
+    lamNoTicks(out);
+}
+/* The text of a type argument - as the VM keeps it ("List<!int[8]>", "lambda/1/...") or as it is shown ("List<defined int[8]>", "Dictionary<string, int : m>") - as the
+ * full type inside a lambda type is written (fcSigText of the compiler): no `defined`, no blanks; the width and the unit of a number only inside of the type
+ * arguments of a class (`place` 1), the unit also in the result and the parameters of a lambda type (2). Reads one type from *s on, writes at out + pos, gives the new end. */
+FIRE_FN size_t lamSigPut(char* out, size_t pos, size_t cap, const char* t, size_t n) {
+    if (pos + n >= cap) n = cap > pos + 1 ? cap - pos - 1 : 0;
+    memcpy(out + pos, t, n);
+    out[pos + n] = 0;
+    return pos + n;
+}
+FIRE_FN bool fireIsArrText(const char* t, size_t n);
+FIRE_FN size_t fireArrTextElem(const char* t, size_t n);
+FIRE_FN bool fireIsFrozenArrText(const char* t, size_t n);
+FIRE_FN bool fireIsFrozenShown(const char* d);
+FIRE_FN size_t lamSigAt(const char** s, int place, char* out, size_t pos, size_t cap) {
+    bool targ = place == 1;
+    const char* p = *s;
+    const char* name;
+    size_t n, from = pos;
+    bool shown = !strncmp(p, "frozen ", 7);   /* (a display: "frozen int[]" - a text has a mark at each rank, "int~[]") */
+    if (shown) { p += 7; pos = lamSigPut(out, pos, cap, "frozen ", 7); }
+    while (*p == ' ' || *p == '!' || !strncmp(p, "defined ", 8)) p += *p == 'd' ? 8 : 1;
+    name = p;
+    if (*p == '(') {
+        int depth = 0;
+        do { if (*p == '(') depth++; else if (*p == ')') depth--; p++; } while (*p && depth > 0);
+        pos = lamSigPut(out, pos, cap, name, (size_t)(p - name));
+    } else if (!strncmp(p, "lambda/", 7)) {
+        char types[400], shown[300], enc[400];
+        while (*p && *p != ',' && *p != '>' && *p != '[' && *p != '!' && *p != '~') p++;
+        n = (size_t)(p - name);
+        if (n >= sizeof enc) n = sizeof enc - 1;
+        memcpy(enc, name, n); enc[n] = 0;
+        if (lamTArgDecode(enc, types, sizeof types)) lamTypesDisplay(types, atoi(enc + 7), shown, sizeof shown);
+        else snprintf(shown, sizeof shown, "lambda with %d parameter(s)", atoi(enc + 7));
+        pos = lamSigPut(out, pos, cap, shown, strlen(shown));
+    } else {
+        const char* width = NULL;
+        const char* unit = NULL;
+        size_t wn = 0, un = 0;
+        while (*p && !strchr(",<>[:!~", *p)) p++;
+        n = (size_t)(p - name);
+        while (n && name[n - 1] == ' ') n--;
+        if (*p == '[' && p[1] != ']') { width = p; while (*p && *p != ']') p++; if (*p) p++; wn = (size_t)(p - width); }
+        while (*p == ' ') p++;
+        if (*p == ':') {
+            for (p++; *p == ' '; p++) {}
+            unit = p;
+            while (*p && !strchr(",>[!~", *p)) p++;
+            un = (size_t)(p - unit);
+        }
+        if (n == 4 && !memcmp(name, "byte", 4) && !targ && *p != '[') pos = lamSigPut(out, pos, cap, "int", 3);
+        else pos = lamSigPut(out, pos, cap, name, n);
+        if (targ && width && !(wn == 4 && !memcmp(width, "[64]", 4))) pos = lamSigPut(out, pos, cap, width, wn);
+        if (place != 0 && unit) { pos = lamSigPut(out, pos, cap, ":", 1); pos = lamSigPut(out, pos, cap, unit, un); }
+        if (*p == '<') {
+            do { pos = lamSigPut(out, pos, cap, p++, 1); pos = lamSigAt(&p, 1, out, pos, cap); } while (*p == ',');
+            if (*p == '>') p++;
+            pos = lamSigPut(out, pos, cap, ">", 1);
+        }
+    }
+    while (*p == '[' || *p == '~' || (*p == '!' && p[1] == '[')) {
+        bool frozen = *p == '~', was = !shown && pos > from && fireIsFrozenShown(out + from);
+        p += frozen;
+        p += *p == '!' ? 3 : 2;
+        if (frozen != was && !shown && pos + 9 < cap) {   /* ("frozen int[]" of "int~[]"; "(frozen int[])[]" of "int~[][]") */
+            size_t n2 = frozen ? 7 : 1;
+            memmove(out + from + n2, out + from, pos - from + 1);
+            memcpy(out + from, frozen ? "frozen " : "(", n2);
+            pos += n2;
+            if (!frozen) pos = lamSigPut(out, pos, cap, ")", 1);
+        }
+        pos = lamSigPut(out, pos, cap, "[]", 2);
+    }
+    *s = p;
+    return pos;
+}
+/* A lambda type with type parameters in it: its text (CheckLambdaTypes) has a place for each of them, `\x01` and what stands there - `p` a parameter, `&` a `ref`
+ * one, `r` the result (LambdaTemplateOf of the compiler). Filled with what they stand for: the descriptors and the full type, exactly as the compiler writes them
+ * for that type (LambdaTypesTextOf) - with `kind` what a name is, `c` a class, `i` an interface, `e` an enum; 0: not known, all three and the classes of `isA`
+ * (native code, it compares the full types alone). false: too long, or a type nothing is known of. */
+typedef struct LamPlace { const char* text; const char* const* isA; char kind; } LamPlace;
+FIRE_FN bool fireIsArrText(const char* t, size_t n);
+FIRE_FN bool lamTemplateFill(const char* tmpl, const LamPlace* items, uint32_t n, char* out, size_t cap) {
+    size_t pos = 0;
+    uint32_t at = 0;
+    if (cap < 2) return false;
+    out[0] = 0;
+    for (; *tmpl; tmpl++) {
+        char sig[300], head[160];
+        const char* t;
+        const char* d = NULL;
+        bool result, ref;
+        size_t sn, hn;
+        TNum num;
+        if (*tmpl != '\x01') { pos = lamSigPut(out, pos, cap, tmpl, 1); continue; }
+        tmpl++;
+        result = *tmpl == 'r'; ref = *tmpl == '&';
+        if (at >= n || !(t = items[at].text) || !*t || !strcmp(t, "any") || !strncmp(t, "in:", 3) || !strncmp(t, "in ", 3)) return false;
+        sn = lamSigAt(&t, 2, sig, 0, sizeof sig);
+        if (!sn || sn + 1 >= sizeof sig || strstr(sig, "lambda with ")) return false;
+        hn = strcspn(sig, "<");
+        if (hn >= sizeof head) return false;
+        memcpy(head, sig, hn); head[hn] = 0;
+        if (ref) pos = lamSigPut(out, pos, cap, "&", 1);
+        if (fireIsArrText(sig, sn)) d = result || ref ? "k:array" : "k:array,k:class";
+        else if (sig[0] == '(') {
+            if (result) { if (pos && out[pos - 1] == '\x08') out[--pos] = 0; at++; continue; }
+            d = "k:lambda";
+        }
+        else if (targNumParse(head, hn, &num)) d = num.isFloat ? (result ? "k:float,k:int,k:word" : "k:float") : result ? "k:int,k:char" : ref ? "k:int" : "k:int,k:float,k:word";
+        else if (!strcmp(head, "bool")) d = "k:bool";
+        else if (!strcmp(head, "char")) d = result || ref ? "k:char" : "k:char,k:int";
+        else if (!strcmp(head, "word")) d = result ? "k:word,k:int" : ref ? "k:word" : "k:word,k:float";
+        else if (!strcmp(head, "string")) d = result ? "" : "k:string";
+        else if (!strcmp(head, "class")) d = result ? "" : "k:class";
+        if (d) pos = lamSigPut(out, pos, cap, d, strlen(d));
+        else {
+            char kind = items[at].kind;
+            const char* k;
+            const char* const* isA = items[at].isA;
+            for (k = "cie"; *k; k++)
+                if (!kind || kind == *k) {
+                    if (!kind && *k != 'c') pos = lamSigPut(out, pos, cap, ",", 1);
+                    pos = lamSigPut(out, pos, cap, k, 1); pos = lamSigPut(out, pos, cap, ":", 1); pos = lamSigPut(out, pos, cap, head, hn);
+                }
+            if (!result && !ref && kind != 'e') pos = lamSigPut(out, pos, cap, ",k:class", 8);
+            if (!kind && !ref && isA) for (; *isA; isA++) { pos = lamSigPut(out, pos, cap, ",c:", 3); pos = lamSigPut(out, pos, cap, *isA, strlen(*isA)); }
+        }
+        pos = lamSigPut(out, pos, cap, "\x07", 1);
+        if (ref) pos = lamSigPut(out, pos, cap, "ref ", 4);
+        pos = lamSigPut(out, pos, cap, sig, sn);
+        at++;
+    }
+    return pos + 1 < cap;
+}
+
+/* A parameter of a lambda declaration whose type is a type parameter (`lambda<T>`, TYPING phase 4, DECISIONS Nachtrag 21.12.2026 (5)): `declared` names it
+ * `t:<token>`, the running code resolves the token to the type argument (`display`, NULL: not known - not checked; for a class `isA`, the names it is:
+ * NULL when the caller's isOf asks its classes) and these are its descriptors as the compiler writes them for that type. */
+FIRE_FN size_t lamTArgDesc(const char* display, const char* const* isA, char* out, size_t cap) {
+    char head[160];
+    size_t n = 0, k = 0;
+    TNum num;
+    if (cap == 0) return 0;
+    out[0] = 0;
+    if (display == NULL || !display[0]) return 0;
+    while (display[k] && display[k] != ' ' && display[k] != ':' && display[k] != '<' && k + 1 < sizeof head) { head[k] = display[k]; k++; }
+    head[k] = 0;
+#define FIRE_LTD_(...) do { int w_ = snprintf(out + n, cap - n, __VA_ARGS__); if (w_ > 0) n += (size_t)w_; if (n >= cap) { n = cap - 1; } } while (0)
+    if (strstr(display, "[]")) FIRE_LTD_("k:array,k:class");
+    else if (!strcmp(head, "any")) FIRE_LTD_("a");
+    else if (strstr(display, "lambda")) FIRE_LTD_("k:lambda");
+    else if (targNumParse(head, k, &num)) { if (num.isFloat) FIRE_LTD_("k:float"); else FIRE_LTD_("k:int,k:float,k:word"); }   /* (with a width too: "int[16]", "byte") */
+    else if (!strcmp(head, "bool")) FIRE_LTD_("k:bool");
+    else if (!strcmp(head, "char")) FIRE_LTD_("k:char,k:int");
+    else if (!strcmp(head, "word")) FIRE_LTD_("k:word,k:float");
+    else if (!strcmp(head, "string")) FIRE_LTD_("k:string");
+    else if (!strcmp(head, "class")) FIRE_LTD_("k:class");
+    else {
+        FIRE_LTD_("c:%s,i:%s,e:%s,k:class", head, head, head);
+        if (isA) for (; *isA; isA++) FIRE_LTD_(",c:%s", *isA);
+    }
+#undef FIRE_LTD_
+    return n;
+}
+/* ... at one place of the program, whose text is always the same: `*seen` keeps the types of the lambda that passed there last (Lam.ptypes - the types and the
+ * full signature are one constant array per lambda in the code, which stays while the program runs; an unloaded plugin's too). One pointer, so that a thread
+ * reads all of it or none. Not a lambda with a `ref` parameter; one whose types are not known passes by itself. */
+FIRE_FN bool lamTypesSeen(Value v, const char* const* seen) {
+    return v.kind == K_Lambda && lamOf(v)->ptypes == seen && seen != NULL && lamOf(v)->refs == 0;
+}
+FIRE_FN void checkLambdaTypesAt(Value v, const char* declared, const char* const* volatile* seen) {
+    checkLambdaTypes(v, declared, NULL, NULL);
+    if (!g_unwind.active && v.kind == K_Lambda && lamOf(v)->refs == 0 && lamOf(v)->ptypes != NULL) FIRE_BUF_ST(seen, lamOf(v)->ptypes);
+}
+/* checkLambdaTypes (and its test) of a declaration with `t:<token>` parameters: each resolved by `res` (the VM: the token's text; the native code: the index
+ * of a type argument it passes) */
+FIRE_FN size_t lamSigAt(const char** s, int place, char* out, size_t pos, size_t cap);
+typedef const char* (*LamTRes)(void* rctx, const char* token, size_t n, const char* const** isA);
+FIRE_FN const char* lamSubstT(const char* declared, LamTRes res, void* rctx, char* out, size_t cap) {
+    const char* s = declared;
+    size_t n = 0;
+    bool start = true;
+    if (cap == 0) return declared;
+    bool sig = false;   /* (inside the full type of a parameter: no descriptors) */
+    while (*s && n + 1 < cap) {
+        if (*s == '\x07') sig = true; else if (*s == ';' || *s == '\x08') sig = false;
+        if (start && !sig && s[0] == 't' && s[1] == ':') {
+            const char* e = s + 2;
+            const char* const* isA = NULL;
+            const char* display;
+            while (*e && *e != ',' && *e != ';' && *e != '\x07' && *e != '\x08') e++;
+            display = res(rctx, s + 2, (size_t)(e - s - 2), &isA);
+            n += lamTArgDesc(display, isA, out + n, cap - n);
+            s = e;
+            /* (a number: its unit counts - the full type in the place of the `$`) */
+            if (display && s[0] == '\x07' && s[1] == '$' && (s[2] == 0 || s[2] == ';' || s[2] == '\x08') && n + 1 < cap
+                && (!strncmp(display, "int", 3) || !strncmp(display, "float", 5)) && strcspn(display, " :[") == strcspn(display, " :[<.`") && strcspn(display, " :[") == (display[0] == 'i' ? 3u : 5u) && !strstr(display, "[]")) {
+                out[n++] = '\x07';
+                n = lamSigAt(&display, 2, out, n, cap);
+                s += 2;
+            }
+            start = false;
+            continue;
+        }
+        start = *s == ',' || *s == ';' || (start && *s == '&');
+        out[n++] = *s++;
+    }
+    out[n] = 0;
+    return out;
+}
+FIRE_FN void checkLambdaTypesT(Value v, const char* declared, LamTRes res, void* rctx, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    char buf[512];   /* (small: the stack of a 16-bit target) */
+    if (v.kind != K_Lambda || (lamOf(v)->ptypes == NULL && !strchr(declared, '&'))) return;
+    checkLambdaTypes(v, lamSubstT(declared, res, rctx, buf, sizeof buf), isOf, ctx);
+}
+/* The text of a type argument `defined int[]` (an array whose elements are never undefined): "int![]", "List<int>![]" - the "!" before the brackets says it of the elements ("!int": of the value, `defined int`).
+ * fireIsDefinedArrText: is `t` one; fireCanDefineArrText: an array type `defined` can say it of - one rank, no buffer, no elements of `any`, no lambdas. */
+FIRE_FN bool fireIsArrText(const char* t, size_t n) { return n > 2 && t[n - 1] == ']' && t[n - 2] == '['; }
+/* ("int~[]": a `frozen int[]`, "int~![]" a `frozen defined int[]`; each rank has its own mark - fcArrTextElem of the compiler) the length of the text of the elements; is
+ * it a frozen one; does a display say it ("frozen int[]")? */
+FIRE_FN size_t fireArrTextElem(const char* t, size_t n) { n -= 2; if (n > 0 && t[n - 1] == '!') n--; if (n > 0 && t[n - 1] == '~') n--; return n; }
+FIRE_FN bool fireIsFrozenArrText(const char* t, size_t n) { return n > 3 && fireIsArrText(t, n) && (t[n - 3] == '~' || (t[n - 3] == '!' && t[n - 4] == '~')); }
+FIRE_FN bool fireIsFrozenShown(const char* d) { return d[0] == 'f' && !strncmp(d, "frozen ", 7); }
+FIRE_FN bool fireIsDefinedArrText(const char* t, size_t n) { return n > 3 && fireIsArrText(t, n) && t[n - 3] == '!'; }
+FIRE_FN bool fireCanDefineArrText(const char* t, size_t n) {
+    if (!fireIsArrText(t, n) || t[n - 3] == '!' || fireIsArrText(t, fireArrTextElem(t, n))) return false;
+    return !(n == 6 && (!memcmp(t, "byte", 4) || !memcmp(t, "word", 4))) && !(n == 5 && !memcmp(t, "any", 3)) && !(n == 7 && !memcmp(t, "class", 5)) && !(n > 7 && !memcmp(t, "lambda/", 7));
+}
+/* the type argument without its `defined` ("defined int": int) */
+FIRE_FN const TArg* targPlain(const TArg* t) { return t && t->plain ? t->plain : t; }
+/* is `t` the plain type `w` (`int`, `string`)? Every module has a TArg of its own for it (linkage static and shared, plugins): the same text is the same type */
+FIRE_FN bool targSame(const TArg* t, const TArg* w) { return t == w || (t && t->kind == w->kind && t->display && t->display[0] == w->display[0] && strcmp(t->display, w->display) == 0); }
+/* `undefined T`: ... - of a `defined int[]` the elements stay defined */
+FIRE_FN const TArg* targUndefined(const TArg* t) { return t && t->plain && !t->elems ? t->plain : t; }
+/* The resolver of the native code: `rctx` the type arguments it passes (const TArg*[]), the token `c<i>` (of the object: none is `any`, its raw form) or `m<i>`
+ * (of the call: none is not known) */
+FIRE_FN const char* fireLamTRes(void* rctx, const char* token, size_t n, const char* const** isA) {
+    const TArg* ta = targPlain(((const TArg* const*)rctx)[atoi(token + 1)]);   /* (a lambda type knows no `defined`) */
+    (void)n;
+    if (!ta) return token[0] == 'c' ? "any" : NULL;
+    *isA = ta->isA;
+    return ta->display;
+}
+/* `x is of lambda<int, T>` (TYPING phase 4): a lambda with that many parameters whose parameters take the declared types - as CheckLambdaSignature and
+ * CheckLambdaTypes check them, without the exception */
+FIRE_FN bool lambdaIsOf(Value v, int nparams, const char* declared, LamTRes res, void* rctx, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    char buf[512];   /* (small: the stack of a 16-bit target) */
+    if (v.kind != K_Lambda || lamOf(v)->nparams != (uint32_t)nparams) return false;
+    if (!declared || !declared[0]) return true;
+    return lambdaTypesFit(v, res ? lamSubstT(declared, res, rctx, buf, sizeof buf) : declared, isOf, ctx, NULL, NULL);
+}
+
 /* A value does not have the unit that its declaration demands (an UnitMismatchException; defined with the exceptions). */
-FIRE_FN void unitMismatch(Value v, Value expectedText);
+FIRE_FN Value unitMismatch(Value v, Value expectedText);
 
 /* `obj.field = x` by the index of the field (the object is alive; the generated code checked the declaration of the field): like the sf_ helpers. */
 FIRE_FN void setFieldAt(Value v, uint32_t index, Value x) {
@@ -4195,6 +6287,23 @@ FIRE_FN void setFieldAt(Value v, uint32_t index, Value x) {
     release(old);
 }
 
+#ifdef FIRE_MODULES
+/* ... where the generated code knows the class and that the value fits. False - nothing is stored, the field helper has to see to it -: no living object, one with
+ * probes, one of the globals in a fire thread; fieldPutAlive: also for a value that is a destroyed object. */
+FIRE_NOINLINE FIRE_FN bool fieldPut(Value v, uint32_t index, Value x) {
+    if (FIRE_UNLIKELY(v.kind != K_Class || !leafAlive(v) || (objAt(v)->h.flags & 2))) return false;
+#ifdef FIRE_THREADS
+    if (FIRE_UNLIKELY(g_isThread) && (FIRE_FLAGS_READ(&objAt(v)->h) & 64)) return false;
+#endif
+    setFieldAt(v, index, x);
+    return true;
+}
+FIRE_NOINLINE FIRE_FN bool fieldPutAlive(Value v, uint32_t index, Value x) {
+    if (FIRE_UNLIKELY(x.kind == K_Class && !leafAlive(x))) return false;
+    return fieldPut(v, index, x);
+}
+#endif
+
 /* A parameter or field declared int/float/bool (DeclaredKind): a value of that kind or undefined; a whole number for a float becomes one, a value of an enum
  * its number (`int n = Color.Blue` is 2), anything else is an
  * ArgumentException (the generated code then looks at the unwinding flag). `unitless`: declared without a unit - a number with one is converted like
@@ -4202,17 +6311,20 @@ FIRE_FN void setFieldAt(Value v, uint32_t index, Value x) {
 FIRE_FN Value adaptUnit(Value v, uint32_t unit, bool dimensionOnly, bool toFloat, Value expectedText);
 FIRE_COLD FIRE_FN Value guardKindSlow(Value v, uint8_t kind, bool unitless, const char* what, Value unitlessText) {
     char text[200];
+    if (FIRE_THROWN()) return v;
     if (v.kind == K_Undefined) return v;
     if (unitless && (v.kind == K_Int || v.kind == K_Float) && v.unit != 0) {
         v = adaptUnit(v, 0, false, false, unitlessText);
         if (!unitEq(v.unit, 0)) return Undef();   /* (thrown) */
         v.unit = 0;
     }
-    if (v.kind == K_Int) v.reserved = 0;   /* (an `int` takes the number of a value of an enum: DeclaredKind.Accept of the VM) */
+    if (v.kind == K_Int) v.reserved = 0;   /* (an `int` takes the number of a value of an enum) */
     if (v.kind == kind) return v;
+    if (kind == K_Int && v.kind == K_Char) return Int((int64_t)v.i, 0);   /* (a char widens into an int as its code - TYPING 4.2, as the compiler does it) */
     if (kind == K_Float && v.kind == K_Int) return Float((Real)v.i, v.unit);
     if (kind == K_Float && v.kind == K_Word) return Float(wordReal(v));   /* (a word as its unsigned value) */
-    snprintf(text, sizeof text, "%s is %s, not %s.", what, kind == K_Int ? "an int" : kind == K_Float ? "a float" : "a bool", coerceKindName(v.kind));
+    snprintf(text, sizeof text, "%s is %s, not %s.", what, kind == K_Int ? "an int" : kind == K_Float ? "a float" : kind == K_Char ? "a char" : kind == K_Word ? "a word" : "a bool",
+        coerceKindName(v.kind));
     fireError("ArgumentException", text);
     return Undef();
 }
@@ -4223,6 +6335,7 @@ FIRE_FN Value guardKind(Value v, uint8_t kind, bool unitless, const char* what, 
 
 /* `defined int`, `defined float`, `defined bool`, `defined word`, `defined char` (SPEC 8.10b): undefined is an ArgumentException, a value of an enum becomes its number. */
 FIRE_COLD FIRE_FN Value guardKindNNSlow(Value v, uint8_t kind, bool unitless, const char* what, Value unitlessText) {
+    if (FIRE_THROWN()) return v;
     if (v.kind == K_Undefined) {
         char text[200];
         snprintf(text, sizeof text, "%s is %s and never undefined.", what,
@@ -4245,12 +6358,20 @@ FIRE_FN Value guardKindNN(Value v, uint8_t kind, bool unitless, const char* what
     return guardKindNNSlow(v, kind, unitless, what, unitlessText);
 }
 
-/* A declaration `int` (not `int[32]`/`int[64]`): it holds the program's int - with `#intwidth 32`/`16` an int that keeps a wider width is cut when it goes in
- * (DeclaredKind.CutsWide of the VM; a narrow field stores 32 bits anyway). */
+/* A declaration `int` (not `int[32]`/`int[64]`): it holds the program's int - with `#intwidth 32`/`16` an int that keeps a wider width goes in when it fits, else it is
+ * the OverflowException (as `x!int`; a number is never cut on its own, SPEC 8.2.2). intCut: `x$int`, which cuts it. */
 #ifdef FIRE_INT32
-FIRE_FN Value intProgram(Value v) { if (v.kind == K_Int && v.wide) { v.i = FIRE_INT_CUT(v.i); v.wide = 0; } return v; }
+FIRE_FN Value intProgram(Value v) {
+    if (v.kind == K_Int && v.wide) {
+        if (FIRE_UNLIKELY(FIRE_INT_CUT(v.i) != v.i)) return widthFailed(v, "int", fire_intRangeText(), "x$int");
+        v.wide = 0;
+    }
+    return v;
+}
+FIRE_FN Value intCut(Value v) { if (v.kind == K_Int && v.wide) { v.i = FIRE_INT_CUT(v.i); v.wide = 0; } return v; }
 #else
 #define intProgram(v) (v)
+#define intCut(v) (v)
 #endif
 /* A unit check of the generated code in place (CheckUnit): adaptUnit on the variable. `flags`: 1 only the dimension (`: any m`), 2 into a float. True when it threw. */
 FIRE_FN Value adaptUnit(Value v, uint32_t unit, bool dimensionOnly, bool toFloat, Value expectedText);
@@ -4276,6 +6397,13 @@ FIRE_COLD FIRE_FN bool guardSlot(Value* v, uint8_t kind, uint8_t flags, const ch
     return false;
 #endif
 }
+/* The same for the generated code, by value: `v = guardSlotV(v, ...)` and then FIRE_UW. The slot's address does not leave the function, so the compiler keeps
+ * the variable in registers - with guardSlot(&v) it stays in memory, and in a loop that reads it right after a call (foreach over a List<int>: GetCurrent,
+ * the check, the sum) that costs half again the time of the loop (docs/BENCHMARKS.md "Teil 5"). */
+FIRE_COLD FIRE_FN Value guardSlotV(Value v, uint8_t kind, uint8_t flags, const char* what, const Str* unitlessText) {
+    (void)guardSlot(&v, kind, flags, what, unitlessText);
+    return v;
+}
 /* A float declaration that takes every unit (`#any`): a whole number becomes a float, the unit stays. */
 FIRE_FN Value intToFloat(Value v) { return v.kind == K_Int ? Float((Real)v.i, v.unit) : v.kind == K_Word ? Float(wordReal(v)) : v; }
 
@@ -4286,7 +6414,7 @@ FIRE_FN Value intToFloat(Value v) { return v.kind == K_Int ? Float((Real)v.i, v.
 /* An array into a declaration with a unit (`float:km/h speeds[] = [...]`): each element (also of inner arrays) is converted where it is (Value.AdaptToUnit). */
 FIRE_COLD FIRE_FN void adaptArrayUnit(Value v, uint32_t unit, bool dimensionOnly, bool toFloat, Value expectedText, int depth) {
     Value* items;
-    uint32_t i, n;
+    FireLen i, n;
     if (!leafAlive(v) || depth > 32) return;
     items = arrItems(arrOf(v));
     n = arrOf(v)->length;
@@ -4306,6 +6434,7 @@ FIRE_FN Value adaptUnit(Value v, uint32_t unit, bool dimensionOnly, bool toFloat
     double converted;
     if (FIRE_UNLIKELY(v.kind == K_Array)) { adaptArrayUnit(v, unit, dimensionOnly, toFloat, expectedText, 0); return v; }
     if (toFloat && v.kind == K_Word) v = Float(wordReal(v));   /* a word into a float declaration: its unsigned value (without a unit) */
+    if (v.kind == K_Char && !toFloat && !unitIsUnitless(unit)) v = Int((int64_t)v.i, 0);   /* a char into an int with a unit: its code (without a unit) */
     if (!(v.kind == K_Int || v.kind == K_Float || v.kind == K_Undefined)) return v;
     if (toFloat && v.kind == K_Int) v = Float((Real)v.i, v.unit);   /* a float declaration: a whole number becomes one (`float f = 3` holds 3.0) */
     if (unitEq(v.unit, unit)) { if (!dimensionOnly && !unitSameLabel(v.unit, unit)) v.unit = unit; return v; }   /* (printed with the unit of the declaration) */
@@ -4316,7 +6445,7 @@ FIRE_FN Value adaptUnit(Value v, uint32_t unit, bool dimensionOnly, bool toFloat
         bool toPlain = unitIsUnitless(unit);
         if (!unitCallConv(toPlain ? v.unit : unit, toPlain, plain, &x, true)) return v;
         if (v.kind == K_Float) return Float((Real)x, unit);
-        return Int((int64_t)nearbyint(x), unit);
+        return IntW((int64_t)nearbyint(x), unit, v.kind == K_Int ? v.wide : 0);
     }
     if (FIRE_UNLIKELY(!unitCompatible(v.unit, unit))) { unitMismatch(v, expectedText); return v; }
     if (dimensionOnly) return v;
@@ -4337,47 +6466,49 @@ FIRE_FN Value adaptUnit(Value v, uint32_t unit, bool dimensionOnly, bool toFloat
 #endif
         return v;
     }
-    return Int((int64_t)converted, unit);
+    if (v.kind != K_Int || v.wide == 0) return IntNativeU((int64_t)converted, unit);   /* (the declaration it goes into says what fits: nothing is cut on the way) */
+    return IntW((int64_t)converted, unit, v.wide == 32 && (int64_t)(int32_t)converted != (int64_t)converted ? 64 : v.wide);   /* (the number keeps its width) */
 }
 
 /* The byte order of the machine, found out at run time (a 16-bit 1 starts with its low byte in little-endian memory). */
 FIRE_FN bool hostLittle(void) { uint16_t one = 1; return *(uint8_t*)&one == 1; }
 
 /* A buffer of `length` elements of `elem` bytes (1: a byte buffer; FIRE_WORD_ELEM: a buffer of machine words), all 0. The data is aligned for a word. */
-FIRE_FN Buf* allocBufOf(uint32_t length, uint8_t elem, OwnList* list) {
+FIRE_FN Buf* allocBufOr(FireLen length, uint8_t elem, OwnList* list, bool soft) {
     size_t head = (sizeof(Buf) + 7u) & ~(size_t)7u;
     Buf* b = (Buf*)dataAllocZero(head, length, elem);
-    if (FIRE_UNLIKELY(!b)) allocFailed();
+    if (FIRE_UNLIKELY(!b)) { if (soft) return NULL; allocFailed(); }
     b->h.okind = O_Buffer;
-    b->h.flags = 0;
+    b->h.flags = bufFlags(elem, hostLittle());
     b->length = length;
-    b->little = hostLittle() ? 1 : 0;
-    b->elem = elem;
     b->data = (uint8_t*)b + head;
     slotAcquire(&b->h);
     ownLink(list, &b->h);
     return b;
 }
-FIRE_FN Buf* allocBuf(uint32_t length, OwnList* list) { return allocBufOf(length, 1, list); }
+FIRE_FN Buf* allocBufOf(FireLen length, uint8_t elem, OwnList* list) {
+    Buf* b = allocBufOr(length, elem, list, false);
+    FIRE_LEN_CHECK(length, sizeTooLarge(length, true));
+    return b;
+}
+FIRE_FN Buf* allocBuf(FireLen length, OwnList* list) { return allocBufOf(length, 1, list); }
 /* A copy of a buffer (its elements, its byte order) owned by `list`. */
 FIRE_FN Buf* bufCopy(const Buf* src, OwnList* list) {
-    Buf* c = allocBufOf(src->length, src->elem, list);
-    if (src->length) dataCopy(c->data, src->data, (uint32_t)((uint64_t)src->length * src->elem));
-    c->little = src->little;
+    Buf* c = allocBufOr(src->length, (uint8_t)bufElem(src), list, false);   /* (not allocBufOf: the buffer of a StringBuilder may be longer than an array) */
+    if (src->length) dataCopy(c->data, src->data, bufSize(src));
+    bufSetLittle(c, bufLittle(src));
     return c;
 }
 
 #ifdef FIRE_LIBRARY
-/* A buffer value over memory of the caller (the virtual machine hands its byte buffers to a package library without copying): the natives read and write the
+/* A buffer value (`length` elements of `elem` bytes) over memory of the caller (the virtual machine hands its byte buffers to a package library without copying): the natives read and write the
  * bytes in place. The memory is not ours: it is neither freed nor moved while the call runs. */
-FIRE_FN Buf* allocBufExternal(uint8_t* data, uint32_t length, OwnList* list) {
-    Buf* b = (Buf*)malloc(sizeof(Buf));
+FIRE_FN Buf* allocBufExternal(uint8_t* data, FireLen length, uint8_t elem, OwnList* list) {
+    Buf* b = (Buf*)fire_malloc(sizeof(Buf));
     if (FIRE_UNLIKELY(!b)) allocFailed();
     b->h.okind = O_Buffer;
-    b->h.flags = 0;
+    b->h.flags = bufFlags(elem, hostLittle());
     b->length = length;
-    b->little = hostLittle() ? 1 : 0;
-    b->elem = 1;
     b->data = data;
     slotAcquire(&b->h);
     ownLink(list, &b->h);
@@ -4397,7 +6528,7 @@ FIRE_RT_FN const char* className(uint32_t cls);
 /* The characters of a value as `+` and `$"..."` append them (Value.ToString()). */
 typedef struct Piece {
     const fire_char16* p;
-    uint32_t n;
+    FireLen n;
     fire_char16 buf[80];
 } Piece;
 
@@ -4408,8 +6539,8 @@ FIRE_FN uint32_t widenAscii(const char* s, uint32_t n, fire_char16* out) {
 }
 
 /* UTF-8 -> UTF-16 (unit symbols such as "µm"); returns the number of UTF-16 units written. */
-FIRE_FN uint32_t utf8ToUtf16(const char* s, fire_char16* out, uint32_t cap) {
-    uint32_t n = 0;
+FIRE_FN FireLen utf8ToUtf16(const char* s, fire_char16* out, FireLen cap) {
+    FireLen n = 0;
     while (*s && n + 2 < cap) {
         unsigned c = (unsigned char)*s++;
         uint32_t cp;
@@ -4507,10 +6638,12 @@ FIRE_FN void pieceOf(Value v, Piece* out, OwnList* list) {
             return;
         }
         case K_Lambda: setPiece(out, "<lambda>"); return;
-        case K_PtrVar: case K_PtrByte: case K_PtrElem: case K_PtrField: setPiece(out, "<pointer>"); return;
+        case K_PtrVar: case K_PtrByte: case K_PtrElem: case K_PtrField: case K_PtrObj: setPiece(out, "<pointer>"); return;
         case K_Array: setPiece(out, "<array>"); return;
         case K_Buffer: {
-            int n = snprintf(tmp, sizeof tmp, bufOf(v)->elem != 1 ? "<buffer %u words>" : "<buffer %u bytes>", (unsigned)bufOf(v)->length);
+            int n;
+            if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); out->p = out->buf; out->n = 0; return; }   /* (its length is gone, too) */
+            n = snprintf(tmp, sizeof tmp, !bufIsBytes(bufOf(v)) ? "<buffer %llu words>" : "<buffer %llu bytes>", (unsigned long long)bufOf(v)->length);
             out->n = widenAscii(tmp, (uint32_t)n, out->buf);
             break;
         }
@@ -4528,7 +6661,8 @@ FIRE_FN Value concat(Value a, Value b, OwnList* list) {
     fire_char16* d;
     pieceOf(a, &pa, list);
     pieceOf(b, &pb, list);
-    r = allocStr(pa.n + pb.n, list);
+    r = allocStrOr((uint64_t)pa.n + pb.n, list);
+    if (FIRE_UNLIKELY(!r)) return strTooLong((uint64_t)pa.n + pb.n);
     d = strChars(r);
     memcpy(d, pa.p, pa.n * sizeof(fire_char16));
     memcpy(d + pa.n, pb.p, pb.n * sizeof(fire_char16));
@@ -4546,7 +6680,7 @@ FIRE_FN Value toStringValue(Value v, OwnList* list) {
     return StrV(r);
 }
 
-/* A declaration `string` (DECISIONS D14, DeclaredKind.StringKind): what goes in becomes its text - `x.ToString()`: an object's own ToString() (fire code, its
+/* A declaration `string` (DECISIONS D14): what goes in becomes its text - `x.ToString()`: an object's own ToString() (fire code, its
  * exception propagates: the unwinding flag), `"" + x` for the other values, the bytes of a buffer; undefined stays. The new string is a temporary of the pool
  * (the store that follows counts it). The test of what needs nothing (a string, undefined) is inline in the generated code. */
 FIRE_FN Value bufToString(Value v, OwnList* list);
@@ -4570,16 +6704,258 @@ FIRE_COLD FIRE_FN Value addSlow(Value a, Value b, OwnList* list) {
     if (a.kind == K_String || b.kind == K_String) return concat(a, b, list);
     if (isNumeric(a) && isNumeric(b)) return addUnits(a, b);
     if (a.kind == K_Word || b.kind == K_Word) return wordOp(W_ADD, a, b);
+    if (charOperands(&a, &b)) return add(a, b);
     return opFailed(a, b);
 }
 
 /* `+` for operands that may be strings (the generator uses `add` where both are known to be numbers). */
 FIRE_FN Value addR(Value a, Value b, OwnList* list) {
     if (FIRE_LIKELY(a.unit == b.unit)) {
-        if (a.kind == K_Int && b.kind == K_Int) return IntOp((int64_t)((uint64_t)a.i + (uint64_t)b.i), a.unit, a, b);
+        if (a.kind == K_Int && b.kind == K_Int) {
+            /* (two ints without a width of their own, no enums: the sum has the head of the first one - nothing of it is put together anew) */
+            if (FIRE_LIKELY((a.wide | b.wide | a.reserved | b.reserved) == 0)) { a.i = FIRE_INT_CUT((int64_t)((uint64_t)a.i + (uint64_t)b.i)); return a; }
+            return IntOp((int64_t)((uint64_t)a.i + (uint64_t)b.i), a.unit, a, b);
+        }
         if (isNumeric(a) && isNumeric(b)) return Float(toR(a) + toR(b), a.unit);
     }
     return addSlow(a, b, list);
+}
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * The arithmetic of `x += y`, `-=`, `*=`, `/=`, `^=`, `x++`, `x--` (docs/spec/SPEC.md 1.1 "Compound assignment"): as add, sub, ... - but a whole number that
+ * does not fit the int (or the word) it is computed in is an OverflowException; the store then checks the width of the target (convertWidthChecked). `a + b`
+ * and `x$ += y` count on silently. The same functions in the VM and in a native build. The op is its character: '+', '-', '*', '/', '^'.
+ * --------------------------------------------------------------------------------------------------------------------- */
+/* a op b in 64 bits: true when the result does not fit (*r holds its low bits) */
+#ifdef FIRE_CC_ADD_OVERFLOW
+#define fire_add64Over(a, b, r) FIRE_CC_ADD_OVERFLOW((int64_t)(a), (int64_t)(b), (r))
+#define fire_sub64Over(a, b, r) FIRE_CC_SUB_OVERFLOW((int64_t)(a), (int64_t)(b), (r))
+#else
+FIRE_FN bool fire_add64Over(int64_t a, int64_t b, int64_t* r) { int64_t s = (int64_t)((uint64_t)a + (uint64_t)b); *r = s; return ((a ^ s) & (b ^ s)) < 0; }
+FIRE_FN bool fire_sub64Over(int64_t a, int64_t b, int64_t* r) { int64_t s = (int64_t)((uint64_t)a - (uint64_t)b); *r = s; return ((a ^ b) & (a ^ s)) < 0; }
+#endif
+#ifdef FIRE_CC_MUL_OVERFLOW
+#define fire_mul64Over(a, b, r) FIRE_CC_MUL_OVERFLOW((int64_t)(a), (int64_t)(b), (r))
+#else
+FIRE_FN bool fire_mul64Over(int64_t a, int64_t b, int64_t* r) {
+    int64_t s = (int64_t)((uint64_t)a * (uint64_t)b);
+    *r = s;
+    if (a == (int32_t)a && b == (int32_t)b) return false;
+    if (a == -1) return b == s && b != 0;   /* (only the smallest int is its own negation) */
+    return a != 0 && s / a != b;
+}
+#endif
+/* ... of the generator's C ints (FireInt): in the width of the program's int */
+#if defined(FIRE_INT16)
+FIRE_FN bool fire_addOver(FireInt a, FireInt b, FireInt* r) { *r = a + b; return *r != (FireInt)(int16_t)*r; }
+FIRE_FN bool fire_subOver(FireInt a, FireInt b, FireInt* r) { *r = a - b; return *r != (FireInt)(int16_t)*r; }
+FIRE_FN bool fire_mulOver(FireInt a, FireInt b, FireInt* r) { *r = a * b; return *r != (FireInt)(int16_t)*r; }
+#elif defined(FIRE_INT32)
+#ifdef FIRE_CC_ADD_OVERFLOW
+#define fire_addOver(a, b, r) FIRE_CC_ADD_OVERFLOW((FireInt)(a), (FireInt)(b), (r))
+#define fire_subOver(a, b, r) FIRE_CC_SUB_OVERFLOW((FireInt)(a), (FireInt)(b), (r))
+#else
+FIRE_FN bool fire_addOver(FireInt a, FireInt b, FireInt* r) { FireInt s = (FireInt)((FireUInt)a + (FireUInt)b); *r = s; return ((a ^ s) & (b ^ s)) < 0; }
+FIRE_FN bool fire_subOver(FireInt a, FireInt b, FireInt* r) { FireInt s = (FireInt)((FireUInt)a - (FireUInt)b); *r = s; return ((a ^ b) & (a ^ s)) < 0; }
+#endif
+FIRE_FN bool fire_mulOver(FireInt a, FireInt b, FireInt* r) { int64_t s = (int64_t)a * (int64_t)b; *r = (FireInt)s; return s != (int64_t)(FireInt)s; }
+#else
+#define fire_addOver(a, b, r) fire_add64Over(a, b, r)
+#define fire_subOver(a, b, r) fire_sub64Over(a, b, r)
+#define fire_mulOver(a, b, r) fire_mul64Over(a, b, r)
+#endif
+
+FIRE_COLD FIRE_FN Value fire_overflow(char op, Value a, Value b) {
+    char text[240], x[32], y[32], range[80];
+    const char* type = "int";
+    bool word = a.kind == K_Word || b.kind == K_Word;
+    int wide = a.wide >= b.wide ? a.wide : b.wide;
+    if (a.kind == K_Word) snprintf(x, sizeof x, "%llu", (unsigned long long)(uint64_t)a.w); else snprintf(x, sizeof x, "%lld", (long long)a.i);
+    if (b.kind == K_Word) snprintf(y, sizeof y, "%llu", (unsigned long long)(uint64_t)b.w); else snprintf(y, sizeof y, "%lld", (long long)b.i);
+    if (word) { type = "word"; snprintf(range, sizeof range, "0 to %llu", (unsigned long long)FIRE_WORD_MASK); }
+    else if (wide == 64) { type = "int[64]"; snprintf(range, sizeof range, "-9223372036854775808 to 9223372036854775807"); }
+    else if (wide == 32 && FIRE_INT_CUT(100000) != 100000) { type = "int[32]"; snprintf(range, sizeof range, "-2147483648 to 2147483647"); }
+    else snprintf(range, sizeof range, "%s", fire_intRangeText());
+    snprintf(text, sizeof text, "%s %c %s does not fit '%s' (%s) - 'x$ %c= y' cuts it.", x, op, y, type, range, op);
+    return fireError("OverflowException", text);
+}
+/* (two C ints of the generated code) */
+FIRE_COLD FIRE_FN void fire_overflowI(char op, FireInt a, FireInt b) { (void)fire_overflow(op, Int((int64_t)a), Int((int64_t)b)); }
+FIRE_COLD FIRE_FN void fire_overflowW(char op, uint64_t a, int64_t b) { (void)fire_overflow(op, WordV(a), Int(b)); }
+FIRE_COLD FIRE_FN void fire_overflowWW(char op, uint64_t a, uint64_t b) { (void)fire_overflow(op, WordV(a), WordV(b)); }
+
+/* words in the generated code: a op b into *r, true when it does not fit; an int beside a word counts with its sign (`w += -1` is `w -= 1`) */
+FIRE_FN bool fire_addOverW(FireWord a, FireWord b, FireWord* r) { *r = (FireWord)((a + b) & FIRE_WORD_MASK); return *r < a; }
+FIRE_FN bool fire_subOverW(FireWord a, FireWord b, FireWord* r) { *r = (FireWord)((a - b) & FIRE_WORD_MASK); return b > a; }
+FIRE_FN bool fire_mulOverW(FireWord a, FireWord b, FireWord* r) { *r = (FireWord)(((uint64_t)a * (uint64_t)b) & FIRE_WORD_MASK); return a != 0 && (a | b) >> (FIRE_WORD_BITS / 2) != 0 && b > (FireWord)FIRE_WORD_MASK / a; }
+FIRE_FN bool fire_addOverWI(FireWord a, int64_t b, FireWord* r) {
+    uint64_t n = b < 0 ? 0 - (uint64_t)b : (uint64_t)b;
+    if (FIRE_UNLIKELY(n > (uint64_t)FIRE_WORD_MASK)) { *r = 0; return true; }
+    return b < 0 ? fire_subOverW(a, (FireWord)n, r) : fire_addOverW(a, (FireWord)n, r);
+}
+FIRE_FN bool fire_subOverWI(FireWord a, int64_t b, FireWord* r) {
+    uint64_t n = b < 0 ? 0 - (uint64_t)b : (uint64_t)b;
+    if (FIRE_UNLIKELY(n > (uint64_t)FIRE_WORD_MASK)) { *r = 0; return true; }
+    return b < 0 ? fire_addOverW(a, (FireWord)n, r) : fire_subOverW(a, (FireWord)n, r);
+}
+FIRE_FN bool fire_mulOverWI(FireWord a, int64_t b, FireWord* r) {
+    if (FIRE_UNLIKELY(b < 0 || (uint64_t)b > (uint64_t)FIRE_WORD_MASK)) { *r = 0; return a != 0; }
+    return fire_mulOverW(a, (FireWord)b, r);
+}
+/* two ints of the same unit (`*`: without one) */
+FIRE_FN Value fire_checkedInts(char op, Value a, Value b) {
+    int64_t r;
+    Value v;
+    if (FIRE_UNLIKELY(op == '+' ? fire_add64Over(a.i, b.i, &r) : op == '-' ? fire_sub64Over(a.i, b.i, &r) : fire_mul64Over(a.i, b.i, &r))) return fire_overflow(op, a, b);
+    v = IntOp(r, a.unit, a, b);
+#ifdef FIRE_INT32
+    if (FIRE_UNLIKELY(v.i != r)) return fire_overflow(op, a, b);
+#endif
+    return v;
+}
+/* a word on one side, no float: the result as the number it is - an int counts with its sign (`w += -1` is `w -= 1`), not as its bits */
+FIRE_COLD FIRE_FN Value fire_checkedWords(char op, Value a, Value b) {
+    uint64_t x, y, r = 0;
+    bool na = a.kind == K_Int && a.i < 0, nb = b.kind == K_Int && b.i < 0, over = false, neg = false;
+    if (op == '/' || (op == '^' && nb)) return op == '/' ? divide(a, b) : power(a, b);
+    if (!wordOperand(a, W_ADD, &x) || !wordOperand(b, W_ADD, &y)) return Undef();
+    if (a.kind == K_Int) x = na ? 0 - (uint64_t)a.i : (uint64_t)a.i;
+    if (b.kind == K_Int) y = nb ? 0 - (uint64_t)b.i : (uint64_t)b.i;
+    if (op == '^') {
+        uint64_t e = y;
+        r = 1;
+        over = na && x != 0 && (e & 1) != 0;
+        while (!over && e > 0) {
+            if (e & 1) { over = x != 0 && r > (uint64_t)FIRE_WORD_MASK / x; r *= x; }
+            e >>= 1;
+            if (e > 0 && !over) { over = x != 0 && x > (uint64_t)FIRE_WORD_MASK / x; x *= x; }
+        }
+    } else if (op == '*') {
+        over = x != 0 && y > ~(uint64_t)0 / x;
+        r = x * y;
+        neg = na != nb && r != 0;
+    } else {
+        if (op == '-') nb = !nb;
+        if (na == nb) { r = x + y; over = r < x; neg = na && r != 0; }
+        else { bool less = x < y; r = less ? y - x : x - y; neg = r != 0 && (less ? nb : na); }
+    }
+    if (over || neg || r > (uint64_t)FIRE_WORD_MASK) return fire_overflow(op, a, b);
+    return WordV(r);
+}
+/* the entry of an enum behind (before) `v`: the next higher (lower) number that has a name - of two names for one number only the number counts */
+FIRE_COLD FIRE_FN Value fire_enumStep(Value v, bool down) {
+    const FireEnum* e = enumOf(v);
+    const FireEnumMember* at = NULL;
+    char text[240];
+    uint32_t i;
+    if (!e) return v;
+    for (i = 0; i < e->count; i++) {
+        const FireEnumMember* m = &e->members[i];
+        if (down ? m->value < v.i && (!at || m->value > at->value) : m->value > v.i && (!at || m->value < at->value)) at = m;
+    }
+    if (at) return EnumV(at->value, v.reserved);
+    for (i = 0; i < e->count; i++) if (e->members[i].value == v.i) { at = &e->members[i]; break; }
+    if (at) snprintf(text, sizeof text, "'%s' has no entry %s '%s'.", e->name, down ? "before" : "behind", at->name);
+    else snprintf(text, sizeof text, "'%s' has no entry %s the number %lld.", e->name, down ? "before" : "behind", (long long)v.i);
+    return fireError("OverflowException", text);
+}
+/* everything but two ints of one unit; `step`: `x++` (op '+'), `x--` ('-'), b the 1 in the unit of a */
+FIRE_COLD FIRE_FN Value fire_checkedSlow(char op, Value a, Value b, OwnList* list, bool step) {
+    Value r;
+    if (step && a.kind == K_Int && a.reserved) return fire_enumStep(a, FIRE_TRUTH(op == '-'));
+    if (step && a.kind == K_Char) {
+        if (op == '+' ? a.i >= 0xFFFF : a.i <= 0) return fireError("OverflowException", op == '+' ? "There is no char behind the last one (code 65535)." : "There is no char before the first one (code 0).");
+        return Char((uint32_t)(op == '+' ? a.i + 1 : a.i - 1));
+    }
+    if ((a.kind == K_Word || b.kind == K_Word) && (a.kind == K_Word || a.kind == K_Int || a.kind == K_Char) && (b.kind == K_Word || b.kind == K_Int || b.kind == K_Char))
+        return fire_checkedWords(op, a, b);
+    if (a.kind == K_Char && (b.kind == K_Int || b.kind == K_Char)) a = Int(a.i);
+    if (b.kind == K_Char && a.kind == K_Int) b = Int(b.i);
+    if (a.kind == K_Int && b.kind == K_Int) {
+        if (op == '+' || op == '-') {
+            if (a.unit != b.unit) {
+                VPair p;
+#ifdef FIRE_INT32
+                /* (two ints of the program: whole until the sum is known - the conversion of `x += 1311m` into the cm of x is not cut) */
+                uint32_t unit = a.unit;
+                bool narrow = a.wide == 0 && b.wide == 0;
+                if (narrow) a.wide = b.wide = 64;
+#endif
+                p = alignUnits(a, b);
+                if (p.a.kind == K_Undefined) return Undef();
+                a = p.a; b = p.b;
+#ifdef FIRE_INT32
+                if (narrow) {
+                    r = fire_checkedInts(op, a, b);
+                    if (r.kind != K_Int) return r;
+                    if (FIRE_INT_CUT(r.i) == r.i) r.wide = 0;
+                    else if (r.unit == unit) { a.wide = b.wide = 0; return fire_overflow(op, a, b); }   /* (in a finer unit than x has: it is converted back, and checked, by the store) */
+                    return r;
+                }
+#endif
+            }
+            return fire_checkedInts(op, a, b);
+        }
+        if (op == '*') {
+            int64_t n;
+            if (a.unit == 0 && b.unit == 0) return fire_checkedInts(op, a, b);
+            if (fire_mul64Over(a.i, b.i, &n)) return fire_overflow(op, a, b);
+            r = mul(a, b);
+            /* (units that leave a factor - `5m *= 2km` - or a number of 32 bits: the result against the product as a float; what wrapped is off by 65536 or more) */
+            if (r.kind == K_Int && (a.unit == 0 || b.unit == 0 ? FIRE_INT_CUT(n) != n && r.i != n : r.unit == 0 && fabs((double)n * unitNiceFactor(g_ud[unitMul(a.unit, b.unit)].scale) - (double)r.i) > 32768.0)) return fire_overflow(op, a, b);
+            return r;
+        }
+        if (op == '/') {
+            r = divide(a, b);
+            return b.i == -1 && r.kind == K_Int && r.i == a.i && a.i != 0 ? fire_overflow(op, a, b) : r;
+        }
+        if (op == '^' && b.i >= 0) {
+            Value f = a;
+            int64_t e = b.i;
+            if (!unitEq(a.unit, b.unit)) return power(a, b);
+            r = IntOp(1, a.unit, a, b);
+            while (e > 0) {
+                if (e & 1) { f.unit = a.unit; r = fire_checkedInts('*', r, f); if (r.kind != K_Int) return Undef(); }
+                e >>= 1;
+                if (e > 0) {
+                    int64_t n;
+                    if (fire_mul64Over(f.i, f.i, &n)) return fire_overflow(op, a, b);
+                    f.i = n;
+                }
+            }
+            return r;
+        }
+    }
+    switch (op) {
+        case '+': return addR(a, b, list);
+        case '-': return sub(a, b);
+        case '*': return mul(a, b);
+        case '/': return divide(a, b);
+        default: return power(a, b);
+    }
+}
+FIRE_FN Value fire_addC(Value a, Value b, OwnList* list) { return FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && a.unit == b.unit) ? fire_checkedInts('+', a, b) : fire_checkedSlow('+', a, b, list, false); }
+FIRE_FN Value fire_subC(Value a, Value b) { return FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && a.unit == b.unit) ? fire_checkedInts('-', a, b) : fire_checkedSlow('-', a, b, NULL, false); }
+FIRE_FN Value fire_mulC(Value a, Value b) { return FIRE_LIKELY(a.kind == K_Int && b.kind == K_Int && (a.unit | b.unit) == 0) ? fire_checkedInts('*', a, b) : fire_checkedSlow('*', a, b, NULL, false); }
+FIRE_FN Value fire_divC(Value a, Value b) { return fire_checkedSlow('/', a, b, NULL, false); }
+FIRE_FN Value fire_powC(Value a, Value b) { return fire_checkedSlow('^', a, b, NULL, false); }
+/* `x++` (down: `x--`): 1 more in the unit of x, the next entry of an enum, the next character; an object: undefined - its operator is the caller's */
+FIRE_FN Value fire_step(Value v, bool down, OwnList* list) {
+    if (FIRE_LIKELY(v.kind == K_Int && v.reserved == 0)) { Value one = v; one.i = 1; return fire_checkedInts(down ? '-' : '+', v, one); }
+    return fire_checkedSlow(down ? '-' : '+', v, stepOf(v, Int(1)), list, true);
+}
+
+/* `x[i]$++`: the next number cut to the width of the element (code: 1 byte, 2..4 int[8], int[16], int[32], 5 word, 6 char; 0: none known here) */
+FIRE_FN Value fire_stepCut(Value v, bool down, int code) {
+    Value one = stepOf(v, Int(1)), r = down ? sub(v, one) : add(v, one);
+    if (r.kind != K_Int && r.kind != K_Word) return r;
+    switch (code) {
+        case 1: return convertWidth(r, 8, false, true);
+        case 2: case 3: case 4: return convertWidth(r, 4 << (code - 1), false, false);
+        case 5: return wordOf(r, true);
+        case 6: return Char((uint32_t)(r.i & 0xFFFF));
+        default: return r;
+    }
 }
 
 /* ---- Unicode helpers (Basic Latin, Latin-1, Greek and Cyrillic; everything else is left alone) ------------------------- */
@@ -4625,10 +7001,10 @@ FIRE_FN bool isLetterC(uint32_t c) {
     return (c >= 0x400 && c <= 0x481) || (c >= 0x48A && c <= 0x52F);
 }
 
-/* ---- The string methods of the prelude (`class extends string`), see StringMethods.cs --------------------------------- */
+/* ---- The string methods of the prelude (`class extends string`) --------------------------------- */
 typedef struct Chars {
     const fire_char16* sp;
-    uint32_t n;
+    FireLen n;
     fire_char16 one;
     bool isChar;
 } Chars;
@@ -4644,51 +7020,68 @@ FIRE_FN Chars charsOf(Value v) {
     return c;
 }
 
-FIRE_FN int64_t findFrom(const fire_char16* s, uint32_t len, const fire_char16* v, uint32_t vn, uint32_t start) {
-    uint32_t i;
-    if (vn == 0) return start;
+FIRE_FN int64_t findFrom(const fire_char16* s, FireLen len, const fire_char16* v, FireLen vn, FireLen start) {
+    FireLen i;
+    if (vn == 0) return (int64_t)start;
     if (vn > len) return -1;
     for (i = start; i + vn <= len; i++)
-        if (memcmp(s + i, v, vn * sizeof(fire_char16)) == 0) return i;
+        if (memcmp(s + i, v, vn * sizeof(fire_char16)) == 0) return (int64_t)i;
     return -1;
 }
 
-FIRE_FN Value newStrFrom(const fire_char16* p, uint32_t n, OwnList* list) {
+FIRE_FN Value newStrFrom(const fire_char16* p, FireLen n, OwnList* list) {
     Str* r = allocStr(n, list);
     if (n > 0) memcpy(strChars(r), p, n * sizeof(fire_char16));   /* (an empty one may come without characters: p NULL - JSON's "") */
     return StrV(r);
 }
 
-/* ---- `StringBuilder` of the prelude (StringMethods.cs: StringBuilderSource, the VM: StringBuilderMethods) ------------------------------------------------
+/* ---- `StringBuilder` of the prelude (its class in native/tables/prelude.fire) ------------------------------------------------
  * `__SbCall(op, data, value)`: the text of a StringBuilder lives in ONE byte buffer `data` of the object - FIRE_SB_HEAD bytes (the number of characters as a
- * uint32, the rest reserved), then the characters (UTF-16, the byte order of the machine). The buffer is an ordinary one (copies, handover, the debugger
+ * FireLen, the rest reserved), then the characters (UTF-16, the byte order of the machine). The buffer is an ordinary one (copies, handover, the debugger
  * see bytes); it never grows in place: when a text does not fit, FIRE_SB_APPEND says how big the next one must be and the prelude replaces it.
  *   FIRE_SB_APPEND: 0 - appended; > 0 - nothing appended: the bytes a buffer needs that takes it (at least twice the current one); -1 - nothing
  *                   appended: an object (its text is its ToString(), a call of the program) - the prelude passes `"" + value`.
  *   FIRE_SB_MOVE:   `value` is the old buffer: its text into `data` (a new, bigger one).
- *   FIRE_SB_LENGTH, FIRE_SB_CLEAR, FIRE_SB_TEXT (the text as a string). */
-enum { FIRE_SB_APPEND = 1, FIRE_SB_MOVE = 2, FIRE_SB_LENGTH = 3, FIRE_SB_CLEAR = 4, FIRE_SB_TEXT = 5 };
+ *   FIRE_SB_LENGTH, FIRE_SB_CLEAR, FIRE_SB_TEXT (the text as a string).
+ *   FIRE_SB_NEW:    a buffer of `data` bytes (an int): two per character are more than an array of a program with 16 bits may have. */
+/* The largest buffer: `Length` counts the characters (32767 where an `int` has 16 bits), a buffer its bytes */
+#ifdef FIRE_INT16
+#define FIRE_SB_MAX ((uint32_t)FIRE_SB_HEAD + 32767u * 2u)
+#elif defined(FIRE_LONG_LEN) && !defined(FIRE_INT32)
+#define FIRE_SB_MAX (FIRE_LEN_LONG & ~(uint64_t)15)
+#else
+#define FIRE_SB_MAX 0x7FFFFFF0u
+#endif
+enum { FIRE_SB_APPEND = 1, FIRE_SB_MOVE = 2, FIRE_SB_LENGTH = 3, FIRE_SB_CLEAR = 4, FIRE_SB_TEXT = 5, FIRE_SB_NEW = 6 };
 enum { FIRE_SB_HEAD = 8 };
 FIRE_COLD FIRE_FN Value sbBad(void) { return fireError("ArgumentException", "__SbCall expects the buffer of a StringBuilder."); }
 /* The buffer of a StringBuilder (NULL after the error: not one), its size in bytes and the number of characters in it. */
-FIRE_FN Buf* sbBuf(Value data, uint32_t* cap, uint32_t* len) {
+FIRE_FN Buf* sbBuf(Value data, FireLen* cap, FireLen* len) {
     Buf* b;
     if (FIRE_UNLIKELY(data.kind != K_Buffer)) { sbBad(); return NULL; }
     if (FIRE_UNLIKELY(!leafAlive(data))) { destroyedError(data); return NULL; }
     b = bufOf(data);
     *cap = bufSize(b);
-    if (FIRE_UNLIKELY(b->elem != 1 || *cap < FIRE_SB_HEAD)) { sbBad(); return NULL; }
-    memcpy(len, b->data, sizeof(uint32_t));
+    if (FIRE_UNLIKELY(!bufIsBytes(b) || *cap < FIRE_SB_HEAD)) { sbBad(); return NULL; }
+    memcpy(len, b->data, sizeof *len);
     if (FIRE_UNLIKELY(*len > (*cap - FIRE_SB_HEAD) / sizeof(fire_char16))) { sbBad(); return NULL; }
     return b;
 }
 FIRE_FN Value sbCall(int64_t op, Value data, Value value, OwnList* list) {
-    uint32_t cap = 0, len = 0, n;
-    Buf* b = sbBuf(data, &cap, &len);
+    FireLen cap = 0, len = 0, n;
+    Buf* b;
     fire_char16* chars;
+#ifdef FIRE_INT16
+    if ((int)op == FIRE_SB_NEW) {
+        if (data.kind != K_Int || data.i < FIRE_SB_HEAD || data.i > (int64_t)FIRE_SB_MAX) return sbBad();
+        b = allocBufOr((FireLen)data.i, 1, list, true);
+        return b ? BufV(b) : fire_oomThrow();
+    }
+#endif
+    b = sbBuf(data, &cap, &len);
     if (FIRE_UNLIKELY(!b)) return Undef();
     chars = (fire_char16*)(void*)(b->data + FIRE_SB_HEAD);
-    switch (op) {
+    switch ((int)op) {   /* (the portable Open Watcom 2.0 of openwatcom.org takes no 64-bit value here: E1078) */
         case FIRE_SB_APPEND: {
             Piece piece;
             const fire_char16* p;
@@ -4697,7 +7090,7 @@ FIRE_FN Value sbCall(int64_t op, Value data, Value value, OwnList* list) {
                 /* (a plain whole number - the common case: its digits straight into the buffer) */
                 if (FIRE_LIKELY((cap - FIRE_SB_HEAD) / sizeof(fire_char16) - len >= 20)) {
                     len += int64ToChars(value.i, chars + len);
-                    memcpy(b->data, &len, sizeof(uint32_t));
+                    memcpy(b->data, &len, sizeof len);
                     return Int(0, 0);
                 }
                 n = int64ToChars(value.i, piece.buf); p = piece.buf;
@@ -4710,50 +7103,56 @@ FIRE_FN Value sbCall(int64_t op, Value data, Value value, OwnList* list) {
             need = (uint64_t)FIRE_SB_HEAD + ((uint64_t)len + n) * sizeof(fire_char16);
             if (FIRE_UNLIKELY(need > cap)) {
                 uint64_t twice = (uint64_t)cap * 2u;
-                if (need > 0x7FFFFFF0u) return fireError("ArgumentException", "The text of a StringBuilder is too long.");
-                if (twice > 0x7FFFFFF0u) twice = 0x7FFFFFF0u;
-                return Int((FireInt)(need > twice ? need : twice), 0);
+#ifdef FIRE_INT16
+                if (need > FIRE_SB_MAX) return fireError("OutOfMemoryException", "A StringBuilder holds at most 32767 characters in this program: its 'int' has 16 bits (#intwidth 16).");
+#endif
+                if (need > FIRE_SB_MAX) {   /* (more than a buffer can have: the OutOfMemoryException, as `new byte[n]`) */
+                    char text[140];
+                    snprintf(text, sizeof text, "The text of a StringBuilder of %llu characters is longer than its buffer can hold (at most %llu bytes).",
+                        (unsigned long long)((uint64_t)len + n), (unsigned long long)FIRE_SB_MAX);
+                    return fireError("OutOfMemoryException", text);
+                }
+                if (twice > FIRE_SB_MAX) twice = FIRE_SB_MAX;
+                return IntNativeU((int64_t)(need > twice ? need : twice), 0);   /* (a size in bytes: with 16 bits more than the `int` of the program may count) */
             }
             if (n > 0) memcpy(chars + len, p, n * sizeof(fire_char16));
             len += n;
-            memcpy(b->data, &len, sizeof(uint32_t));
+            memcpy(b->data, &len, sizeof len);
             return Int(0, 0);
         }
         case FIRE_SB_MOVE: {
-            uint32_t oldCap = 0, oldLen = 0;
+            FireLen oldCap = 0, oldLen = 0;
             Buf* old = sbBuf(value, &oldCap, &oldLen);
             if (FIRE_UNLIKELY(!old)) return Undef();
             if (FIRE_UNLIKELY((uint64_t)FIRE_SB_HEAD + (uint64_t)oldLen * sizeof(fire_char16) > cap)) return sbBad();
-            if (old != b) dataCopy(b->data, old->data, (uint32_t)(FIRE_SB_HEAD + (uint64_t)oldLen * sizeof(fire_char16)));   /* (dataCopy: a block beyond a 16-bit size_t) */
+            if (old != b) dataCopy(b->data, old->data, (FireLen)(FIRE_SB_HEAD + (uint64_t)oldLen * sizeof(fire_char16)));   /* (dataCopy: a block beyond a 16-bit size_t) */
             return Undef();
         }
         case FIRE_SB_LENGTH: return Int((FireInt)len, 0);
-        case FIRE_SB_CLEAR: len = 0; memcpy(b->data, &len, sizeof(uint32_t)); return Undef();
+        case FIRE_SB_CLEAR: len = 0; memcpy(b->data, &len, sizeof len); return Undef();
         case FIRE_SB_TEXT: return newStrFrom(chars, len, list);
         default: return sbBad();
     }
 }
 
-/* Numbers from text (StringMethods.ParseInt/ParseFloat - the same rules): spaces at both ends, a sign, then for an int digits (also `0x`/`0b`) with `_` only
+/* Numbers from text : spaces at both ends, a sign, then for an int digits (also `0x`/`0b`) with `_` only
  * between two digits; for a float digits, an optional fraction and exponent. */
 FIRE_FN bool numSpace(fire_char16 c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
-FIRE_FN void numBody(const fire_char16* s, uint32_t len, uint32_t* start, uint32_t* end, bool* negative) {
-    uint32_t i = 0, e = len;
+FIRE_FN void numBody(const fire_char16* s, FireLen len, FireLen* start, FireLen* end, bool* negative) {
+    FireLen i = 0, e = len;
     while (i < e && numSpace(s[i])) i++;
     while (e > i && numSpace(s[e - 1])) e--;
     *negative = false;
     if (i < e && (s[i] == '+' || s[i] == '-')) { *negative = s[i] == '-'; i++; }
     *start = i; *end = e;
 }
-FIRE_FN bool parseIntText(const fire_char16* s, uint32_t len, int64_t* out) {
-    uint32_t i, end, k;
-    bool negative;
-    uint64_t radix = 10, magnitude = 0, limit;
-    numBody(s, len, &i, &end, &negative);
+/* The digits of a whole number (`0x`, `0b` or decimal) in s[i..end) as a magnitude up to `limit`. */
+FIRE_FN bool parseMagnitude(const fire_char16* s, FireLen i, FireLen end, uint64_t limit, uint64_t* out) {
+    FireLen k;
+    uint64_t radix = 10, magnitude = 0;
     if (end - i > 2 && s[i] == '0' && (s[i + 1] == 'x' || s[i + 1] == 'X')) { radix = 16; i += 2; }
     else if (end - i > 2 && s[i] == '0' && (s[i + 1] == 'b' || s[i + 1] == 'B')) { radix = 2; i += 2; }
     if (i >= end) return false;
-    limit = negative ? 9223372036854775808ull : 9223372036854775807ull;
     for (k = i; k < end; k++) {
         fire_char16 c = s[k];
         uint64_t digit;
@@ -4763,20 +7162,36 @@ FIRE_FN bool parseIntText(const fire_char16* s, uint32_t len, int64_t* out) {
         if (magnitude > (limit - digit) / radix) return false;
         magnitude = magnitude * radix + digit;
     }
-    *out = negative ? (int64_t)(0ull - magnitude) : (int64_t)magnitude;
+    *out = magnitude;
     return true;
+}
+FIRE_FN bool parseIntText(const fire_char16* s, FireLen len, int64_t* out) {
+    FireLen i, end;
+    bool negative;
+    uint64_t magnitude;
+    numBody(s, len, &i, &end, &negative);
+    if (!parseMagnitude(s, i, end, negative ? 9223372036854775808ull : 9223372036854775807ull, &magnitude)) return false;
+    *out = negative ? (int64_t)(0ull - magnitude) : (int64_t)magnitude;
+    return FIRE_INT_CUT(*out) == *out;   /* (what no `int` of this program holds is no number) */
+}
+/* (`word.Parse`: no sign but `+`; up to the largest word of the machine) */
+FIRE_FN bool parseWordText(const fire_char16* s, FireLen len, uint64_t* out) {
+    FireLen i, end;
+    bool negative;
+    numBody(s, len, &i, &end, &negative);
+    return parseMagnitude(s, i, end, (uint64_t)FIRE_WORD_MASK, out) && !(negative && *out != 0);
 }
 FIRE_FN bool fire_isDigit16(fire_char16 c) { return c >= '0' && c <= '9'; }
 /* A run of digits (with `_` between two of them) from `*p` into `clean`. */
-FIRE_FN void fire_digitRun(const fire_char16* s, uint32_t end, uint32_t* p, char* clean, uint32_t* n, uint32_t* digits) {
-    uint32_t start = *p;
+FIRE_FN void fire_digitRun(const fire_char16* s, FireLen end, FireLen* p, char* clean, uint32_t* n, uint32_t* digits) {
+    FireLen start = *p;
     while (*p < end && *n < 380 && (fire_isDigit16(s[*p]) || (s[*p] == '_' && *p > start && *p + 1 < end && fire_isDigit16(s[*p + 1])))) {
         if (s[*p] != '_') { clean[(*n)++] = (char)s[*p]; (*digits)++; }
         (*p)++;
     }
 }
-FIRE_FN bool parseFloatText(const fire_char16* s, uint32_t len, double* out) {
-    uint32_t i, end, n = 0, digits = 0, p;
+FIRE_FN bool parseFloatText(const fire_char16* s, FireLen len, double* out) {
+    FireLen i, end, p; uint32_t n = 0, digits = 0;
     bool negative;
     char clean[400];
     double v;
@@ -4799,10 +7214,10 @@ FIRE_FN bool parseFloatText(const fire_char16* s, uint32_t len, double* out) {
     *out = negative ? -v : v;
     return true;
 }
-/* StringMethods.SplitUnit: a number followed by a unit (`"5mm"`, `"-2.5 km/h"`): the first place where a letter starts a unit text (unitOfText) and the
+/* A number followed by a unit (`"5mm"`, `"-2.5 km/h"`): the first place where a letter starts a unit text (unitOfText) and the
  * text in front of it is a number (spaces between them are allowed). */
-FIRE_FN bool splitNumberUnit(const fire_char16* s, uint32_t len, bool isFloat, int64_t* whole, double* number, uint32_t* unit) {
-    uint32_t start = 0, end = len, k;
+FIRE_FN bool splitNumberUnit(const fire_char16* s, FireLen len, bool isFloat, int64_t* whole, double* number, uint32_t* unit) {
+    FireLen start = 0, end = len, k;
     while (start < end && numSpace(s[start])) start++;
     while (end > start && numSpace(s[end - 1])) end--;
     for (k = start + 1; k < end; k++) {
@@ -4816,7 +7231,8 @@ FIRE_FN bool splitNumberUnit(const fire_char16* s, uint32_t len, bool isFloat, i
 FIRE_FN Value numberTextError(Value text, const char* tail) {
     char utf8[300];
     char message[340];
-    uint32_t n = 0, i;
+    FireLen i;
+    uint32_t n = 0;
     const Str* t = strOf(text);
     for (i = 0; i < t->length && n + 4 < 240; i++) {
         uint32_t c = t->data[i];
@@ -4833,7 +7249,7 @@ FIRE_FN Value numberTextError(Value text, const char* tail) {
 /* `__StringCall(id, text, args...)`: the methods of `string`. `argc` counts the arguments after the text. */
 FIRE_FN Value stringCall(int64_t method, Value text, int argc, Value a0, Value a1, OwnList* list) {
     const fire_char16* s;
-    uint32_t len;
+    FireLen len;
     if (text.kind != K_String) fatal("The string method was called on something that is not a string.");
     s = strOf(text)->data;
     len = strOf(text)->length;
@@ -4842,16 +7258,16 @@ FIRE_FN Value stringCall(int64_t method, Value text, int argc, Value a0, Value a
             Chars v = charsOf(a0);
             int64_t start = argc == 2 ? a1.i : 0;
             if (start < 0 || start > (int64_t)len) return indexError("String index", start, len);
-            return Int(findFrom(s, len, charsPtr(&v), v.n, (uint32_t)start));
+            return IntNative(findFrom(s, len, charsPtr(&v), v.n, (FireLen)start));
         }
         case 2: {  /* LastIndexOf(value[, start]) */
             Chars v = charsOf(a0);
             int64_t start = argc == 2 ? a1.i : (int64_t)len - 1, i;
             if (len == 0) return Int(v.n == 0 ? 0 : -1);
             if (start < 0 || start >= (int64_t)len) return indexError("String index", start, len);
-            if (v.n == 0) return Int(start + 1);
+            if (v.n == 0) return IntNative(start + 1);
             for (i = start - (int64_t)v.n + 1; i >= 0; i--)
-                if (memcmp(s + i, charsPtr(&v), v.n * sizeof(fire_char16)) == 0) return Int(i);
+                if (memcmp(s + i, charsPtr(&v), v.n * sizeof(fire_char16)) == 0) return IntNative(i);
             return Int(-1);
         }
         case 3: {  /* Substring(start[, count]) */
@@ -4860,7 +7276,7 @@ FIRE_FN Value stringCall(int64_t method, Value text, int argc, Value a0, Value a
             count = argc == 2 ? a1.i : (int64_t)len - start;
             if (count < 0 || count > (int64_t)len - start) return indexError("String index", start + count, len);
             if (start == 0 && count == (int64_t)len) return text;
-            return newStrFrom(s + start, (uint32_t)count, list);
+            return newStrFrom(s + start, (FireLen)count, list);
         }
         case 4: {  /* CharAt(index) */
             if (a0.i < 0 || a0.i >= (int64_t)len) return indexError("String index", a0.i, len);
@@ -4872,12 +7288,12 @@ FIRE_FN Value stringCall(int64_t method, Value text, int argc, Value a0, Value a
         case 8: case 9: {  /* ToUpper / ToLower */
             Str* r = allocStr(len, list);
             fire_char16* d = strChars(r);
-            uint32_t i;
+            FireLen i;
             for (i = 0; i < len; i++) d[i] = (fire_char16)(method == 8 ? toUpperC(s[i]) : toLowerC(s[i]));
             return StrV(r);
         }
         case 10: case 11: case 12: {  /* Trim / TrimStart / TrimEnd */
-            uint32_t b = 0, e = len;
+            FireLen b = 0, e = len;
             if (method != 12) while (b < e && isWhiteC(s[b])) b++;
             if (method != 11) while (e > b && isWhiteC(s[e - 1])) e--;
             if (b == 0 && e == len) return text;
@@ -4885,37 +7301,41 @@ FIRE_FN Value stringCall(int64_t method, Value text, int argc, Value a0, Value a
         }
         case 13: {  /* Replace(old, new): every occurrence, an empty `old` changes nothing */
             Chars o = charsOf(a0), w = charsOf(a1);
-            uint32_t count = 0, from = 0;
+            FireLen count = 0, from = 0;
             int64_t i;
             Str* r;
             fire_char16* d;
             if (o.n == 0) return text;
-            for (i = findFrom(s, len, charsPtr(&o), o.n, 0); i >= 0; i = findFrom(s, len, charsPtr(&o), o.n, (uint32_t)i + o.n)) count++;
+            for (i = findFrom(s, len, charsPtr(&o), o.n, 0); i >= 0; i = findFrom(s, len, charsPtr(&o), o.n, (FireLen)i + o.n)) count++;
             if (count == 0) return text;
-            r = allocStr(len - count * o.n + count * w.n, list);
+            {
+                uint64_t total = (uint64_t)len - (uint64_t)count * o.n + (uint64_t)count * w.n;
+                r = allocStrOr(total, list);
+                if (FIRE_UNLIKELY(!r)) return strTooLong(total);
+            }
             d = strChars(r);
             for (i = findFrom(s, len, charsPtr(&o), o.n, 0); i >= 0; i = findFrom(s, len, charsPtr(&o), o.n, from)) {
-                memcpy(d, s + from, (uint32_t)(i - from) * sizeof(fire_char16)); d += (uint32_t)i - from;
+                memcpy(d, s + from, (size_t)(i - from) * sizeof(fire_char16)); d += (FireLen)i - from;
                 memcpy(d, charsPtr(&w), w.n * sizeof(fire_char16)); d += w.n;
-                from = (uint32_t)i + o.n;
+                from = (FireLen)i + o.n;
             }
             memcpy(d, s + from, (len - from) * sizeof(fire_char16));
             return StrV(r);
         }
         case 14: {  /* Split(separator): an array of the parts, empty parts kept; an empty separator gives the whole string */
             Chars sep = charsOf(a0);
-            uint32_t parts = 1, from = 0, k = 0;
+            FireLen parts = 1, from = 0, k = 0;
             int64_t i;
             Arr* arr;
             Value last;
             if (sep.n > 0)
-                for (i = findFrom(s, len, charsPtr(&sep), sep.n, 0); i >= 0; i = findFrom(s, len, charsPtr(&sep), sep.n, (uint32_t)i + sep.n)) parts++;
+                for (i = findFrom(s, len, charsPtr(&sep), sep.n, 0); i >= 0; i = findFrom(s, len, charsPtr(&sep), sep.n, (FireLen)i + sep.n)) parts++;
             arr = allocArr(parts, list);
             if (sep.n > 0)
                 for (i = findFrom(s, len, charsPtr(&sep), sep.n, 0); i >= 0; i = findFrom(s, len, charsPtr(&sep), sep.n, from)) {
-                    Value part = newStrFrom(s + from, (uint32_t)i - from, list);
+                    Value part = newStrFrom(s + from, (FireLen)i - from, list);
                     arrItems(arr)[k++] = part; retain(part);
-                    from = (uint32_t)i + sep.n;
+                    from = (FireLen)i + sep.n;
                 }
             last = (from == 0) ? text : newStrFrom(s + from, len - from, list);
             arrItems(arr)[k] = last; retain(last);
@@ -4926,46 +7346,53 @@ FIRE_FN Value stringCall(int64_t method, Value text, int argc, Value a0, Value a
             fire_char16 fill = ' ';
             Str* r;
             fire_char16* d;
-            uint32_t pad, i;
-            if (width < 0 || width > 0x7FFFFFFF) return indexError("String index", width, len);
+            FireLen pad, i;
+            if (width < 0) return indexError("String index", width, len);
             if (argc == 2) { Chars f = charsOf(a1); if (f.n > 0) fill = charsPtr(&f)[0]; }
             if (width <= (int64_t)len) return text;
-            r = allocStr((uint32_t)width, list);
+            r = allocStrOr((uint64_t)width, list);   /* (a width above FIRE_LEN_MAX: the OutOfMemoryException) */
+            if (FIRE_UNLIKELY(!r)) return strTooLong((uint64_t)width);
             d = strChars(r);
-            pad = (uint32_t)width - len;
+            pad = (FireLen)width - len;
             if (method == 15) { for (i = 0; i < pad; i++) d[i] = fill; memcpy(d + pad, s, len * sizeof(fire_char16)); }
             else { memcpy(d, s, len * sizeof(fire_char16)); for (i = 0; i < pad; i++) d[len + i] = fill; }
             return StrV(r);
         }
-        case 17: case 19: {  /* ToInt / TryToInt */
+        /* The number a text is, with the unit behind it (`"5mm"`): `int.TryParse`, `float.TryParse` (25, 26 - the prelude's __int and __float; `Parse`, `ToInt`,
+         * `ToFloat` and their Try... are made of them), undefined if it is none - also out of the range of the type. 17 to 20 are ToInt, ToFloat, TryToInt and
+         * TryToFloat of programs compiled before: 17 and 18 throw. */
+        case 17: case 19: case 25: {
             int64_t whole;
             double ignored;
             uint32_t unit;
             if (parseIntText(s, len, &whole)) return Int(whole);
             if (splitNumberUnit(s, len, false, &whole, &ignored, &unit)) return Int(whole, unit);
-            if (method == 19) return Undef();
-            return numberTextError(text, "' is not a whole number.");
+            return method == 17 ? numberTextError(text, "' is not a whole number.") : Undef();
         }
-        case 18: case 20: {  /* ToFloat / TryToFloat */
+        case 18: case 20: case 26: {
             double number;
             int64_t ignored;
-            uint32_t unit;
-            if (parseFloatText(s, len, &number)) return Float((Real)number);
-            if (splitNumberUnit(s, len, true, &ignored, &number, &unit)) return Float((Real)number, unit);
-            if (method == 20) return Undef();
-            return numberTextError(text, "' is not a number.");
+            uint32_t unit = 0;
+            bool plain = parseFloatText(s, len, &number);
+            if ((plain || splitNumberUnit(s, len, true, &ignored, &number, &unit)) && !isinf((double)(Real)number)) return plain ? Float((Real)number) : Float((Real)number, unit);
+            return method == 18 ? numberTextError(text, "' is not a number.") : Undef();
+        }
+        /* (`word.TryParse`: a word has no unit) */
+        case 27: {
+            uint64_t bits;
+            return parseWordText(s, len, &bits) ? WordV(bits) : Undef();
         }
         case 22: {  /* Join(texts) - the prelude passes an array of strings */
             Arr* items;
             uint64_t total = 0;
-            uint32_t i;
+            FireLen i;
             Str* r;
             fire_char16* d;
             if (a0.kind != K_Array) return fireError("ArgumentException", "Join expects a List or an array.");
             items = arrOf(a0);
             for (i = 0; i < items->length; i++) total += strOf(arrItems(items)[i])->length + (i > 0 ? len : 0);
-            if (total > 0x7FFFFFFF) fatal("The joined text is too long.");
-            r = allocStr((uint32_t)total, list);
+            r = allocStrOr(total, list);
+            if (FIRE_UNLIKELY(!r)) return strTooLong(total);
             d = strChars(r);
             for (i = 0; i < items->length; i++) {
                 const Str* part;
@@ -4978,14 +7405,14 @@ FIRE_FN Value stringCall(int64_t method, Value text, int argc, Value a0, Value a
         }
         case 21: {  /* CompareTo(other) */
             Chars v = charsOf(a0);
-            uint32_t n = len < v.n ? len : v.n, i;
+            FireLen n = len < v.n ? len : v.n, i;
             for (i = 0; i < n; i++)
                 if (s[i] != charsPtr(&v)[i]) return Int(s[i] < charsPtr(&v)[i] ? -1 : 1);
             return Int(len < v.n ? -1 : (len > v.n ? 1 : 0));
         }
         case 23: case 24: {  /* CompareIgnoreCase(other), EqualsIgnoreCase(other): ordinal, every character as its upper case (OrdinalIgnoreCase) */
             Chars v;
-            uint32_t n, i;
+            FireLen n, i;
             if (method == 24 && a0.kind == K_Undefined) return Bool(false);
             v = charsOf(a0);
             n = len < v.n ? len : v.n;
@@ -5026,6 +7453,28 @@ FIRE_FN Value charCall(int64_t method, Value ch, OwnList* list) {
 typedef struct ResEntry { const char* name; const uint8_t* data; uint32_t length; } ResEntry;
 extern FIRE_RT_DATA const ResEntry* g_resources;
 extern FIRE_RT_DATA int g_resourceCount;
+/* The files of the plugins (native and in the VM): the numbers of a plugin's files start at fireResourceBase of its name, far behind those of the program - so its
+ * `new Resource("path")` is its own file, whoever reads it. */
+typedef struct ResSet { int64_t base; const char* name; const ResEntry* rows; int count; const struct ResSet* next; } ResSet;
+extern FIRE_RT_DATA const ResSet* g_resourceSets;
+/* (forge computes the same: preprocessor.c fcPluginResourceBase - FNV-1a of the name; 65536 files for a plugin) */
+FIRE_FN int64_t fireResourceBase(const char* name) {
+    uint32_t h = 2166136261u;
+    while (*name) { h ^= (uint8_t)*name++; h *= 16777619u; }
+    return (int64_t)(h % 32766u + 1u) << 16;
+}
+/* The set of a plugin with these files; NULL when its numbers are free, else the plugin that has them (two names of one base: 1 in 32766). */
+FIRE_FN const char* fireResourceTaken(const char* name) {
+    const ResSet* s;
+    for (s = g_resourceSets; s; s = s->next) if (s->base == fireResourceBase(name)) return s->name;
+    return NULL;
+}
+FIRE_FN void fireResourceAdd(const char* name, const ResEntry* rows, int count) {
+    ResSet* s = (ResSet*)fire_malloc(sizeof *s);
+    if (!s) outOfMemory();
+    s->base = fireResourceBase(name); s->name = name; s->rows = rows; s->count = count; s->next = g_resourceSets;
+    g_resourceSets = s;
+}
 
 /* The UTF-16 units of UTF-8 bytes (invalid sequences become U+FFFD, characters above U+FFFF two surrogates - like the VM): written to `out` (when it is not
  * null); returns their number. */
@@ -5064,8 +7513,9 @@ FIRE_FN Value newStrFromUtf8(const uint8_t* p, size_t n, OwnList* list) {
 }
 
 /* UTF-16 -> UTF-8 into `out` (cut when it does not fit). */
-FIRE_FN void strToUtf8(Value v, char* out, uint32_t cap) {
-    uint32_t n = 0, i;
+FIRE_FN void strToUtf8(Value v, char* out, size_t cap) {
+    FireLen i;
+    size_t n = 0;
     if (v.kind == K_String) {
         const Str* s = strOf(v);
         for (i = 0; i < s->length && n + 4 < cap; i++) {
@@ -5084,19 +7534,35 @@ FIRE_FN void strToUtf8(Value v, char* out, uint32_t cap) {
 extern FIRE_RT_DATA int g_argc;
 extern FIRE_RT_DATA char** g_argv;
 /* The entry point of a process hands over its arguments (before fire_init). */
-FIRE_FN void fire_setArgs(int argc, char** argv) { g_argc = argc; g_argv = argv; }
+FIRE_FN void fire_setArgs(int argc, char** argv) {
+    g_argc = argc; g_argv = argv;
+#if defined(FIRE_PLATFORM_POSIX_H) || defined(FIRE_PLATFORM_WIN32_H)
+    /* FIRE_STDOUT_LINES=1 (as the VM, native/vm/fire.c): stdout is written line by line also into a pipe - spark's Output panel shows a running program's
+     * lines as they come, not at its end. The C runtime of Windows has no line buffering (_IOLBF is full buffering there): stdout is not buffered at all. */
+    {
+        char lines[4];
+        if (fire_plat_getenv("FIRE_STDOUT_LINES", lines, sizeof lines) > 0 && lines[0] == '1') {
+#if defined(_WIN32)
+            setvbuf(stdout, NULL, _IONBF, 0);
+#else
+            setvbuf(stdout, NULL, _IOLBF, 0);
+#endif
+        }
+    }
+#endif
+}
 
 typedef struct FireEnvPair { char* name; char* value; } FireEnvPair;
 typedef struct FireEnvList { FireEnvPair* items; uint32_t count, cap; char** args; uint32_t argCount, argCap; } FireEnvList;
 FIRE_FN void fire_envAddArg(const char* utf8, void* ctx) {
     FireEnvList* l = (FireEnvList*)ctx;
     size_t n = strlen(utf8);
-    char* copy = (char*)malloc(n + 1);
+    char* copy = (char*)fire_malloc(n + 1);
     if (copy == NULL) return;
     memcpy(copy, utf8, n + 1);
     if (l->argCount == l->argCap) {
         uint32_t cap = l->argCap ? l->argCap * 2 : 8;
-        char** grown = (char**)realloc(l->args, sizeof(char*) * cap);
+        char** grown = (char**)fire_realloc(l->args, sizeof(char*) * cap);
         if (grown == NULL) { free(copy); return; }
         l->args = grown;
         l->argCap = cap;
@@ -5107,14 +7573,14 @@ FIRE_FN void fire_envAddVar(const char* name, size_t nameLen, const char* value,
     FireEnvList* l = (FireEnvList*)ctx;
     size_t vn = strlen(value);
     FireEnvPair p;
-    p.name = (char*)malloc(nameLen + 1);
-    p.value = (char*)malloc(vn + 1);
+    p.name = (char*)fire_malloc(nameLen + 1);
+    p.value = (char*)fire_malloc(vn + 1);
     if (p.name == NULL || p.value == NULL) { free(p.name); free(p.value); return; }
     memcpy(p.name, name, nameLen); p.name[nameLen] = 0;
     memcpy(p.value, value, vn + 1);
     if (l->count == l->cap) {
         uint32_t cap = l->cap ? l->cap * 2 : 32;
-        FireEnvPair* grown = (FireEnvPair*)realloc(l->items, sizeof(FireEnvPair) * cap);
+        FireEnvPair* grown = (FireEnvPair*)fire_realloc(l->items, sizeof(FireEnvPair) * cap);
         if (grown == NULL) { free(p.name); free(p.value); return; }
         l->items = grown;
         l->cap = cap;
@@ -5134,6 +7600,10 @@ FIRE_FN bool fire_envName(Value v, char* out, uint32_t cap) {
 FIRE_FN Value fire_exc_trace(Value e, OwnList* list);
 FIRE_FN Value fire_exc_frames(Value e, Value index, Value part, OwnList* list);
 FIRE_FN void fire_exc_awaited(Value e);
+FIRE_FN const char* kindName(Value v);
+#ifdef FIRE_RESUMES
+FIRE_FN bool canResume(Value exception);
+#endif
 FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
     char name[1024];
     char text[1200];
@@ -5142,6 +7612,40 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
         case 11:   /* `await [ ... ]` (__Await.All): the exception of a task thrown again here gets the section of the waiting one (`--- awaited at ---`) */
             fire_exc_awaited(a);
             return Undef();
+        case 15:   /* the typed copy of the prelude (__CopyTo, docs/spec/TYPING.md 4.9): the type of `a` for a message - its class, or its kind as the run time names it */
+            if (a.kind == K_Class && leafAlive(a)) { const char* cn = className(asObj(a)->cls); return newStrFromUtf8((const uint8_t*)cn, strlen(cn), list); }
+            {
+                const char* kn = a.kind == K_Int ? "int" : a.kind == K_Float ? "float" : a.kind == K_Bool ? "bool" : a.kind == K_Char ? "char" : a.kind == K_String ? "string"
+                    : a.kind == K_Word ? "word" : a.kind == K_Array ? "array" : a.kind == K_Buffer ? "buffer" : a.kind == K_Lambda ? "lambda" : kindName(a);
+                return newStrFromUtf8((const uint8_t*)kn, strlen(kn), list);
+            }
+        case 16:   /* the prelude (and http.rpc): is `a` an object - `is of class` is true for an array and a buffer too (DECISIONS Nachtrag 21.12.2026), where
+                    * only an object is meant (ownership by a container, a handle's address, ...) this asks; a destroyed object is one as well */
+            return Bool(a.kind == K_Class);
+#ifdef FIRE_RESUMES
+        case 17: return Bool(canResume(a));   /* e.CanResume (SPEC 7.5) */
+#else
+        case 17: return Bool(false);          /* (a program that never names it: only the reflection comes here) */
+#endif
+        case 18: arrFreeze(a, 1); return a;   /* `copy!frozen int[] x`: the new array is frozen (docs/spec/FROZEN_ARRAYS.md) */
+        case 19:   /* `map!T x`: a number of its own for every object that lives (the prelude's __MapMemo) */
+            return a.kind == K_Class || a.kind == K_Array || a.kind == K_Buffer ? IntNativeU((int64_t)FIRE_VSLOT(a), 0) : Undef();
+        case 12:   /* the prelude's containers: is `a` usable - not a destroyed object (SPEC 2.3: `is of` a class would throw) */
+            return Bool(a.kind != K_Class || leafAlive(a));
+        case 13:   /* Handler.Alive(f) (the prelude): can a handler a class keeps be called - false for undefined and a lambda whose `on` target is
+                    * destroyed, which is skipped like the callbacks the runtime calls itself (lamTargetGone, SPEC 4.2) */
+            return Bool(a.kind != K_Undefined && !lamTargetGone(a));
+        case 14: {   /* the prelude's List.GetEnumerator: is the class of `a` exactly the one named `b` ("List" - not a subclass, which may override `operator[]`) */
+            const char* cn;
+            const Str* sn;
+            FireLen i;
+            if (a.kind != K_Class || !leafAlive(a) || b.kind != K_String) return Bool(false);
+            cn = className(asObj(a)->cls);
+            sn = strOf(b);
+            if (strlen(cn) != sn->length) return Bool(false);
+            for (i = 0; i < sn->length; i++) if ((fire_char16)(unsigned char)cn[i] != sn->data[i]) return Bool(false);
+            return Bool(true);
+        }
         case 10:   /* e.Frames: b -1 the number of frames, else frame b / 4, part b % 4 */
             if (b.kind != K_Int || b.i < 0) return fire_exc_frames(a, Int(-1), Int(0), list);
             return fire_exc_frames(a, Int(b.i / 4), Int(b.i % 4), list);
@@ -5171,7 +7675,7 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
             char* value;
             Value r;
             if (!fire_envName(a, name, sizeof name)) { snprintf(text, sizeof text, "Environment.Get: '%s' is not a name of an environment variable.", name); return fireError("ArgumentException", text); }
-            value = (char*)malloc(FIRE_ENV_VALUE_MAX);
+            value = (char*)fire_malloc(FIRE_ENV_VALUE_MAX);
             if (value == NULL) return Undef();
             n = fire_plat_getenv(name, value, FIRE_ENV_VALUE_MAX);
             r = n < 0 ? Undef() : newStrFromUtf8((const uint8_t*)value, (size_t)n, list);
@@ -5183,8 +7687,8 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
             if (b.kind == K_Undefined) { fire_plat_setenv(name, NULL); return Undef(); }
             if (b.kind != K_String) return fireError("ArgumentException", "Environment.Set: the value must be a string (or undefined to remove the variable).");
             {
-                uint32_t cap = strOf(b)->length * 4 + 4;
-                char* value = (char*)malloc(cap);
+                size_t cap = blockSize(4, strOf(b)->length, 4);
+                char* value = (char*)fire_malloc(cap);
                 if (value == NULL) return Undef();
                 strToUtf8(b, value, cap);
                 fire_plat_setenv(name, value);
@@ -5219,27 +7723,105 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
         case 7: return newStrFromUtf8((const uint8_t*)fire_plat_name(), strlen(fire_plat_name()), list);
         case 8: {   /* Memory: 1 total, 2 free, 3 this program's (bytes; undefined where the system does not tell) */
             int64_t m = a.kind == K_Int ? fire_plat_memory((int)a.i) : -1;
-            return m < 0 ? Undef() : Int(m);
+            return m < 0 ? Undef() : IntNative(m);
         }
     }
     fatal("Unknown Environment function.");
     return Undef();
 }
 
-/* `__ResourceCall(op, id)`: 0 count, 1 length, 2 bytes (a buffer), 3 name, 4 text (UTF-8). */
+/* The string against a UTF-8 text, both as UTF-16 units (the text as utf8ToUtf16 reads it, but the whole of it - a name has no limit): <0, 0, >0 as the order of
+ * the units, then of the lengths (the order the sorted tables of the reflection are in, gen/reflection.c). */
+FIRE_FN int strCmpUtf8(const Str* s, const char* utf8) {
+    const unsigned char* p = (const unsigned char*)utf8;
+    FireLen i = 0, len = s->length;
+    fire_char16 low = 0;
+    bool pending = false;
+    for (;;) {
+        fire_char16 u;
+        if (pending) { u = low; pending = false; }
+        else {
+            unsigned c = *p;
+            uint32_t cp;
+            if (!c) break;
+            p++;
+            if (c < 0x80) cp = c;
+            else if ((c >> 5) == 6 && *p) cp = ((c & 0x1F) << 6) | (*p++ & 0x3F);
+            else if ((c >> 4) == 14 && p[0] && p[1]) { cp = ((c & 0x0F) << 12) | ((p[0] & 0x3Fu) << 6) | (p[1] & 0x3Fu); p += 2; }
+            else if ((c >> 3) == 30 && p[0] && p[1] && p[2]) { cp = ((uint32_t)(c & 0x07) << 18) | ((uint32_t)(p[0] & 0x3F) << 12) | ((uint32_t)(p[1] & 0x3F) << 6) | (p[2] & 0x3Fu); p += 3; }
+            else cp = 0xFFFD;
+            if (cp >= 0x10000) { cp -= 0x10000; u = (fire_char16)(0xD800 + (cp >> 10)); low = (fire_char16)(0xDC00 + (cp & 0x3FF)); pending = true; }
+            else u = (fire_char16)cp;
+        }
+        if (i >= len) return -1;
+        if (s->data[i] != u) return s->data[i] < u ? -1 : 1;
+        i++;
+    }
+    return i < len ? 1 : 0;
+}
+/* Is the string equal to this UTF-8 text (all of it: two names that differ only after the 158th unit are two names)? */
+FIRE_FN bool strIs(Value v, const char* utf8) {
+    return v.kind == K_String && strCmpUtf8(strOf(v), utf8) == 0;
+}
+/* the file with this number: of the program, or of a plugin */
+FIRE_FN const ResEntry* resourceOf(int64_t id) {
+    const ResSet* s;
+    if (id >= 0 && id < g_resourceCount) return &g_resources[id];
+    for (s = g_resourceSets; s; s = s->next) if (id >= s->base && id < s->base + s->count) return &s->rows[id - s->base];
+    fatal("No resource with that number.");
+    return NULL;
+}
+/* `__ResourceCall(op, id)`: 0 count, 1 length, 2 bytes (a buffer), 3 name, 4 text (UTF-8), 5 the number of the resource with this name (`id` is a string; -1:
+ * none; the last one wins: what a build adds is behind the files of the source; the files of the program before those of its plugins), 6: resourceRead. */
 FIRE_FN Value resourceCall(int64_t op, Value id, OwnList* list) {
     const ResEntry* r;
     if (op == 0) return Int(g_resourceCount);
+    if (op == 5) {
+        int i = g_resourceCount;
+        const ResSet* s;
+        while (i-- > 0) if (strIs(id, g_resources[i].name)) return Int(i);
+        for (s = g_resourceSets; s; s = s->next) for (i = s->count; i-- > 0; ) if (strIs(id, s->rows[i].name)) return Int(s->base + i);
+        return Int(-1);
+    }
     if (id.kind != K_Int) fatal("A Resource needs a path that is a string literal: new Resource(\"images/logo.png\") - the compiler embeds the file.");
-    if (id.i < 0 || id.i >= g_resourceCount) fatal("No resource with that number.");
-    r = &g_resources[id.i];
+    r = resourceOf(id.i);
     switch ((int)op) {
-        case 1: return Int((int64_t)r->length);
+        case 1: return IntNative((int64_t)r->length);
         case 2: { Buf* b = allocBuf(r->length, list); if (r->length) dataCopy(b->data, r->data, r->length); return BufV(b); }
         case 3: return newStrFromUtf8((const uint8_t*)r->name, strlen(r->name), list);
         case 4: return newStrFromUtf8(r->data, r->length, list);
         default: fatal("Unknown resource operation.");
     }
+    return Undef();
+}
+/* `__ResourceCall(7, name, plugin)` (Resource.Find in the code of a plugin): as 5, but the files of this plugin first (its fireResourceBase by 65536). */
+FIRE_FN Value resourceFindOf(Value name, Value plugin) {
+    const ResSet* s;
+    int i;
+    for (s = g_resourceSets; s; s = s->next)
+        if (s->base == plugin.i << 16) for (i = s->count; i-- > 0; ) if (strIs(name, s->rows[i].name)) return Int(s->base + i);
+    return resourceCall(5, name, NULL);
+}
+/* `__ResourceCall(6, id, at, buffer, offset, count)` (IO.ResourceStream): up to `count` bytes of the resource from `at` on into the buffer from `offset` on;
+ * the number of the bytes copied, 0 at the end. */
+FIRE_FN Value resourceRead(Value id, Value at, Value buffer, Value offset, Value count) {
+    const ResEntry* r;
+    Buf* b;
+    int64_t n;
+    if (id.kind != K_Int) fatal("No resource with that number.");
+    r = resourceOf(id.i);
+    if (buffer.kind != K_Buffer || at.kind != K_Int || offset.kind != K_Int || count.kind != K_Int) return fireError("ArgumentException", "A resource is read into a byte buffer: a place, a count.");
+    if (!leafAlive(buffer)) return fireError("DestroyedException", "Access to a destroyed buffer.");
+    b = bufOf(buffer);
+    if (!bufIsBytes(b)) return fireError("ArgumentException", "A resource is read into a byte buffer.");
+    if (at.i < 0 || offset.i < 0 || count.i < 0 || (uint64_t)offset.i > (uint64_t)b->length || (uint64_t)count.i > (uint64_t)b->length - (uint64_t)offset.i)
+        return fireError("IndexOutOfBoundsException", "The place is outside the buffer.");
+    if ((uint64_t)at.i >= r->length) return Int(0);
+    n = (int64_t)r->length - at.i;
+    if (n > count.i) n = count.i;
+    if (n > INT32_MAX) n = INT32_MAX;
+    if (n > 0) dataCopy((uint8_t*)b->data + (size_t)offset.i, r->data + (size_t)at.i, (FireLen)n);
+    return IntNative(n);
 }
 
 /* ---- Number formats of `$"{x:F2}"` (Value.Format): X/x, D, B, F, E ------------------------------------------------------ */
@@ -5248,6 +7830,18 @@ FIRE_COLD FIRE_FN Value formatKindError(Value specV, const char* allowed, uint8_
     char name[64], text[220];
     strToUtf8(specV, name, sizeof name);
     snprintf(text, sizeof text, "Format specifier '%s' expects %s, not %s.", name, allowed, coerceKindName(kind));
+    return fireError("ArgumentException", text);
+}
+/* (a format specifier that is not one, `{x:Q9}`, `{x:X4Z}`: the ArgumentException naming the part that is wrong - `count` characters from `at`) */
+FIRE_COLD FIRE_FN Value formatSpecError(Value specV, FireLen at, FireLen count, const char* why) {
+    char name[64], part[64], text[400];
+    Str piece = *strOf(specV);   /* (a view of the part: only read here) */
+    strToUtf8(specV, name, sizeof name);
+    piece.data += at;
+    piece.length = count;
+    strToUtf8(StrV(&piece), part, sizeof part);
+    snprintf(text, sizeof text, "Invalid format specifier '%s': '%s' %s (known: X/x, B, D, F, E, each with an optional width or number of decimals "
+        "from 0 to 99, like 'F2', 'X4', 'D5').", name, part, why);
     return fireError("ArgumentException", text);
 }
 FIRE_FN Value formatValue(Value v, Value specV, OwnList* list) {
@@ -5259,19 +7853,20 @@ FIRE_FN Value formatValue(Value v, Value specV, OwnList* list) {
     bool hasNumber = false;
     if (spec->length == 0) return toStringValue(v, list);
     first = spec->data[0];
+    letter = toUpperC(first);
+    if (letter != 'X' && letter != 'D' && letter != 'B' && letter != 'F' && letter != 'E') return formatSpecError(specV, 0, 1, "is not a format letter");
     {
+        /* (after the letter only digits: the width or the decimals, 0 to 99 - anything else names the part that is wrong) */
         int64_t acc = 0;
-        bool ok = spec->length > 1;
-        uint32_t i;
+        FireLen i;
         for (i = 1; i < spec->length; i++) {
             uint32_t d = spec->data[i];
-            if (d < '0' || d > '9') { ok = false; break; }
+            if (d < '0' || d > '9') return formatSpecError(specV, i, spec->length - i, "is not a width or a number of decimals (only digits may follow the letter)");
             acc = acc * 10 + (d - '0');
-            if (acc > 99) break;
+            if (acc > 99) return formatSpecError(specV, 1, spec->length - 1, "is more than 99 (the width or the number of decimals)");
         }
-        if (ok) { hasNumber = true; number = acc; }
+        if (spec->length > 1) { hasNumber = true; number = acc; }
     }
-    letter = toUpperC(first);
     if (letter == 'X' || letter == 'D' || letter == 'B') {
         uint64_t u;
         char digits[80];
@@ -5305,12 +7900,11 @@ FIRE_FN Value formatValue(Value v, Value specV, OwnList* list) {
         uint32_t wn;
         if (v.kind != K_Int && v.kind != K_Float && v.kind != K_Word) return formatKindError(specV, "Int/Float/Word", v.kind);
         d = v.kind == K_Word ? (double)wordReal(v) : (double)toR(v);
-        prec = hasNumber ? (int)number : (spec->length == 1 ? 2 : -1);
-        if (prec < 0) fatal("Unknown format specifier.");
+        prec = hasNumber ? (int)number : 2;
         if (isnan(d)) n = snprintf(text, sizeof text, "NaN");
         else if (isinf(d)) n = snprintf(text, sizeof text, "%s", d < 0 ? "-Infinity" : "Infinity");
         else n = snprintf(text, sizeof text, "%.*f", prec, FIRE_CC_FIXED(d, prec));
-        if (n < 0 || n >= (int)sizeof text) fatal("The formatted number is too long.");
+        if (n < 0 || n >= (int)sizeof text) return fireError("ArgumentException", "The formatted number is too long.");
         wn = widenAscii(text, (uint32_t)n, wide);
         return newStrFrom(wide, wn, list);
     }
@@ -5322,8 +7916,7 @@ FIRE_FN Value formatValue(Value v, Value specV, OwnList* list) {
         uint32_t wn;
         if (v.kind != K_Int && v.kind != K_Float && v.kind != K_Word) return formatKindError(specV, "Int/Float/Word", v.kind);
         d = v.kind == K_Word ? (double)wordReal(v) : (double)toR(v);
-        prec = hasNumber ? (int)number : (spec->length == 1 ? 6 : -1);
-        if (prec < 0) fatal("Unknown format specifier.");
+        prec = hasNumber ? (int)number : 6;
         if (isnan(d)) n = snprintf(text, sizeof text, "NaN");
         else if (isinf(d)) n = snprintf(text, sizeof text, "%s", d < 0 ? "-Infinity" : "Infinity");
         else {
@@ -5331,7 +7924,7 @@ FIRE_FN Value formatValue(Value v, Value specV, OwnList* list) {
             char* e = raw;
             int digits, i;
             int rn = snprintf(raw, sizeof raw, first == 'E' ? "%.*E" : "%.*e", prec, d);
-            if (rn < 0 || rn >= (int)sizeof raw - 4) fatal("The formatted number is too long.");
+            if (rn < 0 || rn >= (int)sizeof raw - 4) return fireError("ArgumentException", "The formatted number is too long.");
             while (*e && *e != 'E' && *e != 'e') e++;
             n = (int)(e - raw);
             memcpy(text, raw, (size_t)n);
@@ -5345,12 +7938,7 @@ FIRE_FN Value formatValue(Value v, Value specV, OwnList* list) {
         wn = widenAscii(text, (uint32_t)n, wide);
         return newStrFrom(wide, wn, list);
     }
-    {
-        char name[64], text[220];
-        strToUtf8(specV, name, sizeof name);
-        snprintf(text, sizeof text, "Unknown format specifier '%s' (known: X/x, B, D, F, E, each with an optional decimals/width suffix like 'F2'/'X4'/'D5').", name);
-        return fireError("ArgumentException", text);
-    }
+    return formatSpecError(specV, 0, 1, "is not a format letter");
 }
 
 #ifdef FIRE_REFLECTION
@@ -5375,20 +7963,10 @@ typedef struct RfClass {
     Value (*make)(int argc, const Value* items, OwnList* list, uint32_t caller);   /* a class of a plugin: Reflect.New (NULL: the program knows the class) */
 } RfClass;
 
-/* Is the string equal to this UTF-8 text? */
-FIRE_FN bool strIs(Value v, const char* utf8) {
-    const Str* s;
-    fire_char16 buf[160];
-    uint32_t n;
-    if (v.kind != K_String) return false;
-    s = strOf(v);
-    n = utf8ToUtf16(utf8, buf, 160);
-    return n == s->length && memcmp(buf, s->data, n * sizeof(fire_char16)) == 0;
-}
 /* A string value made from UTF-8 text (owned by the temporary pool of `list`). */
 FIRE_FN Value strFromUtf8(const char* utf8, OwnList* list) {
     fire_char16 buf[400];
-    uint32_t n = utf8ToUtf16(utf8, buf, 400);
+    FireLen n = utf8ToUtf16(utf8, buf, 400);
     return newStrFrom(buf, n, list);
 }
 /* An array of strings. */
@@ -5405,7 +7983,7 @@ FIRE_HOST_EXTERN Value makeReflectError(Value message);
 FIRE_FN const char* kindName(Value v) {
     switch (v.kind) {
         case K_Bool: return "Bool"; case K_Int: return "Int"; case K_Float: return "Float"; case K_Char: return "Char"; case K_String: return "String";
-        case K_Class: return "Class"; case K_Lambda: return "Lambda"; case K_PtrVar: case K_PtrByte: case K_PtrElem: case K_PtrField: return "Pointer"; case K_Array: return "Array"; case K_Buffer: return "Buffer";
+        case K_Class: return "Class"; case K_Lambda: return "Lambda"; case K_PtrVar: case K_PtrByte: case K_PtrElem: case K_PtrField: case K_PtrObj: return "Pointer"; case K_Array: return "Array"; case K_Buffer: return "Buffer";
         case K_Word: return "Word";
         default: return "Undefined";
     }
@@ -5426,7 +8004,7 @@ FIRE_FN bool unitSqrt(uint32_t u, uint32_t* out) {
         bool simple = l > 2 && strcmp(x->display + l - 2, "^2") == 0;
         for (k = 0; simple && k + 2 < l; k++) if (x->display[k] == '/' || x->display[k] == '*' || x->display[k] == '^') simple = false;
         if (simple) {
-            display = (char*)malloc(l - 1);
+            display = (char*)fire_malloc(l - 1);
             if (!display) outOfMemory();
             memcpy(display, x->display, l - 2);
             display[l - 2] = 0;
@@ -5457,17 +8035,35 @@ FIRE_FN int64_t keyHash(Value x) {
         case K_String: {
             const Str* s = strOf(x);
             uint64_t h = 1469598103934665603ULL;
-            uint32_t k;
+            FireLen k;
             for (k = 0; k < s->length; k++) { h ^= (uint64_t)s->data[k]; h *= 1099511628211ULL; }
             return (int64_t)h;
         }
         case K_Undefined: return 0;
         case K_Word: return (int64_t)fire_mixHash((uint64_t)x.w);   /* (like an int with the same bits: `==` takes them as equal) */
         case K_Char: case K_Bool: return (int64_t)fire_mixHash((uint64_t)x.i ^ ((uint64_t)x.kind << 56));
-        case K_Class: if (recordDesc(x)) return recordDesc(x)->recHash(x);   /* (a record: by its content) */
+        case K_Class: if (frozenDesc(x)) return frozenDesc(x)->frzHash(x);   /* (a frozen object: by its content) */
             /* fall through */
-        case K_Array: case K_Buffer: return (int64_t)fire_mixHash((uint64_t)leafKey(x));
+        case K_Array: case K_Buffer:
+            if (arrIsFrozen(x)) {   /* (a frozen array: by its length and its elements) */
+                const Arr* a = arrOf(x);
+                uint64_t h = 1469598103934665603ULL ^ (uint64_t)a->length;
+                FireLen k;
+                for (k = 0; k < a->length; k++) { h ^= (uint64_t)keyHash(arrElemGet(arrOf(x), k)); h *= 1099511628211ULL; }
+                return (int64_t)fire_mixHash(h);
+            }
+            return (int64_t)fire_mixHash((uint64_t)leafKey(x));
+        case K_PtrObj: return (int64_t)fire_mixHash((x.w >> 20) ^ ((uint64_t)x.unit << 32));
         case K_PtrByte: case K_PtrElem: case K_PtrField: return (int64_t)fire_mixHash((uint64_t)(uintptr_t)ptrAddr(x));
+        case K_Lambda:
+            if (x.p && ((const Lam*)x.p)->origin) {   /* (a method reference: by its method and target, as `==` compares it) */
+                const char* o = ((const Lam*)x.p)->origin;
+                Value on = ((const Lam*)x.p)->on;
+                uint64_t h = 1469598103934665603ULL;
+                for (; *o; o++) { h ^= (uint64_t)(unsigned char)*o; h *= 1099511628211ULL; }
+                return (int64_t)fire_mixHash(h ^ (on.kind == K_Class ? (uint64_t)leafKey(on) : 0));
+            }
+            return (int64_t)fire_mixHash((uint64_t)(uintptr_t)x.p);
         default: return (int64_t)fire_mixHash((uint64_t)(uintptr_t)x.p);
     }
 }
@@ -5478,6 +8074,7 @@ FIRE_FN Value mathCall(int64_t method, Value x, Value y) {
     char text[200];
     double v;
     if (method == 15) return Int(keyHash(x));
+    if (method == 16) return fire_floatCut(x);
     if (x.kind != K_Int && x.kind != K_Float) {
         snprintf(text, sizeof text, "Math.%s expects a number, not a value of type '%s'.", name, kindName(x));
         return fireError("ArgumentException", text);
@@ -5556,7 +8153,7 @@ FIRE_FN bool fire_bitsRaw(Value x, const char* name, uint64_t* out, Value* error
 FIRE_FN Value bitsCall(int64_t method, Value x, Value y, Value z) {
     const char* name = method >= 1 && method <= 13 ? g_bitsNames[method] : "?";
     char text[200];
-    double d;
+    double d = 0;
     uint64_t raw, bits, mask, r;
     int w, dflt, i, s;
     bool word, rotate;
@@ -5620,14 +8217,42 @@ FIRE_FN Value bitsCall(int64_t method, Value x, Value y, Value z) {
     if (w == dflt && w < 64 && ((r >> (w - 1)) & 1)) return IntNative((int64_t)(r | ~mask));
     return IntNative((int64_t)r);
 }
-/* `x!Dog` that does not hold (OpCode.CastTo): the ArgumentException of the VM's text. */
+/* These texts one behind the other, as long as they are (a message with the names of types, which have no greatest length): fire_malloc, the caller frees it. */
+FIRE_COLD FIRE_FN char* fireJoin(const char* const* parts, int count) {
+    size_t n = 0;
+    int i;
+    char* text;
+    for (i = 0; i < count; i++) n += strlen(parts[i]);
+    text = (char*)fire_malloc(n + 1);
+    for (n = 0, i = 0; i < count; i++) { size_t k = strlen(parts[i]); memcpy(text + n, parts[i], k); n += k; }
+    text[n] = 0;
+    return text;
+}
+/* `x!Dog` that does not hold: the ArgumentException of the VM's text. */
+FIRE_FN void castViewFailed(const char* has, const char* want);
 FIRE_FN void castFailed(Value v, const char* typeName) {
-    char text[200];
-    snprintf(text, sizeof text, "Cannot convert a value of type '%s' to '%s'.", v.kind == K_Class ? className(asObj(v)->cls) : kindName(v), typeName);
-    fireError("ArgumentException", text);
+    if (v.kind == K_Class && !leafAlive(v)) { destroyedError(v); return; }   /* (its class is not to be read any more) */
+    castViewFailed(v.kind == K_Class ? className(asObj(v)->cls) : kindName(v), typeName);
 }
 
-/* `x!Color` (OpCode.ToEnum): a whole number or a value of the same enum becomes a value of the enum `index`; `undefined` stays; anything else is an
+/* `x!List<int>` of an object of the class with other type arguments (DECISIONS Nachtrag 19.12.2026 (3)): "Cannot convert a value of type 'List<any>' to
+ * 'List<int>'." - `has` the object as that class with its type arguments (targObjDisplay; vmObjViewDisplay of the VM). */
+FIRE_FN void castViewFailed(const char* has, const char* want) {
+    const char* parts[5];
+    char* text;
+    parts[0] = "Cannot convert a value of type '"; parts[1] = has; parts[2] = "' to '"; parts[3] = want; parts[4] = "'.";
+    text = fireJoin(parts, 5);
+    fireError("ArgumentException", text);
+    free(text);
+}
+
+/* `x!T` with `T` = `defined int[]` given an `int[]` ("int[]") */
+FIRE_FN void castNotDefined(const char* name) {
+    char want[320];
+    snprintf(want, sizeof want, "defined %s", name);
+    castViewFailed(name, want);
+}
+/* `x!Color`: a whole number or a value of the same enum becomes a value of the enum `index`; `undefined` stays; anything else is an
  * ArgumentException (the text of the VM). */
 FIRE_FN Value toEnum(Value v, uint16_t index) {
     if (v.kind == K_Int && (v.reserved == 0 || v.reserved == index)) return EnumV(v.i, index);
@@ -5642,21 +8267,91 @@ FIRE_FN Value toEnum(Value v, uint16_t index) {
 /* `value.HasFlag(flag)`: all bits of `flag` are set in `value` (a flag of 0 is always set). */
 FIRE_FN Value enumHasFlag(Value v, Value flag) { return Bool(v.kind == K_Int && flag.kind == K_Int && (v.i & flag.i) == flag.i); }
 
-/* A parameter or field declared with a class was given something else (DeclaredType.Mismatch of the VM): an ArgumentException. */
+/* What comes before the name of a type in a message: "of type" for a name of the program ("is of type One" - "a"/"an" cannot be told from the first
+ * letter of a name: a One, a User, an Item; DECISIONS Nachtrag 14.12.2026 (4)), "a"/"an" for a word of the language (lower case: a string, a lambda
+ * with 2 parameter(s), an int). */
+FIRE_FN const char* fire_typeArticle(const char* name) {
+    if (!(name[0] >= 'a' && name[0] <= 'z')) return "of type";
+    return strchr("aeiou", name[0]) ? "an" : "a";
+}
+/* A parameter or field declared with a class was given something else: an ArgumentException. */
 FIRE_COLD FIRE_FN void guardClassFailed(Value v, const char* cls, const char* what) {
     char text[300];
-    bool vowel = strchr("AEIOUaeiou", cls[0]) != NULL;
+    const char* is = fire_typeArticle(cls);
     if (v.kind == K_Undefined)   /* (`defined Dog d`: never undefined) */
-        snprintf(text, sizeof text, "%s is %s %s and never undefined.", what, vowel ? "an" : "a", cls);
+        snprintf(text, sizeof text, "%s is %s %s and never undefined.", what, is, cls);
+    else if (v.kind == K_Lambda && (cls[0] == '(' || !strncmp(cls, "lambda with", 11)))   /* (a lambda type: it is a lambda, but another one) */
+        snprintf(text, sizeof text, "%s is %s %s, not a lambda with other parameters or another result.", what, is, cls);
     else
-        snprintf(text, sizeof text, "%s is %s %s, not %s.", what, vowel ? "an" : "a", cls, v.kind == K_Class ? className(asObj(v)->cls) : enumOf(v) ? enumOf(v)->name : kindName(v));
+        snprintf(text, sizeof text, "%s is %s %s, not %s.", what, is, cls, v.kind == K_Class ? className(asObj(v)->cls) : enumOf(v) ? enumOf(v)->name : kindName(v));
     fireError("ArgumentException", text);
 }
 
+/* The result of a native is not of the type its package declares (GuardTopType with the mark \x0f, SPEC 8.1) */
+FIRE_FN const char* arrTypeName(uint8_t e, uint32_t unit, uint8_t flags);
+FIRE_COLD FIRE_FN void guardNativeFailed(Value v, const char* declared, const char* what) {
+    char text[400], came[160];
+    bool none = !strcmp(declared, "undefined");
+    if (v.kind == K_Undefined) snprintf(text, sizeof text, "%s is %s %s and never undefined.", what, fire_typeArticle(declared), declared);
+    else {
+        if (v.kind == K_Array && leafAlive(v) && arrOf(v)->typed) snprintf(came, sizeof came, "%s[]", arrTypeName(arrOf(v)->typed->elem, arrOf(v)->typed->unit, arrOf(v)->typed->flags));
+        else snprintf(came, sizeof came, "%s", v.kind == K_Class && leafAlive(v) ? className(asObj(v)->cls) : enumOf(v) ? enumOf(v)->name : kindName(v));
+        snprintf(text, sizeof text, "%s is %s%s%s, not %s.", what, none ? "" : fire_typeArticle(declared), none ? "" : " ", none ? "undefined (nothing)" : declared, came);
+    }
+    fireError("ArgumentException", text);
+}
+/* `any[]`: an array without an element type, and no other (an `int[]` is no `any[]`) */
+FIRE_FN bool arrIsAny(Value v) { return v.kind == K_Array && leafAlive(v) && !arrOf(v)->typed; }
+
+/* A `T v` without a value whose type argument is `defined N`: an object has no first value */
+FIRE_COLD FIRE_FN void fireNoFirstValue(const char* targ) {
+    char text[400];
+    snprintf(text, sizeof text, "A variable of a type parameter that is '%s' starts with a value, and an object has none to start with: give it one, or declare it 'undefined T'.", targ);
+    fireError("ArgumentException", text);
+}
+
+/* "IEnumerable", "IEnumerable`1", "IReadOnlyList" (a head, a name of a declaration): an interface an array, a buffer and a string are of - of their element
+ * type (TYPING 4.8; `IReadOnlyList<out T>` with `Count` and `[i]` since DECISIONS Nachtrag 21.12.2026) */
+FIRE_FN bool fireIsEnumViewName(const char* n) {
+    if (!strncmp(n, "IEnumerable", 11)) return !n[11] || n[11] == '`' || n[11] == '<';
+    return !strncmp(n, "IReadOnlyList", 13) && (!n[13] || n[13] == '`' || n[13] == '<');
+}
+/* A type argument that takes every one (`any`): a declaration `List<any>` checks nothing (the raw form `List` is the same). */
+/* `any` written as a type argument of a declaration (`List<any> l`): a declared type argument that is NULL is one not known there (a type parameter without
+ * a type argument) and is not checked; this one is - only an object whose type argument is `any` fits (DECISIONS Nachtrag 22.12.2026 (4)). */
+FIRE_MAYBE_UNUSED static const TArg g_targAny = { "any", NULL, false, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, false, NULL, NULL, 0, NULL, 0 };
+#define FIRE_TARG_ANY (&g_targAny)
+/* A type parameter of the call inside a declared type argument, `List<List<T>> l`, where the call does not know its type argument: not checked, as in `List<T> l` (vm_run.c VM_TARG_OPEN). */
+FIRE_MAYBE_UNUSED static const TArg g_targOpen = { "any", NULL, false, 0xFE, NULL, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, NULL, false, NULL, NULL, 0, NULL, 0 };
+#define FIRE_TARG_IS_OPEN(t) ((t) != NULL && (t)->kind == 0xFE)
+FIRE_FN const TArg* fireTArgOr(const TArg* t) { return t ? t : &g_targOpen; }
+FIRE_FN int targIsAny(const TArg* t) { return !t || !t->display[0] || strcmp(t->display, "any") == 0; }
 /* `Bag<int> b` given a Bag<string> (DECISIONS D10): "... is a Bag<int>, not Bag<string>." - `want` the type arguments of the declaration, `has` those of
- * the object (null: not known, written `any`). */
+ * the object (null: the raw form, written `any`; the text of the VM, vmTypeArgsFailed). An object of the raw form (`new List()` for a `List<int>`, DECISIONS
+ * Nachtrag 19.12.2026) gets what to write instead. */
 FIRE_COLD FIRE_FN void guardTypeArgsFailed(const char* cls, const TArg* const* want, const TArg* const* has, int n, const char* what) {
-    char text[400], w[120], h[120];
+    char text[1600], w[300], h[300];   /* (w and h twice each - gcc -Wformat-truncation) */
+    int i, rawForm = 1;
+    size_t wn = 0, hn = 0;
+    w[0] = h[0] = 0;
+    for (i = 0; i < n; i++) {
+        wn += (size_t)snprintf(w + wn, wn < sizeof w ? sizeof w - wn : 0, "%s%s", i ? ", " : "", want[i] ? want[i]->display : "any");
+        hn += (size_t)snprintf(h + hn, hn < sizeof h ? sizeof h - hn : 0, "%s%s", i ? ", " : "", has[i] ? has[i]->display : "any");
+        if (wn >= sizeof w) wn = sizeof w - 1;
+        if (hn >= sizeof h) hn = sizeof h - 1;
+        if (!targIsAny(has[i])) rawForm = 0;
+    }
+    if (rawForm)
+        snprintf(text, sizeof text, "%s is %s %s<%s>, not %s<%s> (an object keeps the type arguments it was made with: write 'new %s<%s>()').", what, fire_typeArticle(cls), cls, w, cls, h, cls, w);
+    else snprintf(text, sizeof text, "%s is %s %s<%s>, not %s<%s>.", what, fire_typeArticle(cls), cls, w, cls, h);
+    fireError("ArgumentException", text);
+}
+/* The same for a generic interface (`IEnumerable<int> e` given a List<string>, DECISIONS Nachtrag 19.12.2026 (3)): the type arguments the class of the object
+ * gives the interface - "... is of type IEnumerable<int>, not IEnumerable<string> (an object of class 'List')." (vmTypeArgsFailed: the same text) */
+FIRE_COLD FIRE_FN void guardIfaceTypeArgsFailed(Value v, const char* iface, const TArg* const* want, const TArg* const* has, int n, const char* what) {
+    char text[900], w[300], h[300], cls[160];
+    const char* name = v.kind == K_Class && leafAlive(v) ? className(asObj(v)->cls) : "?";
+    const char* tick = strchr(name, '`');
     int i;
     size_t wn = 0, hn = 0;
     w[0] = h[0] = 0;
@@ -5666,29 +8361,223 @@ FIRE_COLD FIRE_FN void guardTypeArgsFailed(const char* cls, const TArg* const* w
         if (wn >= sizeof w) wn = sizeof w - 1;
         if (hn >= sizeof h) hn = sizeof h - 1;
     }
-    snprintf(text, sizeof text, "%s is %s %s<%s>, not %s<%s>.", what, strchr("AEIOUaeiou", cls[0]) ? "an" : "a", cls, w, cls, h);
+    snprintf(cls, sizeof cls, "%.*s", (int)(tick ? (size_t)(tick - name) : strlen(name)), name);
+    snprintf(text, sizeof text, "%s is %s %s<%s>, not %s<%s> (an object of class '%s').", what, fire_typeArticle(iface), iface, w, iface, h, cls);
     fireError("ArgumentException", text);
 }
 
-/* A declaration with a type parameter (`T value`) whose type argument is known was given something else: "is a T (int), not String." */
+/* An invariant place (a type argument without a declared variance, TYPING 3.1): the same type - `any` wanted takes every type, `any` had (the raw form)
+ * only `any`; nested the same (vmTextSame of the VM). */
+FIRE_FN int targSameAt(const TArg* w, const TArg* h, int depth) {
+    uint32_t k;
+    /* (`any` is a type argument of its own: a `List<any>` takes only a `List<any>` - DECISIONS Nachtrag 22.12.2026 (4); `generic List` names no type argument) */
+    if (FIRE_TARG_IS_OPEN(w) || FIRE_TARG_IS_OPEN(h)) return 1;
+    if (targIsAny(w)) return targIsAny(h);
+    if (targIsAny(h)) return 0;
+    if (w == h || strcmp(w->display, h->display) == 0) return 1;
+    if (w->plain || h->plain) return w->plain && h->plain && targSameAt(w->plain, h->plain, depth);   /* (`defined int` and `int` are two type arguments) */
+    if (!w->nargs || w->nargs != h->nargs || depth > 16 || !w->head || !h->head || strcmp(w->head, h->head) != 0) return 0;
+    for (k = 0; k < w->nargs; k++) if (!targSameAt(w->args[k], h->args[k], depth + 1)) return 0;
+    return 1;
+}
+FIRE_FN int targFitsAt(const TArg* w, const TArg* h, int modular, int depth);
+/* the type argument `h` at a place of variance `v` ('+' `out`, '-' `in`, else invariant) where `w` is declared */
+FIRE_FN int targFitsVar(const TArg* w, const TArg* h, int modular, char v, int depth) {
+    if (v == '+') return targFitsAt(w, h, modular, depth);
+    if (v == '-') return targFitsAt(h, w, modular, depth);   /* (`in T`: what is had takes what is wanted - an `ISink<int>` is no `ISink<any>`) */
+    return targSameAt(w, h, depth);
+}
+FIRE_FN char targVarianceOf(const TArg* t, uint32_t k) {
+    uint32_t i;
+    if (!t || !t->variance) return '=';
+    for (i = 0; i < k && t->variance[i]; i++) {}
+    return t->variance[i] == '+' || t->variance[i] == '-' ? t->variance[i] : '=';
+}
+/* Is the type argument `h` one where `w` is declared (vmTextFits of the VM - the same rule, TYPING 2/3): `any` wanted takes
+ * everything, `any` had (the raw form) fits only `any`; the same, or a class or an interface that is of it (`isA`: its bases, the interfaces it implements or
+ * extends) - its type arguments as that one (`asArg`) compared by the variance `w` declares: invariant (a `List<Dog>` is no `List<Animal>`), `out T` up,
+ * `in T` down, nested. What cannot be followed does not fit (P3). `modular`: the texts count (a TArg per module). */
+FIRE_FN int targFitsAt(const TArg* w, const TArg* h, int modular, int depth) {
+    uint32_t k;
+    int same;
+    if (targIsAny(w) || FIRE_TARG_IS_OPEN(h)) return 1;
+    if (targIsAny(h)) return 0;
+    if (w == h || (modular && strcmp(w->display, h->display) == 0)) return 1;
+    if (w->plain) return h->plain && targFitsAt(w->plain, h->plain, modular, depth);   /* (a `defined int` is an int, not the other way) */
+    if (fireIsFrozenShown(w->display) && !w->nargs && w->args) {   /* (nobody stores into a frozen array: a `frozen Circle[]` is a `frozen Shape[]`) */
+        if (h->plain) h = h->plain;
+        return fireIsFrozenShown(h->display) && !h->nargs && h->args && targFitsAt(w->args[0], h->args[0], modular, depth + 1);
+    }
+    if (w->nargs == 1 && w->head && fireIsEnumViewName(w->head) && (h->elems || (!h->plain && !h->nargs && h->args))) {
+        /* (an array type is an IEnumerable<T> and an IReadOnlyList<T> of its element type, args[0]: a `List<Dog[]>` is an `IEnumerable<IEnumerable<Animal>>` -
+         * TYPING 3.4) */
+        const TArg* wa = w->args[0];
+        const TArg* ha = (h->elems ? h->plain : h)->args ? (h->elems ? h->plain : h)->args[0] : NULL;
+        if (h->elems && wa && wa->plain && !wa->elems) wa = wa->plain;
+        return targFitsAt(wa, ha, modular, depth + 1) || (wa && ha && !wa->plain && fireElemNumFits(wa->display, strlen(wa->display), ha->display, strlen(ha->display)));
+    }
+    if (h->plain) return targFitsAt(w, h->plain, modular, depth);
+    same = w->head && h->head && strcmp(w->head, h->head) == 0;
+    if (!same && !(h->isA && typeNameIn(w->display, h->isA))) return w->nargs == 0 && strcmp(w->display, h->display) == 0;
+    if (!w->nargs || depth > 16) return 1;
+    for (k = 0; k < w->nargs; k++) {
+        const TArg* hk = same ? (k < h->nargs ? h->args[k] : NULL) : h->asArg ? h->asArg(h, w->head, (int)k) : NULL;
+        if (!targFitsVar(w->args[k], hk, modular, targVarianceOf(w, k), depth + 1)) return 0;
+    }
+    return 1;
+}
+FIRE_FN int targFits(const TArg* w, const TArg* h, int modular) { return targFitsAt(w, h, modular, 0); }
+/* `__type_arg`: the display of a type argument, of one with type arguments its class ("List<int>": List - what Type.Of<T>() names; vmTypeArgText). */
+FIRE_FN Value fireTypeArgName(const TArg* t, OwnList* list) {
+    const char* lt = strchr((t = targPlain(t))->display, '<');
+    return newStrFromUtf8((const uint8_t*)t->display, lt ? (size_t)(lt - t->display) : strlen(t->display), list);
+}
+/* targFits from the runtime (objFitsTArgs): with modules (linkage static/shared) every module has a TArg of its own per text, so the texts count - the
+ * `List<string>` a library gives a `V` is not the TArg of the `string` the object of another module holds (as the generated checks: `Modular`). */
+#ifdef FIRE_MODULES
+#define FIRE_TARG_MODULAR 1
+#else
+#define FIRE_TARG_MODULAR 0
+#endif
+/* An object for a type argument with type arguments of its own ("List<int>"; its class is checked already): its type arguments as that class fit them. */
+FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want);
+FIRE_COLD FIRE_FN void guardEnumFailed(Value v, const char* declared, const char* what);
+FIRE_NOINLINE FIRE_FN bool objFitsTArgs(Value v, const TArg* ta) {
+    uint32_t k;
+    if (!ta->holds) return targArrayHolds(v, ta);   /* (the elements of an array of arrays or of lambdas, fireTArgArray, fireTArgLambda) */
+    if (!ta->nargs) return true;
+    /* (an array, a buffer, a string as an IEnumerable<T> or an IReadOnlyList<T> - TYPING 4.8) */
+    if ((v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && ta->head && fireIsEnumViewName(ta->head)) return fireEnumFitsTA(v, ta->args[0]);
+    if (v.kind != K_Class || !leafAlive(v) || !ta->objArg) return true;
+    for (k = 0; k < ta->nargs; k++) if (!targFitsVar(ta->args[k], ta->objArg(asObj(v), (int)k), FIRE_TARG_MODULAR, targVarianceOf(ta, k), 0)) return false;
+    return true;
+}
+/* "List<any>" for an object given to a `T` that is "List<int>": the type arguments it has as that class (vmGuardType - the same text in the VM) */
+FIRE_FN void targObjDisplay(Value v, const TArg* ta, char* out, size_t cap) {
+    size_t n;
+    uint32_t k;
+    const char* lt = strchr(ta->display, '<');
+    n = (size_t)snprintf(out, cap, "%.*s<", (int)(lt ? (size_t)(lt - ta->display) : strlen(ta->display)), ta->display);
+    for (k = 0; k < ta->nargs && n < cap; k++) {
+        const TArg* a = ta->objArg ? ta->objArg(asObj(v), (int)k) : NULL;
+        n += (size_t)snprintf(out + n, cap - n, "%s%s", k ? ", " : "", a ? a->display : "any");
+    }
+    if (n < cap) snprintf(out + n, cap - n, ">");
+    else out[cap - 1] = 0;
+}
+
+/* `x!List<int>` given an object of the class with other type arguments: castViewFailed with what it has as that class ("List<any>"). */
+FIRE_FN void fireEnumViewText(Value v, const char* as, char* out, size_t cap);
+FIRE_COLD FIRE_FN void castTArgsFailed(Value v, const TArg* ta) {
+    char has[300];
+    if (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) fireEnumViewText(v, ta->display, has, sizeof has);   /* ("IEnumerable<string>": TYPING 4.8) */
+    else targObjDisplay(v, ta, has, sizeof has);
+    castViewFailed(has, ta->display);
+}
+
+FIRE_FN void arrTypeText(char* out, size_t cap, uint8_t e, uint32_t unit, uint8_t flags);
+/* ... `T` is `defined int[]` and the value an array of another type or one that may have undefined elements: "is of type T (defined int[]), not int[]"; false: no
+ * array with an element type */
+FIRE_COLD FIRE_FN bool guardElemsFailed(Value v, const char* display, const char* what) {
+    char has[160], want[180], text[700];
+    if (v.kind != K_Array || !leafAlive(v) || !arrOf(v)->typed) return false;
+    arrTypeText(has, sizeof has, arrOf(v)->typed->elem, arrOf(v)->typed->unit, (uint8_t)(arrOf(v)->typed->flags & ~TU_DEFINED));
+    snprintf(want, sizeof want, "(defined %s[])", has);
+    snprintf(text, sizeof text, "%s is of type %s, not %s[]%s.", what, display, has, strstr(display, want) ? ": its elements may be undefined - 'copy x' makes a copy that becomes a defined array" : "");
+    fireError("ArgumentException", text);
+    return true;
+}
+/* A declaration with a type parameter (`T value`) whose type argument is known was given something else: "is of type T (int), not String." - for a `T` with
+ * type arguments of its own given an object of its class with other ones: "is of type T (List<int>), not List<any>." */
 FIRE_COLD FIRE_FN void guardTArgFailed(Value v, const char* param, const TArg* ta, const char* what) {
-    char display[160];
+    char display[300];
+    if (g_unwind.active) return;   /* (the elements of an array literal in another dimension: thrown already, arrMakeTyped) */
     snprintf(display, sizeof display, "%s (%s)", param, ta->display);
+    if (ta->elems && guardElemsFailed(v, display, what)) return;
+    if (ta->nargs && (v.kind == K_Array || v.kind == K_Buffer || v.kind == K_String) && targHolds(v, ta)) { guardEnumFailed(v, display, what); return; }
+    if (ta->nargs && v.kind == K_Class && leafAlive(v) && targHolds(v, ta)) {
+        char has[300], text[800];
+        targObjDisplay(v, ta, has, sizeof has);
+        snprintf(text, sizeof text, "%s is %s %s, not %s.", what, fire_typeArticle(display), display, has);
+        fireError("ArgumentException", text);
+        return;
+    }
     guardClassFailed(v, display, what);
 }
 
 /* A declaration with a type parameter: the value fits its type argument; a number of its kind (a whole number for a `float`) is converted into its unit
  * (another dimension: a UnitMismatchException, which leaves the unwinding set); false: it does not fit. */
+/* the name of a type argument that is an integer narrower than the program's int: "byte", "int[8]", "int[16] : m" */
+FIRE_FN bool fireNarrowIntName(const char* n) {
+    if (!strncmp(n, "byte", 4)) return !n[4] || n[4] == ' ' || n[4] == ':';
+    if (strncmp(n, "int[", 4)) return false;
+#ifdef FIRE_INT16
+    return !strncmp(n + 4, "8]", 2);
+#else
+    if (!strncmp(n + 4, "8]", 2) || !strncmp(n + 4, "16]", 3)) return true;
+#ifdef FIRE_INT32
+    return false;
+#else
+    return !strncmp(n + 4, "32]", 3);
+#endif
+#endif
+}
+FIRE_FN bool arrHoldsDefined(Value v);
+FIRE_FN bool arrHoldsDefinedAt(Value v, const OwnList* callOwn, bool untyped);
+/* an argument that was made for the running call (`callOwn` its list) for a `T` that is `defined int[]`: `l.Add(new int[3])` - nobody else holds it, it becomes one */
+FIRE_FN bool fitsTArgFresh(Value v, const TArg* ta, const OwnList* callOwn) { return ta->elems && targHolds(v, ta) && arrHoldsDefinedAt(v, callOwn, false); }
+FIRE_FN bool targElemsHold(Value v, const TArg* ta) { bool untyped = v.kind == K_Array && leafAlive(v) && !arrOf(v)->typed; return targHolds(v, ta) && arrHoldsDefinedAt(v, NULL, untyped); }
+FIRE_FN Value targAdaptUnit(Value v, const TArg* ta);
+#ifdef FIRE_INT32
+/* An int for a `T` that is wider than the program's int (`text`: "int[64]", "int[64] : cm"): it keeps that width from here on, as in an `int[64]` variable -
+ * `box.v + 1` is computed in 64 bits, whatever was stored */
+FIRE_FN void targWidenTo(Value* v, const char* text) {
+    if (v->wide < 64 && !strncmp(text, "int[64]", 7)) v->wide = 64;
+#ifdef FIRE_INT16
+    else if (v->wide == 0 && !strncmp(text, "int[32]", 7)) v->wide = 32;
+#endif
+}
+FIRE_ALWAYS_INLINE FIRE_FN void targWiden(Value* v, const char* text) {
+    if (FIRE_UNLIKELY(text[0] == 'i' && text[1] == 'n' && text[2] == 't' && text[3] == '[')) targWidenTo(v, text);
+}
+#endif
 FIRE_FN bool fitsTArg(Value* v, const TArg* ta) {
-    if (v->kind == K_Undefined || ta->holds(*v) || (v->kind == K_Class && !leafAlive(*v))) return true;
+    if (v->kind == K_Undefined) return !ta->plain || ta->elems;   /* (a `T` with a `defined` type argument is never undefined) */
+    if (FIRE_UNLIKELY(ta->elems)) return targElemsHold(*v, ta);
+#ifdef FIRE_INT32
+    if (v->kind == K_Int && ta->kind == K_Int && v->reserved == 0) targWiden(v, targPlain(ta)->display);
+#endif
+    if ((targHolds(*v, ta) && (FIRE_LIKELY(!ta->nargs) || objFitsTArgs(*v, ta))) || (v->kind == K_Class && !leafAlive(*v))) return true;
     if (ta->kind != 0 && (v->kind == ta->kind || (ta->isFloat && v->kind == K_Int))) {
+        if (v->kind == K_Int) v->reserved = 0;   /* (a value of an enum becomes its number, as for a declared `int`) */
         if (ta->adapt) *v = ta->adapt(*v);
+        else if (FIRE_UNLIKELY(ta->numOf != NULL)) *v = targAdaptUnit(*v, targPlain(ta));
         else if (v->kind == K_Int && ta->isFloat) *v = Float((Real)v->i, v->unit);
         return true;
     }
     return false;
 }
+/* What a sum of `T`s gives (GuardTopType with the mark of a computed value; vmComputedOf is the VM's): an int computed from integers narrower than the
+ * program's int stays an int - true, there is nothing more to check -; a 0 without a unit (nothing was summed up) takes the unit of `T`. */
+FIRE_NOINLINE FIRE_FN bool fireComputedOf(Value* v, const TArg* ta) {
+    const char* demand;
+    uint32_t i;
+    ta = targPlain(ta);
+    if (!ta || !ta->display || (ta->kind != K_Int && ta->kind != K_Float) || (v->kind != K_Int && v->kind != K_Float)) return false;
+    demand = strstr(ta->display, " : ");
+    if (demand && v->unit == 0 && strncmp(demand + 3, "any", 3) && (v->kind == K_Int ? v->i == 0 : v->f == 0))
+        for (i = 1; i < g_udCount; i++) if ((g_ud[i].name && !strcmp(g_ud[i].name, demand + 3)) || (g_ud[i].display && !strcmp(g_ud[i].display, demand + 3))) { v->unit = i; break; }
+    return ta->kind == K_Int && v->kind == K_Int && fireNarrowIntName(ta->display);
+}
+/* fitsTArg of a parameter or a variable (SPEC 2.5): a destroyed object fits only a type argument `any` - the caller throws the DestroyedException. */
+FIRE_FN bool fitsTArgLive(Value* v, const TArg* ta) {
+    if (v->kind == K_Class && FIRE_UNLIKELY(!leafAlive(*v))) return ta->display && !strcmp(ta->display, "any");
+    return fitsTArg(v, ta);
+}
 
+/* A list of type arguments of the generated code is read by the index of a type parameter without asking for its length (`ctargs[1]`): behind its entries
+ * there are NULLs (not known) up to this many - a call through `any` can name fewer than the method has. The generator writes at least as many. */
+#define FIRE_TARGS_MAX 16
 /* The type arguments of a `new` or a call that names a type parameter of the running code (`new Box<T>()`): the same list for the same arguments. The
  * generator calls internTArgsV(2, &TA_1, &TA_2) (C89: no compound literals - Open Watcom). */
 typedef struct fire_TArgsEntry { struct fire_TArgsEntry* next; uint32_t n; const TArg* a[1]; } fire_TArgsEntry;
@@ -5723,10 +8612,11 @@ FIRE_FN TArgs internTArgsN(const TArg* const* items, uint32_t n) {
     fire_mutex_lock(&g_targsM);
     if ((found = findTArgs(FIRE_TARGS_HEAD(), items, n)) != NULL) { fire_mutex_unlock(&g_targsM); return found; }
 #endif
-    e = (fire_TArgsEntry*)malloc(sizeof(fire_TArgsEntry) + (n > 0 ? n - 1 : 0) * sizeof(const TArg*));
+    e = (fire_TArgsEntry*)fire_malloc(sizeof(fire_TArgsEntry) + ((n > FIRE_TARGS_MAX ? n : FIRE_TARGS_MAX) - 1) * sizeof(const TArg*));
     if (FIRE_UNLIKELY(!e)) allocFailed();
     e->n = n;
     for (i = 0; i < n; i++) e->a[i] = items[i];
+    for (; i < FIRE_TARGS_MAX; i++) e->a[i] = NULL;
     e->next = g_targsHead;
     FIRE_TARGS_PUBLISH(e);
 #ifdef FIRE_NO_GIL
@@ -5734,7 +8624,8 @@ FIRE_FN TArgs internTArgsN(const TArg* const* items, uint32_t n) {
 #endif
     return e->a;
 }
-#define FIRE_TARGS_MAX 16
+/* How many entries a list has that internTArgsN made (every one of the VM; the generated code has static ones too): the count in front of it. */
+FIRE_FN uint32_t internedTArgsLen(TArgs ta) { return ((const fire_TArgsEntry*)((const char*)ta - offsetof(fire_TArgsEntry, a)))->n; }
 FIRE_FN TArgs internTArgsV(uint32_t n, ...) {
     const TArg* items[FIRE_TARGS_MAX];
     va_list ap;
@@ -5745,17 +8636,426 @@ FIRE_FN TArgs internTArgsV(uint32_t n, ...) {
     va_end(ap);
     return internTArgsN(items, n);
 }
+/* A type argument with type arguments of its own that the code makes at run time (`new List<List<T>>()`, the type arguments a class gives an interface
+ * `IEnumerable<KeyValuePair<K, V>>`): `tmpl` the TArg of its class ("List"), the type arguments (NULL: `any`). The same TArg for the same ones (interned,
+ * never freed); its display "List<int>" as the VM writes it (vmTTextDisplayAt). DECISIONS Nachtrag 19.12.2026 (3). */
+typedef struct fire_TArgComposed { struct fire_TArgComposed* next; TArg ta; struct Str* unitText; /* (of a number with a unit: the unit as the exception names it, immortal) */ } fire_TArgComposed;
+extern FIRE_RT_DATA fire_TArgComposed* g_targsComposed;
+/* the entry of g_arrClasses for the arrays of a composed type argument (`new T[n]` in the `List<Box<T>>` of a `Shelf<Dog>`): the one of that very type
+ * ("Box<Dog>") - the template's is that of a `Box<any>`. A program that does not name the type has none: made here from the entry of the class alone ("Box")
+ * and the TArg; the table is then a copy with room for more, the one before stays for who reads it. 0: the class has no entry. */
+extern FIRE_RT_DATA const ArrClass* g_arrClassesOwn;
+extern FIRE_RT_DATA uint32_t g_arrClassRoom;
+FIRE_FN uint32_t fire_arrClassAdd(ArrClass entry) {
+    if (g_arrClasses != g_arrClassesOwn || g_arrClassCount == g_arrClassRoom) {
+        uint32_t room = g_arrClassCount * 2 + 4;
+        ArrClass* t = (ArrClass*)fire_malloc(room * sizeof(ArrClass));
+        if (FIRE_UNLIKELY(!t)) allocFailed();
+        if (g_arrClassCount) memcpy(t, g_arrClasses, g_arrClassCount * sizeof(ArrClass));
+        t[g_arrClassCount] = entry;
+        g_arrClassesOwn = g_arrClasses = t;
+        g_arrClassRoom = room;
+    } else ((ArrClass*)g_arrClassesOwn)[g_arrClassCount] = entry;
+    return ++g_arrClassCount;
+}
+FIRE_FN uint32_t fire_arrClassOfComposed(const TArg* ta) {
+    const char* display = ta->display;
+    size_t headLen = (size_t)(strchr(display, '<') - display);
+    uint32_t i, head = 0;
+    ArrClass entry;
+    for (i = 0; i < g_arrClassCount; i++) {
+        const char* d = g_arrClasses[i].display;
+        if (!strcmp(d, display)) return i + 1;
+        if (!head && !strncmp(d, display, headLen) && !d[headLen]) head = i + 1;
+    }
+    if (!head) return 0;
+    entry = g_arrClasses[head - 1];
+    entry.display = display;
+    entry.targ = ta; entry.elem = ta;
+    return fire_arrClassAdd(entry);
+}
+FIRE_FN const TArg* fireTArgComposeN(const TArg* tmpl, const TArg* const* items, uint32_t n) {
+    TArgs args;
+    fire_TArgComposed* e;
+    size_t len, at;
+    uint32_t i;
+    char* display;
+    const char* lt;
+    if (!tmpl) return NULL;
+    args = internTArgsN(items, n);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && e->ta.head == tmpl->head && e->ta.holds == tmpl->holds) return &e->ta;
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_targsM);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && e->ta.head == tmpl->head && e->ta.holds == tmpl->holds) { fire_mutex_unlock(&g_targsM); return &e->ta; }
+#endif
+    lt = strchr(tmpl->display, '<');
+    len = (lt ? (size_t)(lt - tmpl->display) : strlen(tmpl->display)) + 3;
+    for (i = 0; i < n; i++) len += (items[i] ? strlen(items[i]->display) : 3) + 2;
+    e = (fire_TArgComposed*)fire_malloc(sizeof *e);
+    display = (char*)fire_malloc(len);
+    if (FIRE_UNLIKELY(!e || !display)) allocFailed();
+    at = (size_t)snprintf(display, len, "%.*s<", (int)(lt ? (size_t)(lt - tmpl->display) : strlen(tmpl->display)), tmpl->display);
+    for (i = 0; i < n; i++) at += (size_t)snprintf(display + at, len - at, "%s%s", i ? ", " : "", items[i] ? items[i]->display : "any");
+    snprintf(display + at, len - at, ">");
+    e->ta = *tmpl;
+    e->ta.display = display;
+    e->ta.kind = 0; e->ta.adapt = NULL; e->ta.isFloat = false;
+    e->ta.args = args;
+    e->ta.nargs = n;
+    if (tmpl->arrClass) {
+        e->ta.arrMap = NULL;
+        e->ta.arrClass = fire_arrClassOfComposed(&e->ta);
+        if (!e->ta.arrClass) e->ta.arrElem = 0;
+    }
+    e->next = g_targsComposed;
+    g_targsComposed = e;
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_targsM);
+#endif
+    return &e->ta;
+}
+FIRE_FN const TArg* fireTArgCompose(const TArg* tmpl, uint32_t n, ...) {
+    const TArg* items[FIRE_TARGS_MAX];
+    va_list ap;
+    uint32_t i;
+    if (FIRE_UNLIKELY(n > FIRE_TARGS_MAX)) fatal("More than 16 type arguments.");
+    va_start(ap, n);
+    for (i = 0; i < n; i++) items[i] = va_arg(ap, const TArg*);
+    va_end(ap);
+    return fireTArgComposeN(tmpl, items, n);
+}
+
+/* `T[]` in a type argument the code makes at run time (`new List<T[]>()`): the array type of what `t` stands for, a plain one (`T` = `defined int[]`: `int[][]`)
+ * - interned, never freed. Not known, `any`: NULL, or `open` what is not checked. */
+FIRE_FN bool arrOfFits(Value v, uint8_t elem, uint32_t unit, uint8_t flags, Value unitText);
+FIRE_FN uint32_t targArrClass(const TArg* t) { return t->arrClass && t->arrMap ? t->arrMap[t->arrClass] : t->arrClass; }
+FIRE_FN bool lambdaTypesFit(Value v, const char* declared, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx, uint32_t* bad, const char** badParam);
+FIRE_FN bool fire_isIntValue(Value v) { return v.kind == K_Int && v.reserved == 0; }
+FIRE_FN bool fire_isFloatValue(Value v) { return v.kind == K_Float; }
+FIRE_FN bool targArrayHolds(Value v, const TArg* t) {
+    const TArg* e;
+    uint32_t ac;
+    if (t->numOf) {
+        if (v.kind != t->kind || v.unit != t->unit) return false;
+        v.unit = 0;
+        return targHolds(v, t->numOf);
+    }
+    if (t->lam) return v.kind == K_Lambda && lamOf(v)->nparams == t->nlam && lambdaTypesFit(v, t->lam, NULL, NULL, NULL, NULL);
+    e = t->args[0];
+    if (e->numOf) return arrOfFits(v, (uint8_t)(e->numOf->arrElem - 1), e->unit, (uint8_t)(TU_UNIT | (fireIsFrozenShown(t->display) ? TU_FROZEN : 0)), StrV(((const fire_TArgComposed*)((const char*)e - offsetof(fire_TArgComposed, ta)))->unitText));
+    ac = targArrClass(e);
+    return arrOfFits(v, (uint8_t)(e->arrElem - 1), ac, (uint8_t)((ac ? TU_CLASS : 0) | (fireIsFrozenShown(t->display) ? TU_FROZEN : 0)), Undef());
+}
+FIRE_FN bool fire_arrAnyFits(Value v) { return v.kind == K_Array; }   /* (which one: ArrClass.targ) */
+FIRE_FN bool fire_lamAnyFits(Value v) { return v.kind == K_Lambda; }
+/* the entry of g_arrClasses of the arrays of a type made at run time: the one of that name, or a new one */
+FIRE_FN uint32_t fire_arrClassOfMade(const TArg* t, bool (*fits)(Value), Value (*zero)(void)) {
+    ArrClass entry;
+    uint32_t i;
+    for (i = 0; i < g_arrClassCount; i++) if (!strcmp(g_arrClasses[i].display, t->display)) return i + 1;
+    memset(&entry, 0, sizeof entry);
+    entry.fits = fits; entry.display = t->display; entry.zero = zero; entry.targ = t;
+    return fire_arrClassAdd(entry);
+}
+FIRE_FN Value fire_arrNoZero(void) { return Undef(); }
+/* A text of the run time that is never freed, one per text: the unit demand of an array the reader of JSON types */
+typedef struct fire_KeptText { struct fire_KeptText* next; Str* s; const char* text; } fire_KeptText;
+extern FIRE_RT_DATA fire_KeptText* g_keptTexts;
+FIRE_FN Value fireImmortalText(const char* text) {
+    fire_KeptText* e;
+    size_t n = strlen(text);
+    for (e = g_keptTexts; e; e = e->next) if (!strcmp(e->text, text)) return StrV(e->s);
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_targsM);
+    for (e = g_keptTexts; e; e = e->next) if (!strcmp(e->text, text)) { fire_mutex_unlock(&g_targsM); return StrV(e->s); }
+#endif
+    e = (fire_KeptText*)fire_malloc(sizeof *e + n + 1);
+    if (FIRE_UNLIKELY(!e)) allocFailed();
+    e->s = (Str*)fire_malloc(sizeof(Str) + (n + 2) * sizeof(fire_char16));
+    if (FIRE_UNLIKELY(!e->s)) allocFailed();
+    memcpy((char*)(e + 1), text, n + 1);
+    e->text = (const char*)(e + 1);
+    e->s->h.rc = IMMORTAL; e->s->h.type = R_Str;
+    e->s->length = utf8ToUtf16(text, (fire_char16*)(e->s + 1), (uint32_t)n + 2);
+    e->s->data = (const fire_char16*)(e->s + 1);
+    e->next = g_keptTexts;
+    g_keptTexts = e;
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_targsM);
+#endif
+    return StrV(e->s);
+}
+FIRE_FN const TArg* fireTArgArray(const TArg* t, bool open) {
+    fire_TArgComposed* e;
+    TArgs args;
+    char* display;
+    size_t len;
+    if (FIRE_TARG_IS_OPEN(t)) return t;
+    t = targPlain(t);
+    if (targIsAny(t) || (!t->arr && !t->arrElem && !(t->numOf && t->numOf->arrElem))) return open ? &g_targOpen : NULL;
+    if (t->arr) return t->arr;
+    args = internTArgsN(&t, 1);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain && !e->ta.lam && !fireIsFrozenShown(e->ta.display)) return &e->ta;
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_targsM);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain && !e->ta.lam && !fireIsFrozenShown(e->ta.display)) { fire_mutex_unlock(&g_targsM); return &e->ta; }
+#endif
+    len = strlen(t->display) + 5;
+    e = (fire_TArgComposed*)fire_malloc(sizeof *e);
+    display = (char*)fire_malloc(len);
+    if (FIRE_UNLIKELY(!e || !display)) allocFailed();
+    if (t->numOf) snprintf(display, len, "%s:%s[]", t->numOf->display, g_ud[t->unit].name);   /* (as the text of one the program names: "int:cm[]") */
+    else snprintf(display, len, fireIsFrozenShown(t->display) ? "(%s)[]" : "%s[]", t->display);
+    memset(&e->ta, 0, sizeof e->ta);
+    e->ta.display = display;
+    e->ta.args = args;
+    e->ta.arrElem = E_CLASS + 1;
+    e->ta.arrClass = fire_arrClassOfMade(&e->ta, fire_arrAnyFits, fire_arrNoZero);
+    e->next = g_targsComposed;
+    g_targsComposed = e;
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_targsM);
+#endif
+    return &e->ta;
+}
+
+/* `frozen Pair<T>[]` in a type argument the code makes at run time: the frozen array type of the array type `t` - interned, never freed */
+FIRE_FN const TArg* fireTArgFrozen(const TArg* t) {
+    fire_TArgComposed* e;
+    TArgs args;
+    char* display;
+    size_t len;
+    if (!t || FIRE_TARG_IS_OPEN(t) || targIsAny(t) || !t->args || fireIsFrozenShown(t->display)) return t;
+    args = internTArgsN(t->args, 1);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain && !e->ta.lam && fireIsFrozenShown(e->ta.display)) return &e->ta;
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_targsM);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain && !e->ta.lam && fireIsFrozenShown(e->ta.display)) { fire_mutex_unlock(&g_targsM); return &e->ta; }
+#endif
+    len = strlen(t->display) + 10;
+    e = (fire_TArgComposed*)fire_malloc(sizeof *e);
+    display = (char*)fire_malloc(len);
+    if (FIRE_UNLIKELY(!e || !display)) allocFailed();
+    if (fireIsFrozenShown(t->args[0]->display)) snprintf(display, len, "%s[]", t->args[0]->display);
+    else snprintf(display, len, "frozen %s", t->display);
+    memset(&e->ta, 0, sizeof e->ta);
+    e->ta.display = display;
+    e->ta.args = args;
+    e->ta.arrElem = E_CLASS + 1;
+    e->ta.arrClass = fire_arrClassOfMade(&e->ta, fire_arrAnyFits, fire_arrNoZero);
+    e->next = g_targsComposed;
+    g_targsComposed = e;
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_targsM);
+#endif
+    return &e->ta;
+}
+
+FIRE_FN bool targNamesOpen(const TArg* t);
+/* `undefined lambda<T>` in a type argument the code makes at run time (`new List<undefined lambda<T>>()`): the lambda type with what the type parameters stand
+ * for. `tmpl`: the text of CheckLambdaTypes with the places of the n type arguments in it (lamTemplateFill). One is `any` or not known: `count`, a lambda with so many
+ * parameters - or `open` what is not checked. */
+FIRE_FN const TArg* fireTArgLambda(const TArg* count, uint32_t nparams, const char* tmpl, bool open, uint32_t n, ...) {
+    LamPlace items[FIRE_TARGS_MAX];
+    char types[600], shown[400];
+    fire_TArgComposed* e;
+    va_list ap;
+    uint32_t i;
+    bool known = true, isOpen = false;
+    size_t len, sn;
+    char* text;
+    if (FIRE_UNLIKELY(n > FIRE_TARGS_MAX)) fatal("More than 16 type arguments.");
+    va_start(ap, n);
+    for (i = 0; i < n; i++) {
+        const TArg* t = va_arg(ap, const TArg*);
+        if (targNamesOpen(t)) isOpen = true;
+        else if (targIsAny(t)) known = false;
+        items[i].text = known && !isOpen ? t->display : NULL;
+        items[i].isA = known && !isOpen ? targPlain(t)->isA : NULL;
+        items[i].kind = 0;
+    }
+    va_end(ap);
+    if (isOpen && open) return &g_targOpen;
+    if (isOpen || !known || !lamTemplateFill(tmpl, items, n, types, sizeof types)) return count;
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.lam && e->ta.nlam == nparams && !strcmp(e->ta.lam, types)) return &e->ta;
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_targsM);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.lam && e->ta.nlam == nparams && !strcmp(e->ta.lam, types)) { fire_mutex_unlock(&g_targsM); return &e->ta; }
+#endif
+    lamTypesDisplay(types, (int)nparams, shown, sizeof shown);
+    len = strlen(types) + 1; sn = strlen(shown) + 1;
+    e = (fire_TArgComposed*)fire_malloc(sizeof *e);
+    text = (char*)fire_malloc(len + sn);
+    if (FIRE_UNLIKELY(!e || !text)) allocFailed();
+    memcpy(text, types, len); memcpy(text + len, shown, sn);
+    memset(&e->ta, 0, sizeof e->ta);
+    e->ta.lam = text; e->ta.nlam = nparams; e->ta.display = text + len;
+    e->ta.arrElem = E_CLASS + 1;
+    e->ta.arrClass = fire_arrClassOfMade(&e->ta, fire_lamAnyFits, fire_arrNoZero);
+    e->next = g_targsComposed;
+    g_targsComposed = e;
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_targsM);
+#endif
+    return &e->ta;
+}
+
+/* `defined T` in a type argument the code makes at run time (`new List<defined T>()`): the type argument `t` stands for, `defined` - interned, never freed;
+ * itself where it is not known, is `any` or is `defined` already. (`undefined T`: targPlain.) */
+FIRE_FN const TArg* fireTArgDefined(const TArg* t) {
+    fire_TArgComposed* e;
+    char* display;
+    size_t len;
+    if (targIsAny(t) || t->plain) return t;
+    len = strlen(t->display);
+    if (fireIsArrText(t->display, len) && !fireCanDefineArrText(t->display, len)) return t;   /* (`byte[]`, `int[][]`: nothing `defined` says of it) */
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.plain == t) return &e->ta;
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_targsM);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.plain == t) { fire_mutex_unlock(&g_targsM); return &e->ta; }
+#endif
+    len += 9;
+    e = (fire_TArgComposed*)fire_malloc(sizeof *e);
+    display = (char*)fire_malloc(len);
+    if (FIRE_UNLIKELY(!e || !display)) allocFailed();
+    if (fireIsFrozenShown(t->display)) snprintf(display, len, "frozen defined %s", t->display + 7);
+    else snprintf(display, len, "defined %s", t->display);
+    e->ta = *t;
+    e->ta.display = display;
+    e->ta.plain = t;
+    e->ta.elems = fireIsArrText(t->display, len - 9);
+    e->next = g_targsComposed;
+    g_targsComposed = e;
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_targsM);
+#endif
+    return &e->ta;
+}
+/* ---- the unit of an inferred type argument comes from the value (SPEC 5.8, DECISIONS Nachtrag 25.12.2026 (5)): `ListOf(u!int)` is a List<int> for 3 and a
+ * List<int : cm> for 5cm (vmTArgOfValues of the VM) ---- */
+/* the number type `base` ("int", "float", "int[16]") in the unit `u` - interned, never freed; `base` itself for none */
+FIRE_FN const TArg* fireTArgUnit(const TArg* base, uint32_t u) {
+    fire_TArgComposed* e;
+    char* display;
+    Str* s;
+    size_t len;
+    if (unitIsUnitless(u)) return base;
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.numOf == base && e->ta.unit == u && !e->ta.plain) return &e->ta;
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_targsM);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.numOf == base && e->ta.unit == u && !e->ta.plain) { fire_mutex_unlock(&g_targsM); return &e->ta; }
+#endif
+    len = strlen(base->display) + strlen(g_ud[u].name) + 4;
+    e = (fire_TArgComposed*)fire_malloc(sizeof *e);
+    display = (char*)fire_malloc(len);
+    s = (Str*)fire_malloc(sizeof(Str) + (strlen(g_ud[u].name) + 3) * sizeof(fire_char16));
+    if (FIRE_UNLIKELY(!e || !display || !s)) allocFailed();
+    s->h.rc = IMMORTAL; s->h.type = R_Str;
+    s->length = utf8ToUtf16(g_ud[u].name, (fire_char16*)(s + 1), (uint32_t)strlen(g_ud[u].name) + 3);
+    s->data = (const fire_char16*)(s + 1);
+    snprintf(display, len, "%s : %s", base->display, g_ud[u].name);
+    e->ta = *base;
+    e->ta.display = display;
+    e->ta.holds = NULL; e->ta.adapt = NULL; e->ta.arrElem = 0; e->ta.arrClass = 0; e->ta.arr = NULL;
+    e->ta.numOf = base; e->ta.unit = u;
+    e->unitText = s;
+    e->next = g_targsComposed;
+    g_targsComposed = e;
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_targsM);
+#endif
+    return &e->ta;
+}
+/* a value of its kind into the unit of such a type: converted, the UnitMismatchException, the check of the width */
+FIRE_FN Value targAdaptUnit(Value v, const TArg* ta) {
+    const fire_TArgComposed* e = (const fire_TArgComposed*)((const char*)ta - offsetof(fire_TArgComposed, ta));
+    v = adaptUnit(v, ta->unit, false, ta->isFloat, StrV(e->unitText));
+    if (ta->numOf->adapt && !targHolds(v, ta) && (v.kind == K_Int || v.kind == K_Float)) {   /* (the width of the plain one: "int[16]") */
+        uint32_t u = v.unit;
+        v.unit = 0;
+        v = ta->numOf->adapt(v);
+        v.unit = u;
+    }
+#ifdef FIRE_INT32
+    if (v.kind == K_Int && v.wide != 0 && !ta->isFloat && !strcmp(ta->numOf->display, "int")) return intProgram(v);
+#endif
+    return v;
+}
+FIRE_FN Value arrElemGet(Arr* a, FireLen i);
+/* the first element of an array that is not undefined */
+FIRE_FN Value fireFirstElem(Value v) {
+    FireLen i;
+    Value e = Undef();
+    for (i = 0; i < arrOf(v)->length && e.kind == K_Undefined; i++) e = arrElemGet(arrOf(v), i);
+    return e;
+}
+/* `base` with the unit that `v`, an argument of the call, says at `path`: "" the number itself, "/ *" (without the space) an element of the array, "/0:List" the type
+ * argument of the object as that class (`of`: the function of the first such step). `next`: what the arguments behind it say - v may be undefined, an empty array. */
+FIRE_NOINLINE FIRE_FN const TArg* fireTArgOfValue(const TArg* base, Value v, const char* path, const TArg* (*of)(struct Obj*), const TArg* next) {
+    const TArg* t = NULL;   /* (from the first type argument on: that one, no value) */
+    if (FIRE_IS_PTR_KIND(v.kind)) v = ptrRead(v);   /* (a `ref` argument) */
+    while (*path) {
+        const char* end = strchr(path + 1, '/');
+        if (!end) end = path + strlen(path);
+        if (path[1] == '*') {
+            if (t) {
+                const TArg* a = targPlain(t);
+                t = fireIsArrText(a->display, strlen(a->display)) && a->args ? a->args[0] : NULL;
+                if (!t) return next;
+            } else if (v.kind == K_Buffer) return base;
+            else if (v.kind != K_Array || !leafAlive(v)) return next;
+            else if (arrOf(v)->typed && !(arrOf(v)->typed->flags & (TU_CLASS | TU_ANY | TU_DIMONLY)) && arrOf(v)->typed->elem != E_CLASS)
+                return arrOf(v)->typed->flags & TU_UNIT ? fireTArgUnit(base, arrOf(v)->typed->unit) : base;
+            else v = fireFirstElem(v);
+        } else if (t) {
+            char cls[200];
+            const char* at = strchr(path, ':');
+            size_t n = at && at < end ? (size_t)(end - at) - 1 : 0;
+            int k = atoi(path + 1);
+            if (n + 1 > sizeof cls) return next;
+            memcpy(cls, at + 1, n);
+            cls[n] = 0;
+            t = targPlain(t);
+            t = t->head && !strcmp(t->head, cls) ? ((uint32_t)k < t->nargs ? t->args[k] : NULL) : t->asArg ? t->asArg(t, cls, k) : NULL;
+            if (!t) return next;
+        } else {
+            t = of && v.kind == K_Class && leafAlive(v) ? of(asObj(v)) : NULL;
+            if (!t) return next;
+        }
+        path = end;
+    }
+    if (t) {
+        t = targPlain(t);
+        return !targIsAny(t) && (t->kind == K_Int || t->kind == K_Float) ? t : next;
+    }
+    if (v.kind == K_Int || v.kind == K_Float) return fireTArgUnit(base, v.unit);
+    return v.kind == K_Char || v.kind == K_Bool || v.kind == K_Word ? base : next;
+}
+/* OpCode.FirstValue: what a `T v` without a value starts with (SPEC 5.8) - undefined, for a `defined` type argument its first value */
+FIRE_FN Value fireFirstValue(const TArg* t, OwnList* list) {
+    if (!t || !t->plain || t->elems) return Undef();
+    if (!t->first) { fireNoFirstValue(t->display); return Undef(); }
+    {
+        Value v = t->first(t->plain, list);
+        if (t->numOf) v.unit = t->unit;
+        return v;
+    }
+}
 
 /* ---------------------------------------------------------------------------------------------------------------------
  * Exceptions (SPEC 7): throw, try/catch/finally and resume.
  *
  * A throw does not unwind by itself. `throwValue` walks the handler stack from the top (the innermost active `try`):
  *  * a handler with a matching catch clause runs that catch block *on top of the throw site* (a callback into the function that owns the `try`), so the frames
- *    of the throw site are still alive and `resume(value)` can continue there;
+ *    of the throw site are still alive and `resume()` can continue there;
  *  * a handler without a match - or a finally-only handler - is not entered directly: the frames above its function are unwound first (status flag `g_unwind`,
  *    every generated function cleans up its scopes and returns), and its function then rethrows (after running its `finally`).
  * When a catch block ends it leaves through `g_unwind` as well: jump to the code after the `try`, `return`, or resume.
  * --------------------------------------------------------------------------------------------------------------------- */
+/* The test of the generated code after each call that can throw: an exception unwinds - to the label `l` (the cleanup of the scopes, NATIVE_BACKEND.md) */
+#define FIRE_UW(l) do { if (FIRE_UNLIKELY(g_unwind.active)) goto l; } while (0)
+/* The same in a program with a `resume`: what `l` does with a resumed value ends where the code goes on */
+#define FIRE_UWR(l) do { if (FIRE_UNLIKELY(g_unwind.active)) goto l; l##_b:; } while (0)
 typedef struct HandlerInfo {
     uint32_t ncatch;
     const int32_t* types;   /* per catch clause: the type id for excMatches, -1 = catches everything */
@@ -5770,8 +9070,9 @@ struct Handler {
     void (*fn)(void* ctx, uint32_t catchIndex, Value exception);   /* runs the catch block (generated: a function that gets the frame of its function) */
     void* ctx;
     Handler* origin;      /* the handler this one stands for (a finally-only handler stands for the one that is running its catch) */
-    uint8_t finallyOnly;
+    uint8_t finallyOnly;  /* 2: its catch block was left by the `resume` of another throw (throwValueR) */
 };
+#define FIRE_CATCH_LEFT 0xFFFFFFFFu   /* `fn` with this index runs no catch block: it lets go of what the one that was left still has */
 
 /* Does the exception match the catch type (`typeId` as stored in HandlerInfo.types; FIRE_EXC_ANY: `Exception`)? The descriptor of its class lists its types. */
 FIRE_RT_FN bool excMatches(Value exception, int32_t typeId);
@@ -5796,13 +9097,50 @@ struct Pending {
     Pending* prev;
     Value exception;
     uint64_t token;
-    uint8_t resumable;
+    uint8_t resumable;     /* FT_Throw: `resume` goes back to it, else why not */
     uint8_t cleared;
+#ifdef FIRE_RESUMES
+    OwnList* home;         /* the scope of the handler that has the exception (excCatch) */
+#endif
 };
+/* How something is thrown: again by an EndFinally (the throw site is gone), by a `throw` or an operation, again by the place that was resumed and has no value */
+enum { FT_Rethrow = 0, FT_Throw = 1, FT_Again = 2 };
 
 FIRE_FN void takeGlobal(Obj* o) {
     if (o->h.owner) ownUnlink(&o->h);
     ownLink(g_globalOwn, &o->h);
+}
+/* A thrown exception belongs to nobody while it travels (SPEC 2.1, docs/spec/BYTECODE.md "Eigentum der Exception"): the throw takes it from its owner
+ * (excTravel - a scope of the throw site, the catch variable of a handler that throws it again, the global scope for the ones the runtime makes), so that
+ * the scopes that are left on the way up do not destroy it; the catch block that takes it owns it in the scope of its handler (excCatch) and it dies with
+ * that scope. One that nobody takes any more - reported, or replaced - goes by excDiscard. */
+FIRE_FN void excTravel(Obj* o) {
+    if (o->h.owner) ownUnlink(&o->h);
+}
+FIRE_FN void excCatch(Value e, OwnList* scope) {
+    Owned* o = ownedOf(e);
+    if (o && !o->owner) ownLink(scope, o);
+#ifdef FIRE_RESUMES
+    if (g_pending) g_pending->home = scope;
+#endif
+}
+/* The exception that travels through a `finally` (the completion of kind "throw") belongs to the scope of the block of the finally while it runs (`hold`: at its
+ * start; not hold: at its normal end the exception is taken out again and goes on): a block that is left by its own `return` or `throw` drops the exception, which
+ * dies with that scope - after what the block declared, before the scopes around it (SPEC 7.6). */
+FIRE_FN void finallyHold(Value exception, OwnList* scope, bool hold) {
+    Owned* o = exception.kind == K_Class ? ownedOf(exception) : NULL;
+    if (!o) return;
+    if (hold) { if (!o->owner) ownLink(scope, o); }
+    else if (o->owner == scope) ownUnlink(o);
+}
+/* An exception that nobody takes any more (it was reported - a callback, a thread - or a finally replaced it): destroyed with what it owns, destructors run. */
+FIRE_FN void excDiscard(Value e) {
+    Owned* o = e.kind == K_Class ? ownedOf(e) : NULL;
+    OwnList l;
+    if (!o || o->owner) return;
+    l = scopeList(0xFFFFFFFFu);
+    ownLink(&l, o);
+    leave(&l);
 }
 
 /* The index of the field `message` of an object of the class, -1 when the class has none (the descriptor of the class). */
@@ -5811,7 +9149,7 @@ FIRE_RT_FN int32_t excMessageIndex(uint32_t cls);
 /* ---- Stack traces (docs/spec/STACKTRACE.md): the frames of the first throw of an exception, innermost first, as (function, line) pairs - the function a
  * static descriptor (its name, its file as the trace shows it: relative to the folder of the program's first source, NULL for the prelude). Taken where the
  * exception is thrown (throwValueR: the VM in C walks its frames, fire_vmTraceThrow), kept on the object (ObjExt.trace) and formatted only when someone reads
- * it - the same text as the VM in C# (ExceptionTrace.Format): `   at Store.Find (main.fire:16)`, `(main.fire)` without lines (`calls`) or with line 0,
+ * it - the same text in the VM: `   at Store.Find (main.fire:16)`, `(main.fire)` without lines (`calls`) or with line 0,
  * `(prelude)`; at most 64 frames (48 innermost, `   ... N more frames ...`, 16 outermost); a section of a thread ends with its line (`in thread 'Fire #1',
  * started at main.fire:40`), the section of a wait follows `   --- awaited at ---`. */
 struct FireFnInfo { const char* name; const char* file; };
@@ -5826,6 +9164,9 @@ struct FireFnInfo { const char* name; const char* file; };
 struct FireTFrame { struct FireTFrame* prev; const FireFnInfo* fn; int32_t line; };
 #define FIRE_TF_ENTER(f, d) ((f).prev = g_traceTop, (f).fn = (d), g_traceTop = &(f))   /* (the line: the code stores it before its first instruction where it is read - in a file, with lines) */
 #define FIRE_TF_LEAVE(f) (g_traceTop = (f).prev)
+/* (generated: a function without a frame of its own that calls something which can throw, gen/trace.c TraceRare) Pushes the frame at the line `l`, false; true: the stack is
+ * in its reserve (`low`), the exception is thrown - in the trace the function is not, as at the entry of every other one */
+#define FIRE_TF_RARE(f, d, l, low) (((low) && (fire_guardTrip(), g_unwind.active)) || (FIRE_TF_ENTER(f, d), (f).line = (l), false))
 #define FIRE_TF_CATCH(f) FireTFrame* const tfTop_ = g_traceTop; const FireFnInfo* const tfFn_ = (f).fn; int32_t const tfLine_ = (f).line; g_traceTop = &(f); \
     (void)tfTop_; (void)tfFn_; (void)tfLine_
 #define FIRE_TF_CATCH_END(f) ((f).fn = tfFn_, (f).line = tfLine_, g_traceTop = tfTop_)
@@ -5852,15 +9193,15 @@ extern FIRE_RT_DATA int g_stackTrace;
 /* A trace for a stack of `total` frames (the caller fills frames[0..n), see fire_traceSlot). */
 FIRE_FN FireTrace* fire_traceNew(uint32_t total, const char* trailer) {
     uint32_t n = total > FIRE_TRACE_MAX ? FIRE_TRACE_MAX : total;
-    FireTrace* t = (FireTrace*)malloc(sizeof(FireTrace) + (n > 0 ? n - 1 : 0) * sizeof(FireTraceFrame));
-    if (FIRE_UNLIKELY(!t)) fatal("Out of memory.");
+    FireTrace* t = (FireTrace*)fire_malloc(sizeof(FireTrace) + (n > 0 ? n - 1 : 0) * sizeof(FireTraceFrame));
+    if (FIRE_UNLIKELY(!t)) outOfMemory();
     t->refs.v = 1;
     t->n = n;
     t->omitted = total - n;
     t->trailer = NULL;
     if (trailer) {
         size_t len = strlen(trailer);
-        t->trailer = (char*)malloc(len + 1);
+        t->trailer = (char*)fire_malloc(len + 1);
         if (t->trailer) memcpy(t->trailer, trailer, len + 1);
     }
     t->next = NULL;
@@ -5923,7 +9264,7 @@ FIRE_FN void fire_traceAdd(FireTraceText* b, const char* s, size_t len) {
         size_t cap = b->cap ? b->cap * 2 : 256;
         char* p;
         while (cap < b->n + len + 1) cap *= 2;
-        p = (char*)realloc(b->p, cap);
+        p = (char*)fire_realloc(b->p, cap);
         if (!p) return;
         b->p = p; b->cap = cap;
     }
@@ -5978,6 +9319,7 @@ void fire_vmTraceThrow(Obj* o);
 void fire_vmTraceAwaited(Obj* o);
 #define fire_traceAwaitedHere(o) fire_vmTraceAwaited(o)
 FIRE_FN void fire_tracePrintHere(void) { }
+FIRE_FN char* fire_traceTextHere(void) { return NULL; }
 #else
 /* The native build: the frames of this strand as a trace (innermost first; the thread's line at its end). */
 FIRE_COLD FIRE_FN FireTrace* fire_traceCapture(void) {
@@ -5986,11 +9328,13 @@ FIRE_COLD FIRE_FN FireTrace* fire_traceCapture(void) {
     uint32_t total = 0, k = 0;
     bool lines = g_stackTrace == FIRE_TRACE_LINES;
     FireTrace* t;
-    for (f = top; f; f = f->prev) if (f->fn) total++;   /* (no descriptor: the cut base of a handler of the group that waited - fire_groupCall) */
+    /* (the base frame of the main program is not part of the stack while its globals are destroyed - the VM has no frame there either) */
+#define FIRE_TRACE_SKIP(f) (!(f)->fn || (g_halting && !(f)->prev && (f)->fn->name && !strcmp((f)->fn->name, "<main>")))
+    for (f = top; f; f = f->prev) if (!FIRE_TRACE_SKIP(f)) total++;   /* (no descriptor: the cut base of a handler of the group that waited - fire_groupCall) */
     t = fire_traceNew(total, g_traceTrailer);
     for (f = top; f; f = f->prev) {
         FireTraceFrame* slot;
-        if (!f->fn) continue;
+        if (FIRE_TRACE_SKIP(f)) continue;
         slot = total <= FIRE_TRACE_MAX ? &t->frames[k] : fire_traceSlot(t, k);
         k++;
         if (!slot) continue;
@@ -5999,15 +9343,20 @@ FIRE_COLD FIRE_FN FireTrace* fire_traceCapture(void) {
     }
     return t;
 }
-/* A program without exceptions ends at a run-time error (fatalException): its frames to stderr. */
-FIRE_COLD FIRE_FN void fire_tracePrintHere(void) {
+/* A program without exceptions ends at a run-time error (fatalException): the text of its frames (malloc'd; NULL: none). */
+FIRE_COLD FIRE_FN char* fire_traceTextHere(void) {
     FireTrace* t;
     char* text;
-    if (!g_traceTop) return;
+    if (!g_traceTop) return NULL;
     t = fire_traceCapture();
     text = fire_traceFormat(t, g_stackTrace);
-    if (text) { fputs(text, stderr); free(text); }
     fire_traceRelease(t);
+    return text;
+}
+/* ... and to stderr. */
+FIRE_COLD FIRE_FN void fire_tracePrintHere(void) {
+    char* text = fire_traceTextHere();
+    if (text) { fputs(text, stderr); free(text); }
 }
 /* The first throw of `o`: the frames as its trace (without frames - `#stacktrace off`, code built without them - none). */
 FIRE_FN void fire_traceThrowHere(Obj* o) {
@@ -6037,19 +9386,43 @@ FIRE_COLD FIRE_FN void reportUnhandledIn(Value exception, const char* before, co
     fprintf(stderr, "%sUnhandled exception of type '%s': %s%s\n", before, className(o->cls), text, after);
     if (!*before) {   /* (an exception that ends the program or a thread: its trace below the line; a callback's report is one line) */
         char* trace = fire_traceFormat(fire_traceOf(o), g_stackTrace);
-        if (trace) { fputs(trace, stderr); free(trace); }
+        if (trace) fputs(trace, stderr);
+#if !defined(FIRE_LIBRARY)
+        {   /* (the program ends: a program with a window shows it and offers to save it - docs/spec/STACKTRACE.md section 15) */
+            char first[1200];
+            snprintf(first, sizeof first, "Unhandled exception of type '%s': %s", className(o->cls), text);
+            fflush(stderr);
+            fire_crashOffer(first, trace);
+        }
+#endif
+        free(trace);
     }
 }
 FIRE_COLD FIRE_FN void reportUnhandled(Value exception) { reportUnhandledIn(exception, "", ""); }
+/* An exception that is thrown while the program is torn down and that nothing can catch any more: a destructor of the globals that throws at the normal end, or one
+ * that throws after the program failed already (SPEC 7.6; docs/language/14-exceptions.md). Code that runs there is not safe any more, so it is **dropped without a
+ * message** - in a Debug build (the VM's mode Debug, a native `-m debug`) one line on the error output says that it was dropped. The exit code is not changed by it. */
+#ifdef FIRE_VM
+bool fire_vmDebugMode(void);   /* (vm_core.c: the program runs in the mode Debug) */
+#endif
+FIRE_COLD FIRE_FN void reportDroppedAtEnd(Value exception) {
+#if defined(FIRE_VM)
+    if (fire_vmDebugMode()) reportUnhandledIn(exception, "(dropped while the program ends: ", ")");
+#elif defined(FIRE_DEBUG)
+    reportUnhandledIn(exception, "(dropped while the program ends: ", ")");
+#else
+    (void)exception;
+#endif
+}
 
 /* A text of the traces (UTF-8) as a string of `list` (the runtime's other helpers for it are not in every build: a package's library has only these). */
 FIRE_FN Value fire_traceStr(const char* utf8, OwnList* list) {
     size_t n = strlen(utf8), i = 0;
     uint32_t k = 0;
     fire_char16 small[256];
-    fire_char16* d = n <= 256 ? small : (fire_char16*)malloc(n * sizeof(fire_char16));
+    fire_char16* d = n <= 256 ? small : (fire_char16*)fire_malloc(n * sizeof(fire_char16));
     Value r;
-    if (!d) fatal("Out of memory.");
+    if (!d) outOfMemory();
     while (i < n) {
         uint32_t c = (unsigned char)utf8[i++];
         if (c >= 0xC0 && c < 0xE0 && i < n) c = ((c & 0x1F) << 6) | ((unsigned char)utf8[i++] & 0x3F);
@@ -6074,7 +9447,7 @@ FIRE_FN Value fire_exceptionText(Value v, OwnList* list) {
     const char* cls = className(o->cls);
     Value m = index >= 0 ? objFields(o)[index] : Undef();
     Value msg = m.kind == K_String ? m : index >= 0 ? toStringValue(m, list) : fire_traceStr("", list);
-    uint32_t cn = (uint32_t)strlen(cls), mn = strOf(msg)->length;
+    uint32_t cn = (uint32_t)strlen(cls); FireLen mn = strOf(msg)->length;
     Str* s = allocStr(cn + 2 + mn, list);
     fire_char16* d = strChars(s);
     widenAscii(cls, cn, d);
@@ -6113,19 +9486,29 @@ FIRE_FN Value threadUnhandled(Value exception);
 FIRE_FN Value jobUnhandled(Value exception);
 #endif
 
-/* `throw exception`. Returns the resume value if the exception is resumed at this very point; otherwise it returns with `g_unwind.active` set and the caller
- * has to unwind (the generated code checks the flag after every call). `throwValue(x)` is resumable, `throwValue(x, false)` (a rethrow) is not. */
+/* `throw exception`. Returns with `g_unwind.active` set and the caller has to unwind (the generated code checks the flag after every call) - or, where a handler
+ * resumed it, goes on behind the operation that threw (UW_RESUMED: the place knows what the operation gives then, SPEC 7.5). `how`: FT_Throw, FT_Rethrow, FT_Again. */
+/* The catch block of the handler that takes the exception, -1: none */
+FIRE_FN int handlerTakes(const Handler* h, Value exception) {
+    uint32_t i;
+    if (h->finallyOnly) return -1;
+    for (i = 0; i < h->info->ncatch; i++)
+        if (h->info->types[i] < 0 || excMatches(exception, FIRE_HANDLER_TYPE(h->info, i))) return (int)i;
+    return -1;
+}
+#ifdef FIRE_VM
+/* (vm_core.c: the handlers from `top` up to `to` are stepped over; false: `to` is the bottom of the script, nothing catches. back: they are active again) */
+static bool vmStepOver(Handler* top, Handler* to);
+static void vmStepBack(Handler* top);
+#endif
 #ifdef FIRE_DEBUG
 FIRE_RT_FN int fire_dbgUnhandled(Value exception);
+FIRE_RT_FN void fire_dbgThrown(Value exception);
 FIRE_RT_FN void fire_dbgRet(DbgFrame* caller);
-/* Would a catch block of this thread take the exception (VM.WouldBeCaught)? */
+/* Would a catch block of this thread take the exception? */
 FIRE_FN bool wouldBeCaught(Value exception) {
     Handler* h;
-    uint32_t i;
-    for (h = g_handlers; h; h = h->prev)
-        if (!h->finallyOnly)
-            for (i = 0; i < h->info->ncatch; i++)
-                if (h->info->types[i] < 0 || excMatches(exception, FIRE_HANDLER_TYPE(h->info, i))) return true;
+    for (h = g_handlers; h; h = h->prev) if (handlerTakes(h, exception) >= 0) return true;
     return false;
 }
 #endif
@@ -6133,13 +9516,43 @@ FIRE_FN bool wouldBeCaught(Value exception) {
 FIRE_FN void fire_dedicateCaught(Handler* h);
 #endif
 #ifdef FIRE_THREADS
-FIRE_FN void fire_untilCaught(Handler* h);
+typedef struct UntilCut { struct TokFrame* cut; struct TokFrame* rest; } UntilCut;
+FIRE_FN UntilCut fire_untilCaught(Handler* h);
+FIRE_FN void fire_untilOver(UntilCut u, bool back);
 #endif
-FIRE_FN Value throwValueR(Value exception, bool resumable) {
+#if defined(FIRE_EXCEPTIONS) && !defined(FIRE_VM) && !defined(FIRE_LIBRARY)
+/* An exception that nothing catches in the main program (reported already): the program ends - the stack unwinds like with `leave` (the generated functions
+ * leave their scopes and return, destructors run), the end of the program destroys the globals, the exit code is 1. The exception belongs to the global scope
+ * (it dies with it, after what the program made); the other threads leave like with `terminate(1)`. */
+#ifdef FIRE_THREADS
+FIRE_FN void terminateRequest(Value v);
+#endif
+FIRE_FN void fire_failEnd(Value exception) {
+    /* (the first exception that nothing catches fails the program: exit code 1, the other threads leave. One that comes while the program is torn down - a destructor
+     * at the end, a second one after the failure - is dropped: it changes neither the exit code nor the threads) */
+    bool first = !g_failExit && !g_halting;
+    if (first) g_failExit = 1;
+    if (first && leafAlive(exception)) takeGlobal(asObj(exception));   /* (the first one dies with the global scope, last; a dropped one dies at once, below) */
+#ifdef FIRE_THREADS
+    if (first) terminateRequest(Int(1));
+#endif
+    g_leaving = 1;
+    unwindTo(UW_LEAVE, NULL, Undef(), 0);
+    if (!first) excDiscard(exception);   /* (dropped: its destructor runs and what it owns goes, the unwinding of the destructor that threw goes on afterwards) */
+}
+#endif
+FIRE_FN Value throwValueR(Value exception, int how) {
     Handler* h;
+    Handler* top;
+    int found;
     if (FIRE_UNLIKELY(exception.kind != K_Class)) return kindError("throw on a value of type %s which is not an object.", exception.kind);   /* (the VM's ArgumentException) */
     if (FIRE_UNLIKELY(!leafAlive(exception))) return destroyedError(exception);   /* (a destroyed object: what is thrown is the DestroyedException, like in the VM) */
-    takeGlobal(asObj(exception));
+    if (FIRE_UNLIKELY(!fire_isExceptionObj(asObj(exception)))) {   /* (only an Exception can be thrown, SPEC 7.2: an object of another class - through `any` - is the ArgumentException) */
+        char text[300];
+        snprintf(text, sizeof text, "throw on an object of class '%s', which is no Exception - only an Exception (or a class derived from it) can be thrown.", className(asObj(exception)->cls));
+        return fireError("ArgumentException", text);
+    }
+    excTravel(asObj(exception));
 #ifdef FIRE_VM
     fire_vmTraceThrow(asObj(exception));   /* (the stack of its first throw, docs/spec/STACKTRACE.md) */
 #else
@@ -6147,7 +9560,17 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
 #endif
 #ifdef FIRE_DEBUG
     /* a debugger: an exception that nothing catches stops at the throw, before anything is unwound; `resume` ignores it (the throw gives undefined) */
-    if (FIRE_UNLIKELY(g_dbgArmed) && !wouldBeCaught(exception) && fire_dbgUnhandled(exception)) return Undef();
+    if (FIRE_UNLIKELY(g_dbgArmed)) {
+        if (!wouldBeCaught(exception)) {
+            if (fire_dbgUnhandled(exception) && how != FT_Again) {
+#ifdef FIRE_RESUMES
+                g_unwind.active = 1; g_unwind.kind = UW_RESUMED; g_unwind.value = exception;
+#endif
+                return Undef();
+            }
+        }
+        else if (g_dbgThrown) fire_dbgThrown(exception);   /* (a catch takes it: the debugger asked for those too) */
+    }
 #endif
     h = g_handlers;
     if (!h) {   /* nothing catches it: the program ends here (like the VM, without unwinding the stack) */
@@ -6155,26 +9578,50 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
         if (g_jobDepth > 0) return jobUnhandled(exception);   /* a job of `fire global`: it ends, the exception goes to `catch threads` */
         if (g_isThread) return threadUnhandled(exception);   /* a fire thread ends; the exception goes to the main program */
 #endif
-        reportUnhandled(exception);
+        if (g_halting || g_failExit) reportDroppedAtEnd(exception);   /* (while the program is torn down: dropped, Debug says so) */
+        else reportUnhandled(exception);
+#if defined(FIRE_EXCEPTIONS) && !defined(FIRE_VM) && !defined(FIRE_LIBRARY)
+        /* (the generated code can unwind - it checks after its calls: the program ends like with `leave`, with exit code 1; the open scopes and then the globals are
+         * destroyed as at the normal end, destructors included, SPEC 7.6. The same when a destructor throws at the normal end of the program, while the globals are
+         * destroyed (g_halting): nothing catches it there - it is dropped (reportDroppedAtEnd: Debug says so), the rest is destroyed, the exit code stays; what an
+         * exception throws that nothing caught first is reported - what a destructor throws after that is dropped, the other destructors still run) */
+        fire_failEnd(exception);
+        return Undef();
+#endif
         exitNow(1);
     }
+    top = h;
+    found = handlerTakes(h, exception);
+    if (found < 0 && !h->finallyOnly && !h->info->hasFinally) {
+        /* A `try` that has only catch blocks of other types is stepped over: the catch block further out runs on top of the throw site as well, and what lies between is
+         * left when that block ends - or, after a `resume`, is as it was (SPEC 7.5). A `finally` runs first: the unwinding goes there. Nothing takes it: to the innermost one */
+        Handler* o = h->prev;
+        int at = -1;
+        while (o && (at = handlerTakes(o, exception)) < 0 && !o->finallyOnly && !o->info->hasFinally) o = o->prev;
+#ifdef FIRE_VM
+        if (at >= 0 && !vmStepOver(h, o)) at = -1;
+#endif
+        if (at >= 0) { found = at; h = o; }
+    }
     g_handlers = h->prev;
-    if (!h->finallyOnly) {
-        int found = -1;
-        uint32_t i;
-        for (i = 0; i < h->info->ncatch && found < 0; i++)
-            if (h->info->types[i] < 0 || excMatches(exception, FIRE_HANDLER_TYPE(h->info, i))) found = (int)i;
+    {
         if (found >= 0) {
             Pending pending;
             Handler fin;
             Handler* saved;
+#ifdef FIRE_THREADS
+            UntilCut until = { NULL, NULL };
+#endif
 #ifdef FIRE_TASKS
             if (FIRE_UNLIKELY(g_dedMoved)) fire_dedicateCaught(h);   /* (caught outside an `await dedicated`: back to the pool) */
 #endif
 #ifdef FIRE_THREADS
-            if (FIRE_UNLIKELY(g_tokTop != NULL)) fire_untilCaught(h);   /* (caught outside an `await ... until x`: its frame is left) */
+            if (FIRE_UNLIKELY(g_tokTop != NULL)) until = fire_untilCaught(h);   /* (caught outside an `await ... until x`: its limit is not one of the handler) */
 #endif
-            pending.prev = g_pending; pending.exception = exception; pending.token = ++g_throwToken; pending.resumable = (uint8_t)(resumable ? 1 : 0); pending.cleared = 0;
+            pending.prev = g_pending; pending.exception = exception; pending.token = ++g_throwToken; pending.resumable = (uint8_t)how; pending.cleared = 0;
+#ifdef FIRE_RESUMES
+            pending.home = NULL;
+#endif
             g_pending = &pending;
             if (h->info->hasFinally) {   /* while the catch block runs, an exception that leaves it must still run the finally */
                 fin.prev = g_handlers; fin.info = h->info; fin.fn = NULL; fin.ctx = NULL; fin.origin = h->origin; fin.finallyOnly = 1;
@@ -6182,17 +9629,39 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
             }
             saved = h->prev;
             h->fn(h->ctx, (uint32_t)found, exception);
+            if (FIRE_UNLIKELY(g_guard != 0)) fire_guardCaught();   /* (the catch block ended: the limit of the stack, the memory reserve back) */
             g_pending = pending.prev;
+#ifdef FIRE_THREADS
+            if (FIRE_UNLIKELY(until.cut != NULL)) fire_untilOver(until, FIRE_TRUTH(g_unwind.kind == UW_RESUME));   /* (resumed: the limit holds again) */
+#endif
             if (h->info->hasFinally && g_handlers == &fin) g_handlers = fin.prev;   /* the catch block was left with its finally still armed */
+#ifndef FIRE_VM
+            /* (a catch block left by the `resume` of another throw. Is that throw inside its own `try`, the program goes on in there and never lands at this handler: what the block
+             * has is let go of when the resumed throw goes on - SPEC 7.6, after the scopes that are left on the way) */
+            if (FIRE_UNLIKELY(g_unwind.active && g_unwind.kind == UW_RESUME)) {
+                if (g_unwind.token != pending.token) h->finallyOnly = 2;
+                else {
+                    Handler* o;
+                    for (o = saved; o; o = o->prev) if (o->finallyOnly == 2) { o->finallyOnly = 0; o->fn(o->ctx, FIRE_CATCH_LEFT, Undef()); }
+                }
+            }
+#endif
             if (g_unwind.active && g_unwind.kind == UW_RESUME && g_unwind.token == pending.token) {
-                Value v = g_unwind.value;
                 clearUnwind();
-                h->prev = saved;      /* the resumed code is still inside the try block: its handler is armed again */
-                g_handlers = h;
+                h->prev = saved;      /* the resumed code is still inside the try block: its handler is armed again, those stepped over too */
+                g_handlers = top;
+#ifdef FIRE_VM
+                vmStepBack(top);
+#endif
 #ifdef FIRE_DEBUG
                 if (FIRE_UNLIKELY(g_dbgArmed) && g_dbgTop) fire_dbgRet(g_dbgTop);   /* back at the throw site (like the VM after resume) */
 #endif
-                return v;
+#ifdef FIRE_RESUMES
+                /* (the state is set as if the exception passed, so the test the code has behind the operation anyway leads out of the normal way - there is what the
+                 * place has now, and the program goes on behind the operation: resumedGo, resumedAgain) */
+                g_unwind.active = 1; g_unwind.kind = UW_RESUMED; g_unwind.value = exception;
+#endif
+                return Undef();
             }
             if (!g_unwind.active) fatal("internal error: a catch block ended without leaving.");
             return Undef();
@@ -6202,22 +9671,87 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
     unwindTo(UW_RETHROW, h, exception, 0);
     return Undef();
 }
-FIRE_FN Value fire_throwValue1(Value exception) { return throwValueR(exception, true); }
+FIRE_FN Value ownedValue(Owned* h) { return h->okind == O_Object ? ObjV((Obj*)h) : h->okind == O_Array ? ArrV((Arr*)h) : h->okind == O_Lambda ? LamV(lamOfOwned(h)) : BufV((Buf*)h); }
+#ifdef FIRE_RESUMES
+/* The program goes on behind the operation; an exception the runtime made was nobody's: it goes */
+FIRE_COLD FIRE_FN void resumedGo(void) {
+    Value e = g_unwind.value;
+    clearUnwind();
+    excDiscard(e);
+}
+/* What unwinds at a place: is it a `resume` that goes on there? (one call and one test at each of the many places) */
+FIRE_COLD FIRE_FN bool resumedTo(void) {
+    if (g_unwind.kind != UW_RESUMED) return false;
+    resumedGo();
+    return true;
+}
+#endif
+#ifdef FIRE_VM
+static bool fire_resumeWanted(void);
+FIRE_FN Value fire_throwValue1(Value exception) {   /* (an operation without a place has `undefined`: a check goes on behind itself) */
+    throwValueR(exception, FT_Throw);
+    if (g_unwind.kind == UW_RESUMED && !fire_resumeWanted()) resumedGo();
+    return Undef();
+}
+#else
+FIRE_FN Value fire_throwValue1(Value exception) { return throwValueR(exception, FT_Throw); }
+#endif
 #define throwValue(...) FIRE_EXPAND(FIRE_PICK2(__VA_ARGS__, throwValueR, fire_throwValue1, 0)(__VA_ARGS__))
 
-/* `e.resume(value)`: continue at the throw that `e` belongs to, which then evaluates to `value`. */
-FIRE_FN void resumeThrow(Value exception, Value value) {
+#ifdef FIRE_RESUMES
+/* The throw a `resume` of the exception goes back to (the innermost one whose handler runs), NULL: none */
+FIRE_FN Pending* pendingOf(Value exception) {
     Pending* p;
-    for (p = g_pending; p; p = p->prev)
-        if (!p->cleared && sameRef(p->exception, exception)) {
-            if (!p->resumable) fatal("resume() across a finally block or a rethrow is not supported by the native backend.");
-            p->cleared = 1;
-            retain(value);
-            g_unwind.active = 1; g_unwind.kind = UW_RESUME; g_unwind.target = NULL; g_unwind.value = value; g_unwind.token = p->token;
-            return;
-        }
-    /* (the VM's catchable ArgumentException; the generated code goes to the unwinding exit after the call when the flag is set) */
-    fireError("ArgumentException", "resume() was called, but this exception is not being handled right now (either it was already resumed, or there is no active catch for it).");
+    for (p = g_pending; p; p = p->prev) if (!p->cleared && sameRef(p->exception, exception)) return p;
+    return NULL;
+}
+/* `e.CanResume` */
+FIRE_FN bool canResume(Value exception) {
+    Pending* p = pendingOf(exception);
+    return p && p->resumable == FT_Throw;
+}
+FIRE_COLD FIRE_FN Value missingMethod(Value self, const char* name, int argc);
+/* `e.resume()`: the program goes on behind the throw `e` belongs to (SPEC 7.5). The handler ends at once, its scopes die - the exception, when it still belongs to
+ * the handler, does not: it goes back to whoever threw it (throwAt). Where that throw cannot go on, the call itself throws. */
+FIRE_FN void resumeThrow(Value exception) {
+    Pending* p;
+    if (exception.kind != K_Class || (leafAlive(exception) && !fire_isExceptionObj(asObj(exception)))) { missingMethod(exception, "resume", 0); return; }
+    p = pendingOf(exception);
+    if (!p || p->resumable != FT_Throw) {
+        fireError("ResumeException", !p ? "resume() was called, but this exception is not being handled right now (its handler is over, or it was resumed already)."
+            : p->resumable == FT_Again ? "resume() cannot go on: the place that threw needs a value and its type has none - it threw the same exception again."
+            : "resume() cannot go back to the throw: a 'finally' ran on the way (the end of a 'sync' section is one).");
+        return;
+    }
+    p->cleared = 1;
+    if (p->home && leafAlive(exception) && asObj(exception)->h.owner == p->home) excTravel(asObj(exception));
+    unwindTo(UW_RESUME, NULL, Undef(), 0);
+    g_unwind.token = p->token;
+}
+/* `e.resume(value)` of a program file from before the feature level Resumes */
+FIRE_COLD FIRE_FN void resumeValue(Value exception, Value value) {
+    if (value.kind == K_Undefined) resumeThrow(exception);
+    else fireError("ResumeException", "The program was compiled by an older forge, where resume() took a value. It takes none any more (docs/spec/SPEC.md 7.5): build the program again.");
+}
+/* `throw e` in a program with a `resume`: resumed, the exception belongs again to whoever had it (SPEC 7.6) - `temp`: the statement, when that was nobody. */
+FIRE_FN void throwAt(Value exception, OwnList* temp) {
+    Owned* o = exception.kind == K_Class && leafAlive(exception) ? ownedOf(exception) : NULL;
+    OwnList* home = o ? o->owner : NULL;
+    Value holder = home && home->holder ? ownedValue(home->holder) : Undef();   /* (a field, an element: the handler may destroy what has it) */
+    throwValueR(exception, FT_Throw);
+    if (o && g_unwind.kind == UW_RESUMED && leafAlive(exception) && !o->owner) ownLink(home && (holder.kind == K_Undefined || leafAlive(holder)) ? home : temp, o);
+}
+/* ... the place needs a value and its type has none: the same exception, at the same place */
+FIRE_COLD FIRE_FN void resumedAgain(void) {
+    Value e = g_unwind.value;
+    clearUnwind();
+    throwValueR(e, FT_Again);
+}
+#endif
+/* In the unwinding of a catch block that ends with the resume of its own throw (not one that is left by another exception, or by the resume of another
+ * throw): the scope of the catch block ends now - the handler is over - and not after the scopes of the throw site (SPEC 2.3). */
+FIRE_FN bool resumeHere(void) {
+    return g_unwind.active && g_unwind.kind == UW_RESUME && g_pending && g_unwind.token == g_pending->token;
 }
 
 /* The end of a catch block that did not resume: the throw site is given up. */
@@ -6227,6 +9761,24 @@ FIRE_FN void clearPending(Value exception) {
         if (!p->cleared && sameRef(p->exception, exception)) { p->cleared = 1; return; }
 }
 
+#if defined(FIRE_RESUMES) && !defined(FIRE_VM)
+/* `undefined` where the code knows of an object, an array or a buffer: the test whether that is alive (leafAlive) finds a generation of the first slot that is over */
+FIRE_COLD FIRE_FN Value resumeNothing(void) {
+    Value v = Undef();
+#ifdef FIRE_SLOTS
+    v.reserved = (slotGenGet(0) - 1) & FIRE_GEN_MASK;
+#endif
+    return v;
+}
+/* `undefined` where the code knows of a text: strEq, the only one that does not look at the kind, finds a text there that is like no other */
+FIRE_COLD FIRE_FN Value resumeNoText(void) {
+    static const fire_char16 none[1] = { 0 };
+    static const Str text = { { IMMORTAL, R_Str }, 0xFFFFFFFFu, none };
+    Value v = StrV(&text);
+    v.kind = K_Undefined;
+    return v;
+}
+#endif
 /* ---- Callbacks of natives (SPEC 8.1.4): a lambda that a native of a package calls (`callLam` in the C of a package is this function - CppGenerator
  * PackageNativeText - and the windows' event handlers). An exception that leaves the lambda does not run the catch blocks around the native while the native
  * is still running: it is caught at the lambda (a catch for every exception) and kept in g_unwind as UW_DEFER. The native sees g_unwind.active, its further
@@ -6256,6 +9808,9 @@ FIRE_FN void fire_cbDefer(Value exception) {
 FIRE_FN Value fire_cbLam(Value lam, int argc, const Value* args, OwnList* list) {
 #ifndef FIRE_VM
     const FireFnInfo* nat = g_traceNat;
+#endif
+    if (FIRE_UNLIKELY(lamTargetGone(lam))) return Undef();   /* (its `on` target is destroyed: skipped, SPEC 4.2) */
+#ifndef FIRE_VM
     if (FIRE_UNLIKELY(nat != NULL) && g_traceTop != NULL) {
         FireTFrame nf;
         Value r;
@@ -6309,7 +9864,7 @@ FIRE_FN void fire_cbReport(void) {
         Value x = g_unwind.value;
         clearUnwind();
 #if defined(FIRE_EXCEPTIONS) && !defined(FIRE_LIBRARY)
-        if (x.kind == K_Class) reportUnhandledIn(x, "(unhandled exception in the callback: ", ")");
+        if (x.kind == K_Class) { reportUnhandledIn(x, "(unhandled exception in the callback: ", ")"); excDiscard(x); }   /* (reported: gone) */
 #else
         (void)x;
 #endif
@@ -6352,11 +9907,11 @@ FIRE_FN void unitConflictThrow(uint32_t from, uint32_t to) {
 }
 #endif
 
-FIRE_FN void unitMismatch(Value v, Value expectedText) {
+FIRE_FN Value unitMismatch(Value v, Value expectedText) {
 #ifdef FIRE_EXCEPTIONS
     uint32_t actualUnit = (v.kind == K_Int || v.kind == K_Float || v.kind == K_Undefined) ? v.unit : 0;
     fire_char16 actualText[96];
-    uint32_t an = actualUnit ? utf8ToUtf16(g_ud[actualUnit].name, actualText, 80) : 0, n;
+    FireLen an = actualUnit ? utf8ToUtf16(g_ud[actualUnit].name, actualText, 80) : 0, n;
     const Str* expected = strOf(expectedText);
     OwnList unused;
     Str* msg;
@@ -6373,13 +9928,14 @@ FIRE_FN void unitMismatch(Value v, Value expectedText) {
     d[n++] = (fire_char16)'.';
     msg->length = n;
     actual = newStrFrom(actualText, an, &unused);
-    throwValue(makeUnitError(StrV(msg), expectedText, actual));
+    return throwValue(makeUnitError(StrV(msg), expectedText, actual));
 #else
     char expected[120], text[300];
     uint32_t actualUnit = (v.kind == K_Int || v.kind == K_Float || v.kind == K_Undefined) ? v.unit : 0;
     strToUtf8(expectedText, expected, sizeof expected);
     snprintf(text, sizeof text, "Expected unit '%s', got: %s.", expected, actualUnit ? g_ud[actualUnit].name : "(no unit)");
     fatalException("UnitMismatchException", text);
+    return v;
 #endif
 }
 
@@ -6409,10 +9965,22 @@ FIRE_FN Value fireError(const char* cls, const char* utf8) {
 /* The kind of a value as the VM names it (in the texts of the errors of calls and fields). */
 FIRE_FN const char* valueKindText(Value v) { return kindName(v); }
 
+/* May `x.M` be a method reference on this value: an object, or an array, a buffer or a string behind an interface (`IEnumerable<int> e`: the methods of
+ * `class extends IEnumerable<T>` - SPEC 5.5.2); alive. */
+FIRE_FN bool methodTargetOk(Value v) {
+    if (v.kind == K_String || v.kind == K_Int || v.kind == K_Float || v.kind == K_Bool || v.kind == K_Char || v.kind == K_Word) return true;
+    return (v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) && leafAlive(v);
+}
+
+#define FIRE_RESUME_ARGUMENT "resume() takes no argument - what the handler has to say goes into a field of the exception."
 /* A method that the value does not have (a class that has it with other numbers of arguments is reported by the dispatcher itself): a MissingMemberException. */
 FIRE_COLD FIRE_FN Value missingMethod(Value self, const char* name, int argc) {
     char text[400];
     if (self.kind == K_Class && !leafAlive(self)) return destroyedError(self);   /* (the VM looks at a destroyed object first) */
+#ifdef FIRE_RESUMES
+    if (argc > 0 && self.kind == K_Class && !strcmp(name, "resume") && fire_isExceptionObj(asObj(self)))
+        return fireError("ArgumentException", FIRE_RESUME_ARGUMENT);
+#endif
     if (self.kind == K_Class) snprintf(text, sizeof text, "Method '%s' not found on '%s'.", name, className(asObj(self)->cls));
     else snprintf(text, sizeof text, "'%s' (%d argument(s)) is not a known built-in method on a value of type %s.", name, argc, valueKindText(self));
     return fireError("MissingMemberException", text);
@@ -6423,11 +9991,11 @@ FIRE_COLD FIRE_FN Value missingField(Value v, const char* name) {
     char text[400];
     if (v.kind == K_Class && !leafAlive(v)) return destroyedError(v);   /* (the VM looks at a destroyed object first) */
     if (v.kind == K_Class) snprintf(text, sizeof text, "Field '%s' does not exist on an instance of '%s' (and there is no 'get_%s' property either).", name, className(asObj(v)->cls), name);
-    else if (v.kind == K_String) snprintf(text, sizeof text, "Strings have no field '%s' (only 'Length').", name);
-    else if (v.kind == K_Array) snprintf(text, sizeof text, "Arrays have no field '%s' (only 'Length').", name);
+    else if (v.kind == K_String) snprintf(text, sizeof text, "Strings have no field '%s' (only 'Length' and 'Count').", name);
+    else if (v.kind == K_Array) snprintf(text, sizeof text, "Arrays have no field '%s' (only 'Length' and 'Count').", name);
     else {
         /* (not an object at all: an ArgumentException, like the VM) */
-        if (v.kind == K_Buffer) snprintf(text, sizeof text, "Byte buffers have no field '%s' (only 'Length', 'littleEndian').", name);
+        if (v.kind == K_Buffer) snprintf(text, sizeof text, "Byte buffers have no field '%s' (only 'Length', 'Count', 'littleEndian').", name);
         else snprintf(text, sizeof text, "Field access on a value of type %s which is not an object.", valueKindText(v));
         return fireError("ArgumentException", text);
     }
@@ -6440,6 +10008,9 @@ FIRE_COLD FIRE_FN void notObjectAssign(Value v) {
     snprintf(text, sizeof text, "Field assignment on a value of type %s which is not an object.", valueKindText(v));
     fireError("ArgumentException", text);
 }
+#ifdef FIRE_RESUMES
+FIRE_COLD FIRE_FN void deadHolder(Value v) { if (v.kind == K_Undefined) notObjectAssign(v); else destroyedError(v); }   /* (a store where the code knows of an object) */
+#endif
 /* An assignment to a field the class does not declare (through `any`: classes have fixed fields) and that is no property: the MissingMemberException of
  * the VM (SetField), like reading it. */
 FIRE_COLD FIRE_FN void missingFieldSet(Value v, const char* name) {
@@ -6484,62 +10055,107 @@ typedef struct ProbeNode {
     const char* running[8]; uint32_t nrunning;
     struct ProbeNode* next;
 } ProbeNode;
-extern FIRE_RT_DATA ProbeNode* g_probeNodes;
+/* The nodes by the address of their object. Fire threads have objects with probes of their own (the pages of http.pages: a tree of controls per visitor): the
+ * lists, the numbers and the changes of the entries are under g_probeM. The node of an object is found by whoever may touch the object - it reads the entries
+ * without the lock, nobody else changes them (`silence <handle>` looks through all of them, under it). No fire code runs under the lock. */
+#if SIZE_MAX > 0xFFFFFFFFu
+#define FIRE_PROBE_LISTS 256u
+#else
+#define FIRE_PROBE_LISTS 8u
+#endif
+extern FIRE_RT_DATA ProbeNode* g_probeNodes[FIRE_PROBE_LISTS];
 extern FIRE_RT_DATA int64_t g_probeNextId;
+#ifdef FIRE_NO_GIL
+extern FIRE_RT_DATA fire_mutex g_probeM;
+#define FIRE_PROBE_LOCK() fire_mutex_lock(&g_probeM)
+#define FIRE_PROBE_UNLOCK() fire_mutex_unlock(&g_probeM)
+#else
+#define FIRE_PROBE_LOCK() ((void)0)
+#define FIRE_PROBE_UNLOCK() ((void)0)
+#endif
+FIRE_FN ProbeNode** probeListOf(const Obj* o) { uintptr_t p = (uintptr_t)o; return &g_probeNodes[(uint32_t)((p >> 4) ^ (p >> 12)) % FIRE_PROBE_LISTS]; }
 
 FIRE_FN ProbeNode* probeNodeOf(Obj* o, bool create) {
+    ProbeNode** list = probeListOf(o);
     ProbeNode* p;
-    for (p = g_probeNodes; p; p = p->next) if (p->obj == o) return p;
-    if (!create) return NULL;
-    p = (ProbeNode*)calloc(1, sizeof(ProbeNode));
+    FIRE_PROBE_LOCK();
+    for (p = *list; p; p = p->next) if (p->obj == o) break;
+    FIRE_PROBE_UNLOCK();
+    if (p || !create) return p;
+    p = (ProbeNode*)fire_calloc(1, sizeof(ProbeNode));
     if (!p) allocFailed();
     p->obj = o;
-    p->next = g_probeNodes;
-    g_probeNodes = p;
+    FIRE_PROBE_LOCK();
+    p->next = *list;
+    *list = p;
+    FIRE_PROBE_UNLOCK();
     o->h.flags |= 2;
     return p;
 }
-FIRE_FN void probeRemoveAt(ProbeNode* node, uint32_t i) {
+/* (under the lock: the entry leaves the node; probeEntryFree behind it, without the lock - what the handler holds may go with it) */
+FIRE_FN ProbeEntry probeTakeAt(ProbeNode* node, uint32_t i) {
+    ProbeEntry e = node->entries[i];
     uint32_t k;
-    release(node->entries[i].handler);
-    release(node->entries[i].last);
-    free(node->entries[i].member);
     for (k = i + 1; k < node->n; k++) node->entries[k - 1] = node->entries[k];
     node->n--;
+    return e;
+}
+FIRE_FN void probeEntryFree(ProbeEntry* e) {
+    release(e->handler);
+    release(e->last);
+    free(e->member);
+}
+FIRE_FN void probeRemoveAt(ProbeNode* node, uint32_t i) {
+    ProbeEntry e;
+    FIRE_PROBE_LOCK();
+    e = probeTakeAt(node, i);
+    FIRE_PROBE_UNLOCK();
+    probeEntryFree(&e);
 }
 FIRE_FN void probeFree(Obj* o) {
     ProbeNode** at;
-    for (at = &g_probeNodes; *at; at = &(*at)->next)
-        if ((*at)->obj == o) {
-            ProbeNode* p = *at;
-            *at = p->next;
-            while (p->n) probeRemoveAt(p, p->n - 1);
-            free(p->entries);
-            free(p);
-            return;
-        }
+    ProbeNode* p = NULL;
+    FIRE_PROBE_LOCK();
+    for (at = probeListOf(o); *at; at = &(*at)->next)
+        if ((*at)->obj == o) { p = *at; *at = p->next; break; }
+    FIRE_PROBE_UNLOCK();
+    if (!p) return;
+    while (p->n) { ProbeEntry e = p->entries[--p->n]; probeEntryFree(&e); }   /* (nobody finds the node any more) */
+    free(p->entries);
+    free(p);
 }
 /* A probe on `member` (null: every member); `deps`, `getter` and `last` only for a computed property (else null, null, Undef()). */
 FIRE_FN int64_t probeAddEntryFull(Obj* o, const char* member, bool changing, Value handler, const char* const* deps, ProbeRawGet getter, Value last) {
     ProbeNode* node = probeNodeOf(o, true);
-    ProbeEntry* e;
-    if (node->n == node->cap) {
-        node->cap = node->cap ? node->cap * 2 : 4;
-        node->entries = (ProbeEntry*)realloc(node->entries, node->cap * sizeof(ProbeEntry));
-        if (!node->entries) allocFailed();
+    ProbeEntry e;
+    ProbeEntry* more = NULL;
+    ProbeEntry* old = NULL;
+    uint32_t cap = node->n == node->cap ? (node->cap ? node->cap * 2 : 4) : 0;   /* (only this thread adds: it stays so) */
+    if (cap) {
+        more = (ProbeEntry*)fire_malloc(cap * sizeof(ProbeEntry));
+        if (!more) allocFailed();
     }
-    e = &node->entries[node->n++];
-    e->id = g_probeNextId++;
-    e->member = NULL;
-    if (member) { size_t l = strlen(member); e->member = (char*)malloc(l + 1); if (!e->member) allocFailed(); memcpy(e->member, member, l + 1); }
-    e->changing = changing;
-    e->handler = lamKeep(handler);
+    e.member = NULL;
+    if (member) { size_t l = strlen(member); e.member = (char*)fire_malloc(l + 1); if (!e.member) allocFailed(); memcpy(e.member, member, l + 1); }
+    e.changing = changing;
+    e.handler = lamKeep(handler);
     retain(handler);
-    e->deps = deps;
-    e->getter = getter;
-    e->last = last;
+    e.deps = deps;
+    e.getter = getter;
+    e.last = last;
     retain(last);
-    return e->id;
+    FIRE_PROBE_LOCK();
+    e.id = g_probeNextId++;
+    if (more) {
+        old = node->entries;
+        if (node->n) memcpy(more, old, node->n * sizeof(ProbeEntry));
+        node->entries = more;
+        node->cap = cap;
+    }
+    node->entries[node->n++] = e;
+    FIRE_PROBE_UNLOCK();
+    free(old);
+    return e.id;
 }
 FIRE_FN int64_t probeAddEntry(Obj* o, const char* member, bool changing, Value handler) { return probeAddEntryFull(o, member, changing, handler, NULL, NULL, Undef()); }
 /* `silence obj.member` (member null: all probes of the object). */
@@ -6553,9 +10169,15 @@ FIRE_FN void probeSilence(Obj* o, const char* member) {
 /* `silence <handle>`: that probe only (a handle that is gone is no error). */
 FIRE_FN void probeSilenceHandle(int64_t id) {
     ProbeNode* p;
-    uint32_t i;
-    for (p = g_probeNodes; p; p = p->next)
-        for (i = 0; i < p->n; i++) if (p->entries[i].id == id) { probeRemoveAt(p, i); return; }
+    ProbeEntry e;
+    uint32_t l, i;
+    bool found = false;
+    FIRE_PROBE_LOCK();
+    for (l = 0; l < FIRE_PROBE_LISTS && !found; l++)
+        for (p = g_probeNodes[l]; p && !found; p = p->next)
+            for (i = 0; i < p->n; i++) if (p->entries[i].id == id) { e = probeTakeAt(p, i); found = true; break; }
+    FIRE_PROBE_UNLOCK();
+    if (found) probeEntryFree(&e);
 }
 
 /* The handler gets (new), (old, new), (object, old, new) or (object, name, old, new) by its number of parameters. */
@@ -6570,6 +10192,7 @@ FIRE_FN Value probeRun(const ProbeEntry* e, Value obj, const char* name, Value o
     else if (np == 2) { args[0] = oldValue; args[1] = newValue; argc = 2; }
     else if (np == 3) { args[0] = obj; args[1] = oldValue; args[2] = newValue; argc = 3; }
     else { args[0] = obj; args[1] = strFromUtf8(name, list); args[2] = oldValue; args[3] = newValue; argc = 4; }
+    if (FIRE_UNLIKELY(lamTargetGone(handler))) return Undef();   /* (its `on` target is destroyed: skipped - a `changing` handler then cancels nothing; SPEC 4.2) */
     retain(handler);   /* a handler that silences itself must stay alive until it returns */
     r = callLam(handler, argc, args, list);
     release(handler);
@@ -6582,26 +10205,37 @@ FIRE_FN void fire_probeDone(ProbeNode* node, const char* name) {
     for (i = 0; i < node->nrunning; i++) if (node->running[i] == name) { node->running[i] = node->running[--node->nrunning]; break; }
 }
 
+/* A `changing` probe refused `value`: what `o.f = take x` moved to the object for the store goes with the store (`local`) - like what a setter does not keep. */
+FIRE_FN void probeRefused(Obj* o, Value oldValue, Value value, const AccEntry* took, OwnList* local) {
+    Owned* v = ownedOf(value);
+    if (v && took->o == v && leafAlive(value) && accEntryIs(took, v) && objOwns(o, v) && !sameLeaf(oldValue, value)) { ownUnlink(v); ownLink(local, v); }
+}
 /* `obj.member = value` on an object with probes: the `changing` handlers (one that returns `false` cancels the write), then the write, then - when the value
  * changed - the `changed` handlers. A handler that writes the same member does not fire it again. */
+#ifdef FIRE_MODULES
+FIRE_FN void probedSet(Value obj, const char* name, Value value, const FireFieldDesc* f, uint32_t base, uint32_t caller) {
+#else
 FIRE_FN void probedSet(Value obj, const char* name, Value value, ProbeRawSet raw, ProbeRawGet get, uint32_t caller) {
+#endif
     Obj* o = asObj(obj);
     ProbeNode* node = probeNodeOf(o, false);
     OwnList local;
+    AccEntry took = g_acc.took, refused = { 0 };
     bool nested = false, cancelled = false;
-    Value oldValue;
+    Value oldValue, gave = value;   /* (gave: what the member took - the handlers that run behind the store write members of their own) */
     uint32_t i;
+    g_acc.took.o = g_acc.refused.o = NULL;
     ownListInit(&local, poolMark(), NULL);
     if (node) for (i = 0; i < node->nrunning; i++) if (strcmp(node->running[i], name) == 0) nested = true;
 #ifdef FIRE_MODULES
-#define FIRE_PROBE_RAW() (raw ? raw(obj, value, &local, caller) : fireProbeRawSet(obj, name, value, &local, caller))
+#define FIRE_PROBE_RAW() fireProbeRawSet(f, base, obj, name, value, &local, caller)
 #else
 #define FIRE_PROBE_RAW() raw(obj, value, &local, caller)
 #endif
     if (!node || nested || node->nrunning >= 8) { FIRE_PROBE_RAW(); leave(&local); return; }
     node->running[node->nrunning++] = name;
 #ifdef FIRE_MODULES
-    oldValue = get ? get(obj, &local) : fireProbeRawGet(obj, name, &local);
+    oldValue = fireProbeRawGet(f, base, obj, name, &local);
 #else
     oldValue = get(obj, &local);
 #endif
@@ -6612,10 +10246,12 @@ FIRE_FN void probedSet(Value obj, const char* name, Value value, ProbeRawSet raw
         if (!e.changing || (e.member && strcmp(e.member, name) != 0)) continue;
         verdict = probeRun(&e, obj, name, oldValue, value, &local);
         if (g_unwind.active) break;
-        if (verdict.kind == K_Bool && !verdict.i) { cancelled = true; break; }
+        if (verdict.kind == K_Bool && !verdict.i) { cancelled = true; g_acc.handOff = NULL; break; }   /* (nobody keeps the value: accHandEnd does not give it back) */
     }
     if (!g_unwind.active && !cancelled) {
+        g_unwind.gave = value;
         FIRE_PROBE_RAW();
+        gave = g_unwind.gave;
         if (!g_unwind.active && !eq(oldValue, value))
             for (i = 0; i < node->n && !g_unwind.active; i++) {
                 ProbeEntry e = node->entries[i];
@@ -6646,8 +10282,12 @@ FIRE_FN void probedSet(Value obj, const char* name, Value value, ProbeRawSet raw
         }
     }
     fire_probeDone(node, name);
+    if (cancelled) accEntrySet(&refused, ownedOf(value));
+    if (cancelled) probeRefused(o, oldValue, value, &took, &local);
     release(oldValue);
     leave(&local);
+    g_acc.refused = refused;   /* (behind the handlers and destructors: they store too) */
+    g_unwind.gave = gave;
 #undef FIRE_PROBE_RAW
 }
 #endif
@@ -6681,8 +10321,8 @@ FIRE_FN Value accessDenied(const char* text) {
  * --------------------------------------------------------------------------------------------------------------------- */
 #define TICKS_PER_MS ((int64_t)10000)
 
-/* The `ticks` of a TimeSpan (any class with a whole number field `ticks`, the descriptor of the class); false for another object (and for every object when the
- * program has none). */
+/* The `Ticks` of a TimeSpan or a DateTime (only these two classes of the package `time`, found by their names - the descriptor of the class holds the slot;
+ * a class of a program that merely has a field `Ticks` is none); false for another object (and for every object when the program has none). */
 FIRE_RT_FN bool timeObjTicks(Value v, int64_t* ticks);
 
 /* Is the unit a unit of time (the dimension `s` and nothing else)? `factor` is then its size in seconds. */
@@ -6731,6 +10371,30 @@ FIRE_FN void fire_setIdleHooks(void (*pump)(void), void (*wait)(int64_t ms), voi
 }
 /* (from any thread, after the change: a main program in the system's wait looks again) */
 FIRE_FN void fire_idleWake(void) { if (fire_atomic_load(&g_idleOn) && fire_atomic_load(&g_idleWaiting) && g_idleWake != NULL) g_idleWake(); }
+/* What is left of a sleep. The clock of the waits counts whole milliseconds: `Sleep(20ms)` that starts at 5.6 is over for it at 25.0, after 19.4 ms. So a sleep asks the
+ * finer clock at its end, where the platform has one (else its last millisecond may be shorter, as the clock steps). `from`: sleepClock() at the start; in ticks, 0: over. */
+FIRE_FN int64_t sleepClock(void) {
+#ifdef FIRE_PLAT_FINE_CLOCK
+    return fire_plat_nowMicros();
+#else
+    return fire_plat_nowMs();
+#endif
+}
+FIRE_FN int64_t sleepRemains(int64_t from, int64_t ticks) {
+#ifdef FIRE_PLAT_FINE_CLOCK
+    int64_t left = (ticks + TICKS_PER_MS / 1000 - 1) / (TICKS_PER_MS / 1000) - (fire_plat_nowMicros() - from);
+    return left > 0 ? left * (TICKS_PER_MS / 1000) : 0;
+#else
+    int64_t left = (ticks + TICKS_PER_MS - 1) / TICKS_PER_MS - (fire_plat_nowMs() - from);
+    return left > 0 ? left * TICKS_PER_MS : 0;
+#endif
+}
+/* (the part of a sleep the waits in milliseconds do: with the finer sleep the rest is exact) */
+#ifdef FIRE_PLAT_FINE_SLEEP
+#define FIRE_SLEEP_MS(ticks) ((ticks) / TICKS_PER_MS)
+#else
+#define FIRE_SLEEP_MS(ticks) (((ticks) + TICKS_PER_MS - 1) / TICKS_PER_MS)
+#endif
 /* (the main program: is this thread the one whose windows the hooks serve) */
 #ifdef FIRE_THREADS
 FIRE_FN bool fire_isMainProgram(void);
@@ -6738,18 +10402,22 @@ FIRE_FN void sleepTicks(int64_t ticks);
 #else
 FIRE_FN bool fire_isMainProgram(void) { return true; }
 FIRE_FN void sleepTicks(int64_t ticks) {
-    int64_t ms, deadline, now;
+    int64_t from, left, ms;
     if (ticks <= 0) return;
-    ms = (ticks + TICKS_PER_MS - 1) / TICKS_PER_MS;
-    if (!fire_atomic_load(&g_idleOn)) { fire_plat_sleepMs(ms); return; }
+    from = sleepClock();
+    if (!fire_atomic_load(&g_idleOn)) {
+        fire_plat_sleepMs((ticks + TICKS_PER_MS - 1) / TICKS_PER_MS);
+        while (sleepRemains(from, ticks) > 0) fire_plat_sleepMs(1);   /* (a system whose sleep ends early: Windows) */
+        return;
+    }
     /* (windows on this thread: they are served while it sleeps) */
-    deadline = fire_plat_nowMs() + ms;
     for (;;) {
         g_idlePump();
-        now = fire_plat_nowMs();
-        if (now >= deadline) return;
-        if (g_idleWait != NULL) g_idleWait(deadline - now < 50 ? deadline - now : 50);
-        else fire_plat_sleepMs(deadline - now < 5 ? deadline - now : 5);
+        left = sleepRemains(from, ticks);
+        if (left <= 0) return;
+        ms = (left + TICKS_PER_MS - 1) / TICKS_PER_MS;
+        if (g_idleWait != NULL) g_idleWait(ms < 50 ? ms : 50);
+        else fire_plat_sleepMs(ms < 5 ? ms : 5);
     }
 }
 #endif
@@ -6760,6 +10428,10 @@ FIRE_FN void sleepTicks(int64_t ticks) {
 #ifdef FIRE_THREADS
 FIRE_FN bool fire_waitHelping(bool (*pred)(void*), void* ctx, int64_t ms);
 FIRE_FN bool fire_frameWait(double seconds);
+#elif defined(FIRE_LIBRARY) && !defined(__cplusplus)
+/* (a library of the VM: the VM waits - the GIL is free meanwhile, its other threads run; fire_pkg_wrapper.h) */
+FIRE_MAYBE_UNUSED static bool fire_waitHelping(bool (*pred)(void*), void* ctx, int64_t ms);
+FIRE_MAYBE_UNUSED static bool fire_frameWait(double seconds) { return fire_waitHelping(NULL, NULL, (int64_t)(seconds * 1000.0 + 0.5)); }
 #else
 FIRE_FN bool fire_waitHelping(bool (*pred)(void*), void* ctx, int64_t ms) { (void)pred; (void)ctx; (void)ms; return false; }
 FIRE_FN bool fire_frameWait(double seconds) { (void)seconds; return false; }
@@ -6772,13 +10444,102 @@ FIRE_FN void setDefaultTimeout(Value t) {
     g_defaultTimeoutTicks = ticks;
 }
 
+/* ---- the sandbox (docs/spec/SANDBOX.md): the categories of the natives that have effects, the policy a host sets for a run, the exception of a denied call ----
+ * A native belongs to one category (or to none); a policy is the set of denied categories. The check on the call path is one test: `g_fireDeny & bit` - the global is 0
+ * unless a host set a policy. A category with a limit (`window=N`) stays in the mask while the limit is not used up and the slow path `fireSandboxAllows` counts. */
+enum { FIRE_CAP_NONE = 0, FIRE_CAP_FILE_READ, FIRE_CAP_FILE_WRITE, FIRE_CAP_NETWORK, FIRE_CAP_DATABASE, FIRE_CAP_PROCESS, FIRE_CAP_SHELL, FIRE_CAP_LIBRARY, FIRE_CAP_THREAD,
+       FIRE_CAP_SLEEP, FIRE_CAP_CONSOLE, FIRE_CAP_CLIPBOARD, FIRE_CAP_WINDOW, FIRE_CAP_DEVICE, FIRE_CAP_AUDIO, FIRE_CAP_AI, FIRE_CAP_UNKNOWN, FIRE_CAP_COUNT };
+#define FIRE_CAP_BIT(cap) ((uint32_t)1u << (cap))
+extern FIRE_RT_DATA uint32_t g_fireDeny;          /* bit FIRE_CAP_BIT(c): c is denied - or counted (window) */
+extern FIRE_RT_DATA int32_t g_fireWindowLimit;    /* the windows the policy allows (-1: no limit), */
+extern FIRE_RT_DATA int32_t g_fireWindowCount;    /* and how many were created */
+FIRE_FN const char* fireCapName(int cap) {
+    static const char* const names[FIRE_CAP_COUNT] = { "none", "file-read", "file-write", "network", "database", "process", "shell", "library", "thread", "sleep", "console",
+                                                       "clipboard", "window", "device", "audio", "ai", "unknown" };
+    return cap >= 0 && cap < FIRE_CAP_COUNT ? names[cap] : "?";
+}
+/* the category of a name (n characters of it): 1 .. FIRE_CAP_COUNT - 1, 0 when it is none (also "none" itself) */
+FIRE_FN int fireCapByName(const char* name, size_t n) {
+    int c;
+    for (c = 1; c < FIRE_CAP_COUNT; c++) if (strlen(fireCapName(c)) == n && strncmp(fireCapName(c), name, n) == 0) return c;
+    return 0;
+}
+/* A policy from its text (docs/spec/SANDBOX.md "The policy"): `all`, `none`, `design`, `+category`, `-category`, `window=N`, separated by commas, read from left to right
+ * on top of what is set now. false: an item that is none of these (error: its text, errorSize bytes). */
+FIRE_FN bool fireSandboxSet(const char* spec, char* error, size_t errorSize) {
+    const char* p = spec;
+    uint32_t all = 0;
+    int c;
+    for (c = 1; c < FIRE_CAP_COUNT; c++) all |= FIRE_CAP_BIT(c);
+    while (*p) {
+        const char* end;
+        size_t n;
+        while (*p == ' ' || *p == ',' || *p == ';') p++;
+        if (!*p) break;
+        end = p;
+        while (*end && *end != ',' && *end != ';' && *end != ' ') end++;
+        n = (size_t)(end - p);
+        if (n == 3 && strncmp(p, "all", 3) == 0) { g_fireDeny = all; g_fireWindowLimit = -1; }
+        else if (n == 4 && strncmp(p, "none", 4) == 0) { g_fireDeny = 0; g_fireWindowLimit = -1; }
+        else if (n == 6 && strncmp(p, "design", 6) == 0) {
+            g_fireDeny = all & ~FIRE_CAP_BIT(FIRE_CAP_FILE_READ);
+            g_fireWindowLimit = 1;   /* (the preview's own window: the window bit stays set, fireSandboxAllows counts) */
+        }
+        else if ((*p == '+' || *p == '-') && n > 1 && (c = fireCapByName(p + 1, n - 1)) != 0) {
+            if (*p == '+') g_fireDeny &= ~FIRE_CAP_BIT(c); else g_fireDeny |= FIRE_CAP_BIT(c);
+            if (c == FIRE_CAP_WINDOW) g_fireWindowLimit = -1;
+        }
+        else if (n > 7 && strncmp(p, "window=", 7) == 0 && p[7] >= '0' && p[7] <= '9') {
+            g_fireWindowLimit = (int32_t)atoi(p + 7);
+            g_fireDeny |= FIRE_CAP_BIT(FIRE_CAP_WINDOW);
+        }
+        else {
+            if (error && errorSize) snprintf(error, errorSize, "'%.*s' is no sandbox item (all, none, design, +category, -category, window=N; categories: file-read, file-write, network, database, process, shell, library, thread, sleep, console, clipboard, window, device, audio, ai, unknown)", (int)n, p);
+            return false;
+        }
+        p = end;
+    }
+    if (g_fireWindowLimit >= 0 && (g_fireDeny & FIRE_CAP_BIT(FIRE_CAP_WINDOW)) == 0) g_fireWindowLimit = -1;
+    return true;
+}
+/* The slow path of the check: the category of a call that the mask names. true: allowed after all (a window that is within the limit - counted). */
+FIRE_FN bool fireSandboxAllows(int cap) {
+    if (cap == FIRE_CAP_WINDOW && g_fireWindowLimit >= 0 && g_fireWindowCount < g_fireWindowLimit) { g_fireWindowCount++; return true; }
+    return false;
+}
+
+#ifdef FIRE_VM   /* (the VM enforces the policy; a native build has no check yet: docs/spec/SANDBOX.md "Stand") */
+/* The VM: builds a SandboxException (message, capability, native) owned by the global scope. */
+FIRE_HOST_EXTERN Value makeSandboxError(Value message, Value capability, Value native);
+/* A call the policy denies (docs/spec/SANDBOX.md): the SandboxException that names the category and the native (and what it was about: a path, a host - NULL: nothing);
+ * without exceptions in the program the end of it. */
+FIRE_FN Value fireSandboxDenyText(const char* capability, const char* native, const char* what) {
+    char text[1400];
+    if (what && *what) snprintf(text, sizeof text, "The sandbox does not allow '%s' (capability '%s') in this run: %.1100s", native, capability, what);
+    else snprintf(text, sizeof text, "The sandbox does not allow '%s' (capability '%s') in this run.", native, capability);
+#ifdef FIRE_EXCEPTIONS
+    {
+        OwnList unused;   /* (a path can have any letter: the text is UTF-8) */
+        ownListInit(&unused, 0, NULL);
+        return throwValue(makeSandboxError(newStrFromUtf8((const uint8_t*)text, strlen(text), &unused), fire_asciiMessage(capability), fire_asciiMessage(native)));
+    }
+#else
+    fatalException("SandboxException", text);
+    FIRE_NOT_REACHED(Undef())
+#endif
+}
+FIRE_FN Value fireSandboxDenyAbout(int cap, const char* native, const char* what) { return fireSandboxDenyText(fireCapName(cap), native, what); }
+FIRE_FN Value fireSandboxDeny(int cap, const char* native) { return fireSandboxDenyAbout(cap, native, NULL); }
+#endif
+
 /* Generated: builds a DestroyedException (message) owned by the global scope. */
 FIRE_HOST_EXTERN Value makeDestroyedError(Value message);
 
 /* Generated: builds a DivideByZeroException (message) owned by the global scope. */
 FIRE_HOST_EXTERN Value makeDivideError(Value message);
 
-FIRE_FN Value divideByZero(void) {
+FIRE_FN Value divideByZero(uint8_t kind, uint32_t unit) {
+    (void)kind; (void)unit;
 #ifdef FIRE_EXCEPTIONS
     return throwValue(makeDivideError(fire_asciiMessage("Division by zero.")));
 #elif defined(FIRE_LIBRARY)
@@ -6796,8 +10557,16 @@ FIRE_COLD FIRE_FN const char* handedOverText(Value leaf, const char* text) {
          : leaf.kind == K_Class ? "Access to an object that was handed over to a thread ('fire handover')."
          : "Access to an array that was handed over to a thread ('fire handover').";
 }
-FIRE_FN Value destroyedError(Value leaf) {
-    const char* text = leaf.kind == K_Buffer ? "Access to a destroyed buffer." : leaf.kind == K_Class ? "Access to a destroyed object." : leaf.kind == K_Lambda ? "Access to a destroyed lambda." : "Access to a destroyed array.";
+FIRE_COLD FIRE_FN Value destroyedError(Value leaf) {
+    const char* text;
+#ifdef FIRE_THREADS
+    if (FIRE_UNLIKELY(g_unwind.active) && g_isThread) return Undef();   /* (the wait to read it has ended with an exception: leafAliveDom) */
+#endif
+#ifdef FIRE_RESUMES
+    /* (a place that never has `undefined` in this program, but for a `resume` that gave it) */
+    if (leaf.kind == K_Undefined) return fireError("ArgumentException", "Field access on a value of type Undefined which is not an object.");
+#endif
+    text = leaf.kind == K_Buffer ? "Access to a destroyed buffer." : leaf.kind == K_Class ? "Access to a destroyed object." : leaf.kind == K_Lambda ? "Access to a destroyed lambda." : "Access to a destroyed array.";
 #ifdef FIRE_THREADS
     text = handedOverText(leaf, text);   /* (only a program with threads can hand over: without them destroyedError needs nothing but the kind) */
 #endif
@@ -6817,20 +10586,41 @@ FIRE_FN Value destroyedError(Value leaf) {
 /* ---- Typed arrays (SPEC 8.4.2, ArrTyped above; the VM: Values.ArrayElem) ------------------------------------------------------------------ */
 FIRE_FN const char* arrElemName(uint8_t e);
 /* The element type of a typed array as messages write it: the class of an array of objects, else the number type. */
+FIRE_FN bool arrClassFits(const ArrClass* ac, Value v) { return ac->fits(v) && (!ac->targ || objFitsTArgs(v, ac->targ)); }
 FIRE_FN const char* arrTypeName(uint8_t e, uint32_t unit, uint8_t flags) { return (flags & TU_CLASS) && g_arrClasses && unit ? g_arrClasses[unit - 1].display : arrElemName(e); }
+/* The type of an array as the message of a store that does not fit shows it: the element, with its unit (`float:m`, `int:any`). */
+FIRE_FN void arrTypeText(char* out, size_t cap, uint8_t e, uint32_t unit, uint8_t flags) {
+    const char* base = arrTypeName(e, unit, flags);
+    if (flags & TU_FROZEN) {
+        size_t n = strncmp(base, "frozen ", 7) ? (size_t)snprintf(out, cap, "frozen ") : 0;
+        if (n < cap) { out += n; cap -= n; }
+    } else if (!strncmp(base, "frozen ", 7) && strlen(base) + 3 < cap) {   /* (an array of frozen arrays: "(frozen int[])[]") */
+        snprintf(out, cap, "(%s)", base);
+        return;
+    }
+    if (!(flags & TU_CLASS) && (flags & TU_ANY)) snprintf(out, cap, "%s:any", base);
+    else if (!(flags & TU_CLASS) && (flags & TU_UNIT) && unit) snprintf(out, cap, "%s:%s%s", base, (flags & TU_DIMONLY) ? "any " : "", unitSuffix(unit));
+    else snprintf(out, cap, "%s", base);
+}
+/* The element type of a typed array as a type argument (`class extends T[]`: the `T` of the extension of arrays, docs/spec/ARRAY_EXTENSIONS.md 4): the
+ * class of an array of objects, a number with its width (`int[16]`, `byte`, `float[32]`; feature level 7), NULL where it is not known. */
+FIRE_FN bool arrClassIsArray(uint32_t ac);
+FIRE_FN const char* fireArrElemTypeArg(const ArrTyped* t) {
+    if ((t->flags & TU_CLASS) && g_arrClasses && t->unit) return g_arrClasses[t->unit - 1].display;
+    return t->elem >= E_I8 && t->elem <= E_Char ? arrElemName(t->elem) : t->elem == E_U8 ? "byte" : FIRE_IS_W64(t->elem) ? "int[64]" : NULL;
+}
 FIRE_FN const char* arrElemName(uint8_t e) {
     switch (e) {
         case E_I8: return "int[8]"; case E_I16: return "int[16]"; case E_I32: return "int[32]"; case E_I64: return "int";
         case E_F8: return "float[8]"; case E_F16: return "float[16]"; case E_F32: return "float[32]"; case E_F64: return "float";
-        case E_Bool: return "bool"; case E_Char: return "char"; case E_U8: return "byte"; default: return "any";
+        case E_Bool: return "bool"; case E_Char: return "char"; case E_U8: return "byte";
+#ifdef FIRE_INT32
+        case E_W64: return "int[64]";
+#endif
+        default: return "any";
     }
 }
 FIRE_FN bool arrElemIsFloat(uint8_t e) { return e >= E_F8 && e <= E_F64; }
-/* Does an array made as `new K[n]` (Arr.open) go where an array of the element `declared` is declared? The same kind, or ints where floats are declared. */
-FIRE_FN bool arrOpenFits(uint8_t open, uint8_t declared) {
-    uint8_t kind = declared >= E_I8 && declared <= E_I64 ? (uint8_t)E_I64 : declared >= E_F8 && declared <= E_F64 ? (uint8_t)E_F64 : declared;
-    return kind == open || (open == E_I64 && kind == E_F64);
-}
 FIRE_FN int arrElemBits(uint8_t e) { return e == E_I8 || e == E_F8 || e == E_U8 ? 8 : e == E_I16 || e == E_F16 ? 16 : e == E_I32 || e == E_F32 ? 32 : 64; }
 /* The bytes of one packed element. */
 FIRE_FN size_t arrElemSize(uint8_t e) {
@@ -6856,7 +10646,7 @@ FIRE_ALWAYS_INLINE FIRE_FN bool fire_realIsHint(Real x) {
 #endif
 }
 
-/* The value as an element of the typed array `t` (VM: ArrayElem.TryConvert): an int cut to the width, a float rounded, an int becomes a float in a float
+/* The value as an element of the typed array `t`: an int cut to the width, a float rounded, an int becomes a float in a float
  * array, a number converted into the unit of the elements; `undefined` fits every type. Anything else is the exception (ArgumentException,
  * UnitMismatchException, OverflowException) - then *ok is false. */
 FIRE_COLD FIRE_FN Value arrElemWrong(const ArrTyped* t, Value v, bool* ok) {
@@ -6867,15 +10657,21 @@ FIRE_COLD FIRE_FN Value arrElemWrong(const ArrTyped* t, Value v, bool* ok) {
     *ok = false;
     return Undef();
 }
-/* An element of an array of a class that is something else (VM: ArrayElem.TryConvert). */
+/* An element of an array of a class that is something else. */
 FIRE_COLD FIRE_FN Value arrClassWrong(const ArrTyped* t, Value v, bool* ok) {
     char text[300];
     const char* display = arrTypeName(t->elem, t->unit, t->flags);
     const FireEnum* en = enumOf(v);
-    char lam[60];
+    char lam[160];
     if (v.kind == K_Lambda) snprintf(lam, sizeof lam, "a lambda with %u parameter(s)", (unsigned)lamOf(v)->nparams);
-    snprintf(text, sizeof text, "An element of an array of %s must be %s %s (or undefined), not %s.", display, strchr("AEIOUaeiou", display[0]) ? "an" : "a", display,
-             v.kind == K_Class ? className(asObj(v)->cls) : en ? en->name : v.kind == K_Lambda ? lam : kindName(v));
+    else if (v.kind == K_Array && leafAlive(v) && arrOf(v)->typed) {   /* (an array where an array of arrays wants another one: its type) */
+        char tt[120];
+        arrTypeText(tt, sizeof tt, arrOf(v)->typed->elem, arrOf(v)->typed->unit, arrOf(v)->typed->flags);
+        snprintf(lam, sizeof lam, "%s[]", tt);
+    }
+    else if (v.kind == K_Array) snprintf(lam, sizeof lam, "an array with other elements");
+    snprintf(text, sizeof text, "An element of an array of %s must be %s %s (or undefined), not %s.", display, fire_typeArticle(display), display,
+             v.kind == K_Class ? className(asObj(v)->cls) : en ? en->name : v.kind == K_Lambda || v.kind == K_Array ? lam : kindName(v));
     fireError("ArgumentException", text);
     *ok = false;
     return Undef();
@@ -6892,7 +10688,11 @@ FIRE_FN Value arrElemConvert(const ArrTyped* t, Value v, bool* ok) {
     }
     /* (an array of a class, a string or an enum: what fits stays as it is - a destroyed object too, every use of it reports that) */
     if (t->flags & TU_CLASS) {
-        if (v.kind == K_Undefined || (v.kind == K_Class && !leafAlive(v)) || g_arrClasses[t->unit - 1].fits(v)) return v;
+        if (v.kind == K_Undefined) return v;
+        /* (SPEC 2.5: an element of an array of a class is a declaration with a type - a destroyed object is the DestroyedException, like `x is of Dog`; the
+         * prelude's containers move what they hold with __array_copy, which does not check) */
+        if (FIRE_UNLIKELY(v.kind == K_Class && !leafAlive(v))) { destroyedError(v); *ok = false; return Undef(); }
+        if (arrClassFits(&g_arrClasses[t->unit - 1], v)) return v;
         /* (`string names[]`, DECISIONS D14: any other value becomes its text - x.ToString(), a new string of the pool; its exception propagates) */
         if (!strcmp(g_arrClasses[t->unit - 1].display, "string")) {
             v = guardStr(v);
@@ -6909,44 +10709,72 @@ FIRE_FN Value arrElemConvert(const ArrTyped* t, Value v, bool* ok) {
     } else {
         isFloat = arrElemIsFloat(t->elem);
         /* (the common case - an int without a unit into an array of ints without one: the width only) */
-        if (FIRE_LIKELY(v.kind == K_Int && !isFloat && v.unit == 0 && !(t->flags & (TU_ANY | TU_UNIT)))) { v.reserved = 0; return intToWidth(v, arrElemBits(t->elem), t->elem == E_U8); }
+        if (FIRE_LIKELY(v.kind == K_Int && !isFloat && v.unit == 0 && !(t->flags & (TU_ANY | TU_UNIT)))) {
+            v.reserved = 0;
+#ifdef FIRE_INT32
+            if (FIRE_UNLIKELY(v.wide != 0 && t->elem == E_I64)) { v = intProgram(v); *ok = v.kind == K_Int; return v; }   /* (an `int` of the program: it must fit) */
+#endif
+            return intToWidth(v, arrElemBits(t->elem), FIRE_TRUTH(t->elem == E_U8));
+        }
         if (v.kind == K_Int || v.kind == K_Undefined || (isFloat && v.kind == K_Float)) {
             if (t->flags & TU_ANY) {
                 /* (`: any`: every unit, kept) */
             } else if (t->flags & TU_UNIT) {
                 v = adaptUnit(v, t->unit, (t->flags & TU_DIMONLY) != 0, false, t->unitText);
-                if (g_unwind.active) { *ok = false; return Undef(); }
+                if (g_unwind.active || (v.unit != t->unit && v.kind != K_Undefined && !unitCompatible(v.unit, t->unit))) { *ok = false; return Undef(); }
             } else if (v.unit != 0 && !unitIsUnitless(v.unit)) {
                 unitMismatch(v, t->unitText);
                 *ok = false;
                 return Undef();
             }
             if (v.kind == K_Undefined) return v;
-            return convertWidth(v, arrElemBits(t->elem), isFloat, t->elem == E_U8);
+#ifdef FIRE_INT32
+            if (v.kind == K_Int && v.wide != 0 && t->elem == E_I64) { v = intProgram(v); *ok = v.kind == K_Int; return v; }
+#endif
+            return convertWidth(v, arrElemBits(t->elem), isFloat, FIRE_TRUTH(t->elem == E_U8));
         }
     }
     return arrElemWrong(t, v, ok);
 }
 
-FIRE_FN bool arrIsReal(const ArrTyped* t, uint32_t i) { return t->real && (t->real[i >> 3] >> (i & 7) & 1); }
-FIRE_FN void arrSetReal(ArrTyped* t, uint32_t i, uint32_t length, bool real) {
+FIRE_FN bool arrIsReal(const ArrTyped* t, FireLen i) { return t->real && (t->real[i >> 3] >> (i & 7) & 1); }
+FIRE_FN void arrSetReal(ArrTyped* t, FireLen i, FireLen length, bool real) {
     if (!t->real) {
         if (!real) return;
-        t->real = (uint8_t*)calloc((length + 7) / 8, 1);
+        t->real = (uint8_t*)fire_calloc((length + 7) / 8, 1);
         if (FIRE_UNLIKELY(!t->real)) allocFailed();
     }
     if (real) t->real[i >> 3] |= (uint8_t)(1u << (i & 7)); else t->real[i >> 3] &= (uint8_t)~(1u << (i & 7));
 }
 
+/* The unit of the elements of the packed array `t`, and whether element i of an int64 array is a number (not the mark of `undefined`) - one source for arrPackedAt
+ * and its macro. */
+#define FIRE_PACKED_UNIT_(t) (((t)->flags & TU_UNIT) ? (t)->unit : 0)
+#define FIRE_PACKED_I64_OK_(t, i) (((const FireInt*)(t)->data)[i] != FIRE_INT_UNDEF || arrIsReal((t), (i)))
 /* Element i of a packed array of the element `elem` (the generated code gives a constant: the switch folds - see arrPackedGet). */
-FIRE_ALWAYS_INLINE FIRE_FN Value arrPackedAt(const Arr* a, uint32_t i, uint8_t elem) {
+#ifdef FIRE_INT32
+/* (an element that is wider than the program's `int`: a function of its own, the code of the others stays as short as without it) */
+FIRE_NOINLINE FIRE_FN Value arrPackedWide(const Arr* a, FireLen i) {
     const ArrTyped* t = a->typed;
-    uint32_t u = (t->flags & TU_UNIT) ? t->unit : 0;
+    uint32_t u = FIRE_PACKED_UNIT_(t);
+    int64_t x;
+#ifdef FIRE_INT16
+    if (t->elem == E_I32) { x = ((const int32_t*)t->data)[i]; return FIRE_LIKELY(x != INT32_MIN) || arrIsReal(t, i) ? IntW(x, u, 32) : UndefU(u); }
+#endif
+    x = ((const int64_t*)t->data)[i];
+    return FIRE_LIKELY(x != INT64_MIN) || arrIsReal(t, i) ? IntW(x, u, 64) : UndefU(u);
+}
+#else
+#define arrPackedPlainAt arrPackedAt   /* (there is no wider element) */
+#endif
+FIRE_ALWAYS_INLINE FIRE_FN Value arrPackedPlainAt(const Arr* a, FireLen i, uint8_t elem) {   /* (every element that is not wider than the program's `int`) */
+    const ArrTyped* t = a->typed;
+    uint32_t u = FIRE_PACKED_UNIT_(t);
     switch (elem) {
         case E_I8: { int8_t x = ((const int8_t*)t->data)[i]; if (FIRE_LIKELY(x != INT8_MIN) || arrIsReal(t, i)) return Int(x, u); break; }
         case E_I16: { int16_t x = ((const int16_t*)t->data)[i]; if (FIRE_LIKELY(x != INT16_MIN) || arrIsReal(t, i)) return Int(x, u); break; }
         case E_I32: { int32_t x = ((const int32_t*)t->data)[i]; if (FIRE_LIKELY(x != INT32_MIN) || arrIsReal(t, i)) return Int(x, u); break; }
-        case E_I64: { FireInt x = ((const FireInt*)t->data)[i]; if (FIRE_LIKELY(x != FIRE_INT_UNDEF) || arrIsReal(t, i)) return Int(x, u); break; }
+        case E_I64: if (FIRE_LIKELY(FIRE_PACKED_I64_OK_(t, i))) return Int(((const FireInt*)t->data)[i], u); break;
         case E_U8: { uint8_t x = ((const uint8_t*)t->data)[i]; if (FIRE_LIKELY(x != 0xFF) || arrIsReal(t, i)) return Int(x, u); break; }
         case E_F8: case E_F16: case E_F32: {
             float x = ((const float*)t->data)[i];
@@ -6971,11 +10799,24 @@ FIRE_ALWAYS_INLINE FIRE_FN Value arrPackedAt(const Arr* a, uint32_t i, uint8_t e
     }
     return UndefU(u);   /* (`undefined` of an array with a unit carries it, like in the VM: it prints as `undefined:mm`) */
 }
+#ifdef FIRE_INT32
+FIRE_ALWAYS_INLINE FIRE_FN Value arrPackedAt(const Arr* a, FireLen i, uint8_t elem) { return FIRE_ELEM_WIDER(elem) ? arrPackedWide(a, i) : arrPackedPlainAt(a, i, elem); }
+#endif
+#ifdef FIRE_UNOPT_MACROS
+/* (TinyCC calls the function - an int64 element is the test of the function in a macro; `a` and `i` count more than once: the generated code gives names and
+ * `(uint32_t)<slot>.i`.) */
+#define arrPackedAt(a, i, elem) ((elem) == E_I64 && FIRE_PACKED_I64_OK_((a)->typed, (i)) ? Int(((const FireInt*)(a)->typed->data)[i], FIRE_PACKED_UNIT_((a)->typed)) : arrPackedAt((a), (i), (elem)))
+#endif
 /* Element i of a packed array. */
-FIRE_FN Value arrPackedGet(const Arr* a, uint32_t i) { return arrPackedAt(a, i, a->typed->elem); }
+#ifdef FIRE_INT32
+FIRE_NOINLINE FIRE_FN Value arrPackedPlainGet(const Arr* a, FireLen i) { return arrPackedPlainAt(a, i, a->typed->elem); }   /* (as fast as without the wide elements) */
+FIRE_ALWAYS_INLINE FIRE_FN Value arrPackedGet(const Arr* a, FireLen i) { return FIRE_UNLIKELY(FIRE_ELEM_WIDER(a->typed->elem)) ? arrPackedWide(a, i) : arrPackedPlainGet(a, i); }
+#else
+FIRE_FN Value arrPackedGet(const Arr* a, FireLen i) { return arrPackedPlainAt(a, i, a->typed->elem); }
+#endif
 
 /* Element i of a packed array = `v` (converted already, see arrElemConvert). */
-FIRE_FN void arrPackedSet(Arr* a, uint32_t i, Value v) {
+FIRE_FN void arrPackedSet(Arr* a, FireLen i, Value v) {
     ArrTyped* t = a->typed;
     bool undef = v.kind == K_Undefined, hint = false;
     switch (t->elem) {
@@ -6983,6 +10824,9 @@ FIRE_FN void arrPackedSet(Arr* a, uint32_t i, Value v) {
         case E_I16: { int16_t x = undef ? INT16_MIN : (int16_t)v.i; hint = !undef && x == INT16_MIN; ((int16_t*)t->data)[i] = x; break; }
         case E_I32: { int32_t x = undef ? INT32_MIN : (int32_t)v.i; hint = !undef && x == INT32_MIN; ((int32_t*)t->data)[i] = x; break; }
         case E_I64: { FireInt x = undef ? FIRE_INT_UNDEF : (FireInt)v.i; hint = !undef && x == FIRE_INT_UNDEF; ((FireInt*)t->data)[i] = x; break; }
+#ifdef FIRE_INT32
+        case E_W64: { int64_t x = undef ? INT64_MIN : v.i; hint = !undef && x == INT64_MIN; ((int64_t*)t->data)[i] = x; break; }
+#endif
         case E_U8: { uint8_t x = undef ? 0xFF : (uint8_t)v.i; hint = !undef && x == 0xFF; ((uint8_t*)t->data)[i] = x; break; }
         case E_F8: case E_F16: case E_F32: {
             float x;
@@ -7012,7 +10856,7 @@ FIRE_FN void arrPackedSet(Arr* a, uint32_t i, Value v) {
 FIRE_COLD FIRE_FN Value* arrUnpack(Arr* a) {
     ArrTyped* t = a->typed;
     Value* items = (t->own & AT_INLINE) ? (Value*)((char*)a + FIRE_HDR(Arr)) : (Value*)dataAlloc(1, a->length, sizeof(Value));
-    uint32_t i;
+    FireLen i;
     if (FIRE_UNLIKELY(!items)) allocFailed();
     for (i = 0; i < a->length; i++) items[i] = arrPackedGet(a, i);
     if (t->own & AT_DATA) dataFree(t->data);
@@ -7025,23 +10869,115 @@ FIRE_COLD FIRE_FN Value* arrUnpack(Arr* a) {
 }
 
 /* Element i of an array (in range, alive): a Value of an untyped or unpacked one, else the packed number. */
-FIRE_FN Value arrElemGet(Arr* a, uint32_t i) {
+FIRE_FN Value arrElemGet(Arr* a, FireLen i) {
     if (FIRE_LIKELY(!a->typed)) return ((Value*)((char*)a + FIRE_HDR(Arr)))[i];
     return a->typed->packed ? arrPackedGet(a, i) : ((Value*)a->typed->data)[i];
 }
 
 FIRE_FN ArrTyped* arrTypedNew(uint8_t elem, uint32_t unit, uint8_t flags, Value unitText) {
-    ArrTyped* t = (ArrTyped*)calloc(1, sizeof(ArrTyped));
+    ArrTyped* t = (ArrTyped*)fire_calloc(1, sizeof(ArrTyped));
     if (FIRE_UNLIKELY(!t)) allocFailed();
     t->elem = elem; t->unit = unit; t->flags = flags; t->unitText = unitText;
     t->own = AT_SELF;
     return t;
 }
 
+/* Does the number `v` (one arrElemConvert takes) fit the width of the elements? `any a = [400]` into an `int[8] b[]` is a checked conversion, as of a single
+ * value (SPEC 8.4.2): the OverflowException, not a cut. */
+FIRE_FN bool arrElemFits(const ArrTyped* t, Value v, FireLen index) {
+    int bits;
+    bool real, ok;
+    ArrTyped wide;
+    char text[300], num[48], name[24], range[64], cut[24];
+    if ((t->flags & TU_CLASS) || t->elem == E_Bool || t->elem == E_Char || v.kind == K_Undefined || (bits = arrElemBits(t->elem)) >= 64) return true;
+    real = arrElemIsFloat(t->elem);
+    if (v.kind == K_Int && !real && !(t->flags & TU_UNIT) && fire_intFitsWidth(v.i, bits, t->elem == E_U8)) return true;
+    wide = *t;
+    wide.elem = real ? E_F64 : E_I64;
+    v = arrElemConvert(&wide, v, &ok);   /* (in the unit of the elements) */
+    if (!ok) return false;
+    if (real) {
+        double f = (double)v.f, max = bits == 32 ? 3.4028235677973366e38 : bits == 16 ? 65520.0 : 464.0;   /* (convertWidthChecked) */
+        if (!(f - f == 0 && (f >= max || f <= -max))) return true;
+        num[formatReal(v.f, num)] = 0;
+    } else {
+        if (fire_intFitsWidth(v.i, bits, t->elem == E_U8)) return true;
+        snprintf(num, sizeof num, "%lld", (long long)v.i);
+    }
+    fire_widthTexts(bits, real, t->elem == E_U8, name, sizeof name, range, sizeof range, cut, sizeof cut);
+    snprintf(text, sizeof text, "Element %llu of the array is %s - it does not fit '%s' (%s); 'copy%s[] x' cuts the elements.", (unsigned long long)index, num, name, range, cut + 1);
+    fireError("OverflowException", text);
+    return false;
+}
 /* Makes the untyped array `a` typed: its elements are converted (false: one did not fit, the exception is thrown and `a` stays as it was). An array with a
  * unit demand of its own dimension only (`: any m`) keeps its Values (each keeps its unit); every other one is packed. */
 FIRE_FN bool arrMakeDefined(Arr* a);
+FIRE_FN bool allUndefined(const Value* v, FireLen n) {
+    FireLen i;
+    for (i = 0; i < n; i++) if (v[i].kind != K_Undefined || v[i].unit != 0) return false;
+    return true;
+}
+/* ---- Frozen arrays (`frozen int a[]`, docs/spec/FROZEN_ARRAYS.md): TU_FROZEN on the type of the array. It is set once, on an array nobody else knows yet (a literal, a
+ * typed copy), and never taken off. ---- */
+FIRE_FN bool arrIsFrozen(Value v) { return v.kind == K_Array && leafAlive(v) && arrOf(v)->typed && (arrOf(v)->typed->flags & TU_FROZEN); }
+FIRE_FN bool arrFrozenEq(Value a, Value b) {
+    Arr* x = arrOf(a);
+    Arr* y = arrOf(b);
+    FireLen i;
+    if (x == y) return true;
+    if (x->length != y->length) return false;
+    for (i = 0; i < x->length; i++) if (!frzFieldEq(arrElemGet(x, i), arrElemGet(y, i))) return false;
+    return true;
+}
+FIRE_COLD FIRE_FN void arrFrozenWrite(const ArrTyped* t) {
+    char name[160], text[300];
+    arrTypeText(name, sizeof name, t->elem, t->unit, t->flags);
+    snprintf(text, sizeof text, "The elements of a %s[] never change - a copy that can be written is 'copy!%s[] x'.", name, name + 7);
+    accessDenied(text);
+}
+/* freezes `v`, an array nobody else knows yet, and the arrays in it; false: an element that can change (the exception is set) */
+FIRE_FN bool arrFreeze(Value v, int depth) {
+    Arr* a;
+    FireLen i;
+    if (v.kind == K_Undefined || arrIsFrozen(v)) return true;
+    if (v.kind != K_Array || !leafAlive(v) || depth > 64 || !arrOf(v)->typed) { fireError("ArgumentException", "Only an array with an element type can be frozen."); return false; }
+    a = arrOf(v);
+    if (!a->typed->packed)
+        for (i = 0; i < a->length; i++) {
+            Value e = arrElemGet(a, i);
+            if (e.kind == K_Array) { if (!arrFreeze(e, depth + 1)) return false; continue; }
+            if (!frzFieldOk(e)) {
+                char text[300];
+                snprintf(text, sizeof text, "Element %llu of a frozen array can change: it holds only numbers, texts, enums, frozen objects, lambdas without captured variables and frozen arrays.", (unsigned long long)i);
+                fireError("ArgumentException", text);
+                return false;
+            }
+        }
+    a->typed->flags |= TU_FROZEN;
+    return true;
+}
+/* (a frozen array none of whose elements is undefined is a defined one: no store can change that) */
+FIRE_FN bool arrHasUndefined(const Arr* a) {
+    FireLen i;
+    for (i = 0; i < a->length; i++) if (arrElemGet((Arr*)a, i).kind == K_Undefined) return true;
+    return false;
+}
+/* a frozen array where one of `elem`, `unit`, `flags` is declared: nobody stores into it, so an array of a derived frozen class goes where one of its base is declared,
+ * a defined one where a plain one is */
+FIRE_FN bool arrFrozenFits(const Arr* a, uint8_t elem, uint32_t unit, uint8_t flags) {
+    const ArrTyped* t = a->typed;
+    FireLen i;
+    if (t->elem != elem || ((t->flags ^ flags) & ~TU_DEFINED) || ((flags & TU_DEFINED) && !(t->flags & TU_DEFINED) && arrHasUndefined(a))) return false;
+    if (!(flags & (TU_UNIT | TU_CLASS)) || t->unit == unit) return true;
+    if (!(flags & TU_CLASS) || !strcmp(g_arrClasses[unit - 1].display, "string") || !strcmp(g_arrClasses[t->unit - 1].display, "string")) return false;
+    for (i = 0; i < a->length; i++) {
+        Value e = arrElemGet((Arr*)a, i);
+        if (e.kind != K_Undefined && ((e.kind == K_Class && !leafAlive(e)) || !arrClassFits(&g_arrClasses[unit - 1], e))) return false;
+    }
+    return true;
+}
 FIRE_FN bool arrMakeTyped(Arr* a, uint8_t elem, uint32_t unit, uint8_t flags, Value unitText) {
+    if (flags & TU_FROZEN) return arrMakeTyped(a, elem, unit, (uint8_t)(flags & ~TU_FROZEN), unitText) && arrFreeze(ArrV(a), 1);
     /* (`defined int a[]`: typed first, then its undefined elements become 0 - arrMakeDefined) */
     if (flags & TU_DEFINED) {
         if (!arrMakeTyped(a, elem, unit, (uint8_t)(flags & ~TU_DEFINED), unitText)) return false;
@@ -7051,30 +10987,47 @@ FIRE_FN bool arrMakeTyped(Arr* a, uint8_t elem, uint32_t unit, uint8_t flags, Va
     ArrTyped probe;
     ArrTyped* t;
     Value* items = (Value*)((char*)a + FIRE_HDR(Arr));
-    uint32_t i;
-    bool ok;
+    FireLen i;
+    bool ok, fresh;
     memset(&probe, 0, sizeof probe);
     probe.elem = elem; probe.unit = unit; probe.flags = flags; probe.unitText = unitText;
     /* (`undefined` without a unit - a new array is full of it - fits every typed array without a unit demand as it is) */
 #define FIRE_ARR_PLAIN_UNDEF(x) ((x).kind == K_Undefined && (x).unit == 0 && !(flags & TU_UNIT))
-    /* (`string a[]` takes every value - as its text: converted once, below) */
-    if (!((flags & TU_CLASS) && !strcmp(g_arrClasses[unit - 1].display, "string")))
-        for (i = 0; i < a->length; i++) { if (FIRE_ARR_PLAIN_UNDEF(items[i])) continue; arrElemConvert(&probe, items[i], &ok); if (!ok) return false; }
+    /* (`string a[]`: an array that becomes one - a literal, an array without an element type - holds strings only; the text of a single value is what a
+     * store of one element makes, D14, and what the typed copy converts - DECISIONS Nachtrag 22.12.2026 (5): "die strenge Variante") */
+    fresh = (flags & TU_CLASS) != 0 && arrIsPlain(a) && allUndefined(items, a->length);   /* (`new T[n]` of a class or of strings: nothing to check or to convert) */
+    if (fresh) {}
+    else if ((flags & TU_CLASS) && !strcmp(g_arrClasses[unit - 1].display, "string")) {
+        for (i = 0; i < a->length; i++)
+            if (items[i].kind != K_String && items[i].kind != K_Undefined) {
+                char text[300];
+                const FireEnum* en = enumOf(items[i]);
+                snprintf(text, sizeof text, "An element of an array of string must be a string (or undefined), not %s - element %llu of the array; 'copy!string[] x' converts the elements to their text.",
+                    items[i].kind == K_Class && leafAlive(items[i]) ? className(asObj(items[i])->cls) : en ? en->name : kindName(items[i]), (unsigned long long)i);
+                fireError("ArgumentException", text);
+                return false;
+            }
+    } else
+        for (i = 0; i < a->length; i++) {
+            if (FIRE_ARR_PLAIN_UNDEF(items[i])) continue;
+            arrElemConvert(&probe, items[i], &ok);
+            if (!ok || !arrElemFits(&probe, items[i], i)) return false;
+        }
     t = arrTypedNew(elem, unit, flags, unitText);
     t->own |= AT_INLINE;
     a->typed = t;
     if (flags & (TU_DIMONLY | TU_ANY | TU_CLASS)) {
-        for (i = 0; i < a->length; i++) {
+        for (i = 0; !fresh && i < a->length; i++) {
             Value nv = arrElemConvert(t, items[i], &ok);   /* (numbers, or objects that stay: nothing to count - but the text of `string a[]`, D14) */
             if (FIRE_UNLIKELY(!ok)) return false;
-            if (FIRE_UNLIKELY(nv.kind == K_String && items[i].kind != K_String)) { retain(nv); release(items[i]); }
+            if (FIRE_UNLIKELY(nv.kind == K_String && items[i].kind != K_String)) { FIRE_ARR_COUNTED(a); retain(nv); release(items[i]); }
             items[i] = nv;
         }
         t->data = items;
         return true;
     }
     t->data = dataAlloc(1, a->length, arrElemSize(elem));
-    if (FIRE_UNLIKELY(!t->data)) allocFailed();
+    if (FIRE_UNLIKELY(!t->data)) { a->typed = NULL; free(t); fire_oomThrow(); return false; }   /* (the array stays as it was) */
     t->own |= AT_DATA;
     t->packed = 1;
     for (i = 0; i < a->length; i++) {
@@ -7095,13 +11048,43 @@ FIRE_FN Value arrZero(const ArrTyped* t) {
     if (t->flags & TU_CLASS) return g_arrClasses[t->unit - 1].zero();   /* ("" for strings, an enum's first value, undefined for objects) */
     if (t->elem == E_Bool) return Bool(false);
     if (t->elem == E_Char) return Char(0);
-    return arrElemIsFloat(t->elem) ? Float(0, u) : Int(0, u);
+    return arrElemIsFloat(t->elem) ? Float(0, u) : FIRE_IS_W64(t->elem) ? IntW(0, u, 64) : IntW(0, u, FIRE_ELEM_WIDER(t->elem) ? 32 : 0);
+}
+/* The undefined elements of a packed array become 0, in the numbers themselves (`new int[n]` for a `defined int a[]` is full of them): the hint of `undefined` of
+ * the element is replaced by the bits of the zero. False: some numbers have the bits of the hint (`t->real`) - then element by element. */
+FIRE_FN bool arrPackedZeroUndef(const ArrTyped* t, FireLen n) {
+    FireLen i;
+    if (t->real) return false;
+#define FIRE_ZERO_UNDEF_(T, hint) { T* d = (T*)t->data; for (i = 0; i < n; i++) if (d[i] == (T)(hint)) d[i] = 0; return true; }
+    /* (the bits of a float through memcpy: its storage is read as a float right after) */
+#define FIRE_ZERO_UNDEF_BITS_(F, B, hint) { F* d = (F*)t->data; for (i = 0; i < n; i++) { B b; memcpy(&b, &d[i], sizeof b); if (b == (hint)) d[i] = 0; } return true; }
+    switch (t->elem) {
+        case E_I8: FIRE_ZERO_UNDEF_(int8_t, INT8_MIN)
+        case E_I16: FIRE_ZERO_UNDEF_(int16_t, INT16_MIN)
+        case E_I32: FIRE_ZERO_UNDEF_(int32_t, INT32_MIN)
+        case E_I64: FIRE_ZERO_UNDEF_(FireInt, FIRE_INT_UNDEF)
+#ifdef FIRE_INT32
+        case E_W64: FIRE_ZERO_UNDEF_(int64_t, INT64_MIN)
+#endif
+        case E_U8: FIRE_ZERO_UNDEF_(uint8_t, 0xFF)
+        case E_Bool: FIRE_ZERO_UNDEF_(uint8_t, 2)
+        case E_Char: FIRE_ZERO_UNDEF_(uint16_t, 0xFFFF)
+        case E_F8: case E_F16: case E_F32: FIRE_ZERO_UNDEF_BITS_(float, uint32_t, FIRE_UNDEF_F32)
+#ifdef FIRE_FLOAT32
+        case E_F64: FIRE_ZERO_UNDEF_BITS_(float, uint32_t, FIRE_UNDEF_F32)
+#else
+        case E_F64: FIRE_ZERO_UNDEF_BITS_(double, uint64_t, FIRE_UNDEF_F64)
+#endif
+        default: return false;
+    }
+#undef FIRE_ZERO_UNDEF_
+#undef FIRE_ZERO_UNDEF_BITS_
 }
 /* Makes the typed array `a` a defined one (`defined int a[]`, TU_DEFINED): an undefined element becomes the zero of the type (`new int[n]` starts at 0). An
  * array of objects has no zero: one with an undefined element cannot be defined - the ArgumentException, false. */
 FIRE_FN bool arrMakeDefined(Arr* a) {
     ArrTyped* t = a->typed;
-    uint32_t i;
+    FireLen i;
     if (!t || (t->flags & TU_DEFINED)) return true;
     if ((t->flags & TU_CLASS) && arrZero(t).kind == K_Undefined) {
         Value* items = (Value*)t->data;
@@ -7114,11 +11097,14 @@ FIRE_FN bool arrMakeDefined(Arr* a) {
             }
     }
     if (t->packed) {
-        Value zero = arrZero(t);
-        for (i = 0; i < a->length; i++) if (arrPackedGet(a, i).kind == K_Undefined) arrPackedSet(a, i, zero);
+        if (!arrPackedZeroUndef(t, a->length)) {
+            Value zero = arrZero(t);
+            for (i = 0; i < a->length; i++) if (arrPackedGet(a, i).kind == K_Undefined) arrPackedSet(a, i, zero);
+        }
     } else {
         Value zero = arrZero(t);
         Value* items = (Value*)t->data;
+        if (isRef(zero)) FIRE_ARR_COUNTED(a);
         for (i = 0; i < a->length; i++) if (items[i].kind == K_Undefined) items[i] = zero;
     }
     t->flags |= TU_DEFINED;
@@ -7139,10 +11125,29 @@ FIRE_ALWAYS_INLINE FIRE_FN bool typeArray(Value v, uint8_t elem, int rank, uint3
                     && (!(flags & (TU_UNIT | TU_CLASS)) || arrOf(v)->typed->unit == unit))) return true;
     return typeArraySlow(v, elem, rank, unit, flags, unitText, depth);
 }
-/* `T items[]`, `new T[n]` (OpCode.TypeArrayOfParam): the array typed by a type argument that types arrays (TArg.arrElem; a class by TArg.arrClass). */
+/* `T items[]`, `new T[n]`: the array typed by a type argument that types arrays (TArg.arrElem; a class by TArg.arrClass). */
 FIRE_FN bool typeArrayOfArg(Value v, const TArg* ta) {
     uint32_t ac = ta->arrClass && ta->arrMap ? ta->arrMap[ta->arrClass] : ta->arrClass;
+    if (v.kind != K_Array) return true;   /* (a buffer: `T items[]` of a `Box<byte>` - vmTypeArrayOfParam of the VM) */
+    if (ta->numOf) return typeArray(v, (uint8_t)(ta->numOf->arrElem - 1), 1, ta->unit, TU_UNIT, StrV(((const fire_TArgComposed*)((const char*)ta - offsetof(fire_TArgComposed, ta)))->unitText), 1);   /* (made at run time: "int : cm") */
+    if (!ac && !(leafAlive(v) && arrOf(v)->typed)) return typeArray(v, (uint8_t)(ta->arrElem - 1), 1, 0, 0, fireImmortalText("unitless"), 1);   /* (the exception names it) */
     return typeArray(v, (uint8_t)(ta->arrElem - 1), 1, ac, ac ? TU_CLASS : 0, Undef(), 1);
+}
+/* `undefined lambda<T> l[]`: the declaration knows how many parameters its lambdas have and not what `T` stands for ("lambda with 1 parameter(s)") - an array of
+ * lambdas with types, as many of them ("(undefined lambda<Dog>)"), goes there and keeps its element type */
+FIRE_COLD FIRE_FN bool arrLambdasFit(const char* wanted, const char* has) {
+    size_t n = strlen(has);
+    int depth = 0, count = 0;
+    if (strncmp(wanted, "lambda with ", 12) || !strstr(has, "lambda<")) return false;
+    if (n && has[n - 1] == ')') n--;
+    if (!n || has[n - 1] != '>') return false;
+    if (n > 1 && has[n - 2] != '<') count = 1;
+    while (n--) {
+        if (has[n] == '>') depth++;
+        else if (has[n] == '<') { if (--depth == 0) break; }
+        else if (has[n] == ',' && depth == 1) count++;
+    }
+    return count == atoi(wanted + 12);
 }
 FIRE_FN bool typeArraySlow(Value v, uint8_t elem, int rank, uint32_t unit, uint8_t flags, Value unitText, int depth) {
     Arr* a;
@@ -7153,55 +11158,1045 @@ FIRE_FN bool typeArraySlow(Value v, uint8_t elem, int rank, uint32_t unit, uint8
     if (!leafAlive(v) || depth > 64) return true;
     a = arrOf(v);
     if (depth < rank) {
-        uint32_t i;
+        FireLen i;
         Value* items = arrValues(a);
         if (!items) return true;
         for (i = 0; i < a->length; i++) if (!typeArray(items[i], elem, rank, unit, flags, unitText, depth + 1)) return false;
         return true;
     }
+    if (elem == 14) {   /* (`any a[]`: an array without an element type, and no other - an `int[]` is no `any[]`) */
+        char other[120];
+        if (!a->typed) return true;
+        arrTypeText(other, sizeof other, a->typed->elem, a->typed->unit, a->typed->flags);
+        snprintf(text, sizeof text, "An array of %s cannot be stored where an array of any is declared: an array of 'any' is one without an element type - 'copy!any[] x' makes one of it.", other);
+        fireError("ArgumentException", text);
+        return false;
+    }
+    if (a->typed && ((a->typed->flags & flags) & TU_FROZEN) && arrFrozenFits(a, elem, unit, flags)) return true;
     if (a->typed) {
         /* (a defined array goes where one of its elements is declared; a declaration of a defined one makes an array defined) */
         if (a->typed->elem == elem && (a->typed->flags & ~TU_DEFINED) == (flags & ~TU_DEFINED) && (!(flags & (TU_UNIT | TU_CLASS)) || a->typed->unit == unit)) {
             if (flags & TU_DEFINED) return arrMakeDefined(a);
             return true;
         }
-        /* (an array of a derived class where one of its base class or interface is declared: it stays what it is and checks what is stored) */
-        if ((flags & TU_CLASS) && (a->typed->flags & TU_CLASS) && unit && a->typed->unit && g_arrClasses[a->typed->unit - 1].isA
-            && typeNameIn(g_arrClasses[unit - 1].display, g_arrClasses[a->typed->unit - 1].isA)) {
-            if (flags & TU_DEFINED) return arrMakeDefined(a);
-            return true;
-        }
+        if ((flags & TU_CLASS) && (a->typed->flags & TU_CLASS) && arrLambdasFit(g_arrClasses[unit - 1].display, g_arrClasses[a->typed->unit - 1].display)) return true;
+        /* (an array of a derived class is no array of its base class or interface: arrays are invariant - TYPING 3.4; a reader takes an IEnumerable) */
         {
-        char other[120];
-        snprintf(other, sizeof other, "%s", arrTypeName(a->typed->elem, a->typed->unit, a->typed->flags));
-        snprintf(text, sizeof text, "An array of %s cannot be stored where an array of %s is declared.", other, arrTypeName(elem, unit, flags));
+        char other[120], wanted[120];
+        arrTypeText(other, sizeof other, a->typed->elem, a->typed->unit, a->typed->flags);
+        arrTypeText(wanted, sizeof wanted, elem, unit, flags);
+        if ((a->typed->flags ^ flags) & TU_FROZEN)
+            snprintf(text, sizeof text, "%s is no %s: a frozen array never changes - 'copy!%s[] x' makes a new array.",
+                (a->typed->flags & TU_FROZEN) ? "A frozen array" : "An array that can still change", (flags & TU_FROZEN) ? "frozen one" : "array that can be written", wanted);
+        else snprintf(text, sizeof text, "An array of %s cannot be stored where an array of %s is declared.", other, wanted);
         }
-        fireError("ArgumentException", text);
-        return false;
-    }
-    /* (`new int[n]` goes where ints are declared - of any width and unit - or floats, not where a class, a string or bools are; the VM: ArrayElem.OpenFits) */
-    if (a->open && !arrOpenFits(a->open, elem)) {
-        snprintf(text, sizeof text, "An array of %s cannot be stored where an array of %s is declared.", arrElemName(a->open), arrTypeName(elem, unit, flags));
         fireError("ArgumentException", text);
         return false;
     }
     return arrMakeTyped(a, elem, unit, flags, unitText);
 }
-/* OpCode.TypeArray with the open flag (`new int[n]`, `new float[2][3]`): the arrays at depth `rank` remember their kind (the VM: MarkOpenArray). */
-FIRE_FN void arrMarkOpen(Value v, uint8_t kind, int rank, int depth) {
+/* ---- A defined array and a plain declaration, a plain array and a defined declaration (docs/spec/DEFINED_LITERALS.md, DECISIONS Nachtrag 22.12.2026:
+ * "B muss natuerlich bleiben wie es ist ... defined array kopiert implizit in undefined array - umgekehrt nicht"). OpCode.TypeArray with a mode (feature
+ * level 5) for an array of rank 1: nothing is converted in place that somebody else may hold.
+ *   - a defined array into a plain declaration: a copy (`copy x`, owned by `list`) that is a plain array; TA_KEEP (a parameter of a method that is
+ *     proven never to write into the array nor to pass it on): the array itself, still defined;
+ *   - a plain array into a defined declaration: the ArgumentException that names the copy;
+ *   - an array nobody holds yet (a statement temporary, a result on its way, a fresh argument of the running call) changes in place - nobody can tell;
+ *   - TA_LITERAL: an array literal typed by its values right where it was made (`var a = [1, 2]`: a defined int[]) - an element that is undefined after
+ *     all (`[trust u]`) is the ArgumentException of a defined array, not a silent 0.
+ * Arrays of arrays (rank > 1) and every other case: typeArray as before. Returns the value the declaration holds (of an exception: v). */
+enum { TA_KEEP = 2, TA_LITERAL = 4 };
+FIRE_FN Value deepCopy(Value v, OwnList* owner);
+FIRE_FN bool arrIsLoose(const Owned* o, const OwnList* callOwn) {
+    return !o->owner || o->owner->home != NULL || o->owner->mark == 0xFFFFFFFEu /* AL_MARK: an argument list */ || (callOwn != NULL && o->owner == callOwn);
+}
+FIRE_FN Value typeArrayAt(Value v, uint8_t elem, int rank, uint32_t unit, uint8_t flags, Value unitText, int mode, OwnList* list, const OwnList* callOwn) {
+    if (rank == 1 && v.kind == K_Array && leafAlive(v)) {
+        Arr* a = arrOf(v);
+        ArrTyped* t = a->typed;
+        if (t) {
+            if (FIRE_LIKELY(t->flags == flags && t->elem == elem && (!(flags & (TU_UNIT | TU_CLASS)) || t->unit == unit))) return v;
+            if (t->elem == elem && ((t->flags ^ flags) == TU_DEFINED) && (!(flags & (TU_UNIT | TU_CLASS)) || t->unit == unit)) {
+                bool loose = arrIsLoose(&a->h, callOwn);
+                if (flags & TU_DEFINED) {
+                    char text[440], name[120];
+                    if (flags & TU_FROZEN) {
+                        if (!arrHasUndefined(a)) return v;
+                        snprintf(text, sizeof text, "An element of a defined array of %s cannot be undefined.", arrTypeName(elem, unit, flags));
+                        fireError("ArgumentException", text);
+                        return v;
+                    }
+                    if (loose) { arrMakeDefined(a); return v; }
+                    arrTypeText(name, sizeof name, elem, unit, (uint8_t)(flags & ~TU_DEFINED));
+                    snprintf(text, sizeof text, "An array of %s cannot be stored where a defined array of %s is declared: it would change for everyone who holds it - 'copy x' makes a copy that becomes the defined array.", name, name);
+                    fireError("ArgumentException", text);
+                    return v;
+                }
+                if ((mode & TA_KEEP) || list == NULL || (flags & TU_FROZEN)) return v;
+                if (loose) { t->flags = (uint8_t)(t->flags & ~TU_DEFINED); return v; }
+                {
+                    Value r = deepCopy(v, list);
+                    if (r.kind == K_Array && r.p != v.p && arrOf(r)->typed) arrOf(r)->typed->flags = (uint8_t)(arrOf(r)->typed->flags & ~TU_DEFINED);
+                    return r;
+                }
+            }
+        } else if ((mode & TA_LITERAL) && (flags & TU_DEFINED)) {
+            Value* items = (Value*)((char*)a + FIRE_HDR(Arr));
+            FireLen i;
+            for (i = 0; i < a->length; i++)
+                if (FIRE_UNLIKELY(items[i].kind == K_Undefined)) {
+                    char text[200];
+                    snprintf(text, sizeof text, "An element of a defined array of %s cannot be undefined.", arrTypeName(elem, unit, flags));
+                    fireError("ArgumentException", text);
+                    return v;
+                }
+        }
+    }
+    typeArray(v, elem, rank, unit, flags, unitText, 1);
+    return v;
+}
+/* `List<T> ls[]` where the call does not know what `T` stands for (a call through `any`, `List<T[]> ls[]`): what is not known is not checked, and the array
+ * keeps the element type it has or has not. `fits`: a typed array has the element type as far as it is known, `display` that type; `head` the entry of the
+ * class alone, for the elements of an array without an element type. */
+FIRE_FN void typeArrayOpen(Value v, bool fits, const char* display, uint32_t head) {
     Arr* a;
-    if (v.kind != K_Array || !leafAlive(v) || depth > 64) return;
+    ArrTyped probe;
+    FireLen i;
+    bool ok = true;
+    if (v.kind == K_Undefined) return;
+    if (v.kind != K_Array) { typeArrayWrong(v, E_CLASS, head, TU_CLASS); return; }
+    if (!leafAlive(v)) return;
     a = arrOf(v);
-    if (depth < rank) {
-        uint32_t i;
-        Value* items = arrValues(a);
-        if (!items) return;
-        for (i = 0; i < a->length; i++) arrMarkOpen(items[i], kind, rank, depth + 1);
+    if (a->typed) {
+        char other[400];
+        const char* parts[5];
+        char* text;
+        if (fits) return;
+        arrTypeText(other, sizeof other, a->typed->elem, a->typed->unit, a->typed->flags);
+        parts[0] = "An array of "; parts[1] = other; parts[2] = " cannot be stored where an array of "; parts[3] = display; parts[4] = " is declared.";
+        text = fireJoin(parts, 5);
+        fireError("ArgumentException", text);
+        free(text);
         return;
     }
-    if (!a->typed) a->open = kind;
+    memset(&probe, 0, sizeof probe);
+    probe.elem = E_CLASS; probe.unit = head; probe.flags = TU_CLASS; probe.unitText = Undef();
+    for (i = 0; i < a->length && ok; i++) (void)arrElemConvert(&probe, arrElemGet(a, i), &ok);
+}
+/* `List<T> ls[]` (TypeArray, a field; feature level 12): typed by `ta`, the element type with what `T` stands for in it; `has` the element type of the array `v`
+ * as a type argument (NULL: not known, none), the rest as for typeArrayAt */
+FIRE_FN bool targNamesOpen(const TArg* t) {
+    uint32_t k;
+    if (!t) return false;
+    if (FIRE_TARG_IS_OPEN(t)) return true;
+    for (k = 0; k < t->nargs; k++) if (targNamesOpen(t->args[k])) return true;
+    return false;
+}
+FIRE_FN Value typeArrayOfTArgAt(Value v, const TArg* ta, const TArg* has, uint32_t head, uint8_t flags, int mode, OwnList* list, const OwnList* callOwn) {
+    if (targNamesOpen(ta)) {
+        if (!has && v.kind == K_Array && leafAlive(v) && arrOf(v)->typed && (arrOf(v)->typed->flags & TU_CLASS)) has = arrClassTArg(arrOf(v)->typed->unit);
+        typeArrayOpen(v, has != NULL && targSameAt(ta, has, 0), ta->display, head);
+        return v;
+    }
+    return typeArrayAt(v, E_CLASS, 1, ta->arrClass && ta->arrMap ? ta->arrMap[ta->arrClass] : ta->arrClass, (uint8_t)(TU_CLASS | flags), Undef(), mode, list, callOwn);
+}
+/* a buffer or an array of buffers: "byte[]", "word[][]" */
+FIRE_FN bool fireIsBufferText(const char* t) {
+    if (strncmp(t, "byte", 4) != 0 && strncmp(t, "word", 4) != 0) return false;
+    for (t += 4; t[0] == '[' && t[1] == ']'; t += 2) {}
+    return *t == 0;
+}
+/* `T a[][]`: an array of the type argument `ta`, `T[]` (NULL, open: not known - it stays as it is, as `T a[]`; with `T` = byte or word too: a `T r[]` made there is no
+ * buffer) */
+FIRE_FN Value typeArrayOfArraysAt(Value v, const TArg* ta, int mode, OwnList* list, const OwnList* callOwn) {
+    if (!ta || targNamesOpen(ta) || ta->arrElem != E_CLASS + 1 || !ta->arrClass || fireIsBufferText(ta->display)) return v;
+    return typeArrayOfTArgAt(v, ta, NULL, 0, 0, mode, list, callOwn);
+}
+/* ---- Arrays of arrays (`int[][]`, `Dog[][]`, `byte[][]`; DECISIONS Nachtrag 22.12.2026 (2)): the outer array carries its element type too - an entry of
+ * g_arrClasses whose display is the type of its elements, "int[]" (TU_CLASS, like an array of a class); `fits` of such an entry is arrOfFits or arrBufFits. */
+FIRE_FN bool arrClassIsArray(uint32_t ac) {
+    const char* d;
+    size_t n;
+    if (!g_arrClasses || !ac) return false;
+    d = g_arrClasses[ac - 1].display;
+    n = d ? strlen(d) : 0;
+    return n > 2 && d[n - 1] == ']' && d[n - 2] == '[';
+}
+/* an element of an untyped array that would become one of the type of `t`, without an exception (what arrElemConvert takes) */
+FIRE_FN bool arrElemFitsQuiet(const ArrTyped* t, Value v) {
+    if (v.kind == K_Undefined) return !(t->flags & TU_DEFINED) && (v.unit == 0 || (t->flags & TU_ANY) != 0 || ((t->flags & TU_UNIT) && v.unit == t->unit));
+    if (t->flags & TU_CLASS) {
+        if (!strcmp(g_arrClasses[t->unit - 1].display, "string")) return true;
+        if (v.kind == K_Class && !leafAlive(v)) return false;
+        return arrClassFits(&g_arrClasses[t->unit - 1], v);
+    }
+    if (t->elem == E_Bool) return v.kind == K_Bool;
+    if (t->elem == E_Char) return v.kind == K_Char;
+    if (!(v.kind == K_Int || (arrElemIsFloat(t->elem) && v.kind == K_Float))) return false;
+    if (v.kind == K_Int && !arrElemIsFloat(t->elem) && !fire_intFitsWidth(v.i, arrElemBits(t->elem), t->elem == E_U8)) return false;
+    if (t->flags & TU_ANY) return true;
+    if (t->flags & TU_UNIT) return v.unit == 0 || v.unit == t->unit;
+    return v.unit == 0 || unitIsUnitless(v.unit);
+}
+/* Is `v` an array of this element type - what an element of an array of such arrays is: a typed array of exactly that type (`defined` aside); an array
+ * without an element type (a literal) becomes one when every element fits, as a declaration `int a[]` types it. No exception: false. */
+FIRE_FN bool arrOfFits(Value v, uint8_t elem, uint32_t unit, uint8_t flags, Value unitText) {
+    Arr* a;
+    Value* items;
+    FireLen i;
+    ArrTyped probe;
+    if (v.kind == K_Undefined) return true;
+    if (v.kind != K_Array || !leafAlive(v)) return false;
+    a = arrOf(v);
+    flags = (uint8_t)(flags & ~TU_DEFINED);
+    if (a->typed && ((a->typed->flags & flags) & TU_FROZEN)) return arrFrozenFits(a, elem, unit, flags);
+    if (a->typed) return a->typed->elem == elem && (a->typed->flags & ~TU_DEFINED) == flags && (!(flags & (TU_UNIT | TU_CLASS)) || a->typed->unit == unit);
+    memset(&probe, 0, sizeof probe);
+    probe.elem = elem; probe.unit = unit; probe.flags = flags; probe.unitText = unitText;
+    items = (Value*)((char*)a + FIRE_HDR(Arr));
+    for (i = 0; i < a->length; i++) if (!arrElemFitsQuiet(&probe, items[i])) return false;
+    return arrMakeTyped(a, elem, unit, flags, unitText);
+}
+/* `defined int[]` as a type argument (SPEC 5.8): is the array `v`, of the right element type already, one whose elements are never undefined? One nobody holds
+ * yet (`l.Add(new int[3])`) becomes it, as a declaration `defined int a[]` makes it (typeArrayAt) - a held one does not. `untyped`: it had no element type
+ * until this very check gave it one - a literal, like `defined int a[] = v`; one with an undefined element is none. No exception: false. */
+FIRE_FN bool arrHoldsDefined(Value v) { return arrHoldsDefinedAt(v, NULL, false); }
+FIRE_FN bool arrHoldsDefinedAt(Value v, const OwnList* callOwn, bool untyped) {
+    Arr* a;
+    ArrTyped* t;
+    FireLen i;
+    if (v.kind != K_Array || !leafAlive(v)) return v.kind == K_Undefined;
+    a = arrOf(v);
+    t = a->typed;
+    if (!t) return false;
+    if (t->flags & TU_DEFINED) return true;
+    if (t->flags & TU_FROZEN) return !arrHasUndefined(a);
+    if (!untyped && !arrIsLoose(&a->h, callOwn)) return false;
+    if (untyped || ((t->flags & TU_CLASS) && arrZero(t).kind == K_Undefined))
+        for (i = 0; i < a->length; i++) if (arrElemGet(a, i).kind == K_Undefined) return false;
+    return arrMakeDefined(a);
+}
+/* ... a buffer (`byte[][]`, `word[][]`: the inner arrays are buffers) */
+FIRE_FN bool arrBufFits(Value v, bool words) {
+    if (v.kind == K_Undefined) return true;
+    return v.kind == K_Buffer && leafAlive(v) && (words ? !bufIsBytes(bufOf(v)) : bufIsBytes(bufOf(v)));
+}
+/* `x!int[]`, `x!Circle[][]` (OpCode.CastTo of a name with "[]", SPEC 6): is `v` an array of `elem` at depth `rank` - nothing is converted. `elem` is
+ * int, float, bool, char, string or the name of a class, an interface or an enum (`plain`: its plain name, as g_arrClasses has it; `isOf`: its `is of` test).
+ * A typed array fits when its element type is `elem` (any width of int or float; a class exactly that class - arrays are invariant, TYPING 3.4, as an
+ * assignment takes them); an untyped one when each element is `undefined` or `is of` the element type (an array of arrays: each one, a level down).
+ * `undefined` passes (as every cast). */
+FIRE_FN bool arrCastElemIs(Value e, const char* elem, bool (*isOf)(Value)) {
+    if (e.kind == K_Undefined) return true;
+    if (!strcmp(elem, "int")) return e.kind == K_Int && e.reserved == 0;
+    if (!strcmp(elem, "float")) return e.kind == K_Float;
+    if (!strcmp(elem, "bool")) return e.kind == K_Bool;
+    if (!strcmp(elem, "char")) return e.kind == K_Char;
+    if (!strcmp(elem, "string")) return e.kind == K_String;
+    if (e.kind == K_Class && !leafAlive(e)) return false;
+    return isOf != NULL && isOf(e);
+}
+/* the element of a width (`x!int[8][]`, `x!float[32][]`: its E_ code), of a buffer (`x!byte[]`: -1, `x!word[]`: -2), else 0 (TYPING 4.2: an array of a
+ * width fits only an array of exactly that width - an untyped array does not, its elements have no width) */
+FIRE_FN int arrCastWidthElem(const char* elem) {
+    if (!strcmp(elem, "byte")) return -1;
+    if (!strcmp(elem, "word")) return -2;
+    if (!strcmp(elem, "int[8]")) return E_I8;
+    if (!strcmp(elem, "int[16]")) return E_I16;
+    if (!strcmp(elem, "int[32]")) return E_I32;
+    if (!strcmp(elem, "int[64]")) return FIRE_E_INT64;
+    if (!strcmp(elem, "float[8]")) return E_F8;
+    if (!strcmp(elem, "float[16]")) return E_F16;
+    if (!strcmp(elem, "float[32]")) return E_F32;
+    if (!strcmp(elem, "float[64]")) return E_F64;
+    return 0;
+}
+/* an element of an untyped array that goes into a buffer: an int from 0 to 255 (`words`: an int from 0 to the largest word, or a word), or undefined (0) */
+FIRE_FN bool bufElemFits(Value e, bool words) {
+    if (e.kind == K_Undefined) return true;
+    if (words) return e.kind == K_Word || (e.kind == K_Int && e.i >= 0 && (uint64_t)e.i <= FIRE_WORD_MASK);
+    return e.kind == K_Int && e.i >= 0 && e.i <= 255;
+}
+FIRE_FN bool arrDisplaySame(const char* a, const char* b) {
+    for (;;) {
+        while (*a == ' ') a++;
+        while (*b == ' ') b++;
+        if (*a != *b) return false;
+        if (!*a) return true;
+        a++; b++;
+    }
+}
+FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value), int depth) {
+    Arr* a;
+    FireLen i;
+    int width;
+    bool frozen = !strncmp(elem, "frozen ", 7);
+    if (frozen) elem += 7;
+    if (!strncmp(plain, "frozen ", 7)) plain += 7;
+    width = arrCastWidthElem(elem);
+    if (v.kind == K_Undefined) return true;
+    if (v.kind == K_Array && leafAlive(v) && frozen != arrIsFrozen(v)) return false;   /* (`x!int[]` of a frozen array: it could be written; the other way: it can still change) */
+    if (width < 0 && depth == rank && v.kind == K_Buffer) return leafAlive(v) && (width == -1 ? bufIsBytes(bufOf(v)) : !bufIsBytes(bufOf(v)));
+    if (v.kind != K_Array || depth > 64) return false;
+    if (!leafAlive(v)) return false;
+    a = arrOf(v);
+    if (depth < rank) {
+        /* (an array of arrays carries the type of its elements - they are looked at one by one all the same, so that the test says what it said before) */
+        if (a->typed && !((a->typed->flags & TU_CLASS) && arrClassIsArray(a->typed->unit))) return false;
+        if (frozen) {   /* (its rows are frozen as it is) */
+            char inner[200];
+            snprintf(inner, sizeof inner, "frozen %s", elem);
+            for (i = 0; i < a->length; i++) if (!arrCastFits(arrElemGet(a, i), inner, plain, rank, isOf, depth + 1)) return false;
+            return true;
+        }
+        for (i = 0; i < a->length; i++) if (!arrCastFits(arrElemGet(a, i), elem, plain, rank, isOf, depth + 1)) return false;
+        return true;
+    }
+    if (!strcmp(elem, "any")) return !a->typed;   /* (`x!any[]`, `x is of any[]`: an array without an element type) */
+    if (width < 0 && !a->typed) {
+        /* (an untyped array to a buffer, `x!byte[]`, `x!word[]` - TYPING phase 3: it passes when every element is a byte (an int 0..255) or a word (an int
+         * 0..the largest word, a word), as an untyped literal is typed by its target; the declaration it goes to makes the buffer of it, checked the same) */
+        for (i = 0; i < a->length; i++) if (!bufElemFits(arrElemGet(a, i), FIRE_TRUTH(width != -1))) return false;
+        return true;
+    }
+    if (width != 0) return a->typed && !(a->typed->flags & TU_CLASS) && (width == -1 ? a->typed->elem == E_U8 : (int)a->typed->elem == width);
+    if (a->typed) {
+        const ArrTyped* t = a->typed;
+        if (t->flags & TU_CLASS) {
+            const char* display = g_arrClasses && t->unit ? g_arrClasses[t->unit - 1].display : NULL;
+            if (!display) return false;
+            /* (an array of a generic class carries its type arguments, "List<int>": the cast names the class alone, `x!List[]`) */
+            { size_t pn = strlen(plain); if (pn && !strncmp(display, plain, pn) && display[pn] == '<') return true; }
+            { size_t en = strlen(elem); if (en && !strncmp(display, elem, en) && display[en] == '<') return true; }
+            /* (arrays are invariant: a Dog[] is no Animal[] - TYPING 3.4; a class with type arguments, a lambda type: the same text, however it is spaced) */
+            if (arrDisplaySame(display, plain) || arrDisplaySame(display, elem)) return true;
+            if (!frozen || !isOf) return false;
+            for (i = 0; i < a->length; i++) if (!arrCastElemIs(arrElemGet(a, i), elem, isOf)) return false;   /* (a frozen Circle[] is a frozen Shape[]) */
+            return true;
+        }
+        if (!strcmp(elem, "int")) return t->elem >= E_I8 && t->elem <= E_I64 && !FIRE_ELEM_WIDER(t->elem);   /* (a narrower one is read as an `int` without a loss, a wider one not) */
+        if (!strcmp(elem, "float")) return arrElemIsFloat(t->elem);
+        if (!strcmp(elem, "bool")) return t->elem == E_Bool;
+        if (!strcmp(elem, "char")) return t->elem == E_Char;
+        return false;
+    }
+    for (i = 0; i < a->length; i++) if (!arrCastElemIs(arrElemGet(a, i), elem, isOf)) return false;
+    return true;
+}
+/* ---- The choice of an overload by the full type of each parameter (SPEC 5.4.3, docs/spec/ARRAY_OVERLOADS.md): the scores of the VM (vmScore) and of
+ * the generated code (OverloadScoreExpr) - eight times those of before 22.12.2026, so that the full types rank between them: a parameter that takes
+ * every value of the kind (`any a[]` given a typed array, `generic List`) 4 below the exact one, one whose type names a type parameter (`T a[]`,
+ * `List<T>`) 5, a number in another unit of the dimension 1, under `: any` 2, with a unit where none is declared 3, a lambda with another number of
+ * parameters than the lambda type 6 (the parameter's check reports it). The type checker scores alike (StaticScore). ---- */
+/* (FIRE_OV_UNTYPED: no match - an array without an element type where a typed array is declared: it fits only an `any[]` parameter, always
+ * (DECISIONS Nachtrag 22.12.2026 (5), point 2: no exception to "cast required"); where no overload takes the call the exception asks for the cast) */
+enum { FIRE_OV_NOMATCH = -1, FIRE_OV_UNTYPED = -2, FIRE_OV_UNDEF = 8, FIRE_OV_ANY = 80, FIRE_OV_OBJECT = 120, FIRE_OV_GENERIC = 160, FIRE_OV_IFACE = 240, FIRE_OV_INT2FLOAT = 7200, FIRE_OV_INT2WORD = 7600,
+    FIRE_OV_ENUM2INT = 7680, FIRE_OV_EXACT = 8000, FIRE_OV_STEP = 8, FIRE_OV_UNIT_OTHER = 1, FIRE_OV_UNIT_ANY = 2, FIRE_OV_UNIT_PLAIN = 3, FIRE_OV_LOOSE = 4, FIRE_OV_OFPARAM = 5,
+    FIRE_OV_LAMBDA_COUNT = 6, FIRE_OV_LAMBDA_FITS = 1 };
+/* an array for a parameter `<elem>[]...` of rank `rank`: a typed array (a buffer) that `x is of <elem>[]` holds for - arrCastFits. `generic X`: an array of X
+ * with whatever type arguments, behind the one that names them. `unit` (not 0; `elem` is then `int` or `float` with its width; of rank above 1 `plain` the
+ * type of the elements of the outermost array, "float:m[]"): an array of numbers of exactly that unit - DECISIONS Nachtrag 22.12.2026 (5), point 4: what the checker has not proven the run time tests. */
+FIRE_FN int ovArrayScoreU(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value), uint32_t unit) {
+    const ArrTyped* t;
+    bool loose = false;
+    if (!strncmp(elem, "generic ", 8)) { loose = true; elem += 8; }
+    if (!strncmp(plain, "generic ", 8)) { loose = true; plain += 8; }
+    if (v.kind == K_Buffer) return !unit && rank == 1 && arrCastWidthElem(elem) < 0 && arrCastFits(v, elem, plain, rank, isOf, 1) ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
+    if (v.kind != K_Array) return FIRE_OV_NOMATCH;
+    if (!leafAlive(v)) return FIRE_OV_EXACT;   /* (a destroyed array: the parameter's check reports it) */
+    t = arrOf(v)->typed;
+    if (!t) return FIRE_OV_UNTYPED;
+    if (!arrCastFits(v, elem, plain, rank, isOf, 1)) return FIRE_OV_NOMATCH;
+    if (!strncmp(elem, "frozen ", 7)) elem += 7;
+    if (unit && rank > 1) return (t->flags & TU_CLASS) && g_arrClasses && t->unit && arrDisplaySame(g_arrClasses[t->unit - 1].display, plain) ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
+    if (unit) return rank == 1 && (t->flags & TU_UNIT) && !(t->flags & (TU_ANY | TU_DIMONLY)) && unitEq(t->unit, unit) ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
+    /* (`generic X a[]`: an array made as one - an array of `X<int>` is another array type, arrays are invariant; its parameter's check would refuse it) */
+    if (loose) return (t->flags & TU_CLASS) && g_arrClasses && t->unit && !strchr(g_arrClasses[t->unit - 1].display, '<') ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
+    if (rank == 1 && !(t->flags & TU_CLASS) && (!strcmp(elem, "int") || !strcmp(elem, "float"))) {
+        /* (an array of numbers with a unit is no array of plain numbers: the declaration refuses it - arrays are invariant) */
+        if (t->flags & (TU_UNIT | TU_ANY | TU_DIMONLY)) return FIRE_OV_NOMATCH;
+        /* (`int a[]` takes an array of every width of int, behind the parameter of exactly that width) */
+        if ((!strcmp(elem, "int") && t->elem != E_I64) || (!strcmp(elem, "float") && t->elem != E_F64)) return FIRE_OV_EXACT - 1;
+    }
+    return FIRE_OV_EXACT;
+}
+FIRE_FN int ovArrayScore(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value)) { return ovArrayScoreU(v, elem, plain, rank, isOf, 0); }
+/* an array for a parameter that takes every array (an array of numbers of `: any` unit, of arrays of numbers with a unit): one without an element type exactly */
+FIRE_FN int ovAnyArrayScore(Value v) {
+    if (v.kind == K_Array && leafAlive(v) && arrOf(v)->typed == NULL) return FIRE_OV_EXACT;
+    return v.kind == K_Array || v.kind == K_Buffer ? FIRE_OV_EXACT - FIRE_OV_LOOSE : FIRE_OV_NOMATCH;
+}
+/* `any a[]`: an array without an element type, and no other - an array of `int` is no array of `any`, as a `List<int>` is no `List<any>` (DECISIONS
+ * Nachtrag 22.12.2026 (2), rule 1). Of rank above 1: every array of that depth, as before. */
+FIRE_FN int ovUntypedArrayScore(Value v) {
+    if (v.kind != K_Array) return FIRE_OV_NOMATCH;
+    return !leafAlive(v) || arrOf(v)->typed == NULL ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
+}
+/* what the unit of a number takes off its score (-1: it does not fit). mode 0: no unit is declared; 1: `unit`; 2: its dimension (`: any m`); 3: `: any` */
+FIRE_FN int ovUnitPenalty(Value v, int mode, uint32_t unit) {
+    if (v.kind != K_Int && v.kind != K_Float) return 0;
+    if (mode == 0) return v.unit != 0 && !unitIsUnitless(v.unit) ? FIRE_OV_UNIT_PLAIN : 0;
+    if (mode == 3) return FIRE_OV_UNIT_ANY;
+    if (mode == 2) return unitCompatible(v.unit, unit) ? FIRE_OV_UNIT_OTHER : -1;
+    if (unitEq(v.unit, unit)) return 0;
+    if ((unitIsUnitless(unit) && g_ud[v.unit].ulconv >= 0) || (unitIsUnitless(v.unit) && g_ud[unit].ulconv >= 0)) return FIRE_OV_UNIT_OTHER;
+    return unitCompatible(v.unit, unit) ? FIRE_OV_UNIT_OTHER : -1;
+}
+/* a lambda for a lambda type of `n` parameters: the run time knows a lambda by the number of its parameters */
+FIRE_FN int ovLambdaScore(Value v, int n) {
+    if (v.kind != K_Lambda) return FIRE_OV_NOMATCH;
+    return (int)lamOf(v)->nparams == n ? FIRE_OV_EXACT : FIRE_OV_EXACT - FIRE_OV_LAMBDA_COUNT;
+}
+/* ... and with its full signature (`declared`: the text of CheckLambdaTypes, lambdaSigFits): a lambda that does not fit the lambda type is no match, one
+ * whose types are the declared ones ranks before one that only fits; a lambda that says nothing of its types fits every lambda type of its number of
+ * parameters alike. `res`: the type arguments the text names (`t:`), NULL: none */
+FIRE_FN int ovLambdaSigScore(Value v, int n, const char* declared, LamTRes res, void* rctx, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    char buf[512];   /* (small: the stack of a 16-bit target) */
+    bool exact = false;
+    if (v.kind != K_Lambda) return FIRE_OV_NOMATCH;
+    if ((int)lamOf(v)->nparams != n) return FIRE_OV_EXACT - FIRE_OV_LAMBDA_COUNT;
+    if (!declared || !declared[0]) return FIRE_OV_EXACT;
+    if (!lambdaSigFits(v, res ? lamSubstT(declared, res, rctx, buf, sizeof buf) : declared, isOf, ctx, NULL, NULL, &exact)) return FIRE_OV_NOMATCH;
+    return exact ? FIRE_OV_EXACT : FIRE_OV_EXACT - FIRE_OV_LAMBDA_FITS;
+}
+/* (the generated code: a score less `n` - not that of `undefined` or of no match; a number's score with its unit) */
+FIRE_FN int ovMinus(int base, int n) { return base > FIRE_OV_UNDEF ? base - n : base; }
+FIRE_FN int ovWithUnit(int base, Value v, int mode, uint32_t unit) {
+    int penalty;
+    if (base < 0 || v.kind == K_Undefined) return base;
+    penalty = ovUnitPenalty(v, mode, unit);
+    return penalty < 0 ? FIRE_OV_NOMATCH : base - penalty;
+}
+FIRE_FN void requireRef(Value v, const char* name);
+/* ---- an overload with a `ref` parameter (SPEC 5.4.3) ----
+ * The method reads and writes the variable itself, so the variable has exactly the type of the parameter. An address that goes to a call with such overloads
+ * carries the declared type of its variable in `wide`: a number in g_refTypes (0: not known - an `any` variable, the value decides). The text: the overload
+ * descriptor "k:int", "c:Geo.Dog", "k:array\x07int[]". */
+extern FIRE_RT_DATA const char* g_refTypes[256];
+/* does a variable of the type `wide` go to a `ref` parameter of the descriptor `d` (without its `&`) and the signature `sig`? 2: it has its type, 0: another
+ * one, 1: the texts do not say it - a type parameter, a unit */
+FIRE_FN int ovRefKind(uint8_t wide, const char* d, const char* sig) {
+    const char* have = g_refTypes[wide];
+    size_t n = strlen(d), m;
+    const char* s;
+    if (d[0] == 'g' || have == NULL) return 1;
+    s = strchr(have, '\x07');
+    m = s ? (size_t)(s - have) : strlen(have);
+    if (n != m || memcmp(d, have, n) != 0) return 0;
+    s = s ? s + 1 : "";
+    if (!strcmp(d, "k:int") || !strcmp(d, "k:float")) {   /* (a number: the width too - "int[8]", "byte", "" the program's -, behind it the unit of the parameter) */
+        const char* a = *s ? s : d + 2;
+        const char* b = *sig ? sig : d + 2;
+        n = strcspn(a, ":");
+        if (n != strcspn(b, ":") || memcmp(a, b, n) != 0) return 0;
+    }
+    if (strcmp(s, sig) == 0) return 2;
+    return !*s || !*sig || strchr(s, '$') || strchr(sig, '$') || strchr(s, ':') || strchr(sig, ':') ? 1 : 0;
+}
+/* The score of the argument `a` for such a parameter; `value`: the score of what the variable holds. Behind the same type without `ref`. */
+FIRE_FN int ovRefScore(Value a, const char* d, const char* sig, int value) {
+    int kind;
+    if (!isPtr(a)) return FIRE_OV_NOMATCH;   /* (a value is no variable) */
+    kind = a.wide ? ovRefKind(a.wide, d, sig) : 1;
+    if (kind == 0) return FIRE_OV_NOMATCH;
+    if (kind == 2) return FIRE_OV_EXACT - 1;
+    return !*d || d[0] == 'g' ? value : ovMinus(value, 1);
+}
+/* no overload fits: may this one be called for the exception its checks give (a variable of another type must not be converted by them)? */
+FIRE_FN bool ovRefMay(Value a, const char* d, const char* sig) { return !isPtr(a) || !a.wide || ovRefKind(a.wide, d, sig) != 0; }
+FIRE_COLD FIRE_FN void ovRefError(const char* name) {
+    char text[400];
+    snprintf(text, sizeof text, "No overload of '%s' takes the variables given to its 'ref' parameters: a variable must have exactly the type of the parameter.", name ? name : "?");
+    fireError("ArgumentException", text);
+}
+/* A `ref` parameter of the descriptor `d` (without its `&`): its variable has exactly this type. Asked where the address carries a type - a call through a
+ * receiver whose class the compiler did not know, a call that chose between overloads. */
+FIRE_COLD FIRE_FN void requireRefError(const char* name, const char* d, const char* sig, const char* have) {
+    char text[600];
+    const char* hs = strchr(have, '\x07');
+    const char* want = *sig ? sig : *d ? d + 2 : "any";
+    const char* got = hs ? hs + 1 : have + 2;
+    snprintf(text, sizeof text, "Parameter '%s' is declared 'ref %.200s': a variable declared '%.200s' cannot go there - the method reads and writes the variable itself, it must have exactly this type.", name, want, got);
+    fireError("ArgumentException", text);
+}
+/* the same for a parameter `ref T`: `targ` is what `T` stands for in this call ("string", "int[8]:m", "List<int>"; NULL: not known). Only a clear difference is
+ * refused: another basic type, another class or enum, an array beside none - `any` takes every variable, as a `T` that is not known. */
+FIRE_FN void requireRefTArg(Value v, const char* name, const char* targ) {
+    static const char* const basic[] = { "int", "float", "string", "bool", "char", "word", "byte" };
+    const char* have;
+    const char* a;
+    const char* b;
+    const char* s;
+    size_t na, nb, nt;
+    int i;
+    bool same;
+    if (FIRE_UNLIKELY(!isPtr(v))) { requireRef(v, name); return; }
+    if (FIRE_LIKELY(!v.wide) || !targ || !*targ || !(have = g_refTypes[v.wide])) return;
+    if (*targ == '!') targ++;
+    if (!strncmp(targ, "defined ", 8)) targ += 8;
+    if (!strcmp(targ, "any")) return;
+    nt = strlen(targ);
+    if (nt > 2 && !strcmp(targ + nt - 2, "[]")) same = !strncmp(have, "k:array", 7);
+    else {
+        b = targ; nb = strcspn(b, "<[:");
+        if (have[0] == 'k') { a = have + 2; na = strcspn(a, "\x07"); }
+        else {   /* (a class, an interface, an enum: by its name without the namespace) */
+            a = have + 2; na = strcspn(a, "\x07<");
+            for (s = a; s < a + na; s++) if (*s == '.') { na -= (size_t)(s + 1 - a); a = s + 1; }
+            for (s = b; s < b + nb; s++) if (*s == '.') { nb -= (size_t)(s + 1 - b); b = s + 1; }
+        }
+        if (nb == 4 && !strncmp(b, "byte", 4)) { b = "int"; nb = 3; }
+        same = na == nb && !strncmp(a, b, na);
+        if (!same && have[0] == 'k') {   /* (`lambda`, `class`: their texts differ by the engine - only two basic types are compared) */
+            for (i = 0; i < 7; i++) if (strlen(basic[i]) == na && !strncmp(a, basic[i], na)) break;
+            if (i == 7 && strncmp(have, "k:array", 7) != 0) same = true;
+        }
+    }
+    if (!same) requireRefError(name, "", targ, have);
+}
+FIRE_FN void requireRefOf(Value v, const char* name, const char* d, const char* sig) {
+    if (FIRE_UNLIKELY(!isPtr(v))) { requireRef(v, name); return; }
+    if (!strncmp(sig, "ref ", 4)) sig += 4;   /* (a lambda names its parameter so) */
+    if (FIRE_UNLIKELY(v.wide) && !ovRefMay(v, d, sig)) requireRefError(name, d, sig, g_refTypes[v.wide]);
+}
+/* The ArgumentException of a call no overload takes because an argument is an array without an element type (SPEC 5.4.3). */
+FIRE_COLD FIRE_FN void ovUntypedArrayError(const char* name) {
+    char text[400];
+    snprintf(text, sizeof text, "No overload of '%s' takes an array without an element type (a literal, an array that came through 'any'): only an 'any[]' parameter does - "
+        "say the element type with a cast ('x!int[]') or pass a typed array.", name ? name : "?");
+    fireError("ArgumentException", text);
+}
+/* The ArgumentException of a call whose overloads differ only in the types of a lambda type: the run time knows a lambda by the number of its parameters. */
+FIRE_COLD FIRE_FN void ovLambdaTieError(const char* name) {
+    char text[400];
+    snprintf(text, sizeof text, "The overloads of '%s' differ only in the types of a lambda parameter, and a lambda that came through 'any' does not say which is meant - "
+        "say its type with a cast ('f!(int lambda<int>)').", name ? name : "?");
+    fireError("ArgumentException", text);
 }
 
+/* the text of an element `e` (at `i`) of an untyped array that is no byte (no word) of the buffer `typeName` */
+FIRE_FN void bufElemText(Value e, FireLen i, bool words, const char* typeName, char* text, size_t cap) {
+    if (e.kind == K_Int)
+        snprintf(text, cap, "Cannot convert an array to '%s': its element %llu is %lld, no %s (%s) - 'copy$%s x' cuts the elements.", typeName, (unsigned long long)i, (long long)e.i,
+            words ? "word" : "byte", words ? "an int from 0 to the largest word" : "an int from 0 to 255", typeName);
+    else snprintf(text, cap, "Cannot convert an array to '%s': its element %llu is of type '%s', not '%s'.", typeName, (unsigned long long)i,
+            e.kind == K_Class && leafAlive(e) ? className(asObj(e)->cls) : kindName(e), words ? "word" : "byte");
+}
+/* The ArgumentException of an array cast that does not hold: what the value is, and the first element that does not fit (an untyped array). */
+FIRE_COLD FIRE_FN void arrCastFailed(Value v, const char* elem, const char* typeName, int rank, bool (*isOf)(Value)) {
+    char text[300];
+    if (v.kind == K_Buffer && leafAlive(v) && (strcmp(typeName, "byte[]") == 0 || strcmp(typeName, "word[]") == 0)) {   /* (the other kind of buffer: what it holds) */
+        bool words = !bufIsBytes(bufOf(v));
+        snprintf(text, sizeof text, "Cannot convert a buffer of %s to '%s' - %s", words ? "machine words" : "bytes", typeName,
+            words ? "its elements are words: 'w.ToLittleEndian()' gives its bytes." : "'copy!word[] x' makes words of its bytes.");
+        fireError("ArgumentException", text);
+        return;
+    }
+    if (v.kind != K_Array) { castFailed(v, typeName); return; }
+    if (!leafAlive(v)) { snprintf(text, sizeof text, "Cannot convert a destroyed array to '%s'.", typeName); fireError("ArgumentException", text); return; }
+    {
+        Arr* a = arrOf(v);
+        FireLen i;
+        if (!strncmp(elem, "frozen ", 7)) elem += 7;   /* (what is said of an element: its type is without the word) */
+        if (rank == 1 && arrCastWidthElem(elem) < 0 && !a->typed) {
+            for (i = 0; i < a->length; i++) if (!bufElemFits(arrElemGet(a, i), FIRE_TRUTH(arrCastWidthElem(elem) != -1))) break;
+            bufElemText(i < a->length ? arrElemGet(a, i) : Undef(), i, arrCastWidthElem(elem) != -1, typeName, text, sizeof text);
+        } else if (rank == 1 && arrCastWidthElem(elem) != 0 && !a->typed)
+            snprintf(text, sizeof text, "Cannot convert an array without an element type to '%s' (its elements have no width - 'copy!%s x' converts them).", typeName, typeName);
+        else if (a->typed) snprintf(text, sizeof text, "Cannot convert %s array of %s to '%s'.", a->typed->flags & TU_FROZEN ? "a frozen" : "an", arrTypeName(a->typed->elem, a->typed->unit, a->typed->flags), typeName);
+        else if (rank > 1) snprintf(text, sizeof text, "Cannot convert an array to '%s': an element is no array of the type.", typeName);
+        else {
+            for (i = 0; i < a->length; i++) if (!arrCastElemIs(arrElemGet(a, i), elem, isOf)) break;
+            {
+                Value e = i < a->length ? arrElemGet(a, i) : Undef();
+                snprintf(text, sizeof text, "Cannot convert an array to '%s': its element %llu is of type '%s', not '%s'.", typeName, (unsigned long long)i,
+                    e.kind == K_Class && leafAlive(e) ? className(asObj(e)->cls) : kindName(e), elem);
+            }
+        }
+        fireError("ArgumentException", text);
+    }
+}
+/* ---- `x is of T`, `x!T`, `x!T[]` with a type parameter of the code around (OpCode.IsOfType, CastTo with "$k@Class"/"$k@", SPEC 5.8). `is of`: the value is one of
+ * the type argument as it is (its width, its unit, its type arguments too); the cast converts a number into it, as a declaration `T v` does (an int for a
+ * float, the unit), and makes a text of a value for a `string`. A type argument that is not known, or `any`, refuses nothing (`T[]`: an array). ---- */
+/* the type of the elements in the text of an array type ("Dog[][]": "Dog", 2 more ranks; a number without its unit, as `x!int[]` names it) */
+FIRE_FN int paramElemName(const char* type, char* elem, size_t cap) {
+    size_t n = strlen(type), i;
+    int ranks = 0;
+    while (n >= 2 && type[n - 1] == ']' && type[n - 2] == '[') { n -= 2; ranks++; }
+    if (!strncmp(type, "int", 3) || !strncmp(type, "float", 5) || !strncmp(type, "byte", 4))
+        for (i = 3; i < n; i++) if (type[i] == ':' || type[i] == ' ') { n = i; break; }
+    if (n >= cap) n = cap - 1;
+    memcpy(elem, type, n);
+    elem[n] = 0;
+    return ranks;
+}
+FIRE_FN void paramArrName(const char* elem, int rank, char* out, size_t cap) {
+    size_t n = (size_t)snprintf(out, cap, "%s", elem);
+    for (; rank > 0 && n + 3 < cap; rank--, n += 2) memcpy(out + n, "[]", 3);
+}
+typedef bool (*FireIsOfFn)(Value);
+FIRE_FN FireIsOfFn paramElemTest(const TArg* ta, const char* elem, int ranks) {   /* (an "Dog[]" tells nothing of a Dog itself: its entry among the arrays' classes does) */
+    uint32_t i;
+    if (ranks == 0 && ta->numOf) return ta->isFloat ? fire_isFloatValue : fire_isIntValue;   /* (the unit: as for `x!int[]`, not asked) */
+    if (ranks == 0) return ta->holds;   /* (never NULL: only an array type has none) */
+    for (i = 0; i < g_arrClassCount; i++) if (g_arrClasses[i].display && arrDisplaySame(g_arrClasses[i].display, elem)) return g_arrClasses[i].fits;
+    return NULL;
+}
+FIRE_FN bool paramElemArgsFit(Value v, const TArg* ta, int rank) {   /* (the type arguments of the elements of an array without an element type) */
+    FireLen i;
+    if (rank == 0) return v.kind == K_Undefined || objFitsTArgs(v, ta);
+    if (v.kind != K_Array || arrOf(v)->typed) return true;
+    for (i = 0; i < arrOf(v)->length; i++) if (!paramElemArgsFit(arrElemGet(arrOf(v), i), ta, rank - 1)) return false;
+    return true;
+}
+FIRE_FN bool fireArrOfTArg(Value v, const TArg* ta, const char* elem, int rank, int ranks) {
+    return arrCastFits(v, elem, elem, rank + ranks, paramElemTest(ta, elem, ranks), 1) && (ranks || !ta->nargs || paramElemArgsFit(v, ta, rank));
+}
+/* `x!T`, `x!T[]` where `T` is a frozen array or one of them: as the type argument takes it. NULL: another type */
+FIRE_FN const TArg* fireFrozenTArg(const TArg* ta, int rank) {
+    if (!fireIsFrozenShown(ta->display) && strncmp(ta->display, "(frozen ", 8)) return NULL;
+    for (; rank > 0 && ta; rank--) ta = fireTArgArray(ta, false);
+    return ta;
+}
+FIRE_NOINLINE FIRE_FN bool fireIsOfTArg(Value v, const TArg* ta, int rank) {
+    char elem[240];
+    int ranks;
+    bool defined = rank == 0 && ta && ta->elems;   /* (`T` = `defined int[]`) */
+    if (v.kind == K_Undefined) return false;
+    if (v.kind == K_Class && !leafAlive(v)) { destroyedError(v); return false; }
+    ta = targPlain(ta);
+    if (targIsAny(ta)) return rank == 0 || v.kind == K_Array || v.kind == K_Buffer;
+    { const TArg* fz = fireFrozenTArg(ta, rank); if (FIRE_UNLIKELY(fz != NULL)) return targHolds(v, fz) && (!defined || arrHoldsDefined(v)); }
+    ranks = paramElemName(ta->display, elem, sizeof elem);
+    if (rank + ranks > 0) return fireArrOfTArg(v, ta, elem, rank, ranks) && (!defined || arrHoldsDefined(v));
+    return targHolds(v, ta) && objFitsTArgs(v, ta);
+}
+FIRE_NOINLINE FIRE_FN Value fireCastToTArg(Value v, const TArg* ta, int rank) {
+    char elem[240], name[300];
+    int ranks;
+    Value r = v;
+    bool defined = rank == 0 && ta && ta->elems;
+    if (v.kind == K_Undefined) return v;
+    if (v.kind == K_Class && !leafAlive(v)) { destroyedError(v); return v; }
+    ta = targPlain(ta);
+    if (targIsAny(ta)) {
+        if (rank && v.kind != K_Array && v.kind != K_Buffer) { paramArrName("any", rank, name, sizeof name); castFailed(v, name); }
+        return v;
+    }
+    {
+        const TArg* fz = fireFrozenTArg(ta, rank);
+        if (FIRE_UNLIKELY(fz != NULL)) {
+            if (!targHolds(v, fz)) castFailed(v, fz->display);
+            else if (defined && !arrHoldsDefined(v)) castNotDefined(fz->display);
+            return v;
+        }
+    }
+    ranks = paramElemName(ta->display, elem, sizeof elem);
+    if (rank + ranks > 0) {
+        if (fireArrOfTArg(v, ta, elem, rank, ranks)) {
+            if (defined && !arrHoldsDefined(v)) { paramArrName(elem, rank + ranks, name, sizeof name); castNotDefined(name); }
+            return v;
+        }
+        paramArrName(elem, rank + ranks, name, sizeof name);
+        if ((v.kind != K_Array && v.kind != K_Buffer) || strchr(elem, '<')) castFailed(v, name);
+        else arrCastFailed(v, elem, name, rank + ranks, paramElemTest(ta, elem, ranks));
+        return v;
+    }
+    if (v.kind == K_Int && v.reserved && (ta->kind == K_Int || ta->isFloat)) r = Int(v.i, 0);   /* (an enum: its number, as `x!int`) */
+    if (fitsTArg(&r, ta)) return r;
+    if (g_unwind.active) return v;
+    if (!strcmp(ta->display, "string")) return guardStr(v);
+    if (ta->nargs && targHolds(v, ta)) castTArgsFailed(v, ta);
+    else castFailed(v, ta->display);
+    return v;
+}
+
+/* ---- the conditions of a type parameter at run time (OpCode.CheckWhere, feature level 8; SPEC 5.8, 5.4.3) ----
+ * One driver for the generated code and the VM: what `T` is comes as a type argument (the TArg of the generated code, the text of the VM) or, where the
+ * call does not know it, from the values - the value itself, the elements of an array, the type argument of an object. `want`: the type a condition names in
+ * the form of the caller; NULL: one that is not known here (`where B is of A`), it asks nothing. */
+typedef struct FireWhere {
+    char form;            /* 'T' `is of` a type (`want`), 'W' a number of a kind and a width whatever its unit (`text`), 'I' `is in` (`unit`), 'C' class, 'L' lambda, 'A' an array of something */
+    bool last;            /* the last condition of an alternative */
+    const void* want;
+    const char* text;
+    uint32_t unit;
+} FireWhere;
+typedef struct FireWhereOps {
+    int (*type)(const void* want, const void* h);          /* the type argument h is one where `want` is asked (1); -1: of its class, but it names no type arguments - a call finds "List" for a List<int> */
+    bool (*value)(const void* want, Value v);
+    const void* (*elem)(Value a);                          /* the element type of an array or a buffer (NULL: it has none) */
+    const char* (*display)(const void* h, char* buf, size_t cap);
+    bool (*shown)(const void* want, Value v, char* buf, size_t cap);   /* an object of the class of `want` with its type arguments, "List<string>" (false: it is none) */
+    const void* (*step)(const void* h, const char* cls, int k);        /* the type h as `cls`, its k-th type argument (cls NULL: the elements of an array, a string); NULL: `any` (may be NULL: no such place) */
+} FireWhereOps;
+typedef struct FireWhereAsk { const FireWhereOps* ops; const FireWhere* w; int n; const char* method; const char* param; const char* says; } FireWhereAsk;
+
+FIRE_FN bool fireWhereNum(const char* d, TNum* num, char* buf, size_t cap) {   /* (a display writes "int : m", a text "int:m") */
+    size_t n = 0;
+    for (; *d && n + 1 < cap; d++) if (*d != ' ') buf[n++] = *d;
+    buf[n] = 0;
+    return targNumParse(buf, n, num);
+}
+FIRE_FN bool fireWhereIsArray(const char* d) { size_t n = strlen(d); return n > 2 && d[n - 1] == ']' && d[n - 2] == '['; }
+FIRE_FN bool fireWhereIsLambda(const char* d) { return d[0] == '(' || !strncmp(d, "lambda", 6); }
+/* one condition and a type: 1 yes, 0 no, -1 the type alone does not say it (the values do, where there are some) */
+FIRE_NOINLINE FIRE_FN int fireWhereTypeOne(const FireWhereAsk* q, const FireWhere* w, const void* h) {
+    char hb[300], wb[300], nb[120];
+    const char* d = h ? q->ops->display(h, hb, sizeof hb) : "any";
+    TNum num, want;
+    bool isNum = fireWhereNum(d, &num, nb, sizeof nb);
+    uint32_t i;
+    switch (w->form) {
+        case 'A': return fireWhereIsArray(d);
+        case 'L': return fireWhereIsLambda(d);
+        case 'W': return isNum && targNumParse(w->text, strlen(w->text), &want) && num.isFloat == want.isFloat && (want.bits == 0 || (want.bits == num.bits && want.isUnsigned == num.isUnsigned));
+        case 'I':
+            if (!isNum) return 0;
+            if (!num.demand || !strcmp(num.demand, "any")) return -1;
+            if (!strncmp(num.demand, "any", 3)) num.demand += 3;   /* (the blanks are gone: "any m") */
+            for (i = 0; i < g_udCount; i++)
+                if ((g_ud[i].name && !strcmp(g_ud[i].name, num.demand)) || (g_ud[i].display && !strcmp(g_ud[i].display, num.demand))) return unitCompatible(i, w->unit);
+            return -1;
+        case 'C':
+            if (!h || isNum || fireWhereIsLambda(d) || !strcmp(d, "string") || !strcmp(d, "bool") || !strcmp(d, "char") || !strcmp(d, "word") || !strcmp(d, "any")) return 0;
+            for (i = 0; i < g_enumCount; i++) if (!strcmp(g_enums[i].name, d)) return 0;
+            return 1;
+        default: break;
+    }
+    if (!w->want) return 1;
+    d = q->ops->display(w->want, wb, sizeof wb);
+    if (!strcmp(d, "any")) return 1;
+    if (!h) return 0;
+    {
+        int r = q->ops->type(w->want, h);
+        if (r != 0) return r;
+    }
+    {
+        const char* hd = q->ops->display(h, hb, sizeof hb);
+        if (fireIsEnumViewName(d) && (fireWhereIsArray(hd) || !strcmp(hd, "string"))) return strchr(d, '<') ? -1 : 1;
+        if (fireWhereIsLambda(d) && fireWhereIsLambda(hd)) return -1;
+        if (fireWhereIsArray(d) && fireWhereIsArray(hd)) return -1;   /* (the width of its numbers: an element says it) */
+    }
+    return 0;
+}
+FIRE_FN bool fireWhereValueOne(const FireWhereAsk* q, const FireWhere* w, Value v) {
+    TNum want;
+    switch (w->form) {
+        case 'A': return v.kind == K_Array || v.kind == K_Buffer;
+        case 'L': return v.kind == K_Lambda;
+        case 'W': return targNumParse(w->text, strlen(w->text), &want) && targNumHolds(v, &want);
+        case 'I': return (v.kind == K_Int || v.kind == K_Float) && unitCompatible(v.unit, w->unit);
+        case 'C': return v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer;
+        default: return !w->want || q->ops->value(w->want, v);
+    }
+}
+/* all conditions: an alternative of which all hold (1), one the type leaves open (-1), none (0) */
+FIRE_FN int fireWhereType(const FireWhereAsk* q, const void* h) {
+    int i, all = 1, best = 0;
+    for (i = 0; i < q->n; i++) {
+        int r = all == 0 ? 0 : fireWhereTypeOne(q, &q->w[i], h);
+        if (r == 0) all = 0; else if (r < 0) all = -1;
+        if (!q->w[i].last) continue;
+        if (all > 0) return 1;
+        if (all < 0) best = -1;
+        all = 1;
+    }
+    return best;
+}
+FIRE_COLD FIRE_FN bool fireWhereFailed(const FireWhereAsk* q, const char* got) {
+    char text[700];
+    snprintf(text, sizeof text, "'%.80s' asks 'where %.40s %.250s' - here '%.40s' is '%.200s'.", q->method, q->param, q->says, q->param, got);
+    fireError("ArgumentException", text);
+    return false;
+}
+FIRE_NOINLINE FIRE_FN bool fireWhereValue(const FireWhereAsk* q, Value v) {
+    int i;
+    bool all = true;
+    if (v.kind == K_Undefined || (v.kind == K_Class && !leafAlive(v))) return true;
+    for (i = 0; i < q->n; i++) {
+        if (all && !fireWhereValueOne(q, &q->w[i], v)) all = false;
+        if (!q->w[i].last) continue;
+        if (all) return true;
+        all = true;
+    }
+    {
+        char buf[300];
+        const void* e;
+        const char* got = v.kind == K_Class ? className(asObj(v)->cls) : enumOf(v) ? enumOf(v)->name : v.kind == K_Int ? "int" : v.kind == K_Float ? "float" : v.kind == K_Bool ? "bool"
+            : v.kind == K_Char ? "char" : v.kind == K_String ? "string" : v.kind == K_Word ? "word" : v.kind == K_Lambda ? "lambda" : kindName(v);
+        if (v.kind == K_Array || v.kind == K_Buffer) {
+            char eb[280];
+            e = leafAlive(v) ? q->ops->elem(v) : NULL;
+            snprintf(buf, sizeof buf, "%.280s[]", e ? q->ops->display(e, eb, sizeof eb) : "any");
+            got = buf;
+        } else if (v.kind == K_Class)
+            for (i = 0; i < q->n; i++) if (q->w[i].form == 'T' && q->w[i].want && q->ops->shown(q->w[i].want, v, buf, sizeof buf)) { got = buf; break; }
+        return fireWhereFailed(q, got);
+    }
+}
+/* a type argument that is known (h; NULL: `any`, the raw form of an object); 0: it threw, -1: the values say it */
+FIRE_NOINLINE FIRE_FN int fireWhereKnown(const FireWhereAsk* q, const void* h) {
+    int r = fireWhereType(q, h);
+    char buf[300];
+    if (r == 0) fireWhereFailed(q, h ? q->ops->display(h, buf, sizeof buf) : "any");
+    return r;
+}
+/* `T` is the element type of the array v (`T[]`, with `rank` 2 `T[][]`): by the type it has, one without a type by each element. `ok`: the element type that
+ * passed here the last time (NULL: not kept) */
+FIRE_NOINLINE FIRE_FN bool fireWhereArray(const FireWhereAsk* q, Value v, int rank, const void** ok) {
+    FireLen i;
+    if (v.kind == K_String) return fireWhereValue(q, Char('a'));   /* (as an `IEnumerable<T>`) */
+    if ((v.kind != K_Array && v.kind != K_Buffer) || !leafAlive(v)) return true;
+    if (rank <= 1) {
+        const void* e = q->ops->elem(v);
+        if (e) {
+            int r;
+            if (ok && *ok == e) return true;
+            r = fireWhereKnown(q, e);
+            if (r > 0 && ok) *ok = e;
+            if (r >= 0) return r != 0;
+        }
+    }
+    if (v.kind == K_Buffer) return true;
+    for (i = 0; i < arrOf(v)->length; i++) {
+        Value e = arrElemGet(arrOf(v), i);
+        if (!(rank > 1 ? fireWhereArray(q, e, rank - 1, ok) : fireWhereValue(q, e))) return false;
+    }
+    return true;
+}
+/* ... of the object v of a generic type (`List<T>`, h its type argument; an array where an `IEnumerable<T>` stands) */
+FIRE_FN bool fireWhereObject(const FireWhereAsk* q, Value v, const void* h, const void** ok) {
+    int r;
+    if (v.kind != K_Class) return fireWhereArray(q, v, 1, ok);
+    if (!leafAlive(v) || (h && ok && *ok == h)) return true;
+    r = fireWhereKnown(q, h);
+    if (r > 0 && h && ok) *ok = h;
+    return r != 0;
+}
+/* ... deeper in a type argument, `List<List<T>>`: h the first type argument (NULL: `any`), `steps` the way from it ("/0@List", "/[" the elements of an array), up to \x03 */
+FIRE_NOINLINE FIRE_FN const void* fireWhereStep(const FireWhereOps* ops, const void* h, const char* steps) {
+    while (*steps == '/' && h) {
+        const char* s = steps + 1;
+        size_t n = strcspn(s, "/\x03");
+        if (s[0] == '[') h = ops->step(h, NULL, 0);
+        else {
+            char cls[200], hb[300];
+            const char* at = strchr(s, '@') + 1;
+            size_t cn = n - (size_t)(at - s);
+            const char* d = ops->display(h, hb, sizeof hb);
+            if (cn >= sizeof cls) return NULL;
+            memcpy(cls, at, cn); cls[cn] = 0;
+            h = fireIsEnumViewName(cls) && (fireWhereIsArray(d) || !strcmp(d, "string")) ? ops->step(h, NULL, 0) : ops->step(h, cls, atoi(s));
+        }
+        steps = s + n;
+    }
+    return h;
+}
+FIRE_FN bool fireWhereDeep(const FireWhereAsk* q, Value v, const void* h, const char* steps, const void** ok) {
+    int r;
+    if (v.kind != K_Class && h == NULL) return true;   /* (an array that carries no element type, a string) */
+    if (v.kind == K_Class && !leafAlive(v)) return true;
+    h = fireWhereStep(q->ops, h, steps);
+    if (h && ok && *ok == h) return true;
+    r = fireWhereKnown(q, h);
+    if (r > 0 && h && ok) *ok = h;
+    return r != 0;
+}
+/* `T` is the i-th parameter (-1: the result) of the lambda v: is there a `T` that satisfies the conditions with which this lambda fits? `tests`: per alternative (`|`) and
+ * condition (`&`) the kinds a lambda may have there (`,`; "" every; "c:" every class) and behind \x07 the full type (compiler.c WhereLambdaKinds). What the lambda does not
+ * say of itself passes; the call checks it. `isOf`: as in lambdaSigFits (the native code passes NULL and lists the classes in `tests`; "c?Dog": there may be more of them, the running program knows - fireNamesFit). */
+FIRE_FN bool fireWhereLambdaOne(const char* t, size_t tn, const char* actual, const char* mine, bool result, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    const char* sig = (const char*)memchr(t, '\x07', tn);
+    const char* end = sig ? sig : t + tn;
+    const char* alt = t;
+    size_t an = strcspn(actual, ",");
+    if (alt == end) return true;
+    while (alt < end) {
+        const char* sep = (const char*)memchr(alt, ',', (size_t)(end - alt));
+        size_t k = sep ? (size_t)(sep - alt) : (size_t)(end - alt);
+        const char* a = actual;
+        while (*a) {   /* (a result in native code: with the classes it derives from) */
+            size_t n = strcspn(a, ",");
+            if (k == n && !memcmp(alt, a, n)) {
+                if (sig && a == actual && *mine && !strchr(mine, '$') && !strstr(mine, "any[") && !strstr(mine, "class[") && (strchr(mine, '<') || a[0] == 'k'))
+                    return strlen(mine) == (size_t)(t + tn - sig - 1) && !memcmp(mine, sig + 1, strlen(mine));
+                return true;
+            }
+            a += n; if (*a) a++;
+        }
+        if (k == 2 && alt[1] == ':' && alt[0] == actual[0]) return true;                                     /* ("c:": every class) */
+#ifdef FIRE_MODULES
+        if (actual[0] == 'c' && k > 2 && alt[0] == 'c' && alt[1] == '?' && fireNamesFit(actual + 2, an - 2, alt + 2, k - 2, result)) return true;
+#endif
+        if (actual[0] == 'i' && (alt[0] == 'c' || alt[0] == 'i')) return true;                              /* (an interface: a class of both may be there) */
+        if (!result && actual[0] == 'c' && alt[0] == 'i') return true;
+        if (isOf && actual[0] == 'c' && (alt[0] == 'c' || alt[0] == 'i') && k > 2) {
+            char want[160], have[160];
+            if (k - 2 >= sizeof want || an - 2 >= sizeof have) return true;
+            memcpy(want, alt + 2, k - 2); want[k - 2] = 0;
+            memcpy(have, actual + 2, an - 2); have[an - 2] = 0;
+            if (isOf(ctx, have, want) || (!result && isOf(ctx, want, have))) return true;
+        }
+        alt = sep ? sep + 1 : end;
+    }
+    return false;
+}
+FIRE_NOINLINE FIRE_FN bool fireWhereLambda(const FireWhereAsk* q, Value v, int i, const char* tests, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
+    const Lam* l;
+    const char* actual;
+    const char* mine;
+    const char* t = tests;
+    uint32_t at;
+    bool all = true;
+    char got[200];
+    if (v.kind != K_Lambda || (l = lamOf(v))->ptypes == NULL || (i < 0 && l->psigs == NULL)) return true;
+    at = i < 0 ? l->nparams : (uint32_t)i;
+    if (at > l->nparams) return true;
+    actual = l->ptypes[at];
+    mine = l->psigs && l->psigs[at] ? l->psigs[at] : "";
+    if (actual != NULL && *actual == '&') actual++;   /* (a `ref` parameter: its type) */
+    if (!strncmp(mine, "ref ", 4)) mine += 4;
+    if (actual == NULL || !actual[0] || actual[1] != ':' || actual[0] == 'g' || actual[0] == 't') return true;
+    for (;;) {
+        size_t n = strcspn(t, "&|");
+        if (all && !fireWhereLambdaOne(t, n, actual, mine, i < 0, isOf, ctx)) all = false;
+        t += n;
+        if (*t != '&') { if (all) return true; all = true; }
+        if (!*t++) break;
+    }
+    if (*mine && !strchr(mine, '$')) snprintf(got, sizeof got, "%s", mine); else snprintf(got, sizeof got, "%.*s", (int)strcspn(actual + 2, ","), actual + 2);
+    return fireWhereFailed(q, got);
+}
+/* the operations of the generated code: a type argument is a TArg */
+FIRE_FN const void* fireWhereTArgView(const TArg* t, const char* cls, int k) {
+    const TArg* r = NULL;
+    t = targPlain(t);
+    if (targIsAny(t)) return NULL;
+    if (t->head && !strcmp(t->head, cls)) r = (uint32_t)k < t->nargs ? t->args[k] : NULL;
+    else if (t->asArg) r = t->asArg(t, cls, k);
+    return targIsAny(r) ? NULL : (const void*)r;
+}
+FIRE_FN int fireWhereTArgType(const void* want, const void* h) {
+    const TArg* w = targPlain((const TArg*)want);   /* (a condition says nothing about `defined`) */
+    const TArg* t = targPlain((const TArg*)h);
+    if (targFits(w, t, FIRE_TARG_MODULAR)) return 1;
+    return w->nargs && !t->nargs && w->head && ((t->head && !strcmp(w->head, t->head)) || (t->isA && typeNameIn(w->display, t->isA))) ? -1 : 0;
+}
+FIRE_FN bool fireWhereTArgValue(const void* want, Value v) { const TArg* t = targPlain((const TArg*)want); return targIsAny(t) || (targHolds(v, t) && objFitsTArgs(v, t)); }
+FIRE_FN const char* fireWhereTArgDisplay(const void* h, char* buf, size_t cap) { (void)buf; (void)cap; return targIsAny((const TArg*)h) ? "any" : targPlain((const TArg*)h)->display; }
+FIRE_FN bool fireWhereTArgShown(const void* want, Value v, char* buf, size_t cap) {
+    const TArg* t = (const TArg*)want;
+    if (!t->nargs || !t->objArg || !targHolds(v, t)) return false;
+    targObjDisplay(v, t, buf, cap);
+    return true;
+}
+
+/* ---- an array, a buffer, a string as an `IEnumerable<T>` (TYPING 4.8): a string is an enumeration of `char`, a buffer of `byte` (`word`), an array of its
+ * element type - T is `out`: a `Dog[]` is an `IEnumerable<Animal>`; a buffer is no `IEnumerable<int>` statically (4.1); at run time it fits, a number is read as its plain kind there (fireEnumFitsTA). The VM does the same by its texts (vmEnumFits). ---- */
+/* the element type of `v` as a type text ("char", "byte", "int", the class of a typed array); "any" for an array without an element type */
+FIRE_FN const char* fireEnumElemText(Value v) {
+    if (v.kind == K_String) return "char";
+    if (v.kind == K_Buffer) return leafAlive(v) && !bufIsBytes(bufOf(v)) ? "word" : "byte";
+    if (v.kind == K_Array && leafAlive(v) && arrOf(v)->typed) {
+        const ArrTyped* t = arrOf(v)->typed;
+        if (t->flags & TU_CLASS) return g_arrClasses && t->unit ? g_arrClasses[t->unit - 1].display : "any";
+        return arrElemName(t->elem);   /* (with its width, "int[16]", "byte": a type argument says it too since feature level 7) */
+    }
+    return "any";
+}
+/* the plain kind of an element text with a width: "int" of "int[16]" and "byte", "float" of "float[32]"; the text itself otherwise */
+FIRE_FN const char* fireEnumPlainKind(const char* e) {
+    TNum n;
+    return targNumParse(e, strlen(e), &n) ? (n.isFloat ? "float" : "int") : e;
+}
+/* (the head of a display: "int : cm" -> "int", "List<int>" -> "List") */
+FIRE_FN bool fireDisplayHeadIs(const char* display, const char* name) {
+    size_t n = strlen(name);
+    return strncmp(display, name, n) == 0 && (!display[n] || display[n] == ' ' || display[n] == '<');
+}
+FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want) {
+    const char* e;
+    bool defined;
+    if (targIsAny(want)) return true;
+    if (v.kind != K_String && !leafAlive(v)) return true;
+    if (want->elems) {   /* (`IEnumerable<defined int[]>`: an array without an element type by its elements; an `int[][]` names no `defined`) */
+        FireLen i;
+        if (v.kind != K_Array || arrOf(v)->typed) return false;
+        for (i = 0; i < arrOf(v)->length; i++) { Value x = arrElemGet(arrOf(v), i); if (!fitsTArg(&x, want)) return false; }
+        return true;
+    }
+    defined = want->plain != NULL;   /* (`IEnumerable<defined int>`: a string and a buffer have no undefined elements, an array only a defined one) */
+    want = targPlain(want);
+    if (defined && v.kind == K_Array && arrOf(v)->typed && !(arrOf(v)->typed->flags & TU_DEFINED)) return false;
+    e = fireEnumElemText(v);
+    if (v.kind == K_String || v.kind == K_Buffer || (v.kind == K_Array && arrOf(v)->typed && !(arrOf(v)->typed->flags & TU_CLASS)))
+        /* (with the width: an `int[8] a[]` is an `IEnumerable<int[8]>`, a buffer an `IEnumerable<byte>`, an `int[]` neither. Read as the plain kind every
+         * width fits, as before the type arguments carried one: an `int[8] a[]` and a buffer are an `IEnumerable<int>` too - T is `out`, a narrow number
+         * read as an `int` loses nothing. Not an `int[64] a[]` where `int` is narrower) */
+        return !want->nargs && (fireDisplayHeadIs(want->display, e) || (!(v.kind == K_Array && FIRE_ELEM_WIDER(arrOf(v)->typed->elem)) && fireDisplayHeadIs(want->display, fireEnumPlainKind(e))));
+    if (v.kind != K_Array) return false;
+    {
+        Arr* a = arrOf(v);
+        FireLen i;
+        TNum num;
+        bool isNumber = targNumParse(want->display, strcspn(want->display, " :"), &num);
+        if (a->typed) {   /* (an array of a class: the class - its bases and interfaces - then, for a T with type arguments, each element) */
+            const ArrClass* ac = g_arrClasses && a->typed->unit ? &g_arrClasses[a->typed->unit - 1] : NULL;
+            char head[160];
+            size_t hn = 0;
+            if (!ac) return false;
+            if (fireIsArrText(want->display, strlen(want->display))) {   /* (an array of arrays) */
+                if (strcmp(want->display, ac->display) == 0) return true;
+                if (!fireIsFrozenShown(want->display)) return false;
+                for (i = 0; i < a->length; i++) { Value x = arrElemGet(a, i); if (x.kind != K_Undefined && !targHolds(x, want)) return false; }
+                return true;
+            }
+            /* (an array of a generic class names its type arguments, "List<int>": the class first, then each element) */
+            while (ac->display[hn] && ac->display[hn] != '<' && hn + 1 < sizeof head) { head[hn] = ac->display[hn]; hn++; }
+            head[hn] = 0;
+            if (fireIsArrText(ac->display, strlen(ac->display))) { if (!want->nargs || !want->head || !fireIsEnumViewName(want->head)) return false; }   /* (`Dog[][]` as an IEnumerable<IEnumerable<Animal>>: by its arrays) */
+            else if (!(fireDisplayHeadIs(want->display, head) || (ac->isA && typeNameIn(want->display, ac->isA)))) return false;
+            if (!want->nargs) return true;
+        }
+        for (i = 0; i < a->length; i++) {
+            Value x = arrElemGet(a, i);
+            if (x.kind == K_Undefined) { if (defined) return false; continue; }
+            if (isNumber) { if (!targNumHolds(x, &num)) return false; continue; }   /* (its kind and its width - the unit apart, as for a typed array and in the VM) */
+            if (!targHolds(x, want) || !objFitsTArgs(x, want)) return false;
+        }
+        return true;
+    }
+}
+/* "IEnumerable<string>" for what `v` is as an enumeration (the message of a declaration or a cast that it does not fit); "IReadOnlyList<string>" where `as`
+ * (the declared type, may be NULL) is an IReadOnlyList */
+FIRE_FN void fireEnumViewText(Value v, const char* as, char* out, size_t cap) {
+    snprintf(out, cap, "%s<%s>", as && strstr(as, "IReadOnlyList<") ? "IReadOnlyList" : "IEnumerable", fireEnumElemText(v));
+}
+/* the same with the declaration's head and its type argument (the generated check of a declaration `IEnumerable<T>`) */
+FIRE_COLD FIRE_FN void guardEnumTAFailed(Value v, const char* head, const TArg* want, const char* what);
+/* `IEnumerable<int> xs` given a `string[]`: "Parameter 'xs' is of type IEnumerable<int>, not IEnumerable<string> (an array)." (the VM: the same text) */
+FIRE_COLD FIRE_FN void guardEnumFailed(Value v, const char* declared, const char* what) {
+    char has[400];
+    const char* parts[8];
+    char* text;
+    fireEnumViewText(v, declared, has, sizeof has);
+    parts[0] = what; parts[1] = " is of type "; parts[2] = declared; parts[3] = ", not "; parts[4] = has; parts[5] = " (";
+    parts[6] = v.kind == K_String ? "a string" : v.kind == K_Buffer ? "a buffer" : "an array"; parts[7] = ").";
+    text = fireJoin(parts, 8);
+    fireError("ArgumentException", text);
+    free(text);
+}
+
+FIRE_COLD FIRE_FN void guardEnumTAFailed(Value v, const char* head, const TArg* want, const char* what) {
+    const char* parts[4];
+    char* declared;
+    parts[0] = head; parts[1] = "<"; parts[2] = want ? want->display : "any"; parts[3] = ">";
+    declared = fireJoin(parts, 4);
+    guardEnumFailed(v, declared, what);
+    free(declared);
+}
 /* A `byte` declaration holds a byte buffer (SPEC 8.4.2; the VM: BufferFromArrayValue): the array `v` stored there is replaced by a buffer with its elements -
  * THE conversion of an array into a buffer (an int is cut to 8 bits like `buffer[i] = 300`, `undefined` is 0, anything else an ArgumentException: then false
  * and *out stays). The buffer gets the owner of the array (an inner one's: the outer array), `list` when the array has none (it travels). At depth `rank` the
@@ -7209,8 +12204,8 @@ FIRE_FN void arrMarkOpen(Value v, uint8_t kind, int rank, int depth) {
 FIRE_FN bool bufFromArray(Value v, int rank, int depth, OwnList* list, Value* out, bool words) {
     Arr* a;
     Buf* b;
-    uint32_t i;
-    char text[120];
+    FireLen i;
+    char text[240];
     *out = v;
     /* (a `byte`/`word` declaration holds a buffer, an array that becomes one, or nothing - like `int a[]` holds an array; the VM: BufferFromArrayValue) */
     if (v.kind != K_Array && v.kind != K_Buffer && v.kind != K_Undefined) {
@@ -7226,11 +12221,27 @@ FIRE_FN bool bufFromArray(Value v, int rank, int depth, OwnList* list, Value* ou
         for (i = 0; i < a->length; i++) { Value r; if (!bufFromArray(items[i], rank, depth + 1, a->parts ? a->parts : list, &r, words)) return false; items[i] = r; }
         return true;
     }
+    if (a->typed && !(!words && !(a->typed->flags & TU_CLASS) && a->typed->elem == E_U8)) {
+        /* (an array with an element type of its own is no buffer: no conversion inside a container - TYPING 4.1, 4.10, phase 3) */
+        char tn[64];
+        snprintf(tn, sizeof tn, "%s", arrTypeName(a->typed->elem, a->typed->unit, a->typed->flags));
+        snprintf(text, sizeof text, "An array of %s cannot be stored where a %s buffer is declared - no conversion inside a container: 'copy!%s[] x' converts it (checked).",
+            tn, words ? "word" : "byte", words ? "word" : "byte");
+        fireError("ArgumentException", text);
+        return false;
+    }
     for (i = 0; i < a->length; i++) {
         Value e = arrElemGet(a, i);
         if (e.kind != K_Int && e.kind != K_Undefined && !(words && e.kind == K_Word)) {
             if (words) snprintf(text, sizeof text, "An element of a word buffer must be an int or a word, not %s.", coerceKindName(e.kind));
             else snprintf(text, sizeof text, "An element of a byte buffer must be an int, not %s.", coerceKindName(e.kind));
+            fireError("ArgumentException", text);
+            return false;
+        }
+        if (!bufElemFits(e, words)) {
+            /* (`!` checks: an element that does not fit is the OverflowException, it is not cut - TYPING 4.2.1, phase 3) */
+            snprintf(text, sizeof text, "An element of a %s buffer must be %s, not %lld (element %llu) - 'copy$%s[] x' cuts the elements.", words ? "word" : "byte",
+                words ? "an int from 0 to the largest word" : "an int from 0 to 255", (long long)e.i, (unsigned long long)i, words ? "word" : "byte");
             fireError("ArgumentException", text);
             return false;
         }
@@ -7267,37 +12278,45 @@ FIRE_COLD FIRE_FN Value sizeError(int64_t n, bool buffer) {
     else snprintf(text, sizeof text, "Invalid array size %lld.", (long long)n);
     return fireError("ArgumentException", text);
 }
+/* A size above FIRE_LEN_MAX elements (`new int[3000000000]`): more than an array or a buffer can hold - the OutOfMemoryException (docs/language/14-exceptions.md). */
+FIRE_COLD FIRE_FN Value sizeTooLarge(int64_t n, bool buffer) {
+    char text[200];
+    snprintf(text, sizeof text, "%s of %lld elements is larger than one can be (at most %llu%s).", buffer ? "A byte buffer" : "An array", (long long)n, (unsigned long long)FIRE_LEN_MAX, FIRE_LEN_HINT(n));
+    return fireError("OutOfMemoryException", text);
+}
 /* `word a[] = new int[n]`, `new word[n]`, `word a[n]` (NewArray right before TypeArray): n zero words at once. */
 FIRE_FN Value newWordBuffer(Value size, OwnList* list) {
-    if (size.kind == K_Word) size = Int((int64_t)size.w);   /* (a word as a size: its bits as an int, like the VM) */
+    if (size.kind == K_Word) size = IntNative((int64_t)size.w);   /* (a word as a size: its bits as an int, like the VM) */
     if (FIRE_UNLIKELY(size.kind == K_Int && size.i < 0)) return sizeError(size.i, false);
     if (FIRE_UNLIKELY(size.kind != K_Int)) return kindError("An array size must be an int, not %s.", size.kind);   /* (the VM's ArgumentException, OpNewArray) */
-    if (size.i > 0x7FFFFFFF) fatal("A buffer size must be a non-negative int.");
-    return BufV(allocBufOf((uint32_t)size.i, FIRE_WORD_ELEM, list));
+    if (size.i > (int64_t)FIRE_LEN_MAX) return sizeTooLarge(size.i, false);
+    { Buf* b = allocBufOr((FireLen)size.i, FIRE_WORD_ELEM, list, true); return b ? BufV(b) : fire_oomThrow(); }
 }
 
 /* `int[8] a[] = new int[n]` (NewArray right before TypeArray): the packed array made at once - header, ArrTyped and the numbers in one block. */
 FIRE_FN Value newTypedArray(Value size, uint8_t elem, uint32_t unit, uint8_t flags, Value unitText, OwnList* list) {
     size_t head = FIRE_HDR(Arr) + ((sizeof(ArrTyped) + 7u) & ~(size_t)7u);
-    uint32_t length, i;
+    FireLen length, i;
     Arr* a;
     ArrTyped* t;
-    if (size.kind == K_Word) size = Int((int64_t)size.w);   /* (a word as a size: its bits as an int, like the VM) */
+    if (size.kind == K_Word) size = IntNative((int64_t)size.w);   /* (a word as a size: its bits as an int, like the VM) */
     if (FIRE_UNLIKELY(size.kind == K_Int && size.i < 0)) return sizeError(size.i, false);
     if (FIRE_UNLIKELY(size.kind != K_Int)) return kindError("An array size must be an int, not %s.", size.kind);   /* (the VM's ArgumentException, OpNewArray) */
-    if (size.i > 0x7FFFFFFF) fatal("An array size must be a non-negative int.");
+    if (size.i > (int64_t)FIRE_LEN_MAX) return sizeTooLarge(size.i, false);
     if (flags & (TU_DIMONLY | TU_ANY)) {   /* (keeps Values, see arrMakeTyped) */
-        Value r = ArrV(allocArr((uint32_t)size.i, list));
+        Arr* va = allocArrOr((FireLen)size.i, list, true);
+        Value r;
+        if (!va) return fire_oomThrow();
+        r = ArrV(va);
         typeArray(r, elem, 1, unit, flags, unitText, 1);
         return r;
     }
-    length = (uint32_t)size.i;
+    length = (FireLen)size.i;
     a = (Arr*)dataAlloc(head + 1, length, arrElemSize(elem));
-    if (FIRE_UNLIKELY(!a)) allocFailed();
+    if (FIRE_UNLIKELY(!a)) return fire_oomThrow();
     a->h.okind = O_Array;
     a->h.flags = 0;
     a->length = length;
-    a->open = 0;
     a->parts = NULL;
     t = (ArrTyped*)((char*)a + FIRE_HDR(Arr));
     memset(t, 0, sizeof *t);
@@ -7335,7 +12354,6 @@ FIRE_FN Arr* packedCopy(const Arr* src, OwnList* list) {
     a->h.okind = O_Array;
     a->h.flags = 0;
     a->length = src->length;
-    a->open = 0;
     a->parts = NULL;
     t = (ArrTyped*)((char*)a + FIRE_HDR(Arr));
     memset(t, 0, sizeof *t);
@@ -7343,9 +12361,9 @@ FIRE_FN Arr* packedCopy(const Arr* src, OwnList* list) {
     t->data = (char*)a + head;
     t->packed = 1;
     a->typed = t;
-    dataCopy(t->data, s->data, (uint32_t)((uint64_t)src->length * arrElemSize(s->elem)));
+    dataCopy(t->data, s->data, (FireLen)((uint64_t)src->length * arrElemSize(s->elem)));
     if (s->real) {
-        t->real = (uint8_t*)malloc((src->length + 7) / 8);
+        t->real = (uint8_t*)fire_malloc((src->length + 7) / 8);
         if (FIRE_UNLIKELY(!t->real)) allocFailed();
         memcpy(t->real, s->real, (src->length + 7) / 8);
     }
@@ -7366,11 +12384,11 @@ FIRE_FN bool arrCopyTyped(Arr* dst, const Arr* src) {
     if (!s->packed) { t->data = (char*)dst + FIRE_HDR(Arr); return false; }
     t->data = dataAlloc(1, src->length, arrElemSize(s->elem));
     if (FIRE_UNLIKELY(!t->data)) allocFailed();
-    dataCopy(t->data, s->data, (uint32_t)((uint64_t)src->length * arrElemSize(s->elem)));
+    dataCopy(t->data, s->data, (FireLen)((uint64_t)src->length * arrElemSize(s->elem)));
     t->own |= AT_DATA;
     t->packed = 1;
     if (s->real) {
-        t->real = (uint8_t*)malloc((src->length + 7) / 8);
+        t->real = (uint8_t*)fire_malloc((src->length + 7) / 8);
         if (FIRE_UNLIKELY(!t->real)) allocFailed();
         memcpy(t->real, s->real, (src->length + 7) / 8);
     }
@@ -7383,34 +12401,61 @@ FIRE_FN Value arrayGet(Value a, Value i);
 FIRE_FN Value arraySet(Value a, Value i, Value v);
 FIRE_FN Value fire_arrayCopy(Value src, Value dst, Value count) {
     Arr *s, *d;
-    uint32_t n, i;
+    FireLen n, i;
     if (src.kind != K_Array || dst.kind != K_Array || count.kind != K_Int) return fireError("ArgumentException", "__array_copy needs two arrays and a count.");
     if (!leafAlive(src) || !leafAlive(dst)) return fireError("DestroyedException", "Access to a destroyed array.");
     s = arrOf(src); d = arrOf(dst);
+    if (d->typed && (d->typed->flags & TU_FROZEN)) { arrFrozenWrite(d->typed); return Undef(); }
     if (count.i < 0 || (uint64_t)count.i > s->length || (uint64_t)count.i > d->length) return fireError("IndexOutOfBoundsException", "__array_copy: the count is outside the arrays.");
-    n = (uint32_t)count.i;
+    n = (FireLen)count.i;
     if (s->typed && d->typed && s->typed->packed && d->typed->packed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit
-        && (s->typed->flags & ~TU_DEFINED) == (d->typed->flags & ~TU_DEFINED) && (!(d->typed->flags & TU_DEFINED) || (s->typed->flags & TU_DEFINED))) {
-        dataCopy(d->typed->data, s->typed->data, (uint32_t)((uint64_t)n * arrElemSize(s->typed->elem)));
+        && (s->typed->flags & ~(TU_DEFINED | TU_FROZEN)) == (d->typed->flags & ~TU_DEFINED) && (!(d->typed->flags & TU_DEFINED) || (s->typed->flags & TU_DEFINED))) {
+        dataCopy(d->typed->data, s->typed->data, (FireLen)((uint64_t)n * arrElemSize(s->typed->elem)));
         if (s->typed->real || d->typed->real) for (i = 0; i < n; i++) arrSetReal(d->typed, i, d->length, arrIsReal(s->typed, i));
         return Undef();
     }
     /* (two arrays of Values that hold the same - an untyped target, or both typed alike (`Point a[]`): what arraySet would do for each, without its checks -
      * the prelude's List.Grow of a List<Point>) */
-    if (!s->open && !d->open && arrValues(s) && arrValues(d) && s != d
-        && (!d->typed || (s->typed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit && s->typed->flags == d->typed->flags))) {
-        const Value* from = arrValues(s);
-        Value* to = arrValues(d);
-        for (i = 0; i < n; i++) {
-            Value v = from[i], old = to[i];
-            to[i] = v;
-            FIRE_DOM_STORE(&d->h, v);
-            retain(v);
-            release(old);
+    if (arrValues(s) && arrValues(d) && s != d
+        && (!d->typed || (s->typed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit && (s->typed->flags & ~TU_FROZEN) == d->typed->flags))) {
+        valuesMove(d, 0, s, 0, n);
+        return Undef();
+    }
+    for (i = 0; i < n; i++) { arraySet(dst, IntNative((int64_t)i), arrayGet(src, IntNative((int64_t)i))); if (FIRE_UNLIKELY(g_unwind.active)) break; }
+    return Undef();
+}
+/* `__array_copy(src, dst, count, srcAt, dstAt)`: `count` elements from `src[srcAt]` on to `dst[dstAt]` on - also within one array (the prelude's
+ * List.RemoveAt/Insert/SortBy and the Resize of a Dictionary/HashSet). The elements move as they are, without the checks of an assignment: an element that
+ * was destroyed after it went in moves along (SPEC 2.5 - a store of a destroyed object into a typed declaration is the DestroyedException). */
+FIRE_FN Value fire_arrayMove(Value src, Value dst, Value count, Value srcAt, Value dstAt) {
+    Arr *s, *d;
+    FireLen n, so, dO, i;
+    if (src.kind != K_Array || dst.kind != K_Array || count.kind != K_Int || srcAt.kind != K_Int || dstAt.kind != K_Int)
+        return fireError("ArgumentException", "__array_copy needs two arrays, a count and two places.");
+    if (!leafAlive(src) || !leafAlive(dst)) return fireError("DestroyedException", "Access to a destroyed array.");
+    s = arrOf(src); d = arrOf(dst);
+    if (d->typed && (d->typed->flags & TU_FROZEN)) { arrFrozenWrite(d->typed); return Undef(); }
+    if (count.i < 0 || srcAt.i < 0 || dstAt.i < 0 || (uint64_t)count.i + (uint64_t)srcAt.i > s->length || (uint64_t)count.i + (uint64_t)dstAt.i > d->length)
+        return fireError("IndexOutOfBoundsException", "__array_copy: the count is outside the arrays.");
+    n = (FireLen)count.i; so = (FireLen)srcAt.i; dO = (FireLen)dstAt.i;
+    if (n == 0 || (s == d && so == dO)) return Undef();
+    if (s->typed && d->typed && s->typed->packed && d->typed->packed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit
+        && (s->typed->flags & ~(TU_DEFINED | TU_FROZEN)) == (d->typed->flags & ~TU_DEFINED) && (!(d->typed->flags & TU_DEFINED) || (s->typed->flags & TU_DEFINED))) {
+        size_t size = arrElemSize(s->typed->elem);
+        memmove((char*)d->typed->data + (size_t)dO * size, (const char*)s->typed->data + (size_t)so * size, (size_t)n * size);
+        if (s->typed->real || d->typed->real) {
+            if (s == d && dO > so) { for (i = n; i-- > 0;) arrSetReal(d->typed, dO + i, d->length, arrIsReal(s->typed, so + i)); }
+            else for (i = 0; i < n; i++) arrSetReal(d->typed, dO + i, d->length, arrIsReal(s->typed, so + i));
         }
         return Undef();
     }
-    for (i = 0; i < n; i++) { arraySet(dst, Int((FireInt)i), arrayGet(src, Int((FireInt)i))); if (FIRE_UNLIKELY(g_unwind.active)) break; }
+    if (arrValues(s) && arrValues(d)
+        && (!d->typed || (s->typed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit && (s->typed->flags & ~TU_FROZEN) == d->typed->flags))) {
+        valuesMove(d, dO, s, so, n);
+        return Undef();
+    }
+    if (s == d && dO > so) { for (i = n; i-- > 0;) { arraySet(dst, IntNative((int64_t)dO + i), arrayGet(src, IntNative((int64_t)so + i))); if (FIRE_UNLIKELY(g_unwind.active)) break; } }
+    else for (i = 0; i < n; i++) { arraySet(dst, IntNative((int64_t)dO + i), arrayGet(src, IntNative((int64_t)so + i))); if (FIRE_UNLIKELY(g_unwind.active)) break; }
     return Undef();
 }
 
@@ -7429,19 +12474,19 @@ FIRE_FN Value arrayGet(Value a, Value i) {
         arr = arrOf(a);
         if (FIRE_UNLIKELY((uint64_t)i.i >= arr->length)) return indexError("Array index", i.i, arr->length);
         {   /* (a fire thread takes a string or lambda of an array of the shared domain - FIRE_DOM_TAKE) */
-            Value e = arrElemGet(arr, (uint32_t)i.i);
+            Value e = arrElemGet(arr, (FireLen)i.i);
             FIRE_DOM_TAKE(&arr->h, e);
             return e;
         }
     }
-    if (i.kind == K_Word && (a.kind == K_Array || a.kind == K_Buffer || a.kind == K_String)) return arrayGet(a, Int((int64_t)(uint64_t)i.w));   /* (a word as an index: its bits as an int) */
-    if (FIRE_UNLIKELY(i.kind != K_Int) && FIRE_INDEXABLE(a)) return indexKindError(a, i);   /* (the value of resume() when it is resumed) */
+    if (i.kind == K_Word && (a.kind == K_Array || a.kind == K_Buffer || a.kind == K_String)) return arrayGet(a, IntNative((int64_t)(uint64_t)i.w));   /* (a word as an index: its bits as an int) */
+    if (FIRE_UNLIKELY(i.kind != K_Int) && FIRE_INDEXABLE(a)) return indexKindError(a, i);
     if (a.kind == K_Buffer) {
         Buf* b;
         if (FIRE_UNLIKELY(!leafAlive(a))) return destroyedError(a);
         b = bufOf(a);
         if ((uint64_t)i.i >= b->length) return indexError("Array index", i.i, b->length);
-        if (FIRE_UNLIKELY(b->elem != 1)) return WordV(bufWordGet(b, (uint32_t)i.i));   /* (a buffer of machine words) */
+        if (FIRE_UNLIKELY(!bufIsBytes(b))) return WordV(bufWordGet(b, (FireLen)i.i));   /* (a buffer of machine words) */
         return Int(FIRE_BUF_LD(&b->data[i.i]));
     }
     if (a.kind == K_String) {
@@ -7449,13 +12494,245 @@ FIRE_FN Value arrayGet(Value a, Value i) {
         if ((uint64_t)i.i >= s->length) return indexError("String index", i.i, s->length);
         return Char(s->data[i.i]);
     }
+    if (a.kind == K_Class) return missingMethod(a, "GetIndex", 1);
     snprintf(text, sizeof text, "Index access ('[]') on a value of type %s is not possible (neither an array nor a class with a 'GetIndex' method).", coerceKindName(a.kind));
     fireError("ArgumentException", text);
     return Undef();
 }
 
+/* ---- `[RawAdd]`: an element without an owner behind the last one (SPEC 8.5; the instruction RawAdd at the start of the method) ----
+ * `v` as element `n` of the array `a`: true - stored; false - the method has to run (no place left, a value with an owner, one that is converted or refused, anything
+ * rare). What is stored here is what the store of the method (arraySet behind the check of its parameter) would leave in the array, bit for bit.
+ * t: the type argument the parameter is declared with, NULL: none is known - the array does not always say it all (a `List<byte>` keeps its bytes in an `int` array,
+ * a `List<defined int>` in one that takes `undefined`, a `List<int:cm>` in one without a type). */
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddFree(Value a, int64_t n) { return a.kind == K_Array && leafAlive(a) && (uint64_t)n < arrOf(a)->length; }
+FIRE_FN bool rawAddValue(Arr* arr, FireLen i, Value v) {   /* (of an array of Values; `v` fits it) */
+    Value* items = arrValues(arr);
+    Value old = items[i];
+    items[i] = v;
+    FIRE_DOM_STORE(&arr->h, v);
+    FIRE_ARR_RETAIN(arr, v);
+    releaseQ(old);
+    return true;
+}
+FIRE_FN bool rawAddByte(const TArg* t) { const char* d = (t->plain ? t->plain : t)->display; return (d[0] == '!' ? d[1] == 'b' && d[2] == 'y' : d[0] == 'b' && d[1] == 'y'); }
+FIRE_NOINLINE FIRE_FN bool rawAddTyped(Arr* arr, FireLen i, Value v, const TArg* t_) {
+    ArrTyped* t = arr->typed;
+    if (t->flags & TU_FROZEN) return false;   /* (the method: its store is refused) */
+    if (t->packed) {
+        if (t->real || (t->flags & (TU_DIMONLY | TU_ANY | TU_CLASS)) || v.unit != ((t->flags & TU_UNIT) ? t->unit : 0)) return false;
+        /* (the number that stands for `undefined` in the array, and one that is not in the range of a narrow element: the method) */
+        if (v.kind == K_Int) {
+            if (v.reserved != 0) return false;   /* (an enum) */
+            switch (t->elem) {
+                case E_I64: if (v.wide != 0 || (FireInt)v.i == FIRE_INT_UNDEF || (t_ && rawAddByte(t_) && (uint64_t)v.i > 255)) return false; ((FireInt*)t->data)[i] = (FireInt)v.i; return true;
+#ifdef FIRE_INT32
+                case E_W64: if (v.i == INT64_MIN) return false; ((int64_t*)t->data)[i] = v.i; return true;
+#endif
+                case E_I32: if (v.i <= INT32_MIN || v.i > INT32_MAX) return false; ((int32_t*)t->data)[i] = (int32_t)v.i; return true;
+                case E_I16: if (v.i <= INT16_MIN || v.i > INT16_MAX) return false; ((int16_t*)t->data)[i] = (int16_t)v.i; return true;
+                case E_I8: if (v.i <= INT8_MIN || v.i > INT8_MAX) return false; ((int8_t*)t->data)[i] = (int8_t)v.i; return true;
+                case E_U8: if (v.i < 0 || v.i >= 0xFF) return false; ((uint8_t*)t->data)[i] = (uint8_t)v.i; return true;
+                default: return false;
+            }
+        }
+        if (v.kind == K_Float) {
+            if (v.wide != 0) return false;
+            if (t->elem == E_F64) { if (fire_realIsHint(v.f)) return false; ((Real*)t->data)[i] = v.f; return true; }
+            if (t->elem == E_F32) { float x = (float)v.f; if ((Real)x != v.f) return false; ((float*)t->data)[i] = x; return true; }   /* (one that is rounded, a NaN: the method) */
+            return false;
+        }
+        if (v.kind == K_Bool) { if (t->elem != E_Bool) return false; ((uint8_t*)t->data)[i] = v.i ? 1 : 0; return true; }
+        if (v.kind == K_Undefined && !(t->flags & (TU_DEFINED | TU_UNIT)) && !(t_ && t_->plain)) { arrPackedSet(arr, i, v); return true; }
+        return false;
+    }
+    if (t->flags & TU_CLASS) {   /* (a string into an array of strings, an enum into one of its enum) */
+        const char* of = g_arrClasses[t->unit - 1].display;
+        if (v.kind == K_String) return of[0] == 's' && of[1] == 't' && of[2] == 'r' && of[3] == 'i' && of[4] == 'n' && of[5] == 'g' && of[6] == 0 && rawAddValue(arr, i, v);
+        if (v.kind == K_Int && v.reserved != 0) { const FireEnum* e = enumOf(v); return e && strcmp(e->name, of) == 0 && rawAddValue(arr, i, v); }
+        return false;
+    }
+    /* (`: any`: numbers with the unit each has) */
+    if ((t->flags & TU_ANY) && v.wide == 0 && ((v.kind == K_Int && v.reserved == 0 && t->elem == E_I64) || (v.kind == K_Float && t->elem == E_F64))) return rawAddValue(arr, i, v);
+    return false;
+}
+/* ... into an array without a type (native code): everything where the parameter takes every value, a number of exactly the unit where it demands one */
+FIRE_NOINLINE FIRE_FN bool rawAddUntyped(Arr* arr, FireLen i, Value v, const TArg* t) {
+    if (t && !((v.kind == K_Int || v.kind == K_Float) && v.kind == t->kind && v.reserved == 0 && v.wide == 0 && v.unit != 0 && t->holds && t->holds(v))) return false;
+    return rawAddValue(arr, i, v);
+}
+/* ... where the compiler knows the kind: an int, a float, a bool without a unit - their usual arrays in place */
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddInt(Arr* arr, FireLen i, FireInt v) {
+    const ArrTyped* t = arr->typed;
+    if (!t || t->elem != E_I64 || !t->packed || (t->flags & ~TU_DEFINED) != 0 || t->real || v == FIRE_INT_UNDEF) return false;
+    ((FireInt*)t->data)[i] = v;
+    return true;
+}
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddReal(Arr* arr, FireLen i, Real v) {
+    const ArrTyped* t = arr->typed;
+    if (!t || t->elem != E_F64 || !t->packed || (t->flags & ~TU_DEFINED) != 0 || t->real || fire_realIsHint(v)) return false;
+    ((Real*)t->data)[i] = v;
+    return true;
+}
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddPlain(Arr* arr, FireLen i, Value v) {   /* (a number, a bool into an array of Values that takes everything) */
+    if (FIRE_UNLIKELY(!arrIsPlain(arr))) return rawAddValue(arr, i, v);   /* (a string or a lambda may lie at the place) */
+    arrValues(arr)[i] = v;
+    return true;
+}
+/* ... at the call itself (gen/cppgenerator4.c RawAddHere): `o`, alive, is an object with `[RawList]`, `items` and `count` the slots of its array and of the number of its
+ * elements (`half`: the half of the slot a 32-bit number lies in, -1: the whole slot, -2: `count` is its offset among the packed fields). False: the method. */
+FIRE_ALWAYS_INLINE FIRE_FN Arr* rawAddPlace(Obj* o, int items, int count, int half, FireLen* n) {
+    const Value* a = &objFields(o)[items];
+    int64_t at = half == -2 ? (int64_t)*(const FireInt*)(objRaw(o) + count) : half < 0 ? (int64_t)objFields(o)[count].i : (int64_t)nvGetI(&objFields(o)[count], half);
+    if (FIRE_UNLIKELY(a->kind != K_Array || !leafAlive(*a) || (uint64_t)at >= arrOf(*a)->length)) return NULL;
+    *n = (FireLen)at;
+    return arrOf(*a);
+}
+FIRE_ALWAYS_INLINE FIRE_FN void rawAddCount(Obj* o, int count, int half, FireLen n) {
+    if (half == -2) *(FireInt*)(objRaw(o) + count) = (FireInt)n; else if (half < 0) objFields(o)[count].i = (int64_t)n; else nvPutI(&objFields(o)[count], half, (int32_t)n);
+}
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddIntTo(Obj* o, int items, int count, int half, FireInt v) {
+    FireLen n;
+    Arr* arr = rawAddPlace(o, items, count, half, &n);
+    if (!arr || !rawAddInt(arr, n, v)) return false;
+    rawAddCount(o, count, half, n + 1);
+    return true;
+}
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddRealTo(Obj* o, int items, int count, int half, Real v) {
+    FireLen n;
+    Arr* arr = rawAddPlace(o, items, count, half, &n);
+    if (!arr || !rawAddReal(arr, n, v)) return false;
+    rawAddCount(o, count, half, n + 1);
+    return true;
+}
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddPlainTo(Obj* o, int items, int count, int half, Value v) {
+    FireLen n;
+    Arr* arr = rawAddPlace(o, items, count, half, &n);
+    if (!arr || FIRE_UNLIKELY(arr->typed != NULL || !arrIsPlain(arr))) return false;
+    arrValues(arr)[n] = v;
+    rawAddCount(o, count, half, n + 1);
+    return true;
+}
+/* `l[i]` of a List at the place of the call (gen/cppgenerator8.c ListElementHere): the address of the element `i` of the array in the slot `items` of `o` (alive) - as a
+ * number of an array of numbers without a unit, or as a Value of an array that holds Values. NULL: the operator itself. */
+FIRE_ALWAYS_INLINE FIRE_FN Arr* rawPlaceAt(Obj* o, int items, FireInt i) {
+    const Value* a = &objFields(o)[items];
+    return FIRE_LIKELY(a->kind == K_Array && leafAlive(*a) && (uint64_t)(int64_t)i < arrOf(*a)->length) ? arrOf(*a) : NULL;
+}
+FIRE_ALWAYS_INLINE FIRE_FN const FireInt* rawIntAt(Obj* o, int items, FireInt i) {
+    Arr* arr = rawPlaceAt(o, items, i);
+    const ArrTyped* t = arr ? arr->typed : NULL;
+    if (!t || !t->packed || t->elem != E_I64 || (t->flags & ~(TU_DEFINED | TU_FROZEN)) != 0 || t->real || ((const FireInt*)t->data)[i] == FIRE_INT_UNDEF) return NULL;
+    return &((const FireInt*)t->data)[i];
+}
+FIRE_ALWAYS_INLINE FIRE_FN const Real* rawRealAt(Obj* o, int items, FireInt i) {
+    Arr* arr = rawPlaceAt(o, items, i);
+    const ArrTyped* t = arr ? arr->typed : NULL;
+    if (!t || !t->packed || t->elem != E_F64 || (t->flags & ~(TU_DEFINED | TU_FROZEN)) != 0 || t->real || fire_realIsHint(((const Real*)t->data)[i])) return NULL;
+    return &((const Real*)t->data)[i];
+}
+FIRE_ALWAYS_INLINE FIRE_FN const Value* rawValueAt(Obj* o, int items, FireInt i) {
+    Arr* arr = rawPlaceAt(o, items, i);
+    return arr && (!arr->typed || !arr->typed->packed) ? &arrValues(arr)[i] : NULL;
+}
+FIRE_ALWAYS_INLINE FIRE_FN bool rawAddOwnerless(uint8_t kind) { return ((((uint32_t)1 << K_Int) | ((uint32_t)1 << K_Float) | ((uint32_t)1 << K_Bool) | ((uint32_t)1 << K_String) | ((uint32_t)1 << K_Undefined) | ((uint32_t)1 << K_Word)) >> kind) & 1; }
+
+/* ---- `foreach` by an index (SPEC 8.5: arrays, classes with `[RawList]`) ---- */
+/* Is `v` a living array (a buffer)? `n`: the number of its elements */
+FIRE_FN bool foreachArray(Value v, int64_t* n) {
+    if (FIRE_LIKELY(v.kind == K_Array)) { if (FIRE_UNLIKELY(!leafAlive(v))) return false; *n = (int64_t)arrOf(v)->length; return true; }
+    if (v.kind == K_Buffer && leafAlive(v)) { *n = (int64_t)bufOf(v)->length; return true; }
+    return false;
+}
+/* the element `i` of the array a `foreach` reads (arrayGet, its fast way at the place) */
+FIRE_FN Value foreachGet(Value a, int64_t i) {
+    if (FIRE_LIKELY(a.kind == K_Array && leafAlive(a) && (uint64_t)i < arrOf(a)->length)) {
+        Value e = arrElemGet(arrOf(a), (FireLen)i);
+        FIRE_DOM_TAKE(&arrOf(a)->h, e);
+        return e;
+    }
+    return arrayGet(a, IntNativeU(i, 0));   /* (an index beyond a narrower `int` too) */
+}
+/* ... of an array that holds the plain numbers of an `int[]` or a `float[]`: the number, without asking for its kind a second time. Every other array, and
+ * an element that is undefined: foreachGet */
+FIRE_ALWAYS_INLINE FIRE_FN const ArrTyped* foreachPacked(Value a, int64_t i, uint8_t elem) {
+    const ArrTyped* t;
+    if (FIRE_UNLIKELY(a.kind != K_Array || !leafAlive(a) || (uint64_t)i >= arrOf(a)->length)) return NULL;
+    t = arrOf(a)->typed;
+    return t && t->packed && t->elem == elem && (t->flags & ~(TU_DEFINED | TU_FROZEN)) == 0 && !t->real ? t : NULL;
+}
+FIRE_ALWAYS_INLINE FIRE_FN Value foreachInt(Value a, int64_t i) {
+    const ArrTyped* t = foreachPacked(a, i, E_I64);
+    return FIRE_LIKELY(t && ((const FireInt*)t->data)[i] != FIRE_INT_UNDEF) ? Int(((const FireInt*)t->data)[i]) : foreachGet(a, i);
+}
+FIRE_ALWAYS_INLINE FIRE_FN Value foreachReal(Value a, int64_t i) {
+    const ArrTyped* t = foreachPacked(a, i, E_F64);
+    return FIRE_LIKELY(t && !fire_realIsHint(((const Real*)t->data)[i])) ? Float(((const Real*)t->data)[i]) : foreachGet(a, i);
+}
+/* a `foreach` over something destroyed or `undefined` where the program knows an array: what the call of GetEnumerator says */
+FIRE_COLD FIRE_FN Value foreachRefused(Value v) {
+    if ((v.kind == K_Array || v.kind == K_Buffer || v.kind == K_Class) && !leafAlive(v)) return destroyedError(v);
+    return missingMethod(v, "GetEnumerator", 0);
+}
+
 /* `a[i] = v`; the array holds a count of the new element and lets go of the old one. The result is the value stored: of a typed array the converted one
  * (`a[0] = 300` in an int[8] array is 44), which is also what the assignment yields. */
+/* a whole number, a word into an element of `bits` (convertWidthChecked) */
+FIRE_FN Value elementWidth(Value v, int bits, bool isUnsigned) {
+    if (v.kind == K_Word ? (uint64_t)v.w > 0x7FFFFFFFFFFFFFFFull || !fire_intFitsWidth((int64_t)(uint64_t)v.w, bits, isUnsigned) : !fire_intFitsWidth(v.i, bits, isUnsigned))
+        return widthFailedBits(v, bits, false, isUnsigned);
+    return intToWidth(IntW(v.kind == K_Word ? (int64_t)(uint64_t)v.w : v.i, v.kind == K_Word ? 0 : v.unit, 64), bits, isUnsigned);
+}
+/* a number whose unit the element (one with a unit) does not take: the error of the store (arrElemConvert) */
+FIRE_FN Value elementUnit(const ArrTyped* t, Value v) {
+    if (v.kind != K_Int && (v.kind != K_Float || !arrElemIsFloat(t->elem))) return v;
+    if ((t->flags & (TU_ANY | TU_UNIT)) != TU_UNIT || unitCompatible(v.unit, t->unit)) return v;
+    if (!(t->flags & TU_DIMONLY) && ((unitIsUnitless(t->unit) && g_ud[v.unit].ulconv >= 0) || (unitIsUnitless(v.unit) && g_ud[t->unit].ulconv >= 0))) return v;
+    return unitMismatch(v, t->unitText);
+}
+/* CheckElementWidth (TYPING 8 phase 4): a number stored through an array whose static type is not known (`any a = buf; a[0] = 300`) must fit the width of its
+ * element - a byte buffer, a word buffer, an array of a width (`int[8]`, `float[32]`) - like `!`: else the OverflowException; the element store itself
+ * (arraySet) cuts, as a compound assignment does. A value that is no number, an array without a width, anything else: left to the store. */
+FIRE_FN Value checkElementWidth(Value a, Value v) {
+    if (!(v.kind == K_Int || v.kind == K_Word || v.kind == K_Float) || !(a.kind == K_Buffer || a.kind == K_Array) || !leafAlive(a)) return v;
+    if (a.kind == K_Buffer) {
+        if (bufIsBytes(bufOf(a))) return v.kind == K_Float ? v : elementWidth(v, 8, true);
+        return v.kind == K_Float ? v : (v.kind == K_Int && (v.i < 0 || (uint64_t)v.i > FIRE_WORD_MASK) ? wordFailed(v) : wordOf(v, true));
+    }
+    {
+        const ArrTyped* t = arrOf(a)->typed;
+        uint8_t e;
+        if (!t || (t->flags & TU_CLASS)) return v;
+        e = t->elem;
+        if (t->flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) {   /* (the number in the unit of the elements must fit) */
+            ArrTyped wide = *t;
+            bool ok;
+            Value n;
+            v = elementUnit(t, v);
+            if (v.kind != K_Word && (e == E_F8 || e == E_F16 || e == E_F32)) {
+                double f, max = e == E_F32 ? 3.4028235677973366e38 : e == E_F16 ? 65520.0 : 464.0;   /* (as convertWidthChecked) */
+                wide.elem = E_F64;
+                n = arrElemConvert(&wide, v, &ok);
+                f = ok && n.kind == K_Float ? (double)n.f : 0;
+                if (f - f == 0 && (f >= max || f <= -max)) return widthFailedBits(n, arrElemBits(e), true, false);
+                return v;
+            }
+            if (v.kind != K_Int || !(e == E_I8 || e == E_I16 || e == E_I32)) return v;
+            wide.elem = E_I64;
+            n = arrElemConvert(&wide, v, &ok);
+            if (ok && n.kind == K_Int && !fire_intFitsWidth(n.i, arrElemBits(e), false)) return widthFailedBits(n, arrElemBits(e), false, false);
+            return v;
+        }
+        if (e == E_I8 || e == E_I16 || e == E_I32 || e == E_U8) return v.kind == K_Float ? v : elementWidth(v, arrElemBits(e), FIRE_TRUTH(e == E_U8));
+        if (e == E_F8 || e == E_F16 || e == E_F32) {   /* (as convertWidthChecked) */
+            double f = v.kind == K_Float ? (double)v.f : (double)v.i, max = e == E_F32 ? 3.4028235677973366e38 : e == E_F16 ? 65520.0 : 464.0;
+            if (v.kind == K_Word) return v;
+            if (f == f && f - f == 0 && (f >= max || f <= -max)) return widthFailedBits(v, arrElemBits(e), true, false);
+            return Float((Real)roundFloatToWidth(f, arrElemBits(e)), v.unit);
+        }
+        return v;
+    }
+}
 FIRE_FN Value arraySet(Value a, Value i, Value v) {
     char text[160];
     if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int)) {
@@ -7470,30 +12747,31 @@ FIRE_FN Value arraySet(Value a, Value i, Value v) {
             ArrTyped* ft = arr->typed;
             /* (the common case at once: a plain number - no unit, no width of its own - into a packed array of whole-width numbers without a unit, in
              * range, not the hint of undefined, no element marked `real`: what arrElemConvert and arrPackedSet would do comes down to the C store) */
-            if (ft->packed && !ft->real && !(ft->flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) && (uint64_t)i.i < arr->length && v.unit == 0 && v.wide == 0) {
+            if (ft->packed && !ft->real && !(ft->flags & (TU_UNIT | TU_DIMONLY | TU_ANY | TU_FROZEN)) && (uint64_t)i.i < arr->length && v.unit == 0 && v.wide == 0) {
                 if (ft->elem == E_I64 && v.kind == K_Int && (FireInt)v.i != FIRE_INT_UNDEF) { ((FireInt*)ft->data)[i.i] = (FireInt)v.i; return v; }
                 if (ft->elem == E_F64 && v.kind == K_Float && !fire_realIsHint(v.f)) { ((Real*)ft->data)[i.i] = v.f; return v; }
             }
+            if (FIRE_UNLIKELY(ft->flags & TU_FROZEN)) { arrFrozenWrite(ft); return v; }
             v = arrElemConvert(arr->typed, v, &ok);
             if (!ok) return v;
             if (FIRE_UNLIKELY((uint64_t)i.i >= arr->length)) { indexError("Array index", i.i, arr->length); return v; }
-            if (arr->typed->packed) { arrPackedSet(arr, (uint32_t)i.i, v); return v; }
+            if (arr->typed->packed) { arrPackedSet(arr, (FireLen)i.i, v); return v; }
         } else if (FIRE_UNLIKELY((uint64_t)i.i >= arr->length)) { indexError("Array index", i.i, arr->length); return v; }
         items = arrValues(arr);
         old = items[i.i];
         items[i.i] = v;
         FIRE_DOM_STORE(&arr->h, v);
-        retain(v);
+        FIRE_ARR_RETAIN(arr, v);
         release(old);
         return v;
     }
-    if (i.kind == K_Word && (a.kind == K_Array || a.kind == K_Buffer || a.kind == K_String)) return arraySet(a, Int((int64_t)(uint64_t)i.w), v);   /* (a word as an index: its bits as an int) */
+    if (i.kind == K_Word && (a.kind == K_Array || a.kind == K_Buffer || a.kind == K_String)) return arraySet(a, IntNative((int64_t)(uint64_t)i.w), v);   /* (a word as an index: its bits as an int) */
     if (FIRE_UNLIKELY(i.kind != K_Int) && FIRE_INDEXABLE(a)) { indexKindError(a, i); return v; }
     if (a.kind == K_Buffer) {
         Buf* b;
         if (FIRE_UNLIKELY(!leafAlive(a))) { destroyedError(a); return v; }
         b = bufOf(a);
-        if (FIRE_UNLIKELY(b->elem != 1)) {
+        if (FIRE_UNLIKELY(!bufIsBytes(b))) {
             /* a buffer of machine words (SPEC 8.10): an int or a word, cut to the width */
             Value stored;
             if (v.kind != K_Int && v.kind != K_Word) {
@@ -7503,7 +12781,7 @@ FIRE_FN Value arraySet(Value a, Value i, Value v) {
             }
             if ((uint64_t)i.i >= b->length) { indexError("Array index", i.i, b->length); return v; }
             stored = wordOf(v, true);
-            bufWordSet(b, (uint32_t)i.i, stored.w);
+            bufWordSet(b, (FireLen)i.i, stored.w);
             return stored;
         }
         if (v.kind == K_Word) v = Int((int64_t)(uint64_t)v.w);   /* (a word into a byte buffer: cut like an int) */
@@ -7517,9 +12795,46 @@ FIRE_FN Value arraySet(Value a, Value i, Value v) {
         return v;
     }
     if (a.kind == K_String) { fireError("ArgumentException", "Strings are immutable - 's[i] = ...' is not possible (Replace/Substring return a new string)."); return v; }
+    if (a.kind == K_Class) { missingMethod(a, "SetIndex", 2); return v; }
     snprintf(text, sizeof text, "Index assignment ('[]=') on a value of type %s is not possible (neither an array nor a class with a 'SetIndex' method).", coerceKindName(a.kind));
     fireError("ArgumentException", text);
     return v;
+}
+
+/* The two common cases of `a[i]` and `a[i] = v` at the call site (an array that is alive, an int index in range - of an untyped array, or a packed int/float
+ * one, a plain number into it); everything else is arrayGet/arraySet above, which decide again - the same results, the same errors. */
+FIRE_ALWAYS_INLINE FIRE_FN Value arrayGetQ(Value a, Value i) {
+    if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int && leafAlive(a))) {
+        Arr* arr = arrOf(a);
+        if (FIRE_LIKELY((uint64_t)i.i < arr->length)) {
+            Value e = arrElemGet(arr, (FireLen)i.i);
+            FIRE_DOM_TAKE(&arr->h, e);
+            return e;
+        }
+    }
+    return arrayGet(a, i);
+}
+FIRE_ALWAYS_INLINE FIRE_FN Value arraySetQ(Value a, Value i, Value v) {
+    if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int && leafAlive(a))) {
+        Arr* arr = arrOf(a);
+        if (FIRE_LIKELY((uint64_t)i.i < arr->length)) {
+            ArrTyped* ft = arr->typed;
+            if (!ft) {
+                Value* items = (Value*)((char*)arr + FIRE_HDR(Arr));
+                Value old = items[i.i];
+                items[i.i] = v;
+                FIRE_DOM_STORE(&arr->h, v);
+                FIRE_ARR_RETAIN(arr, v);
+                releaseQ(old);
+                return v;
+            }
+            if (ft->packed && !ft->real && !(ft->flags & (TU_UNIT | TU_DIMONLY | TU_ANY | TU_FROZEN)) && v.unit == 0 && v.wide == 0) {
+                if (ft->elem == E_I64 && v.kind == K_Int && (FireInt)v.i != FIRE_INT_UNDEF) { ((FireInt*)ft->data)[i.i] = (FireInt)v.i; return v; }
+                if (ft->elem == E_F64 && v.kind == K_Float && !fire_realIsHint(v.f)) { ((Real*)ft->data)[i.i] = v.f; return v; }
+            }
+        }
+    }
+    return arraySet(a, i, v);
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -7528,6 +12843,7 @@ FIRE_FN Value arraySet(Value a, Value i, Value v) {
  * an element of a byte buffer, K_PtrElem an element of an array (both carry the handle of the buffer or array: see leafPtrV).
  * --------------------------------------------------------------------------------------------------------------------- */
 FIRE_FN Value PtrV(Value* p) { Value r; r.kind = K_PtrVar; FIRE_PAD0(r) r.reserved = 0; r.unit = 0; r.p = p; return r; }
+FIRE_FN Value GlobalPtrV(Value* p) { Value r = PtrV(p); r.reserved = FIRE_PTR_GLOBAL; return r; }
 FIRE_FN Value BytePtrV(uint8_t* p, const Owned* buf) { return leafPtrV(K_PtrByte, p, buf); }
 FIRE_FN Value ElemPtrV(Value* p, const Owned* arr) { return leafPtrV(K_PtrElem, p, arr); }
 
@@ -7543,8 +12859,13 @@ FIRE_FN bool ptrValid(Value p, Value* err) {
         if (FIRE_UNLIKELY(FIRE_UNIT_OFFSET(p) != 0)) { *err = indexError("Pointer offset", FIRE_UNIT_OFFSET(p), 1); return false; }
         return true;
     }
-    if (p.kind == K_PtrField) {
-        if (FIRE_UNLIKELY((int16_t)p.reserved != 0)) { *err = indexError("Pointer offset", (int16_t)p.reserved, 1); return false; }
+    if (p.kind >= K_PtrField) {
+        if (FIRE_UNLIKELY(fieldPtrOffset(p) != 0)) { *err = indexError("Pointer offset", fieldPtrOffset(p), 1); return false; }
+        if (p.kind == K_PtrObj) {
+            Value o = p;
+            o.kind = K_Class; o.wide = 0; o.p = NULL;   /* (the handle: leafAlive takes the read side of the shared domain first) */
+            if (FIRE_UNLIKELY(!leafAlive(o))) { *err = destroyedError(o); return false; }
+        }
         return true;
     }
 #ifdef FIRE_PTRBOUNDS
@@ -7574,35 +12895,136 @@ FIRE_FN bool ptrValid(Value p, Value* err) {
 #endif
 }
 
+/* ... of a pointer that may be used */
+FIRE_FN Value ptrLoad(Value p) {
+    if (p.kind == K_PtrVar) return *(const Value*)p.p;
+    if (p.kind >= K_PtrField) { const FireFieldPtr* d = fieldPtrOf(p); const char* at = FIRE_FIELD_PTR_AT(p); return d && d->raw ? rawGetAt(at, d->raw, d->unit) : *(const Value*)(const void*)at; }
+    return p.kind == K_PtrByte ? Int(FIRE_BUF_LD((const uint8_t*)ptrAddr(p))) : *(const Value*)ptrAddr(p);
+}
+#ifdef FIRE_THREADS
+FIRE_FN Value ptrReadThread(Value p);
+FIRE_FN void ptrWriteThread(Value p, Value v);
+/* (a global variable of the program) */
+FIRE_FN bool ptrToGlobal(Value p) { return p.kind == K_PtrVar ? (p.reserved & FIRE_PTR_GLOBAL) != 0 : p.kind == K_PtrField && (p.unit >> 31) != 0; }
+#endif
 FIRE_FN Value ptrRead(Value p) {
     Value err = Undef();   /* (gcc -O2 cannot see that ptrValid sets it when it says false) */
     if (FIRE_UNLIKELY(!isPtr(p))) return kindError("Dereference of a value of type %s which is not a pointer.", p.kind);   /* (the VM's ArgumentException) */
     if (FIRE_UNLIKELY(!ptrValid(p, &err))) return err;
-    if (p.kind == K_PtrVar) return *(const Value*)p.p;
-    if (p.kind == K_PtrField) { const FireFieldPtr* d = fieldPtrOf(p); return d->raw ? rawGetAt((const char*)p.p, d->raw, d->unit) : *(const Value*)p.p; }
-    return p.kind == K_PtrByte ? Int(FIRE_BUF_LD((const uint8_t*)ptrAddr(p))) : *(const Value*)ptrAddr(p);
+#ifdef FIRE_THREADS
+    if (FIRE_UNLIKELY(g_isThread)) return ptrReadThread(p);
+#endif
+    return ptrLoad(p);
 }
 
 /* `p - q` for two pointers into the same array, buffer, variable or field: the number of elements between them. */
 FIRE_FN Value ptrDiff(Value a, Value b) {
-    if (a.kind != b.kind || (a.kind == K_PtrVar || a.kind == K_PtrField ? a.p != b.p : (ptrSlot(a) != ptrSlot(b) || FIRE_VGEN(a) != FIRE_VGEN(b))))
-        fatal("Pointer difference ('ptr1 - ptr2') needs two pointers into the same array or the same variable.");
-    if (a.kind == K_PtrVar) return Int((int64_t)FIRE_UNIT_OFFSET(a) - (int64_t)FIRE_UNIT_OFFSET(b));
-    if (a.kind == K_PtrField) return Int((int64_t)(int16_t)a.reserved - (int64_t)(int16_t)b.reserved);
-    return Int((int64_t)(((intptr_t)ptrAddr(a) - (intptr_t)ptrAddr(b)) / (a.kind == K_PtrByte ? (intptr_t)1 : (intptr_t)sizeof(Value))));
+    if (a.kind != b.kind || (a.kind == K_PtrObj ? a.unit != b.unit || a.reserved != b.reserved || ((a.w ^ b.w) >> 20 & 0xFFFFFFFu) != 0 : a.kind == K_PtrVar || a.kind == K_PtrField ? a.p != b.p : (ptrSlot(a) != ptrSlot(b) || FIRE_VGEN(a) != FIRE_VGEN(b))))
+        return fireError("ArgumentException", "Pointer difference ('ptr1 - ptr2') needs two pointers into the same array or the same variable.");
+    if (a.kind == K_PtrVar) return IntNative((int64_t)FIRE_UNIT_OFFSET(a) - (int64_t)FIRE_UNIT_OFFSET(b));
+    if (a.kind >= K_PtrField) return Int((int64_t)fieldPtrOffset(a) - (int64_t)fieldPtrOffset(b));
+    return IntNative((int64_t)(((intptr_t)ptrAddr(a) - (intptr_t)ptrAddr(b)) / (a.kind == K_PtrByte ? (intptr_t)1 : (intptr_t)sizeof(Value))));
 }
 
-/* `*p = v`: the storage holds a count of what it holds now. */
-FIRE_FN void ptrWrite(Value p, Value v) {
-    Value err = Undef(), old;   /* (see ptrRead) */
+/* `*p = v` where the pointer was made of a declaration with a type (`&i`; its code: typechecker2.c PointedCode): the value is converted like an assignment to
+ * the variable, or it is the exception (nothing is written then). */
+FIRE_COLD FIRE_FN Value ptrWriteChecked(Value p, Value v, bool* ok) {
+    static const uint8_t kinds[] = { K_Undefined, K_Int, K_Float, K_Bool, K_Char, K_String, K_Word, K_Undefined };
+    uint8_t kind = kinds[p.reserved & 7];
+    int width = (p.reserved >> 3) & 7;
+    const Value* now = (const Value*)p.p;
+    *ok = true;
+    if (v.kind == K_Undefined && !(p.reserved & 0x100)) return v;
+    if (kind == K_String && v.kind != K_Undefined) return v.kind == K_String ? v : guardStr(v);
+    if (v.kind == K_Undefined) {
+        if (kind == K_String) fireError("ArgumentException", "The variable the pointer leads to is a string and never undefined.");
+        else v = guardKindNN(v, kind, false, "The variable the pointer leads to", Undef());
+        *ok = false;
+        return v;
+    }
+    if (kind == K_Word) { v = wordOfChecked(v, true); *ok = !g_unwind.active; return v; }
+    if ((kind == K_Int || kind == K_Float) && (v.kind == K_Int || v.kind == K_Float)) {   /* (a variable of a unit: that of what it holds) */
+        uint32_t unit = (p.reserved & 0x80) || !(now->kind == K_Int || now->kind == K_Float) ? 0 : now->unit;
+        if (v.unit != unit && ((p.reserved & 0x80) || now->kind == K_Int || now->kind == K_Float)) {
+            OwnList unused;
+            Value text;
+            fire_char16 name[104];
+            ownListInit(&unused, 0, NULL);
+            text = newStrFrom(name, utf8ToUtf16(unit ? g_ud[unit].name : "unitless", name, 100), &unused);   /* (a temporary of the pool) */
+            v = adaptUnit(v, unit, false, kind == K_Float, text);
+        }
+    }
+    if (!g_unwind.active) v = guardKind(v, kind, false, "The variable the pointer leads to", Undef());
+    if (!g_unwind.active && width) v = convertWidthChecked(v, 4 << width, kind == K_Float, FIRE_TRUTH(p.reserved & 0x40));
+    if (!g_unwind.active && kind == K_Int && !width) v = intProgram(v);
+    *ok = !g_unwind.active;
+    return v;
+}
+/* `&obj.x` in an `unsafe` block: `p`, the address as a `ref` gets it, becomes the pointer that writes by the setter of the field. `made`: the descriptions of this field (one for
+ * each way it is stored). */
+FIRE_COLD FIRE_FN Value fieldPtrPut(Value p, Value obj, FireFieldPtr** made, const char* name, void (*put)(const FireFieldPtr* d, Value obj, Value x), uint32_t caller, const void* ctx) {
+    FireFieldPtr base;
+    FireFieldPtr* d;
+    if (p.kind != K_PtrObj || obj.kind != K_Class) return p;   /* (no address: the exception goes on) */
+    memset(&base, 0, sizeof base);
+    if (fieldPtrOf(p)) base = *fieldPtrOf(p);
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_registryM);
+#endif
+    for (d = *made; d && !(d->raw == base.raw && d->unit == base.unit && d->put == put && d->caller == caller && d->ctx == ctx); d = d->next) { }
+    if (!d) {
+        d = (FireFieldPtr*)fire_calloc(1, sizeof *d);
+        if (!d) outOfMemory();
+        *d = base;
+        d->name = name; d->id = 0; d->put = put; d->check = NULL; d->caller = caller; d->ctx = ctx; d->next = *made;
+        *made = d;
+    }
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_registryM);
+#endif
+    return objFieldPtr(asObj(obj), (char*)asObj(obj) + (uint32_t)(p.w >> 20 & 0xFFFFFFFu), d);
+}
+/* `&v` of a variable whose type names a type parameter (`T v`, `List<T> l`): `targs`, what its type is where the address is taken (interned); `check` finds it in `ctx` */
+FIRE_COLD FIRE_FN Value varPtrOpen(Value p, FireFieldPtr** made, bool (*check)(const FireFieldPtr* d, Value* x), TArgs targs) {
+    FireFieldPtr* d;
+    if (p.kind != K_PtrVar) return p;
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_registryM);
+#endif
+    for (d = *made; d && d->ctx != (const void*)targs; d = d->next) { }
+    if (!d) {
+        d = (FireFieldPtr*)fire_calloc(1, sizeof *d);
+        if (!d) outOfMemory();
+        d->name = ""; d->check = check; d->ctx = (const void*)targs; d->next = *made;
+        *made = d;
+    }
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_registryM);
+#endif
+    return fieldPtrV(p, d);
+}
+/* `*p = v` through a pointer that may be used: the storage holds a count of what it holds now. */
+FIRE_FN void ptrStore(Value p, Value v) {
+    Value old;
     Value* target;
-    if (FIRE_UNLIKELY(!isPtr(p))) { kindError("Assignment through a value of type %s which is not a pointer.", p.kind); return; }
-    if (FIRE_UNLIKELY(!ptrValid(p, &err))) return;
     if (p.kind == K_PtrByte) { FIRE_BUF_ST((uint8_t*)ptrAddr(p), (uint8_t)v.i); return; }
-    if (p.kind == K_PtrField) {
+    if (p.kind >= K_PtrField) {
         /* a field declared `defined`: checked like an assignment to it (undefined, another kind: the ArgumentException) */
         const FireFieldPtr* d = fieldPtrOf(p);
         char what[200];
+#ifdef FIRE_SLOT_HDR
+        if (d && d->put) { d->put(d, ObjV((Obj*)slotHdr(p.unit)), v); return; }
+#endif
+        if (!d || d->check) {   /* (a field that takes what comes; a variable whose declaration checks it) */
+            if (d && (!d->check(d, &v) || g_unwind.active)) return;
+            target = (Value*)(void*)FIRE_FIELD_PTR_AT(p);
+            old = *target;
+            *target = v;
+            FIRE_DOM_SHARE(v);
+            retain(v);
+            release(old);
+            return;
+        }
         if (d->hasUnit) {
             v = adaptUnit(v, d->unit, false, d->declared == K_Float, d->text);
             if (FIRE_UNLIKELY(g_unwind.active)) return;
@@ -7611,8 +13033,8 @@ FIRE_FN void ptrWrite(Value p, Value v) {
         v = guardKindNN(v, d->declared, d->unitless != 0, what, d->text);
         if (FIRE_UNLIKELY(v.kind != d->declared)) return;   /* (thrown) */
         if (d->declared == K_Int) v = intProgram(v);
-        if (d->raw) { rawSetAt((char*)p.p, d->raw, v); return; }
-        *(Value*)p.p = v;   /* (the field holds a number: nothing to count) */
+        if (d->raw) { rawSetAt(FIRE_FIELD_PTR_AT(p), d->raw, v); return; }
+        *(Value*)(void*)FIRE_FIELD_PTR_AT(p) = v;   /* (the field holds a number: nothing to count) */
         return;
     }
 #ifdef FIRE_ELEMPTRS
@@ -7621,32 +13043,50 @@ FIRE_FN void ptrWrite(Value p, Value v) {
         Arr* arr = (Arr*)slotHdr(ptrSlot(p));
         if (FIRE_UNLIKELY(arr->typed != NULL)) {
             bool ok;
+            if (FIRE_UNLIKELY(arr->typed->flags & TU_FROZEN)) { arrFrozenWrite(arr->typed); return; }
             v = arrElemConvert(arr->typed, v, &ok);
             if (!ok) return;
         }
     }
 #endif
+    if (p.kind == K_PtrVar && (p.reserved & 0x7FFF) != 0) {
+        bool ok;
+        v = ptrWriteChecked(p, v, &ok);
+        if (!ok) return;
+    }
     target = p.kind == K_PtrVar ? (Value*)p.p : (Value*)ptrAddr(p);
     old = *target;
     *target = v;
+    FIRE_DOM_SHARE(v);   /* (it may be a global, an element of an array of the globals) */
     retain(v);
     release(old);
+}
+
+FIRE_FN void ptrWrite(Value p, Value v) {
+    Value err = Undef();   /* (see ptrRead) */
+    if (FIRE_UNLIKELY(!isPtr(p))) { kindError("Assignment through a value of type %s which is not a pointer.", p.kind); return; }
+    if (FIRE_UNLIKELY(!ptrValid(p, &err))) return;
+#ifdef FIRE_THREADS
+    if (FIRE_UNLIKELY(g_isThread)) { ptrWriteThread(p, v); return; }
+#endif
+    ptrStore(p, v);
 }
 
 /* A call site that passes an address to a method of which not every implementation takes a `ref`: the others get the value. */
 FIRE_FN Value derefArg(Value v) { return isPtr(v) ? ptrRead(v) : v; }
 
+/* A `ref` parameter that got a value instead of an address: the catchable ArgumentException (the code checks the unwinding after it, as the VM does). */
 FIRE_FN void requireRef(Value v, const char* name) {
     if (FIRE_UNLIKELY(!isPtr(v))) {
-        fflush(stdout);
-        fprintf(stderr, "fire runtime error: Parameter '%s' is declared 'ref': pass a variable, a field or an array element, not a value.\n", name);
-        exitNow(1);
+        char text[200];
+        snprintf(text, sizeof text, "Parameter '%s' is declared 'ref': pass a variable, a field or an array element, not a value.", name);
+        fireError("ArgumentException", text);
     }
 }
 
 /* `x[i]` as a `ref` argument. */
 FIRE_FN Value addressOfIndex(Value a, Value i) {
-    if (i.kind == K_Word && (a.kind == K_Array || a.kind == K_Buffer || a.kind == K_String)) i = Int((int64_t)(uint64_t)i.w);   /* (a word as an index: its bits as an int) */
+    if (i.kind == K_Word && (a.kind == K_Array || a.kind == K_Buffer || a.kind == K_String)) i = IntNative((int64_t)(uint64_t)i.w);   /* (a word as an index: its bits as an int) */
     if (FIRE_UNLIKELY(i.kind != K_Int) && (a.kind == K_Array || a.kind == K_Buffer)) return indexKindError(a, i);
     if (a.kind == K_Array) {
         Arr* arr;
@@ -7659,7 +13099,7 @@ FIRE_FN Value addressOfIndex(Value a, Value i) {
         Buf* b;
         if (FIRE_UNLIKELY(!leafAlive(a))) return destroyedError(a);
         b = bufOf(a);
-        if (FIRE_UNLIKELY(b->elem != 1)) return fireError("ArgumentException", "A 'ref' argument 'x[i]' of a word buffer is not possible (only of an array or a byte buffer).");
+        if (FIRE_UNLIKELY(!bufIsBytes(b))) return fireError("ArgumentException", "A 'ref' argument 'x[i]' of a word buffer is not possible (only of an array or a byte buffer).");
         if ((uint64_t)i.i >= b->length) return indexError("Array index", i.i, b->length);
         return BytePtrV(&b->data[i.i], &b->h);
     }
@@ -7668,18 +13108,21 @@ FIRE_FN Value addressOfIndex(Value a, Value i) {
 
 FIRE_FN Value lengthOf(Value v, bool* ok) {
     *ok = true;
-    if (v.kind == K_Array) { if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v); return Int(arrOf(v)->length); }
-    if (v.kind == K_String) return Int(strOf(v)->length);
-    if (v.kind == K_Buffer) { if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v); return Int(bufOf(v)->length); }
+    if (v.kind == K_Array) { if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v); return LenV(arrOf(v)->length); }
+    if (v.kind == K_String) return LenV(strOf(v)->length);
+    if (v.kind == K_Buffer) { if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v); return LenV(bufOf(v)->length); }
     *ok = false;
     return Undef();
 }
 
 /* ---- The bytes of an argument of a native (docs/packages/natives.md, "Bytes as arguments") ------------------------------------------------------
  * A native of a package never takes `bufOf(v)` of an argument unchecked: an array, a string or a number there would be read as a buffer (a crash). */
-typedef struct FireBytes { const uint8_t* data; uint32_t length; } FireBytes;
+typedef struct FireBytes { const uint8_t* data; FireLen length; } FireBytes;
+/* How many of `count` bytes one call of the system takes that counts in an `int` of C: for a bridge that may move fewer bytes than asked for (the caller goes on
+ * with the rest), never for one that must move all of them. */
+FIRE_FN int bytesStep(int64_t count) { const int64_t most = sizeof(int) > 2 ? 0x40000000 : 0x4000; return (int)(count < most ? count : most); }
 /* (the copy of an array: a temporary of the pool, freed when the scope that called the native is left - like a string it made) */
-typedef struct TempBytes { Ref h; uint32_t length; } TempBytes;
+typedef struct TempBytes { Ref h; FireLen length; } TempBytes;
 
 /* The bytes that a native READS from an argument (what it sends, writes, hashes, compresses, queues): everything that is bytes - a byte buffer (its own memory,
  * no copy), and an array of ints from 0 to 255 (a plain one or a typed one: a copy made for the call; it stays valid until the scope that called the native is
@@ -7696,7 +13139,7 @@ FIRE_FN bool bytesArg(Value v, const char* what, FireBytes* out) {
         Buf* b;
         if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return false; }
         b = bufOf(v);
-        if (FIRE_UNLIKELY(b->elem != 1)) {
+        if (FIRE_UNLIKELY(!bufIsBytes(b))) {
             /* a buffer of machine words is no bytes (its size depends on the target): the program says what it means (SPEC 8.10) */
             snprintf(text, sizeof text, "%s expects bytes (a byte buffer or an array of ints from 0 to 255), not a word buffer.", what);
             fireError("ArgumentException", text);
@@ -7710,19 +13153,19 @@ FIRE_FN bool bytesArg(Value v, const char* what, FireBytes* out) {
         Arr* a;
         TempBytes* t;
         uint8_t* bytes;
-        uint32_t i;
+        FireLen i;
         if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return false; }
         a = arrOf(v);
-        t = (TempBytes*)malloc(sizeof(TempBytes) + (size_t)a->length + 1);
+        t = (TempBytes*)fire_malloc(blockSize(sizeof(TempBytes) + 1, a->length, 1));
         if (FIRE_UNLIKELY(!t)) allocFailed();
         bytes = (uint8_t*)(t + 1);
         for (i = 0; i < a->length; i++) {
             Value e = arrElemGet(a, i);
             if (FIRE_UNLIKELY(e.kind != K_Int || e.i < 0 || e.i > 255)) {
                 free(t);
-                if (e.kind == K_Int) snprintf(text, sizeof text, "%s: element %u of the array is %lld - a byte is an int from 0 to 255.", what, (unsigned)i, (long long)e.i);
-                else if (e.kind == K_Undefined) snprintf(text, sizeof text, "%s: element %u of the array is undefined, not an int from 0 to 255.", what, (unsigned)i);
-                else snprintf(text, sizeof text, "%s: element %u of the array is a %s, not an int from 0 to 255.", what, (unsigned)i, coerceKindName(e.kind));
+                if (e.kind == K_Int) snprintf(text, sizeof text, "%s: element %llu of the array is %lld - a byte is an int from 0 to 255.", what, (unsigned long long)i, (long long)e.i);
+                else if (e.kind == K_Undefined) snprintf(text, sizeof text, "%s: element %llu of the array is undefined, not an int from 0 to 255.", what, (unsigned long long)i);
+                else snprintf(text, sizeof text, "%s: element %llu of the array is a %s, not an int from 0 to 255.", what, (unsigned long long)i, coerceKindName(e.kind));
                 fireError("ArgumentException", text);
                 return false;
             }
@@ -7747,7 +13190,7 @@ FIRE_FN Buf* bufferArg(Value v, const char* what) {
     char text[240];
     if (FIRE_LIKELY(v.kind == K_Buffer)) {
         if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return NULL; }
-        if (FIRE_UNLIKELY(bufOf(v)->elem != 1)) {
+        if (FIRE_UNLIKELY(!bufIsBytes(bufOf(v)))) {
             snprintf(text, sizeof text, "%s expects a byte buffer (new byte[n]), not a word buffer.", what);
             fireError("ArgumentException", text);
             return NULL;
@@ -7768,7 +13211,7 @@ FIRE_FN Buf* bufferArg(Value v, const char* what) {
  *     if (!wordsArg(data, "Pkg.Sum", &w)) return Undef();
  *     for (i = 0; i < w.length; i++) total += w.data[i];
  * The words of a buffer can also be written in place (`(FireWord*)w.data`) when the argument is a buffer - an array's copy goes nowhere. */
-typedef struct FireWords { const FireWord* data; uint32_t length; } FireWords;
+typedef struct FireWords { const FireWord* data; FireLen length; } FireWords;
 FIRE_FN bool wordsArg(Value v, const char* what, FireWords* out) {
     char text[240];
     out->data = NULL;
@@ -7777,18 +13220,18 @@ FIRE_FN bool wordsArg(Value v, const char* what, FireWords* out) {
         Buf* b;
         if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return false; }
         b = bufOf(v);
-        if (FIRE_UNLIKELY(b->elem == 1)) {
+        if (FIRE_UNLIKELY(bufIsBytes(b))) {
             snprintf(text, sizeof text, "%s expects words (a word buffer or an array of ints), not a byte buffer.", what);
             fireError("ArgumentException", text);
             return false;
         }
-        if (FIRE_UNLIKELY(b->elem != sizeof(FireWord))) {
+        if (FIRE_UNLIKELY(bufElem(b) != sizeof(FireWord))) {
             /* (the VM running a program with narrower words: its words, widened - a copy, as for an array) */
             TempBytes* t;
             FireWord* words;
             size_t head = (sizeof(TempBytes) + 7u) & ~(size_t)7u;
-            uint32_t i;
-            t = (TempBytes*)malloc(blockSize(head + 1, b->length, sizeof(FireWord)));
+            FireLen i;
+            t = (TempBytes*)fire_malloc(blockSize(head + 1, b->length, sizeof(FireWord)));
             if (FIRE_UNLIKELY(!t)) allocFailed();
             words = (FireWord*)(void*)((uint8_t*)t + head);
             for (i = 0; i < b->length; i++) words[i] = (FireWord)bufWordGet(b, i);
@@ -7808,18 +13251,18 @@ FIRE_FN bool wordsArg(Value v, const char* what, FireWords* out) {
         TempBytes* t;
         FireWord* words;
         size_t head = (sizeof(TempBytes) + 7u) & ~(size_t)7u;
-        uint32_t i;
+        FireLen i;
         if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return false; }
         a = arrOf(v);
-        t = (TempBytes*)malloc(blockSize(head + 1, a->length, sizeof(FireWord)));
+        t = (TempBytes*)fire_malloc(blockSize(head + 1, a->length, sizeof(FireWord)));
         if (FIRE_UNLIKELY(!t)) allocFailed();
         words = (FireWord*)(void*)((uint8_t*)t + head);
         for (i = 0; i < a->length; i++) {
             Value e = arrElemGet(a, i);
             if (FIRE_UNLIKELY(e.kind != K_Int && e.kind != K_Word)) {
                 free(t);
-                if (e.kind == K_Undefined) snprintf(text, sizeof text, "%s: element %u of the array is undefined, not an int or a word.", what, (unsigned)i);
-                else snprintf(text, sizeof text, "%s: element %u of the array is a %s, not an int or a word.", what, (unsigned)i, coerceKindName(e.kind));
+                if (e.kind == K_Undefined) snprintf(text, sizeof text, "%s: element %llu of the array is undefined, not an int or a word.", what, (unsigned long long)i);
+                else snprintf(text, sizeof text, "%s: element %llu of the array is a %s, not an int or a word.", what, (unsigned long long)i, coerceKindName(e.kind));
                 fireError("ArgumentException", text);
                 return false;
             }
@@ -7838,16 +13281,18 @@ FIRE_FN bool wordsArg(Value v, const char* what, FireWords* out) {
 }
 
 FIRE_FN Value newArray(Value size, OwnList* list) {
-    if (size.kind == K_Word) size = Int((int64_t)size.w);   /* (a word as a size: its bits as an int, like the VM) */
+    if (size.kind == K_Word) size = IntNative((int64_t)size.w);   /* (a word as a size: its bits as an int, like the VM) */
     if (FIRE_UNLIKELY(size.kind == K_Int && size.i < 0)) return sizeError(size.i, false);
     if (FIRE_UNLIKELY(size.kind != K_Int)) return kindError("An array size must be an int, not %s.", size.kind);   /* (the VM's ArgumentException, OpNewArray) */
-    if (size.i > 0x7FFFFFFF) fatal("An array size must be a non-negative int.");
-    return ArrV(allocArr((uint32_t)size.i, list));
+    if (size.i > (int64_t)FIRE_LEN_MAX) return sizeTooLarge(size.i, false);
+    { Arr* a = allocArrOr((FireLen)size.i, list, true); return a ? ArrV(a) : fire_oomThrow(); }
 }
 
 /* ---- The conversions of strings, chars, bytes and buffers (SPEC 8.10) -------------------------------------------------- */
-FIRE_FN void checkCharWidth(Value width) {
-    if (FIRE_UNLIKELY(width.kind != K_Int || width.i < 1 || width.i > 4)) fatal("Invalid character width (allowed: 1-4 bytes per character).");
+/* (false: not a width - the ArgumentException is thrown) */
+FIRE_FN bool checkCharWidth(Value width) {
+    if (FIRE_UNLIKELY(width.kind != K_Int || width.i < 1 || width.i > 4)) { fireError("ArgumentException", "Invalid character width (allowed: 1-4 bytes per character)."); return false; }
+    return true;
 }
 FIRE_FN void writeCodeUnit(uint8_t* dest, uint32_t value, int width, bool little) {
     int b;
@@ -7863,7 +13308,7 @@ FIRE_FN uint32_t readCodeUnit(const uint8_t* src, int width, bool little) {
 FIRE_FN Value strToBytes(Value text, OwnList* list) {
     const Str* s = strOf(text);
     Buf* b = allocBuf(s->length, list);
-    uint32_t i;
+    FireLen i;
     for (i = 0; i < s->length; i++) b->data[i] = (uint8_t)s->data[i];
     return BufV(b);
 }
@@ -7871,19 +13316,20 @@ FIRE_FN Value strToBytes(Value text, OwnList* list) {
 FIRE_FN Value strToUnicode(Value text, Value width, OwnList* list) {
     const Str* s;
     Buf* b;
-    uint32_t i;
-    checkCharWidth(width);
+    FireLen i;
+    if (!checkCharWidth(width)) return Undef();
     s = strOf(text);
-    b = allocBuf(s->length * (uint32_t)width.i, list);
-    for (i = 0; i < s->length; i++) writeCodeUnit(b->data + i * (uint32_t)width.i, s->data[i], (int)width.i, b->little);
+    if (FIRE_UNLIKELY((uint64_t)s->length * (uint64_t)width.i > FIRE_LEN_MAX)) return sizeTooLarge((int64_t)s->length * width.i, true);
+    b = allocBuf(s->length * (FireLen)width.i, list);
+    for (i = 0; i < s->length; i++) writeCodeUnit(b->data + i * (FireLen)width.i, s->data[i], (int)width.i, bufLittle(b));
     return BufV(b);
 }
 /* `char.ToUnicode(width)` */
 FIRE_FN Value charToUnicode(Value c, Value width, OwnList* list) {
     Buf* b;
-    checkCharWidth(width);
+    if (!checkCharWidth(width)) return Undef();
     b = allocBuf((uint32_t)width.i, list);
-    writeCodeUnit(b->data, (uint32_t)c.i, (int)width.i, b->little);
+    writeCodeUnit(b->data, (uint32_t)c.i, (int)width.i, bufLittle(b));
     return BufV(b);
 }
 FIRE_FN Value charToByte(Value c) { return Int((uint8_t)c.i); }
@@ -7893,54 +13339,54 @@ FIRE_FN Value bufToString(Value v, OwnList* list) {
     Buf* b;
     Str* r;
     fire_char16* d;
-    uint32_t i;
+    FireLen i;
     if (!ownedOf(v)) return destroyedError(v);
     b = bufOf(v);
-    r = allocStr((uint32_t)bufSize(b), list);   /* (a word buffer: all its bytes) */
+    r = allocStr((FireLen)bufSize(b), list);   /* (a word buffer: all its bytes) */
     d = strChars(r);
-    for (i = 0; i < (uint32_t)bufSize(b); i++) d[i] = b->data[i];
+    for (i = 0; i < (FireLen)bufSize(b); i++) d[i] = b->data[i];
     return StrV(r);
 }
 /* `buffer.ToUnicode(width)` */
 FIRE_FN Value bufToUnicode(Value v, Value width, OwnList* list) {
     Buf* b;
-    uint32_t count, i;
+    FireLen count, i;
     Str* r;
     fire_char16* d;
     if (!ownedOf(v)) return destroyedError(v);
-    checkCharWidth(width);
+    if (!checkCharWidth(width)) return Undef();
     b = bufOf(v);
-    if (FIRE_UNLIKELY((uint32_t)bufSize(b) % (uint32_t)width.i != 0)) fatal("The buffer size is not a multiple of the character width.");
-    count = (uint32_t)bufSize(b) / (uint32_t)width.i;
+    if (FIRE_UNLIKELY((FireLen)bufSize(b) % (FireLen)width.i != 0)) return fireError("ArgumentException", "The buffer size is not a multiple of the character width.");
+    count = (FireLen)bufSize(b) / (FireLen)width.i;
     r = allocStr(count, list);
     d = strChars(r);
-    for (i = 0; i < count; i++) d[i] = (fire_char16)readCodeUnit(b->data + i * (uint32_t)width.i, (int)width.i, b->little);
+    for (i = 0; i < count; i++) d[i] = (fire_char16)readCodeUnit(b->data + i * (FireLen)width.i, (int)width.i, bufLittle(b));
     return StrV(r);
 }
 /* `buffer.ToUnicodeChar(width)`: the first `width` bytes as one character. */
 FIRE_FN Value bufToUnicodeChar(Value v, Value width) {
     Buf* b;
     if (!ownedOf(v)) return destroyedError(v);
-    checkCharWidth(width);
+    if (!checkCharWidth(width)) return Undef();
     b = bufOf(v);
-    if (FIRE_UNLIKELY((uint32_t)bufSize(b) < (uint32_t)width.i)) fatal("The buffer is too small for the character width.");
-    return Char(readCodeUnit(b->data, (int)width.i, b->little));
+    if (FIRE_UNLIKELY((FireLen)bufSize(b) < (FireLen)width.i)) return fireError("ArgumentException", "The buffer is too small for the character width.");
+    return Char(readCodeUnit(b->data, (int)width.i, bufLittle(b)));
 }
 /* `buffer.ToLittleEndian()` / `ToBigEndian()`: a copy, mirrored as one block when the order differs. A buffer of words: a byte buffer with each word in that
  * order (the words stay where they are: their serialized form). */
 FIRE_FN Value bufToEndian(Value v, bool little, OwnList* list) {
     Buf* b;
     Buf* c;
-    uint32_t i, n, e;
+    FireLen i, n; uint32_t e;
     if (!ownedOf(v)) return destroyedError(v);
     b = bufOf(v);
-    n = (uint32_t)bufSize(b);
-    e = b->elem;
+    n = (FireLen)bufSize(b);
+    e = bufElem(b);
     c = allocBuf(n, list);
-    if ((b->little != 0) == little) dataCopy(c->data, b->data, n);
+    if (bufLittle(b) == little) dataCopy(c->data, b->data, n);
     else if (e > 1) { for (i = 0; i < n; i++) c->data[i] = b->data[(i / e) * e + (e - 1 - i % e)]; }
     else for (i = 0; i < n; i++) c->data[i] = b->data[n - 1 - i];
-    c->little = little ? 1 : 0;
+    bufSetLittle(c, little);
     return BufV(c);
 }
 
@@ -7961,12 +13407,12 @@ FIRE_FN Buf* fire_plainBuf(Value v, const char* name, Value* err) {
     char text[160];
     if (!ownedOf(v)) { *err = destroyedError(v); return NULL; }
     b = bufOf(v);
-    if (b->elem != 1) { snprintf(text, sizeof text, "buffer.%s works on bytes, not a word buffer.", name); *err = fireError("ArgumentException", text); return NULL; }
+    if (!bufIsBytes(b)) { snprintf(text, sizeof text, "buffer.%s works on bytes, not a word buffer.", name); *err = fireError("ArgumentException", text); return NULL; }
     return b;
 }
 /* (the byte order of an access: true little endian - the one given, else the buffer's) */
 FIRE_FN bool fire_bufOrder(Buf* b, Value order, const char* name, Value* err) {
-    if (order.kind == K_Undefined) return b->little != 0;
+    if (order.kind == K_Undefined) return bufLittle(b);
     if (order.kind != K_Bool) { *err = fire_bufArgError(name, "a bool for the byte order (true: little endian)", order); return false; }
     return order.i != 0;
 }
@@ -7977,14 +13423,14 @@ FIRE_FN Value bufRead(Value v, int kind, Value at, Value order) {
     int size = g_bufKindSize[kind], i;
     bool little;
     uint64_t raw = 0;
-    uint32_t n;
+    FireLen n;
     if (!b) return err;
     if (at.kind != K_Int) return fire_bufArgError(name, "an int position", at);
     little = fire_bufOrder(b, order, name, &err);
     if (order.kind != K_Undefined && order.kind != K_Bool) return err;
-    n = (uint32_t)bufSize(b);
+    n = (FireLen)bufSize(b);
     if (at.i < 0 || at.i > (int64_t)n - size) return indexError("Buffer index", at.i, (int64_t)n);
-    for (i = 0; i < size; i++) raw |= (uint64_t)b->data[(uint32_t)at.i + (uint32_t)(little ? i : size - 1 - i)] << (8 * i);
+    for (i = 0; i < size; i++) raw |= (uint64_t)b->data[(FireLen)at.i + (uint32_t)(little ? i : size - 1 - i)] << (8 * i);
     switch (kind) {
         case 0: return IntNative((int64_t)(int8_t)(uint8_t)raw);
         case 2: return IntNative((int64_t)(int16_t)(uint16_t)raw);
@@ -8002,7 +13448,7 @@ FIRE_FN Value bufWrite(Value v, int kind, Value at, Value x, Value order) {
     int size = g_bufKindSize[kind], i;
     bool little;
     uint64_t raw;
-    uint32_t n;
+    FireLen n;
     char text[200];
     if (!b) return err;
     if (at.kind != K_Int) return fire_bufArgError(name, "an int position", at);
@@ -8019,13 +13465,13 @@ FIRE_FN Value bufWrite(Value v, int kind, Value at, Value x, Value order) {
         if (x.kind == K_Int && x.unit != 0) { snprintf(text, sizeof text, "buffer.%s expects a number without a unit, not one in '%s'.", name, g_ud[x.unit].name); return fireError("ArgumentException", text); }
         raw = x.kind == K_Word ? (uint64_t)x.w : (uint64_t)x.i;
     }
-    n = (uint32_t)bufSize(b);
+    n = (FireLen)bufSize(b);
     if (at.i < 0 || at.i > (int64_t)n - size) return indexError("Buffer index", at.i, (int64_t)n);
-    for (i = 0; i < size; i++) b->data[(uint32_t)at.i + (uint32_t)(little ? i : size - 1 - i)] = (uint8_t)(raw >> (8 * i));
+    for (i = 0; i < size; i++) b->data[(FireLen)at.i + (uint32_t)(little ? i : size - 1 - i)] = (uint8_t)(raw >> (8 * i));
     return Undef();
 }
 /* (start .. start+count inside the buffer of n bytes; else the IndexOutOfBoundsException) */
-FIRE_FN bool fire_bufSpan(Value start, Value count, uint32_t n, const char* name, Value* err) {
+FIRE_FN bool fire_bufSpan(Value start, Value count, FireLen n, const char* name, Value* err) {
     if (start.kind != K_Int) { *err = fire_bufArgError(name, "an int start", start); return false; }
     if (count.kind != K_Int) { *err = fire_bufArgError(name, "an int count", count); return false; }
     if (start.i < 0 || start.i > (int64_t)n) { *err = indexError("Buffer index", start.i, (int64_t)n); return false; }
@@ -8035,15 +13481,15 @@ FIRE_FN bool fire_bufSpan(Value start, Value count, uint32_t n, const char* name
 FIRE_FN Value bufFill(Value v, Value x, Value start, Value count) {
     Value err = Undef();
     Buf* b = fire_plainBuf(v, "Fill", &err);
-    uint32_t n, i, from;
+    FireLen n, i, from;
     if (!b) return err;
     if (x.kind != K_Int) return fire_bufArgError("Fill", "an int value", x);
-    n = (uint32_t)bufSize(b);
+    n = (FireLen)bufSize(b);
     if (start.kind == K_Undefined) { start = Int(0); count = Int((int64_t)n); }
     if (!fire_bufSpan(start, count, n, "Fill", &err)) return err;
-    from = (uint32_t)start.i;
+    from = (FireLen)start.i;
 #ifdef FIRE_CC_COPY
-    for (i = 0; i < (uint32_t)count.i; i++) b->data[from + i] = (uint8_t)x.i;
+    for (i = 0; i < (FireLen)count.i; i++) b->data[from + i] = (uint8_t)x.i;
 #else
     (void)i;
     memset(b->data + from, (int)(uint8_t)x.i, (size_t)count.i);
@@ -8054,16 +13500,16 @@ FIRE_FN Value bufCopyTo(Value v, Value target, Value targetAt, Value start, Valu
     Value err = Undef();
     Buf* b = fire_plainBuf(v, "CopyTo", &err);
     Buf* t;
-    uint32_t n, i, from, to, len;
+    FireLen n, i, from, to, len;
     if (!b) return err;
     if (target.kind != K_Buffer) return fire_bufArgError("CopyTo", "a byte buffer to copy into", target);
     t = fire_plainBuf(target, "CopyTo", &err);
     if (!t) return err;
-    n = (uint32_t)bufSize(b);
+    n = (FireLen)bufSize(b);
     if (start.kind == K_Undefined) { start = Int(0); count = Int((int64_t)n); }
     if (!fire_bufSpan(start, count, n, "CopyTo", &err)) return err;
-    if (!fire_bufSpan(targetAt, count, (uint32_t)bufSize(t), "CopyTo", &err)) return err;
-    from = (uint32_t)start.i; to = (uint32_t)targetAt.i; len = (uint32_t)count.i;
+    if (!fire_bufSpan(targetAt, count, (FireLen)bufSize(t), "CopyTo", &err)) return err;
+    from = (FireLen)start.i; to = (FireLen)targetAt.i; len = (FireLen)count.i;
 #ifdef FIRE_CC_COPY
     /* (overlapping parts of the same buffer: copied as if through a copy) */
     if (t->data + to > b->data + from) { for (i = len; i > 0; i--) t->data[to + i - 1] = b->data[from + i - 1]; }
@@ -8078,53 +13524,53 @@ FIRE_FN Value bufSlice(Value v, Value start, Value count, OwnList* list) {
     Value err = Undef();
     Buf* b = fire_plainBuf(v, "Slice", &err);
     Buf* c;
-    uint32_t n;
+    FireLen n;
     if (!b) return err;
-    n = (uint32_t)bufSize(b);
+    n = (FireLen)bufSize(b);
     if (start.kind != K_Int) return fire_bufArgError("Slice", "an int start", start);
-    if (count.kind == K_Undefined) count = Int((int64_t)n - start.i);
+    if (count.kind == K_Undefined) count = IntNative((int64_t)n - start.i);
     if (!fire_bufSpan(start, count, n, "Slice", &err)) return err;
-    c = allocBuf((uint32_t)count.i, list);
-    if (count.i) dataCopy(c->data, b->data + (uint32_t)start.i, (uint32_t)count.i);
-    c->little = b->little;
+    c = allocBuf((FireLen)count.i, list);
+    if (count.i) dataCopy(c->data, b->data + (FireLen)start.i, (FireLen)count.i);
+    bufSetLittle(c, bufLittle(b));
     return BufV(c);
 }
 FIRE_FN Value bufIndexOf(Value v, Value x, Value start) {
     Value err = Undef();
     Buf* b = fire_plainBuf(v, "IndexOf", &err);
     Buf* needle;
-    uint32_t n, i, j, m;
+    FireLen n, i, j, m;
     if (!b) return err;
-    n = (uint32_t)bufSize(b);
+    n = (FireLen)bufSize(b);
     if (start.kind == K_Undefined) start = Int(0);
     if (start.kind != K_Int) return fire_bufArgError("IndexOf", "an int start", start);
     if (start.i < 0 || start.i > (int64_t)n) return indexError("Buffer index", start.i, (int64_t)n);
     if (x.kind == K_Buffer) {
         needle = fire_plainBuf(x, "IndexOf", &err);
         if (!needle) return err;
-        m = (uint32_t)bufSize(needle);
-        if (m == 0) return Int(start.i);
-        for (i = (uint32_t)start.i; m <= n && i <= n - m; i++) {
+        m = (FireLen)bufSize(needle);
+        if (m == 0) return IntNative(start.i);
+        for (i = (FireLen)start.i; m <= n && i <= n - m; i++) {
             for (j = 0; j < m && b->data[i + j] == needle->data[j]; j++) { }
-            if (j == m) return Int((int64_t)i);
+            if (j == m) return IntNative((int64_t)i);
         }
         return Int(-1);
     }
     if (x.kind != K_Int) return fire_bufArgError("IndexOf", "a byte (an int) or a byte buffer", x);
     if (x.i < 0 || x.i > 255) return Int(-1);
-    for (i = (uint32_t)start.i; i < n; i++) if (b->data[i] == (uint8_t)x.i) return Int((int64_t)i);
+    for (i = (FireLen)start.i; i < n; i++) if (b->data[i] == (uint8_t)x.i) return IntNative((int64_t)i);
     return Int(-1);
 }
 FIRE_FN Value bufCompare(Value v, Value other) {
     Value err = Undef();
     Buf* b = fire_plainBuf(v, "Compare", &err);
     Buf* o;
-    uint32_t n, m, i;
+    FireLen n, m, i;
     if (!b) return err;
     if (other.kind != K_Buffer) return fire_bufArgError("Compare", "a byte buffer", other);
     o = fire_plainBuf(other, "Compare", &err);
     if (!o) return err;
-    n = (uint32_t)bufSize(b); m = (uint32_t)bufSize(o);
+    n = (FireLen)bufSize(b); m = (FireLen)bufSize(o);
     for (i = 0; i < n && i < m; i++) if (b->data[i] != o->data[i]) return Int(b->data[i] < o->data[i] ? -1 : 1);
     return Int(n < m ? -1 : n > m ? 1 : 0);
 }
@@ -8136,11 +13582,11 @@ FIRE_FN bool fire_bufMethodName(const char* name) {
 }
 
 FIRE_FN Value newBuffer(Value size, OwnList* list) {
-    if (size.kind == K_Word) size = Int((int64_t)size.w);   /* (a word as a size: its bits as an int, like the VM) */
+    if (size.kind == K_Word) size = IntNative((int64_t)size.w);   /* (a word as a size: its bits as an int, like the VM) */
     if (FIRE_UNLIKELY(size.kind == K_Int && size.i < 0)) return sizeError(size.i, true);
     if (FIRE_UNLIKELY(size.kind != K_Int)) return kindError("A byte buffer size must be an int, not %s.", size.kind);   /* (the VM's ArgumentException, MakeBuffer) */
-    if (size.i > 0x7FFFFFFF) fatal("A buffer size must be a non-negative int.");
-    return BufV(allocBuf((uint32_t)size.i, list));
+    if (size.i > (int64_t)FIRE_LEN_MAX) return sizeTooLarge(size.i, true);
+    { Buf* b = allocBufOr((FireLen)size.i, 1, list, true); return b ? BufV(b) : fire_oomThrow(); }
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -8148,19 +13594,22 @@ FIRE_FN Value newBuffer(Value size, OwnList* list) {
  * --------------------------------------------------------------------------------------------------------------------- */
 
 FIRE_FN OwnList* newPartsList(Owned* holder) {
-    OwnList* parts = (OwnList*)malloc(sizeof(OwnList));
+    OwnList* parts = (OwnList*)fire_malloc(sizeof(OwnList));
     if (FIRE_UNLIKELY(!parts)) allocFailed();
     ownListInit(parts, 0, holder);
     return parts;
 }
 
-FIRE_FN void fillJagged(Arr* arr, const int64_t* sizes, int ranks, int level, OwnList* parts) {
-    uint32_t i;
+/* (false: no memory for all of them) */
+FIRE_FN bool fillJagged(Arr* arr, const int64_t* sizes, int ranks, int level, OwnList* parts) {
+    FireLen i;
     for (i = 0; i < arr->length; i++) {
-        Arr* inner = allocArr((uint32_t)sizes[level], parts);
+        Arr* inner = allocArrOr((FireLen)sizes[level], parts, true);
+        if (FIRE_UNLIKELY(!inner)) return false;
         arrItems(arr)[i] = ArrV(inner);
-        if (level + 1 < ranks) fillJagged(inner, sizes, ranks, level + 1, parts);
+        if (level + 1 < ranks && !fillJagged(inner, sizes, ranks, level + 1, parts)) return false;
     }
+    return true;
 }
 
 /* `new T[a][b]...`: the inner arrays belong to the outer one. */
@@ -8170,11 +13619,12 @@ FIRE_FN Value newJagged(const int64_t* sizes, int ranks, OwnList* list) {
     for (i = 0; i < ranks; i++)
         if (FIRE_UNLIKELY(sizes[i] < 0)) return sizeError(sizes[i], false);
     for (i = 0; i < ranks; i++)
-        if (sizes[i] > 0x7FFFFFFF) fatal("An array size must be a non-negative int.");
-    outer = allocArr((uint32_t)sizes[0], list);
+        if (sizes[i] > (int64_t)FIRE_LEN_MAX) return sizeTooLarge(sizes[i], false);
+    outer = allocArrOr((FireLen)sizes[0], list, true);
+    if (!outer) return fire_oomThrow();
     if (ranks > 1 && outer->length > 0) {
         outer->parts = newPartsList(&outer->h);
-        fillJagged(outer, sizes, ranks, 1, outer->parts);
+        if (FIRE_UNLIKELY(!fillJagged(outer, sizes, ranks, 1, outer->parts))) { destroyLeaf(&outer->h); return fire_oomThrow(); }
     }
     return ArrV(outer);
 }
@@ -8209,6 +13659,9 @@ FIRE_COLD FIRE_FN void ownError(const char* text) { fireError("ArgumentException
 FIRE_FN const char* ownKindName(int okind) { return okind == O_Object ? "object" : okind == O_Array ? "array" : okind == O_Buffer ? "buffer" : "lambda"; }
 FIRE_COLD FIRE_FN void ownDestroyedError(const char* kind) {
     char text[80];
+#ifdef FIRE_THREADS
+    if (g_unwind.active && g_isThread) return;   /* (as in destroyedError) */
+#endif
     snprintf(text, sizeof text, "A destroyed %s cannot change its owner.", kind);
 #ifdef FIRE_EXCEPTIONS
     throwValue(makeDestroyedError(fire_asciiMessage(text)));   /* (like destroyedError: the class is there whenever there are exceptions) */
@@ -8285,7 +13738,7 @@ FIRE_FN Value ownValue1(Value owner, Value v, OwnList* list) { return ownValueN(
 
 /* `x = value` with a variable of an outer scope: what belongs to the inner scope `from` moves to the function scope `to` (SPEC 2.1) - never out of the
  * function. */
-FIRE_FN void hoistFrom(Value v, OwnList* from, OwnList* to) {
+FIRE_NOINLINE FIRE_FN void hoistFrom(Value v, OwnList* from, OwnList* to) {
     Owned* o = ownedOf(v);
     if (o && o->owner == from) { ownUnlink(o); ownLink(to, o); }
 }
@@ -8301,7 +13754,7 @@ FIRE_FN bool takeAlive(Value v) {
     if ((v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) && !leafAlive(v)) { destroyedError(v); return false; }
 #ifdef FIRE_THREADS
     if (FIRE_UNLIKELY(!lentTakeOk(v))) {
-        accessDenied("A lent record belongs to the thread that sent it: 'take' is for its owner - 'copy r' makes one of your own.");
+        accessDenied("A lent frozen object belongs to the thread that sent it: 'take' is for its owner - 'copy r' makes one of your own.");
         return false;
     }
 #endif
@@ -8335,7 +13788,11 @@ FIRE_FN void takeToHolder(Value holder, Value v) {
     /* (a fire thread takes it for an object or array of the main program's globals: the store moves it there - rule 10, toMainHolder) */
     if (FIRE_UNLIKELY(g_isThread) && (h->flags & 64)) { g_pendingTake = o; return; }   /* (64: F_SHARED) */
 #endif
-    if (h->okind == O_Object) { (void)takeToObjectT(o, (Obj*)h, true); return; }
+    if (h->okind == O_Object) {
+        bool moved = takeToObjectT(o, (Obj*)h, true);
+        if (FIRE_UNLIKELY((h->flags & 3) == 2) && moved) accEntrySet(&g_acc.took, o);   /* (a `changing` probe may refuse it: probedSet) */
+        return;
+    }
     a = (Arr*)h;
     if (!a->parts) a->parts = newPartsList(&a->h);
     takeToList(v, a->parts);
@@ -8352,7 +13809,7 @@ FIRE_FN void takeArg(Value v, OwnList* from, OwnList* al) {
 /* `f(g())`: the result of a call passed straight on belongs to the callee, not to the caller (SPEC 2.1). The generated code lets the value travel in the
  * argument list `al` of the call and destroys what is left in it afterwards (the callee has moved, stored or returned what it wants to keep). */
 FIRE_FN OwnList* scopeListOf(const Owned* o);
-FIRE_FN void reownArg(Value v, OwnList* from, OwnList* al) {
+FIRE_NOINLINE FIRE_FN void reownArg(Value v, OwnList* from, OwnList* al) {
     Owned* o = ownedOf(v);
     if (o && scopeListOf(o) == from) { ownUnlink(o); ownLink(al, o); }   /* (also what hangs on a temporary object) */
     al->parent = from;
@@ -8375,12 +13832,12 @@ FIRE_FN void accKeep(Value self, Value obj, Value v, OwnList* const* lists, int 
     Owned* o;
     if (obj.kind != K_Class || self.kind != K_Class || !sameLeaf(obj, self) || !leafAlive(self)) return;
     o = accMine(v, lists, n, mine);
-    if (!o || o == &asObj(self)->h) return;
+    if (!o || o == &asObj(self)->h || accRefused(&asObj(self)->h, o)) return;
     takeToObject(o, asObj(self));
     if (!track || !objOwns(asObj(self), o)) return;
     if (g_acc.top == g_acc.cap) {
         g_acc.cap = g_acc.cap ? g_acc.cap * 2 : 16;
-        g_acc.items = (AccEntry*)realloc(g_acc.items, g_acc.cap * sizeof(AccEntry));
+        g_acc.items = (AccEntry*)fire_realloc(g_acc.items, g_acc.cap * sizeof(AccEntry));
         if (!g_acc.items) allocFailed();
     }
     g_acc.items[g_acc.top].o = o;
@@ -8426,6 +13883,7 @@ FIRE_FN OwnList* accTakeHandOff(void) { OwnList* l = g_acc.handOff; g_acc.handOf
  * --------------------------------------------------------------------------------------------------------------------- */
 enum { TK_THIS = 0, TK_CHILDREN = 1, TK_LOCALS = 2, TK_ALL = 3 };   /* the values of the enum `Takes` */
 #define F_VISIT ((uint8_t)128)   /* (while walking the graph of references) */
+#define F_SHARED ((uint8_t)64)   /* (threads: belongs to the main program - sharedValue) */
 
 /* The scopes of the running call (their lists): what belongs to one of them - also through objects that belong to them - is "local". */
 typedef struct LocalScopes { OwnList* const* lists; int n; } LocalScopes;
@@ -8460,7 +13918,7 @@ typedef struct OwnedStack { Owned** items; size_t count, cap; } OwnedStack;
 FIRE_FN void ownedStackPush(OwnedStack* s, Owned* o) {
     if (s->count == s->cap) {
         s->cap = s->cap ? s->cap * 2 : 64;
-        s->items = (Owned**)realloc(s->items, s->cap * sizeof(Owned*));
+        s->items = (Owned**)fire_realloc(s->items, s->cap * sizeof(Owned*));
         if (!s->items) allocFailed();
     }
     s->items[s->count++] = o;
@@ -8518,10 +13976,15 @@ FIRE_FN void fire_moveSinkItem(Value v, void* ctx) {
  * null: none) instead of its fields. */
 /* One value that hangs on a node of moveReachable: it moves to `carrier` (by the mode) and is walked further. (A lambda is a node: what it captured is in its
  * store.) */
+#define FIRE_OWNABLE_KINDS ((1u << K_Class) | (1u << K_Array) | (1u << K_Buffer) | (1u << K_Lambda))   /* (the kinds ownedOf can give a header for) */
 FIRE_FN void fire_moveChild(Value v, fire_Carrier* carrier, int mode, const LocalScopes* locals, OwnedStack* work, OwnedStack* seen) {
     Owned* child = ownedOf(v);
     bool move, descend;
     if (!child) return;
+#ifdef FIRE_THREADS
+    /* (a thread: what belongs to the main program is not of a scope of this call, and its flags are not the thread's to write - the array an enumerator reads) */
+    if (mode == TK_LOCALS && g_isThread && (FIRE_FLAGS_READ(child) & F_SHARED)) return;
+#endif
     if (child->flags & (1 | F_VISIT)) return;
     child->flags |= F_VISIT;
     ownedStackPush(seen, child);
@@ -8542,7 +14005,7 @@ FIRE_FN void moveReachable(Owned* root, int mode, const LocalScopes* locals, Own
         Owned* node = work.items[--work.count];
         fire_Carrier carrier;
         Value* items;
-        uint32_t n, i;
+        FireLen n, i;
         carrier.list = carrierOf(node);
         carrier.obj = node->okind == O_Object ? (Obj*)node : NULL;
         if (mode == TK_CHILDREN && node->okind == O_Object && g_enumerateItems && here) {
@@ -8555,7 +14018,8 @@ FIRE_FN void moveReachable(Owned* root, int mode, const LocalScopes* locals, Own
         else if (node->okind == O_Array) { Arr* a = (Arr*)node; items = arrValues(a); n = items ? a->length : 0; }   /* (a packed array holds numbers only) */
         else if (node->okind == O_Lambda) { Lam* l = lamOfOwned(node); items = lamCaps(l); n = l->ncaps; }
         else continue;
-        for (i = 0; i < n; i++) fire_moveChild(items[i], &carrier, mode, locals, &work, &seen);
+        /* (the test for a thing that can be owned - an object, an array, a buffer, a lambda - at the place: an array of numbers is walked without a call per element) */
+        for (i = 0; i < n; i++) if ((FIRE_OWNABLE_KINDS >> items[i].kind) & 1u) fire_moveChild(items[i], &carrier, mode, locals, &work, &seen);
     }
     for (k = 0; k < seen.count; k++) seen.items[k]->flags &= (uint8_t)~F_VISIT;
     ownedStackFree(&work);
@@ -8564,7 +14028,7 @@ FIRE_FN void moveReachable(Owned* root, int mode, const LocalScopes* locals, Own
 
 /* `return`: a value that belongs to one of the scopes that are left (directly or through objects that belong to them) does not die with them: it travels to
  * the caller, and everything that hangs on it and also belongs to those scopes goes along (SPEC 2.3). */
-FIRE_FN void transferTree(Value v, OwnList* const* lists, int n) {
+FIRE_NOINLINE FIRE_FN void transferTree(Value v, OwnList* const* lists, int n) {
     Owned* o = ownedOf(v);
     LocalScopes scopes;
     if (!o) return;
@@ -8587,11 +14051,20 @@ FIRE_FN void fire_carryFromArgs(Value v, OwnList* al) {
         moveReachable(o, TK_LOCALS, &scopes, NULL);
     }
 }
-FIRE_FN void finishArgs(Value result, OwnList* al) {
-    g_argIn = NULL;   /* (`try x.Take...`: a callee that was no fire function did not take it) */
-    transferOut(result, al);
+/* The arguments are scopes of the call (SPEC 2.3): what the call returned that belongs to `al` - directly or through objects in it (an element of a list
+ * that was passed as `Boxes()`, a field of an argument object) - leaves `al` (the caller's `adopt` takes it), like a local of the callee at its `return`
+ * (the VM keeps such arguments in the callee's base scope, vmReturn's transferTree sees them there). */
+FIRE_FN void finishArgsSlow(Value result, OwnList* al) {
+    Owned* o = ownedOf(result);
+    if (o && o->owner && (o->owner == al || (al->head && scopeListOf(o) == al))) ownUnlink(o);
     if (al->head) fire_carryFromArgs(result, al);
     if (al->head) destroyList(al);
+}
+/* (mostly the callee took nothing or kept what it took: an empty list - the test in place. What belongs to a list, directly or through its owners, hangs below
+ * the list's head: with an empty one nothing in the program does. The same holds for claimToHolder and the ...P functions at the end of this file.) */
+FIRE_ALWAYS_INLINE FIRE_FN void finishArgs(Value result, OwnList* al) {
+    g_argIn = NULL;   /* (`try x.Take...`: a callee that was no fire function did not take it) */
+    if (FIRE_UNLIKELY(al->head != NULL)) finishArgsSlow(result, al);
 }
 
 /* ---- The first slot owns an unclaimed value (SPEC 2.1) ----
@@ -8600,25 +14073,32 @@ FIRE_FN void finishArgs(Value result, OwnList* al) {
 
 /* A slot claims `o` if it is still in the temporaries `from`: it goes to `to`, and what hangs on it and is still in `from` goes along (to the object that
  * points to it - the inner copies of a `copy`, the parts of a literal). */
-FIRE_FN void claimTree(Owned* o, OwnList* from, OwnList* to) {
+/* (its arrays and its loops: out of line, where most objects reach nothing of the scope) */
+FIRE_NOINLINE FIRE_FN void claimReachable(Owned* o, OwnList* from) {
     LocalScopes scopes;
+    scopes.lists = &from;
+    scopes.n = 1;
+    moveReachable(o, TK_LOCALS, &scopes, NULL);
+}
+FIRE_FN void claimTree(Owned* o, OwnList* from, OwnList* to) {
     if (!o || scopeListOf(o) != from || !to) return;   /* (also what hangs on a temporary object: `Type.Of(c).Find("x")`) */
     ownUnlink(o);
     ownLink(to, o);
-    if (from->head) { scopes.lists = &from; scopes.n = 1; moveReachable(o, TK_LOCALS, &scopes, NULL); }
+    if (from->head) claimReachable(o, from);
 }
 /* `var v = E`, `v = E`, a global: the scope's list claims an unclaimed value. */
 FIRE_FN void claimToList(Value v, OwnList* from, OwnList* to) {
     claimTree(ownedOf(v), from, to);
 }
 /* `obj.f = E`, `arr[i] = E`, a field initializer: the object (the array) claims an unclaimed value. */
-FIRE_FN void claimToHolder(Value holder, Value v, OwnList* from) {
+FIRE_FN void claimToHolderSlow(Value holder, Value v, OwnList* from) {
     Owned* o = ownedOf(v);
     Owned* h = ownedOf(holder);
     LocalScopes scopes;
     Arr* a;
     if (!o || scopeListOf(o) != from || !h || h == o || h->okind == O_Buffer || h->okind == O_Lambda) return;
     if (h->okind == O_Object) {
+        if (accRefused(h, o)) return;
         takeToObject(o, (Obj*)h);
         if (from->head && scopeListOf(o) != from) { scopes.lists = &from; scopes.n = 1; moveReachable(o, TK_LOCALS, &scopes, NULL); }
         return;
@@ -8627,20 +14107,48 @@ FIRE_FN void claimToHolder(Value holder, Value v, OwnList* from) {
     if (!a->parts) a->parts = newPartsList(&a->h);
     claimTree(o, from, a->parts);
 }
+FIRE_ALWAYS_INLINE FIRE_FN void claimToHolder(Value holder, Value v, OwnList* from) { if (from->head) claimToHolderSlow(holder, v, from); }
+/* A value on its way into a field by its name or by a pointer - the store of a program converts it before, where it knows the field: 1 `byte f[]`, 2 `word f[]` (an array becomes the
+ * buffer, which belongs to the object), 3 `T f[]` (an array, whatever `T` is). False: the exception is set. */
+FIRE_COLD FIRE_FN bool fieldArrayFits(Value obj, Value* x, int kind, OwnList* list) {
+    Value b;
+    if (kind == 3) {
+        char text[200];
+        if (x->kind == K_Array || x->kind == K_Buffer || x->kind == K_Undefined) return true;
+        snprintf(text, sizeof text, "An array is declared here, not %s.", coerceKindName(x->kind));
+        fireError("ArgumentException", text);
+        return false;
+    }
+    b = kind == 2 ? typeWordBuffer(*x, 1, list) : typeBuffer(*x, 1, list);
+    if (b.kind == K_Buffer && x->kind == K_Array && ownedOf(b) && scopeListOf(ownedOf(b))) claimToHolder(obj, b, scopeListOf(ownedOf(b)));
+    *x = b;
+    return !g_unwind.active;
+}
 /* An array literal: its elements are slots of the array - unclaimed ones belong to it. */
 FIRE_FN void claimElements(Value arr, OwnList* from) {
     Owned* h = ownedOf(arr);
     Value* items;
-    uint32_t i;
+    FireLen i;
     if (!h || h->okind != O_Array || !from->head) return;
     items = arrValues((Arr*)h);
     if (!items) return;
     for (i = 0; i < ((Arr*)h)->length; i++) claimToHolder(arr, items[i], from);
 }
+/* A part of a long array literal: `n` values into the elements from `at` on of the array that was made for it (ArrayLiteralPart); an element that belongs
+ * to nobody goes to the array. */
+FIRE_FN void arrayLiteralPart(Value arr, const Value* v, FireLen at, FireLen n, OwnList* from) {
+    Value* items = arrItems(arrOf(arr)) + at;
+    FireLen i;
+    for (i = 0; i < n; i++) {
+        items[i] = v[i];
+        retain(v[i]);
+        if (ownedOf(v[i])) claimToHolder(arr, v[i], from);
+    }
+}
 /* A claim site of a setter (`obj.f = value`, after the store): the value goes to `obj` if the setter call still owns it (it is in the setter's argument list). */
 FIRE_FN void claimKeep(Value obj, Value v, OwnList* mine) {
     Owned* o = ownedOf(v);
-    if (!mine || !o || o->owner != mine || obj.kind != K_Class || !leafAlive(obj) || o == &asObj(obj)->h) return;
+    if (!mine || !o || o->owner != mine || obj.kind != K_Class || !leafAlive(obj) || o == &asObj(obj)->h || accRefused(&asObj(obj)->h, o)) return;
     takeToObject(o, asObj(obj));
 }
 /* A claim site of a setter (`Store(value)`): the value goes to the call (its argument list `al`) if the setter call still owns it. */
@@ -8667,10 +14175,10 @@ FIRE_COLD FIRE_FN bool ownValueType(int method, Value self, int argc, bool isTry
 }
 
 /* `x.TakeLocal()`, `x.TakeUpwards()`, `x.TakeGlobal()`, `x.TakeTo(obj)` on an object, an array or a buffer (SPEC 2.2). */
-/* (`Take...` of a value that is no longer this strand's to move: a destroyed one - the DestroyedException -, a record lent to it - access denied) */
+/* (`Take...` of a value that is no longer this strand's to move: a destroyed one - the DestroyedException -, a frozen object lent to it - access denied) */
 FIRE_COLD FIRE_FN void ownGoneError(Value self) {
     if ((self.kind == K_Class || self.kind == K_Array || self.kind == K_Buffer) && leafAlive(self))
-        accessDenied("A lent record belongs to the thread that sent it: 'Take...' is for its owner - 'copy r' makes one of your own.");
+        accessDenied("A lent frozen object belongs to the thread that sent it: 'Take...' is for its owner - 'copy r' makes one of your own.");
     else ownDestroyedError(self.kind == K_Class ? "object" : self.kind == K_Array ? "array" : self.kind == K_Buffer ? "buffer" : "lambda");
 }
 FIRE_FN void ownMethod(int method, Value self, Value arg, OwnList* here) {
@@ -8750,6 +14258,9 @@ FIRE_FN bool ownedByCall(Owned* o, OwnList* const* lists, int n, Value thisValue
     /* the result of a call that was passed on (`f(g())`, `f(take x)`) belongs to the called function: natively it travels in the argument list of the call -
      * the one the running function was given (`myArgs`: the caller set g_argIn right before the call, the function took it on entry) */
     if (myArgs && o->owner == myArgs) return true;
+    /* a statement temporary of a caller (a fresh receiver `[3, 1, 2].OrderBy(k)`, the result of a call passed straight on): nobody holds it, it would die at
+     * the end of that statement - `try` takes it too (DECISIONS, Nachtrag 22.12.2026 (4), point 3) */
+    if (o->owner && o->owner->home != NULL) return true;
     return thisValue.kind == K_Class && leafAlive(thisValue) && objOwns(objAt(thisValue), o);
 }
 
@@ -8761,7 +14272,7 @@ FIRE_FN bool tryTakeOwned(Value v, OwnList* const* lists, int n, Value thisValue
  * value has none. */
 FIRE_FN bool fire_builtinHas(Value v, const char* name) {
     bool own = !strcmp(name, "TakeTo") || !strcmp(name, "TakeLocal") || !strcmp(name, "TakeUpwards") || !strcmp(name, "TakeGlobal");
-    bool length = !strcmp(name, "Length") || !strcmp(name, "length");
+    bool length = !strcmp(name, "Length") || !strcmp(name, "length") || !strcmp(name, "Count");   /* (`Count` the same: IReadOnlyList, DECISIONS Nachtrag 21.12.2026) */
     /* (every value but undefined has ToString(): the text `"" + v` gives - DECISIONS D14; a buffer decodes its bytes) */
     if (!strcmp(name, "ToString") && v.kind != K_Undefined && v.kind != K_Class) return true;
     switch (v.kind) {
@@ -8808,6 +14319,12 @@ FIRE_FN bool isFromLocal(Value v, OwnList* const* lists, int n, OwnList* myArgs)
     for (i = 0; i < n; i++) if (o->owner == lists[i] || (lists[i] && o->owner->home == lists[i])) return true;
     return myArgs && o->owner == myArgs;
 }
+/* `x is temporary` (SPEC 6): x belongs to the statement temporaries of a scope - the running one's or a caller's (a fresh receiver, the result of a call
+ * passed straight on). A fresh argument is none: it belongs to the call. False for what has no owner, for a destroyed value and for undefined. */
+FIRE_FN bool isTemporary(Value v) {
+    Owned* o = ownedOf(v);
+    return o && !(o->flags & 1) && o->owner && o->owner->home != NULL;
+}
 FIRE_FN bool isFromGlobal(Value v) {
     Owned* o = ownedOf(v);
     return o && o->owner && (o->owner == g_globalOwn || o->owner->home == g_globalOwn);
@@ -8835,7 +14352,7 @@ FIRE_FN bool ownMethodTry(int method, Value self, Value arg, Value mode, OwnList
  * --------------------------------------------------------------------------------------------------------------------- */
 /* `[NoCopy]` on the class or a base class (FireClassDesc.flags 1): flat/copy never duplicate an instance of it. */
 FIRE_FN bool classNoCopy(uint32_t cls) { return cls < g_classDescCount && (g_classDescs[cls].flags & 1u) != 0; }
-/* ... an ArgumentException instead (the text of RuntimeClass.NoCopyMessage in the VM). `op`: NULL for flat/copy, else the copy of a thread
+/* ... an ArgumentException instead (the VM's text). `op`: NULL for flat/copy, else the copy of a thread
  * ("taking", "fire global", "sync" - sync always reaches it through a field or an element). */
 FIRE_COLD FIRE_FN Value noCopyErrorOp(uint32_t cls, bool nested, const char* op) {
     char text[400];
@@ -8849,17 +14366,31 @@ FIRE_COLD FIRE_FN Value noCopyErrorOp(uint32_t cls, bool nested, const char* op)
     return fireError("ArgumentException", text);
 }
 FIRE_COLD FIRE_FN Value noCopyError(uint32_t cls, bool nested) { return noCopyErrorOp(cls, nested, NULL); }
-/* The operand of flat/copy is a destroyed object (its memory is freed: nothing of it can be read). */
-FIRE_COLD FIRE_FN Value copyDestroyedError(void) { return fireError("ArgumentException", "An already destroyed object cannot be copied."); }
+/* The operand of flat/copy is a destroyed object (its memory is freed: nothing of it can be read): the DestroyedException, like every other use of it
+ * (docs/language/13-ownership.md; VM and native the same). */
+FIRE_COLD FIRE_FN Value copyDestroyedError(Value v) {
+    const char* text = "An already destroyed object cannot be copied.";
+#ifdef FIRE_THREADS
+    if (handedOverRef(v)) text = "An object that was handed over to a thread ('fire handover') cannot be copied.";
+#else
+    (void)v;
+#endif
+#ifdef FIRE_EXCEPTIONS
+    return throwValue(makeDestroyedError(fire_asciiMessage(text)));
+#else
+    fatalException("DestroyedException", text);
+    FIRE_NOT_REACHED(Undef())
+#endif
+}
 
 FIRE_FN Value flatCopy(Value v, OwnList* owner) {
-    uint32_t i;
+    FireLen i;
     switch (v.kind) {
         case K_Class: {
             Obj* src;
             Value c;
             Obj* dst;
-            if (FIRE_UNLIKELY(!leafAlive(v))) return copyDestroyedError();
+            if (FIRE_UNLIKELY(!leafAlive(v))) return copyDestroyedError(v);
             src = asObj(v);
             if (FIRE_UNLIKELY(classNoCopy(src->cls))) return noCopyError(src->cls, false);
             c = newObjectR(src->cls, src->nfields, src->nraw, owner);
@@ -8904,8 +14435,8 @@ FIRE_FN uint32_t copyMapHash(const void* p) { return (uint32_t)(((uintptr_t)p >>
 FIRE_FN void copyMapFree(CopyMap* m) { free((void*)m->from); free(m->to); m->from = NULL; m->to = NULL; m->cap = m->count = 0; }
 FIRE_FN void copyMapGrow(CopyMap* m) {
     uint32_t newCap = m->cap ? m->cap * 2 : 32, i;
-    const void** nf = (const void**)calloc(newCap, sizeof(void*));
-    Value* nt = (Value*)malloc(newCap * sizeof(Value));
+    const void** nf = (const void**)fire_calloc(newCap, sizeof(void*));
+    Value* nt = (Value*)fire_malloc(newCap * sizeof(Value));
     if (!nf || !nt) allocFailed();
     for (i = 0; i < m->cap; i++)
         if (m->from[i]) {
@@ -8953,7 +14484,7 @@ FIRE_FN void* fire_growPush(void* items, uint32_t* count, uint32_t* cap, size_t 
         uint32_t next = *cap ? *cap * 2 : 16;
         if (FIRE_UNLIKELY((uint64_t)next * elem > (uint64_t)SIZE_MAX)) allocFailed();   /* (a 16-bit size_t: a list larger than 64 KB) */
         *cap = next;
-        items = realloc(items, (size_t)next * elem);
+        items = fire_realloc(items, (size_t)next * elem);
         if (!items) allocFailed();
     }
     return items;
@@ -8999,7 +14530,7 @@ FIRE_FN bool copierSeenArray(DeepCopier* c, const void* a) {
 /* Phase 1: everything reachable through fields and array elements (objects in discovery order); false: an instance of a `[NoCopy]` class is among them
  * (the ArgumentException is thrown, nothing is copied yet). A destroyed object stays a shared reference (its memory is freed). */
 FIRE_FN bool copierDiscover(DeepCopier* c, Value start) {
-    uint32_t i;
+    FireLen i;
     copierPushPending(c, start);
     while (c->pendingCount) {
         Value v = c->pending[--c->pendingCount];
@@ -9064,7 +14595,7 @@ FIRE_FN OwnList* copierLeafOwner(DeepCopier* c, const Owned* h) {
 FIRE_FN Value lamTakeCopy(Value v, OwnList* travel, uint32_t rc);
 #endif
 FIRE_FN Value copierMap(DeepCopier* c, Value v) {
-    uint32_t i;
+    FireLen i;
     switch (v.kind) {
         case K_Class: { Value* m = leafAlive(v) ? copyMapFind(&c->objects, asObj(v)) : NULL; return m && m->kind == K_Class ? *m : v; }
         case K_Array: {
@@ -9130,7 +14661,7 @@ FIRE_FN Value copierRun(DeepCopier* c, Value root) {
 
 /* `copy x`: the copy of everything reachable from x, once each (cycles included); what belonged to a copied object belongs to its copy. */
 FIRE_FN Value deepCopy(Value v, OwnList* owner) {
-    if (v.kind == K_Class && FIRE_UNLIKELY(!leafAlive(v))) return copyDestroyedError();
+    if (v.kind == K_Class && FIRE_UNLIKELY(!leafAlive(v))) return copyDestroyedError(v);
     if (v.kind == K_Class || ((v.kind == K_Array || v.kind == K_Buffer) && ownedOf(v))) {
         DeepCopier c;
         Value r;
@@ -9212,27 +14743,34 @@ FIRE_FN void deleteValue(Value v) {
     } else kindError("'delete' expects an object, an array, a buffer or a lambda, not %s.", v.kind);
 }
 
+/* `try delete x` (SPEC 2.5): destroys x like `delete x` when the running call owns it (as `try take x`), and says whether it did. */
+FIRE_FN bool tryDeleteValue(Value v, OwnList* const* lists, int n, Value thisValue, OwnList* myArgs) {
+    if (!tryTakeOwned(v, lists, n, thisValue, myArgs)) return false;
+    deleteValue(v);
+    return true;
+}
+
 /* ---------------------------------------------------------------------------------------------------------------------
  * Output
  * --------------------------------------------------------------------------------------------------------------------- */
-/* Writes UTF-16 text as UTF-8 (an unpaired surrogate becomes U+FFFD, like the .NET console encoding). */
-FIRE_FN void writeUtf16(const fire_char16* s, uint32_t n, FILE* f) {
+/* Writes UTF-16 text as UTF-8 (an unpaired surrogate becomes U+FFFD). */
+FIRE_FN void writeUtf16(const fire_char16* s, FireLen n, FILE* f) {
     char buf[256];
     size_t k = 0;
-    uint32_t i;
+    FireLen i;
     for (i = 0; i < n; i++) {
         uint32_t c = s[i];
         if (c >= 0xD800 && c <= 0xDBFF && i + 1 < n && s[i + 1] >= 0xDC00 && s[i + 1] <= 0xDFFF) {
             c = 0x10000 + ((c - 0xD800) << 10) + (s[i + 1] - 0xDC00);
             i++;
         } else if (c >= 0xD800 && c <= 0xDFFF) c = 0xFFFD;
-        if (k + 4 > sizeof buf) { fwrite(buf, 1, k, f); k = 0; }
+        if (k + 4 > sizeof buf) { fire_conWrite(buf, 1, k, f); k = 0; }
         if (c < 0x80) buf[k++] = (char)c;
         else if (c < 0x800) { buf[k++] = (char)(0xC0 | (c >> 6)); buf[k++] = (char)(0x80 | (c & 0x3F)); }
         else if (c < 0x10000) { buf[k++] = (char)(0xE0 | (c >> 12)); buf[k++] = (char)(0x80 | ((c >> 6) & 0x3F)); buf[k++] = (char)(0x80 | (c & 0x3F)); }
         else { buf[k++] = (char)(0xF0 | (c >> 18)); buf[k++] = (char)(0x80 | ((c >> 12) & 0x3F)); buf[k++] = (char)(0x80 | ((c >> 6) & 0x3F)); buf[k++] = (char)(0x80 | (c & 0x3F)); }
     }
-    if (k) fwrite(buf, 1, k, f);
+    if (k) fire_conWrite(buf, 1, k, f);
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -9259,29 +14797,45 @@ FIRE_FN double externFloat(Value v) {
 FIRE_FN Value externResultString(const char* utf8, OwnList* list) {
     size_t n;
     fire_char16* wide;
-    uint32_t len;
+    FireLen len;
     Value r;
     if (!utf8) return Undef();
     n = strlen(utf8);
-    wide = (fire_char16*)malloc((n + 1) * sizeof(fire_char16) * 2);
+    wide = (fire_char16*)fire_malloc((n + 1) * sizeof(fire_char16) * 2);
     if (!wide) allocFailed();
-    len = utf8ToUtf16(utf8, wide, (uint32_t)((n + 1) * 2));
+    len = utf8ToUtf16(utf8, wide, (FireLen)((n + 1) * 2));
     r = newStrFrom(wide, len, list);
     free(wide);
     return r;
 }
+/* A function of a system library (`#extern "lib"`): its declaration in the generated code (`id`: its name there) and the call of it. The linker of TinyCC for Windows
+ * knows no other name for a symbol (`__asm__("name")`) and has import lists of few libraries: there the function is looked up at its first call. */
+#if defined(__TINYC__) && defined(_WIN32)
+FIRE_MAYBE_UNUSED static void* fire_externProc(const char* lib, const char* name) {
+    char text[300];
+    HMODULE m = LoadLibraryA(lib);
+    void* p = m ? (void*)GetProcAddress(m, name) : NULL;
+    if (!p) { snprintf(text, sizeof text, m ? "The library '%s' has no function '%s'." : "The library '%s' could not be loaded (function '%s').", lib, name); fatal(text); }
+    return p;
+}
+#define FIRE_EXTERN(ret, id, params, name) static ret (*id) params
+#define FIRE_EXTERN_OF(id, lib, name) (*(id ? id : (id = fire_externProc(lib, name))))
+#else
+#define FIRE_EXTERN(ret, id, params, name) extern ret id params __asm__(FIRE_SYM(name))
+#define FIRE_EXTERN_OF(id, lib, name) id
+#endif
 /* A string argument as UTF-8 (null for `undefined`). */
 typedef struct ExternString { char* p; } ExternString;
 FIRE_FN void externStringInit(ExternString* e, Value v) {
     const Str* s;
     size_t n = 0;
-    uint32_t i;
+    FireLen i;
     char* p;
     e->p = NULL;
     if (v.kind == K_Undefined) return;
     if (v.kind != K_String) fatal("An extern function was called with an argument that is not a string.");
     s = strOf(v);
-    p = (char*)malloc(blockSize(1, s->length, 4));
+    p = (char*)fire_malloc(blockSize(1, s->length, 4));
     if (!p) allocFailed();
     for (i = 0; i < s->length; i++) {
         uint32_t c = s->data[i];
@@ -9297,7 +14851,7 @@ FIRE_FN void externStringInit(ExternString* e, Value v) {
 FIRE_FN void externStringFree(ExternString* e) { free(e->p); e->p = NULL; }
 /* `byte name[]` of an `inline c` function: the bytes of the buffer and their number (null and 0 for `undefined`). A destroyed buffer is the exception (and
  * null/0 for the call the generated code still makes before it looks at the exception). */
-FIRE_FN uint8_t* externBytes(Value v, uint32_t* length) {
+FIRE_FN uint8_t* externBytes(Value v, FireLen* length) {
     *length = 0;
     if (v.kind == K_Undefined) return NULL;
     if (FIRE_UNLIKELY(v.kind != K_Buffer)) fatal("An inline C function expects a byte buffer (byte[]).");
@@ -9312,7 +14866,8 @@ typedef struct ExternPtr {
     Value* target;
     uint8_t kind;
     void* raw;
-    Value field;   /* a K_PtrField (a field declared `defined`): the new value goes back through it (checked like an assignment) */
+    Value field;   /* a K_PtrField, a K_PtrObj: the new value goes back through it (checked like an assignment) */
+    Value was;     /* (what it held: the unit, the enum of the number) */
 } ExternPtr;
 FIRE_FN void externPtrInit(ExternPtr* e, Value v) {
     Value cur;
@@ -9322,7 +14877,8 @@ FIRE_FN void externPtrInit(ExternPtr* e, Value v) {
     if (!isPtr(v)) fatal("A pointer argument of an extern function expects a pointer.");
     if (v.kind == K_PtrByte) { e->raw = ptrAddr(v); return; }   /* a pointer into a byte buffer: its bytes */
     if (v.kind == K_PtrVar && FIRE_UNIT_OFFSET(v) != 0) fatal("A pointer argument of an extern function points outside of its variable.");
-    if (v.kind == K_PtrField) { e->field = v; cur = ptrRead(v); }
+    if ((v.kind == K_PtrElem || v.kind == K_PtrObj) && !ptrValid(v, &cur)) fatal("A pointer argument of an extern function points outside of its array or into a destroyed array or object.");
+    if (v.kind >= K_PtrField) { e->field = v; e->was = cur = ptrRead(v); }
     else {
         e->target = v.kind == K_PtrVar ? (Value*)v.p : (Value*)ptrAddr(v);
         cur = *e->target;
@@ -9339,7 +14895,7 @@ FIRE_FN void externPtrInit(ExternPtr* e, Value v) {
 }
 FIRE_FN void externPtrFree(ExternPtr* e) {
     Value nv;
-    if (!e->target && e->field.kind != K_PtrField) return;
+    if (!e->target && e->field.kind < K_PtrField) return;
     switch (e->kind) {
         case K_Int: { int64_t x; memcpy(&x, e->buf.bytes, 8); nv = Int(x); break; }
         case K_Float: { double d; memcpy(&d, e->buf.bytes, 8); nv = Float((Real)d); break; }
@@ -9347,10 +14903,10 @@ FIRE_FN void externPtrFree(ExternPtr* e) {
         case K_Char: { int32_t c; memcpy(&c, e->buf.bytes, 4); nv = Char((uint32_t)c); break; }
         default: return;
     }
-    if (e->field.kind == K_PtrField) {
+    if (e->field.kind >= K_PtrField) {
         /* (the number in the unit of the field: what the native function changed it to) */
         const FireFieldPtr* d = fieldPtrOf(e->field);
-        if (d->hasUnit && (nv.kind == K_Int || nv.kind == K_Float)) nv.unit = d->unit;
+        if (d && (nv.kind == K_Int || nv.kind == K_Float)) { nv.unit = d->hasUnit ? d->unit : e->was.unit; nv.reserved = e->was.reserved; nv.wide = e->was.wide; }
         ptrWrite(e->field, nv);
     }
     else *e->target = nv;
@@ -9478,12 +15034,12 @@ FIRE_FN Value libCall(Value id, Value a, Value b, Value c, Value d, OwnList* lis
                 }
 #endif
             }
-            return Int((int64_t)(intptr_t)h);
+            return IntNative((int64_t)(intptr_t)h);
         }
         case 2:
             if (a.kind != K_Int || b.kind != K_String) return Int(0);
             strToUtf8(b, text, sizeof text);
-            return Int((int64_t)(intptr_t)fire_plat_dlsym((void*)(intptr_t)a.i, text));
+            return IntNative((int64_t)(intptr_t)fire_plat_dlsym((void*)(intptr_t)a.i, text));
         case 3: {
             int n;
             if (!fire_libSigNorm(a, text, sizeof text) || (n = fire_libSigArity(text)) < 0) return Int(-1);
@@ -9496,9 +15052,9 @@ FIRE_FN Value libCall(Value id, Value a, Value b, Value c, Value d, OwnList* lis
             if (!fire_libSigNorm(b, text, sizeof text) || !(thunk = fire_libThunk(text))) return fireError("LibraryException", "The signature of a native function is not known to this native build.");
             n = fire_libSigArity(text);
             args = c.kind == K_Array ? arrOf(c) : NULL;
-            if (!args || (int)args->length != n) {
+            if (!args || args->length != (FireLen)n) {
                 char t[160];
-                snprintf(t, sizeof t, "The function expects %d argument(s), got %d.", n, args ? (int)args->length : 0);
+                snprintf(t, sizeof t, "The function expects %d argument(s), got %d.", n, args ? arrCountInt(args) : 0);
                 return fireError("ArgumentException", t);
             }
             return thunk((void*)(intptr_t)a.i, arrItems(args), d.kind == K_Int ? (void*)(intptr_t)d.i : NULL, list);
@@ -9508,7 +15064,13 @@ FIRE_FN Value libCall(Value id, Value a, Value b, Value c, Value d, OwnList* lis
             const void* info = a.kind == K_Int ? fire_plat_dlsym((void*)(intptr_t)a.i, "fire_module_info") : NULL;
             if (!info) return Undef();
 #ifdef FIRE_MODULES
-            return fireRegisterPlugin((const FirePlugin*)info, list);
+            {
+                Value r = fireRegisterPlugin((const FirePlugin*)info, list);
+                /* (refused - before anything of it was registered: the library goes again, so that a new build at the same path is loaded anew; dlopen would
+                 * hand back this one while it is open) */
+                if (r.kind == K_String) fire_plat_dlclose((void*)(intptr_t)a.i);
+                return r;
+            }
 #else
             return Int(-1);   /* (this program cannot load fire plugins: not built with modules) */
 #endif
@@ -9540,6 +15102,9 @@ FIRE_FN Value print(Value v, OwnList* list) {
     pieceOf(v, &p, list);
     if (FIRE_UNLIKELY(g_unwind.active)) return Undef();   /* ToString() threw */
     writeUtf16(p.p, p.n, stdout);
+#ifdef FIRE_DEBUG_CONSOLE_CAPTURE
+    if (g_dbgConsole) fire_conWrite("\n", 1, 1, stdout); else
+#endif
     fputc('\n', stdout);
     return Undef();
 }
@@ -9568,8 +15133,8 @@ FIRE_FN void ptrMapGrow(PtrMap* m) {
     uint32_t i;
     m->cap = old.cap ? old.cap * 2 : 16;
     m->count = 0;
-    m->keys = (void**)calloc(m->cap, sizeof(void*));
-    m->vals = (void**)calloc(m->cap, sizeof(void*));
+    m->keys = (void**)fire_calloc(m->cap, sizeof(void*));
+    m->vals = (void**)fire_calloc(m->cap, sizeof(void*));
     if (!m->keys || !m->vals) allocFailed();
     for (i = 0; i < old.cap; i++) if (old.keys[i]) ptrMapPut(m, old.keys[i], old.vals[i]);
     free(old.keys);
@@ -9615,16 +15180,16 @@ FIRE_FN void ptrVecPush(PtrVec* v, void* p) {
     v->items[v->count++] = p;
 }
 
-/* ---- Lent records (docs/ROADMAP_TASKS.md step 9): `ch.Send(r)` of a record without a word lends it - its owner keeps it, the receivers read it in their
- * threads (nobody can change it). g_lentOwner: the lent records that live, each with its owner's strand (FIRE_LENT_STRAND) - only the owner
+/* ---- Lent frozen objects (docs/ROADMAP_TASKS.md step 9): `ch.Send(r)` of a frozen object without a word lends it - its owner keeps it, the receivers read it in their
+ * threads (nobody can change it). g_lentOwner: the lent frozen objects that live, each with its owner's strand (FIRE_LENT_STRAND) - only the owner
  * moves one (`take`); NULL: handed on (the readers' references are dead). When the owner destroys one, its next use anywhere is the DestroyedException; a
- * read that is under way in another thread ends first. Without the GIL that needs the epochs: the memory of a destroyed lent record (a grave) goes only
- * when every strand that reads lent records (a LentReader: it joined when it received one) has passed a safe point or waits since. A read is a check of
+ * read that is under way in another thread ends first. Without the GIL that needs the epochs: the memory of a destroyed lent frozen object (a grave) goes only
+ * when every strand that reads lent frozen objects (a LentReader: it joined when it received one) has passed a safe point or waits since. A read is a check of
  * the generation and the access right after it - no safe point between them - and a reader announces the epoch at its safe points. */
 extern FIRE_RT_DATA fire_mutex g_lentM;
 extern FIRE_RT_DATA PtrMap g_lentOwner;
-/* What has to happen when the lending of a record ends - it dies or its owner moves it: a text goes into a channel (a Net.Channel tells the other side;
- * `__chan_watch`). g_lentWatch: record -> its LentWatch list (under g_lentM). */
+/* What has to happen when the lending of a frozen object ends - it dies or its owner moves it: a text goes into a channel (a Net.Channel tells the other side;
+ * `__chan_watch`). g_lentWatch: frozen object -> its LentWatch list (under g_lentM). */
 typedef struct LentWatch { void* node; Value text; struct LentWatch* next; } LentWatch;
 extern FIRE_RT_DATA PtrMap g_lentWatch;
 FIRE_FN void lentWatchFire(LentWatch* w);
@@ -9641,7 +15206,7 @@ FIRE_FN void lentWatchFire(LentWatch* w);
 #define lentAddSC(a, x) fire_atomic_addAcqRel(a, (uint32_t)(x))
 #endif
 typedef struct LentReader { fire_atomic32 seen; struct LentReader* next; } LentReader;   /* seen: the epoch it announced last, 0 while it waits */
-/* (a grave: a lent record, or a buffer - see "Global buffers" at bufRetire) */
+/* (a grave: a lent frozen object, or a buffer - see "Global buffers" at bufRetire) */
 typedef struct LentGrave { Owned* o; uint32_t epoch; struct LentGrave* next; } LentGrave;
 extern FIRE_RT_DATA fire_atomic32 g_lentEpoch, g_lentGraveN, g_lentReaderN;
 extern FIRE_RT_DATA LentReader* g_lentReaders;
@@ -9691,7 +15256,7 @@ FIRE_FN void lentReclaim(bool all) {
     fire_mutex_unlock(&g_lentM);
     while (free_) { LentGrave* next = free_->next; lentFree(free_->o); free(free_); free_ = next; }
 }
-/* A reader at a safe point (and when it joins, and after a wait): from now on it sees every record destroyed before - it holds none of the older ones.
+/* A reader at a safe point (and when it joins, and after a wait): from now on it sees every frozen object destroyed before - it holds none of the older ones.
  * Not while a native of a package that got something of the shared domain runs below (g_natDom: a callback of it, a wait in it): the native may still
  * hold the address of a buffer of the domain - its memory has to wait for the native. */
 FIRE_FN void lentAnnounce(void) {
@@ -9708,11 +15273,11 @@ FIRE_FN void lentAnnounce(void) {
 FIRE_FN void lentQuiet(void) { if (!g_natDom) lentStoreSC(&g_lentRd->seen, 0); }
 #define FIRE_LENT_SAFE() do { if (FIRE_UNLIKELY(g_lentRd != NULL)) lentAnnounce(); } while (0)
 #define FIRE_LENT_QUIET() do { if (FIRE_UNLIKELY(g_lentRd != NULL)) lentQuiet(); } while (0)
-/* This strand reads lent records from now on (before it looks at the first one). */
+/* This strand reads lent frozen objects from now on (before it looks at the first one). */
 FIRE_FN void lentJoin(void) {
     LentReader* r;
     if (g_lentRd) return;
-    r = (LentReader*)calloc(1, sizeof(LentReader));
+    r = (LentReader*)fire_calloc(1, sizeof(LentReader));
     if (!r) allocFailed();
     fire_mutex_lock(&g_lentM);
     r->next = g_lentReaders;
@@ -9743,7 +15308,7 @@ FIRE_FN void lentLeave(void) {}
 #endif
 /* (who a strand is: the address of a variable of its state - its own for every strand, a task too) */
 #define FIRE_LENT_STRAND() ((void*)&g_unwind)
-/* Is this a lent record (the map: under g_lentM)? */
+/* Is this a lent frozen object (the map: under g_lentM)? */
 FIRE_FN bool lentIs(Value v) {
     bool lent;
     if (!fire_atomic_load(&g_lentCount) || v.kind != K_Class || !leafAlive(v)) return false;
@@ -9752,7 +15317,7 @@ FIRE_FN bool lentIs(Value v) {
     fire_mutex_unlock(&g_lentM);
     return lent;
 }
-/* `ch.Send(r)` of a record without a word: r and the records it holds are lent - its strings and lambdas are counted atomically from now on (other
+/* `ch.Send(r)` of a frozen object without a word: r and the frozen objects it holds are lent - its strings and lambdas are counted atomically from now on (other
  * threads count them too). The owner is this strand, unless one lent it before. */
 FIRE_FN void lentMarkObj(Obj* o) {
     Value* f = objFields(o);
@@ -9766,7 +15331,7 @@ FIRE_FN void lentMarkObj(Obj* o) {
 #ifdef FIRE_STR_CROSS
         if (isRef(x) && refOf(x)->rc != IMMORTAL && !(refOf(x)->type & R_SHARED)) refShareSlow(refOf(x));
 #endif
-        if (x.kind == K_Class && leafAlive(x) && g_classDescs[asObj(x)->cls].recEq) lentMarkObj(asObj(x));
+        if (x.kind == K_Class && leafAlive(x) && g_classDescs[asObj(x)->cls].frzEq) lentMarkObj(asObj(x));
     }
 }
 FIRE_FN void lentMark(Value v) {
@@ -9774,25 +15339,26 @@ FIRE_FN void lentMark(Value v) {
     lentMarkObj(asObj(v));
     fire_mutex_unlock(&g_lentM);
 }
-/* A record lent to this strand by another one (the owner's ownership: ownedOf). */
+/* A frozen object lent to this strand by another one (the owner's ownership: ownedOf). */
 FIRE_FN bool lentForeign(Value v) {
     void** owner;
     bool foreign;
-    if (!g_classDescs[asObj(v)->cls].recEq) return false;
+    if (!g_classDescs[asObj(v)->cls].frzEq) return false;
     fire_mutex_lock(&g_lentM);
     owner = ptrMapFind(&g_lentOwner, asObj(v));
-    foreign = owner && *owner && *owner != FIRE_LENT_STRAND();
+    /* (no longer in the map and destroyed: its owner retired it since this strand looked at its generation) */
+    foreign = owner ? *owner && *owner != FIRE_LENT_STRAND() : (FIRE_FLAGS_READ(&asObj(v)->h) & 1) != 0;
     fire_mutex_unlock(&g_lentM);
     return foreign;
 }
-/* `take r` of a lent record: only its owner (anyone once it was handed on). */
+/* `take r` of a lent frozen object: only its owner (anyone once it was handed on). */
 FIRE_FN bool lentTakeOk(Value v) {
     void** owner;
     bool ok = true;
-    if (!fire_atomic_load(&g_lentCount) || v.kind != K_Class || !leafAlive(v) || !g_classDescs[asObj(v)->cls].recEq) return true;
+    if (!fire_atomic_load(&g_lentCount) || v.kind != K_Class || !leafAlive(v) || !g_classDescs[asObj(v)->cls].frzEq) return true;
     fire_mutex_lock(&g_lentM);
     owner = ptrMapFind(&g_lentOwner, asObj(v));
-    if (owner && *owner && *owner != FIRE_LENT_STRAND()) ok = false;
+    if (owner ? *owner && *owner != FIRE_LENT_STRAND() : (FIRE_FLAGS_READ(&asObj(v)->h) & 1) != 0) ok = false;   /* (see lentForeign) */
     fire_mutex_unlock(&g_lentM);
     return ok;
 }
@@ -9815,7 +15381,7 @@ FIRE_FN void lentHandedOn(Owned* const* parts, uint32_t count) {
     fire_mutex_unlock(&g_lentM);
     while (fired) { LentWatch* next = fired->next; lentWatchFire(fired); fired = next; }
 }
-/* The end of a lent record's batch (batchEnd): false when it is not lent (it is freed as usual). Without the GIL: dead now, freed when no reader can be
+/* The end of a lent frozen object's batch (batchEnd): false when it is not lent (it is freed as usual). Without the GIL: dead now, freed when no reader can be
  * looking at it any more; with the GIL nobody reads it while this runs - freed right away. */
 FIRE_FN bool lentRetire(Obj* o) {
     void** watch;
@@ -9827,7 +15393,7 @@ FIRE_FN bool lentRetire(Obj* o) {
     while (fired) { LentWatch* next = fired->next; fire_mutex_unlock(&g_lentM); lentWatchFire(fired); fire_mutex_lock(&g_lentM); fired = next; }
 #ifdef FIRE_NO_GIL
     {
-        LentGrave* g = (LentGrave*)malloc(sizeof(LentGrave));
+        LentGrave* g = (LentGrave*)fire_malloc(sizeof(LentGrave));
         if (!g) { fire_mutex_unlock(&g_lentM); allocFailed(); }
 #ifdef FIRE_SLOTS   /* (#performance: no handles - nothing is checked) */
         {
@@ -9859,7 +15425,7 @@ FIRE_FN bool lentRetire(Obj* o) {
  * (leafAlive), the bounds and the byte(s) right after it, with no safe point in between (the generated code, arrayGet/arraySet, ptrRead/ptrWrite, the
  * copies). The elements are not protected - a race gives old or mixed bytes, as in C - but the memory is: when such a buffer is destroyed (`delete`,
  * a reassignment that destroys the old value, the end of its owner) while fire threads run, it is dead at once for everybody (the generation: the next
- * access anywhere is the DestroyedException), but its memory is a grave of the epochs of the lent records - freed when every fire strand (they are all
+ * access anywhere is the DestroyedException), but its memory is a grave of the epochs of the lent frozen objects - freed when every fire strand (they are all
  * readers, lentJoin in threadRecBegin) has passed a safe point or waits since. What holds the address of the bytes longer than one access is covered too:
  *   - a native of a package that gets a buffer of the domain runs with the read side of the lock (fire_natArg: the flag) - the main program, which
  *     destroys, holds the write side meanwhile; a callback or a wait in the native does not announce an epoch (g_natDom), so the memory waits for it;
@@ -9874,8 +15440,8 @@ FIRE_FN bool bufRetire(Owned* o) {
     LentGrave* g;
     uint32_t n;
     if (!fire_atomic_loadAcquire(&g_lentReaderN)) return false;   /* (no fire strand runs: nobody can be in an access) */
-    if (g_isThread && !(o->flags & 64) && !fire_atomic_loadAcquire(&g_lentCount)) return false;   /* (64: F_SHARED. A thread's own buffer is no other thread's - but a lent record may hold one) */
-    g = (LentGrave*)malloc(sizeof(LentGrave));
+    if (g_isThread && !(o->flags & 64) && !fire_atomic_loadAcquire(&g_lentCount)) return false;   /* (64: F_SHARED. A thread's own buffer is no other thread's - but a lent frozen object may hold one) */
+    g = (LentGrave*)fire_malloc(sizeof(LentGrave));
     if (!g) allocFailed();
 #ifdef FIRE_SLOTS
     {
@@ -9919,7 +15485,7 @@ extern FIRE_RT_DATA fire_atomic32 g_gilWaiting;
  * program's global scope, which fire threads read directly. It has a write side and a read side:
  *   - the main program holds the write side while it runs: from its start (gilAcquire) to every wait (gilRelease ... gilAcquire around blockUntil and the
  *     blocking natives); at its safe points (gilYield) it lets the threads that wait to read in, and goes on when they have let go;
- *   - a fire thread takes the read side when it first touches the shared domain (FIRE_DOM_TOUCH, FIRE_DOM_READ) and lets go of it at its next safe point or
+ *   - a fire thread takes the read side when it first touches the shared domain (FIRE_DOM_TOUCH, FIRE_DOM_WAITS) and lets go of it at its next safe point or
  *     wait - threads read side by side, and a thread that never touches the domain never waits for it. A safe point lets go of it now and then (g_tick) -
  *     the next one at once when someone waits for the readers to leave (ATTN_DOM: the main program at a safe point or back from a wait or a
  *     native, a section);
@@ -9932,7 +15498,7 @@ extern FIRE_RT_DATA fire_atomic32 g_gilWaiting;
  * (a native that got nothing of the shared domain) - then it gives the package's lock back before it waits for the globals' (domReadEnter in a callback of
  * the native, domWriterEnter, gilYield, strandAcquire, the main program in gilYield/fire_awayEnd): nobody waits for the globals with a package's lock in
  * the hand, so whoever waits for a package's lock with the globals' in the hand waits for a native that ends (or lets go) without them. */
-typedef struct DomLock { fire_mutex m; fire_cond cv; int32_t readers, writersWaiting; fire_atomic32 readersWaiting, away; bool mainIn, mainWaiting, writer; } DomLock;
+typedef struct DomLock { fire_mutex m; fire_cond cv; int32_t readers, writersWaiting, parked; fire_atomic32 readersWaiting, away; bool mainIn, mainWaiting, writer; } DomLock;
 extern FIRE_RT_DATA DomLock g_dom;
 /* (a compare-and-swap of a word - only here, without the GIL, where the compiler has atomics) */
 static inline bool fire_domCas(fire_atomic32* a, uint32_t expected, uint32_t desired) {
@@ -9960,24 +15526,34 @@ extern FIRE_RT_DATA fire_atomic32 g_attn;
 static inline void domReadersAsk(void) { if (g_dom.readers > 0) fire_atomic_or(&g_attn, FIRE_ATTN_DOM); }
 static inline void domReadersAsked(void) { if (fire_atomic_load(&g_attn) & FIRE_ATTN_DOM) fire_atomic_and(&g_attn, ~FIRE_ATTN_DOM); }
 /* Takes the read side. `held`: the lock of a package this thread holds (not null: it runs a callback of a native that got nothing of the shared domain) -
- * given back before the thread waits here and taken again with the read side in the hand (the order of the locks, see DomLock). */
-FIRE_FN void domReadTake(fire_mutex* held) {
-    bool dropped = false;
+ * given back before the thread waits here and taken again with the read side in the hand (the order of the locks, see DomLock).
+ * `how`: FIRE_READ_ALWAYS waits until it has it. The two others give up (false: without it) - a read must not hold up the end of the thread, and a section
+ * may wait for something that this thread has to do first: FIRE_READ_OBJECT when terminate or the token of the thread asks it to end, FIRE_READ_GLOBAL
+ * when a section lasts longer than a few ms (most are over at once: sectReadWait then parks the task and serves the other threads). */
+enum { FIRE_READ_ALWAYS, FIRE_READ_OBJECT, FIRE_READ_GLOBAL };
+FIRE_FN bool fire_readEnds(void);
+FIRE_FN bool domReadTry(fire_mutex* held, int how) {
+    bool dropped = false, ok = true;
+    int32_t rounds = 0;
     fire_mutex_lock(&g_dom.m);
     fire_atomic_add(&g_dom.readersWaiting, 1);
     while (g_dom.mainIn || g_dom.mainWaiting || g_dom.writer) {
         if (domLendMain()) continue;
+        if (g_dom.writer && how == FIRE_READ_GLOBAL && rounds >= 2) { ok = false; break; }
+        if (rounds >= 2 && how == FIRE_READ_OBJECT && fire_readEnds()) { ok = false; break; }
         if (held && !dropped) { fire_mutex_unlock(held); dropped = true; }
-        fire_cond_wait(&g_dom.cv, &g_dom.m);
+        if (how == FIRE_READ_ALWAYS) fire_cond_wait(&g_dom.cv, &g_dom.m);
+        else if (!fire_cond_waitFor(&g_dom.cv, &g_dom.m, g_dom.writer && rounds < 2 ? 1 : 10)) rounds++;
     }
     fire_atomic_add(&g_dom.readersWaiting, (uint32_t)-1);
-    g_dom.readers++;
+    if (ok) g_dom.readers++;
     fire_cond_notifyAll(&g_dom.cv);
     fire_mutex_unlock(&g_dom.m);
-    g_domReader = 2;
-    g_domHeld = 1;
+    if (ok) { g_domReader = 2; g_domHeld = 1; }
     if (dropped) fire_mutex_lock(held);
+    return ok;
 }
+FIRE_FN void domReadTake(fire_mutex* held) { (void)domReadTry(held, FIRE_READ_ALWAYS); }
 FIRE_COLD FIRE_FN void domReadEnter(void) { if (g_domHeld) g_domReader = 2; else domReadTake(g_pkgHeld); }
 FIRE_FN void domReadLeave(void) {
     if (!g_domHeld) return;
@@ -10039,12 +15615,16 @@ FIRE_FN void domWriterEnter(void) {
     if (dropped) fire_mutex_lock(held);
 }
 extern FIRE_RT_DATA fire_atomic32 g_domChanges;   /* (see FIRE_DOM_STALE) */
+FIRE_FN void notifyKey(const void* key);
 FIRE_FN void domWriterLeave(void) {
+    int32_t parked;
     fire_atomic_add(&g_domChanges, 1);   /* (a section may have changed or destroyed what the main program knows - FIRE_DOM_STALE) */
     fire_mutex_lock(&g_dom.m);
     g_dom.writer = false;
+    parked = g_dom.parked;
     fire_cond_notifyAll(&g_dom.cv);
     fire_mutex_unlock(&g_dom.m);
+    if (parked) notifyKey(&g_dom);   /* (the readers that parked: sectReadWait) */
     g_domReader = 1;
 }
 /* The natives of a package (step 1f): one thread at a time per package - its lock, held while one of its natives runs, given back with the GIL's points
@@ -10068,11 +15648,11 @@ FIRE_FN bool fire_natArg(Value v) {
         if (o == NULL || (FIRE_FLAGS_READ(o) & 64)) return false;   /* (64: F_SHARED, the shared domain) */
         /* (a buffer of the globals carries the flag since the domain marks it; what the global scope or an object of the domain owns is of the domain anyway) */
         if (o->owner && (o->owner == g_domainRoot || (o->owner->holder && (FIRE_FLAGS_READ(o->owner->holder) & 64)))) return false;
-        return v.kind == K_Buffer || (((Arr*)o)->typed != NULL && ((Arr*)o)->typed->elem >= E_I8 && ((Arr*)o)->typed->elem <= E_U8);
+        return v.kind == K_Buffer || (((Arr*)o)->typed != NULL && ((((Arr*)o)->typed->elem >= E_I8 && ((Arr*)o)->typed->elem <= E_U8) || FIRE_IS_W64(((Arr*)o)->typed->elem)));
     }
     /* (a string or lambda, also one of the shared domain: the thread took a count of its own when it read it - FIRE_DOM_TAKE; the call of a lambda
      * is fire code, which takes the read side itself) */
-    return v.kind != K_Class && v.kind != K_PtrVar && v.kind != K_PtrByte && v.kind != K_PtrElem && v.kind != K_PtrField;
+    return v.kind != K_Class && v.kind != K_PtrVar && v.kind != K_PtrByte && v.kind != K_PtrElem && v.kind != K_PtrField && v.kind != K_PtrObj;
 }
 /* Before a native of a package; `freeOfDomain`: for the main program no argument is of the shared domain (fire_awayArg), for a thread none may lead into
  * it (fire_natArg). What fire_natEnd gets: 1 the main program went away, 2 this thread's native keeps the read side. */
@@ -10104,6 +15684,8 @@ FIRE_FN void fire_natEnd(int state) {
 FIRE_FN fire_mutex* pkgEnter(fire_mutex* m) {
     fire_mutex* prev = g_pkgHeld;
     if (prev == m) return prev;
+    if (prev) fire_mutex_unlock(prev);   /* (a call out of a callback of a native: a strand holds one package at a time - with two in the hand their order would matter. The native in
+                                          * whose callback it is does not have its lock for good anyway: a safe point gives it back) */
     fire_mutex_lock(m);
     g_pkgHeld = m;
     return prev;
@@ -10111,6 +15693,7 @@ FIRE_FN fire_mutex* pkgEnter(fire_mutex* m) {
 FIRE_FN void pkgLeave(fire_mutex* m, fire_mutex* prev) {
     if (prev == m) return;
     fire_mutex_unlock(m);
+    if (prev) fire_mutex_lock(prev);
     g_pkgHeld = prev;
 }
 #define FIRE_PKG_ENTER(m) fire_mutex* pkPrev_ = pkgEnter(&(m));
@@ -10802,6 +16385,7 @@ FIRE_FN void taskEntry(void* p) {
     FireTask* t = (FireTask*)p;
     fire_strandAttach();
     t->state = fire_curTask;
+    fire_stackGuardSet(t->coro && t->coro->base ? t->coro->stackLow : NULL, t->coro && t->coro->base ? t->coro->stackSize : 0);   /* (the coroutine's stack) */
     taskHomeMask();
     t->fn(t->arg);
     t->state = NULL;   /* (the strand was let go of at the end of the function) */
@@ -10809,7 +16393,7 @@ FIRE_FN void taskEntry(void* p) {
 }
 /* Starts a task that runs fn(arg) (stackBytes 0: the default). */
 FIRE_FN void taskSpawn(void (*fn)(void*), void* arg, uint32_t stackBytes) {
-    FireTask* t = (FireTask*)calloc(1, sizeof(FireTask));
+    FireTask* t = (FireTask*)fire_calloc(1, sizeof(FireTask));
     if (!t) allocFailed();
     t->fn = fn;
     t->arg = arg;
@@ -10963,7 +16547,7 @@ FIRE_FN bool fire_mainAway(void) { return fire_atomic_load(&g_dom.away) != 0; }
 typedef struct TerminateState { fire_atomic32 requested; Value value; } TerminateState;
 extern FIRE_RT_DATA TerminateState g_terminate;
 #define terminateRequested() (fire_atomic_load(&g_terminate.requested) != 0)
-/* The small tables of the threads (docs/ROADMAP_TASKS.md step 1d): g_thrM for the thread list, the live count, their exceptions, the graveyard and the
+/* The small tables of the threads (docs/ROADMAP_TASKS.md step 1d): g_thrM for the thread list, the live count, their exceptions and the
  * terminate value; g_reqM for the queue of sections and jobs; g_mailboxM for the mailboxes of the actors. Each is held only for the change itself (never
  * while fire code runs or a thread waits). */
 extern FIRE_RT_DATA fire_mutex g_thrM, g_reqM, g_mailboxM, g_cancelM;
@@ -10985,7 +16569,7 @@ typedef struct CancelNode {
 typedef struct TokFrame { CancelNode* node; Handler* handlers; struct TokFrame* prev; } TokFrame;
 extern FIRE_RT_DATA fire_mutex g_cancelM;
 FIRE_FN CancelNode* cancelNew(void) {
-    CancelNode* n = (CancelNode*)calloc(1, sizeof(CancelNode));
+    CancelNode* n = (CancelNode*)fire_calloc(1, sizeof(CancelNode));
     if (!n) allocFailed();
     fire_atomic_store(&n->refs, 1);
     return n;
@@ -11042,7 +16626,7 @@ FIRE_FN void fire_throwCancelled(int state) {
     if (state == 2) fireError("TimeoutException", "The time limit ran out.");
     else fireError("CancelledException", "The task was cancelled.");
 }
-/* `await ... until x` (OpCode.CancelPush): a node that follows the given ones (handles of __Cancel.Limit, their counts go to it) and - for `await` - the
+/* `await ... until x`: a node that follows the given ones (handles of __Cancel.Limit, their counts go to it) and - for `await` - the
  * caller's token; `forFire`: the node of the next `fire` (a thread does not follow its caller). */
 FIRE_FN void fire_untilPush(const Value* limits, uint32_t n, bool forFire) {
     CancelNode* node = cancelNew();
@@ -11055,7 +16639,7 @@ FIRE_FN void fire_untilPush(const Value* limits, uint32_t n, bool forFire) {
     }
     if (forFire) { cancelRelease(g_fireToken); g_fireToken = node; return; }
     {
-        TokFrame* f = (TokFrame*)malloc(sizeof(TokFrame));
+        TokFrame* f = (TokFrame*)fire_malloc(sizeof(TokFrame));
         if (!f) allocFailed();
         f->node = node;
         f->handlers = g_handlers;
@@ -11071,26 +16655,45 @@ FIRE_FN void fire_untilPop(void) {
     free(f);
 }
 /* (throwValueR: a catch outside the frames - its handler was there before the frame began) */
-FIRE_FN void fire_untilCaught(Handler* h) {
-    while (g_tokTop) {
+FIRE_FN UntilCut fire_untilCaught(Handler* h) {
+    UntilCut u;
+    TokFrame** last = &u.cut;
+    u.cut = u.rest = g_tokTop;
+    while (u.rest) {
         Handler* x;
         bool outside = false;
-        for (x = g_tokTop->handlers; x; x = x->prev) if (x == h) { outside = true; break; }
-        if (!outside) return;
-        fire_untilPop();
+        for (x = u.rest->handlers; x; x = x->prev) if (x == h) { outside = true; break; }
+        if (!outside) break;
+        last = &u.rest->prev;
+        u.rest = u.rest->prev;
     }
+    *last = NULL;
+    g_tokTop = u.rest;
+    return u;
+}
+/* (the handler ended: `back` - by a `resume`, of this throw or of an older one, whose frames may be among these - else the calls with those limits are left) */
+FIRE_FN void fire_untilOver(UntilCut u, bool back) {
+    TokFrame* f = u.cut;
+    if (back) {
+        while (g_tokTop && g_tokTop != u.rest) fire_untilPop();   /* (what the handler was in) */
+        while (f->prev) f = f->prev;
+        f->prev = u.rest;
+        g_tokTop = u.cut;
+        return;
+    }
+    while (f) { TokFrame* prev = f->prev; cancelRelease(f->node); free(f); f = prev; }
 }
 /* The natives of the prelude's CancellationSource / CancellationToken: a node is an int handle (0: none). */
 FIRE_FN Value fire_cancel_new(Value linked) {
     CancelNode* n = cancelNew();
     if (linked.kind == K_Bool && linked.i) cancelLink(n, fire_curToken());
-    return Int((int64_t)(intptr_t)n);
+    return IntNative((int64_t)(intptr_t)n);
 }
 FIRE_FN CancelNode* fire_cancelOf(Value h) { return h.kind == K_Int ? (CancelNode*)(intptr_t)h.i : NULL; }
 FIRE_FN Value fire_cancel_release(Value h) { cancelRelease(fire_cancelOf(h)); return Undef(); }
 FIRE_FN Value fire_cancel_state(Value h) { return Int(cancelState(fire_cancelOf(h))); }
-FIRE_FN Value fire_cancel_current(void) { CancelNode* n = fire_curToken(); cancelRetain(n); return Int((int64_t)(intptr_t)n); }
-FIRE_FN Value fire_cancel_ref(Value h) { CancelNode* n = fire_cancelOf(h); cancelRetain(n); return Int((int64_t)(intptr_t)n); }
+FIRE_FN Value fire_cancel_current(void) { CancelNode* n = fire_curToken(); cancelRetain(n); return IntNative((int64_t)(intptr_t)n); }
+FIRE_FN Value fire_cancel_ref(Value h) { CancelNode* n = fire_cancelOf(h); cancelRetain(n); return IntNative((int64_t)(intptr_t)n); }
 FIRE_FN Value fire_cancel_cancel(Value h) { cancelFire(fire_cancelOf(h)); return Undef(); }
 FIRE_FN bool timeTicksOf(Value v, int64_t* ticks);
 FIRE_FN Value fire_cancel_after(Value h, Value t) {
@@ -11106,7 +16709,7 @@ FIRE_FN Value fire_cancel_time(Value t) {
     if (!timeTicksOf(t, &ticks)) return fireError("ArgumentException", "until expects a token, a source or a time value (5s, 200ms).");
     n = cancelNew();
     n->deadline = steadyMs() + (ticks + TICKS_PER_MS - 1) / TICKS_PER_MS;
-    return Int((int64_t)(intptr_t)n);
+    return IntNative((int64_t)(intptr_t)n);
 }
 /* (a wait that also ends when the token is cancelled) */
 typedef struct TokWait { bool (*pred)(void*); void* ctx; CancelNode* token; } TokWait;
@@ -11114,11 +16717,11 @@ FIRE_FN bool fire_tokWaitPred(void* c) { TokWait* w = (TokWait*)c; return (w->pr
 
 /* Waits - with the GIL released - until `pred(ctx)` (evaluated with the GIL held) is true. Returns false when it was cut short by `terminate`
  * (`stopOnTerminate`) or when the deadline passed (`deadlineMs` on the steady clock, 0 = none). */
-#ifdef FIRE_NO_GIL
 FIRE_FN void threadServe(void);
-FIRE_FN void threadServeCalls(void);
 FIRE_FN void threadRecBegin(void);
 FIRE_FN void threadRecEnd(void);
+#ifdef FIRE_NO_GIL
+FIRE_FN void threadServeCalls(void);
 #endif
 FIRE_FN bool fire_sleepWake(void* ctx);
 FIRE_FN bool fire_sectionGranted(void* ctx);
@@ -11129,29 +16732,47 @@ FIRE_FN bool fire_tokWaitPred(void* ctx);
 FIRE_FN bool fire_complDone(void* ctx);   /* (a Completion: notifyKey of its node) */
 FIRE_FN bool fire_fdReady(void* ctx);     /* (__fd_wait: notifyKey of the waiter) */
 FIRE_FN bool fire_fdOrChanReady(void* ctx);   /* (__fd_wait with a channel: the same key - the waiter is its first member) */
+/* (`sync` waits for a section: until it is granted (`granted`) or the token of the task is cancelled - notifyKey of the request, notifyEventAll) */
+typedef struct SyncWait { bool (*granted)(void*); SectionReq* q; CancelNode* token; } SyncWait;
+FIRE_FN bool fire_syncWaitPred(void* c) { SyncWait* w = (SyncWait*)c; return w->granted(w->q) || (w->token && cancelState(w->token) != 0); }
 FIRE_FN bool fire_sectionGrantedAway(void* ctx);   /* (a section: notifyKey of its request, or notifyEventAll when the main program goes away) */
-#ifdef FIRE_TASKS
+#ifdef FIRE_AWAIT_SIDE
 FIRE_FN bool fire_awaitDone(void* ctx);
+#endif
+#ifdef FIRE_VM_GROUP
+/* (vm_group.c) fire_vmGroupWait: a handler that waits gives the thread back to the main program until an event comes or the time `wake` - true: it was away;
+ * false: this strand is none, or it is inside a native that called it back. fire_vmGroupRun: the handlers that may go on do so, until each waits again or
+ * ends - true: one did; `next`: the earliest time one of them waits for (0: none). */
+bool fire_vmGroupWait(uint64_t seen, int64_t wake);
+bool fire_vmGroupRun(int64_t* next);
 #endif
 FIRE_FN bool blockUntil(bool (*pred)(void*), void* ctx, bool stopOnTerminate, int64_t deadlineMs) {
     for (;;) {
         int64_t now, slice = 5;
         uint64_t seen;
-#ifdef FIRE_NO_GIL
-        threadServe();   /* (a fire thread that waits grants the sections other threads ask of it) */
-        threadServeCalls();   /* (... and runs the calls of its lambdas: two threads that call each other's do not block each other) */
-#endif
-        /* (the count of the events before the condition is looked at: an event between the two - the condition true by then - makes the wait below end at
-         * once; read after it, the event would be lost and the wait would last until the next one) */
+        /* (the count of the events before the condition is looked at - and before what others ask of this thread: an event between the two - the condition
+         * true by then - makes the wait below end at once; read after it, the event would be lost and the wait would last until the next one) */
         fire_mutex_lock(&g_evM);
         seen = g_evCount;
         fire_mutex_unlock(&g_evM);
+        threadServe();   /* (a fire thread that waits grants the sections other threads ask of it) */
+#ifdef FIRE_NO_GIL
+        threadServeCalls();   /* (... and runs the calls of its lambdas: two threads that call each other's do not block each other) */
+#endif
         if (pred(ctx)) return true;
         if (stopOnTerminate && terminateRequested()) return false;
         now = steadyMs();
         if (deadlineMs && now >= deadlineMs) return false;
         /* (the main program waits: the windows of its thread read what the system has for them) */
         if (fire_atomic_load(&g_idleOn) && fire_isMainProgram()) g_idlePump();
+#ifdef FIRE_VM_GROUP
+        if (!g_isThread) {
+            int64_t next = 0;
+            if (fire_vmGroupWait(seen, pred == fire_sleepWake || pred == fire_tokWaitPred ? deadlineMs : now + slice)) continue;
+            if (fire_vmGroupRun(&next)) slice = 0;   /* (what it did may be what this one waits for: only the others get the GIL, then it looks again) */
+            else if (next && next - now < slice) slice = next > now ? next - now : 0;
+        }
+#endif
 #ifdef FIRE_NO_GIL
         strandRelease();
 #else
@@ -11165,8 +16786,8 @@ FIRE_FN bool blockUntil(bool (*pred)(void*), void* ctx, bool stopOnTerminate, in
 #ifdef FIRE_TASKS
         if (taskRunning()) {
             /* (a task - a member of the main program's group too: parked until an event or its time - Sleep wakes only at its time, the other conditions are looked at again every few ms) */
-            bool keyed = pred == fire_sectionGranted || pred == fire_sectionGrantedAway || pred == fire_sectionDone || pred == fire_replyDone || pred == fire_awaitDone || pred == fire_complDone || pred == fire_fdReady || pred == fire_fdOrChanReady;
-            const void* key = pred == fire_sleepWake || pred == fire_tokWaitPred ? (const void*)&g_terminate : keyed || pred == fire_actorReady ? ctx : NULL;
+            bool keyed = pred == fire_sectionGranted || pred == fire_sectionGrantedAway || pred == fire_sectionDone || pred == fire_replyDone || pred == fire_awaitDone || pred == fire_complDone || pred == fire_fdReady || pred == fire_fdOrChanReady || pred == fire_syncWaitPred;
+            const void* key = pred == fire_sleepWake || pred == fire_tokWaitPred ? (const void*)&g_terminate : pred == fire_syncWaitPred ? (const void*)((SyncWait*)ctx)->q : keyed || pred == fire_actorReady ? ctx : NULL;
             /* (Sleep wakes at its time, a section when it is granted or done, an awaited reply or group when it is done - notifyKey; anything else is looked
              * at again every few ms) */
             taskWaitEvent(seen, pred == fire_sleepWake || pred == fire_tokWaitPred || keyed ? deadlineMs : now + slice, key);
@@ -11213,16 +16834,27 @@ FIRE_FN bool fire_isMainProgram(void) {
 #define FIRE_THREAD_STACK_BYTES 0   /* 0: the platform's own default */
 #endif
 extern FIRE_RT_DATA fire_atomic32 g_threadsLive;   /* fire threads that have not ended */
+#ifdef FIRE_VM_GROUP
+extern fire_atomic32 g_groupLive;   /* the handlers of windows that have not ended (vm_group.c) */
+#endif
 extern FIRE_RT_DATA fire_atomic32 g_traceThreads;  /* stack traces of the native build: the fire threads started so far with a trace (`Fire #1`, ...) */
-extern FIRE_RT_DATA PtrVec g_threadList;     /* fire_thread* */
-/* unhandled exceptions of fire threads that wait for the main program */
-typedef struct ValueQueue { Value* items; uint32_t count, cap; } ValueQueue;
+extern FIRE_RT_DATA PtrVec g_threadList;     /* ThreadSlot* */
+/* unhandled exceptions of fire threads and jobs that wait for the main program: on the heap, owned by nobody (the journey of the exception, like a returned value),
+ * until the main program delivers one to its `catch threads` handler, which owns it in the scope of the handler (deliverThreadExceptions). A queue with a head
+ * index: taking the oldest is O(1). */
+typedef struct ValueQueue { Value* items; uint32_t head, count, cap; } ValueQueue;
 extern FIRE_RT_DATA ValueQueue g_pendingExc;
-extern FIRE_RT_DATA PtrVec g_graveyard;      /* the global scopes of threads that ended with an unhandled exception (never freed: the exception is handed on) */
 FIRE_FN void pendingExcPush(Value e) {
     fire_mutex_lock(&g_thrM);
-    g_pendingExc.items = (Value*)fire_growPush(g_pendingExc.items, &g_pendingExc.count, &g_pendingExc.cap, sizeof(Value));
-    g_pendingExc.items[g_pendingExc.count++] = e;
+    if (g_pendingExc.head + g_pendingExc.count == g_pendingExc.cap && g_pendingExc.head > 0) {   /* (the free places are in front: move down, no growing) */
+        memmove(g_pendingExc.items, g_pendingExc.items + g_pendingExc.head, g_pendingExc.count * sizeof(Value));
+        g_pendingExc.head = 0;
+    }
+    if (g_pendingExc.head + g_pendingExc.count == g_pendingExc.cap) {
+        uint32_t used = g_pendingExc.count;   /* (fire_growPush grows by its own count: head is 0 here) */
+        g_pendingExc.items = (Value*)fire_growPush(g_pendingExc.items, &used, &g_pendingExc.cap, sizeof(Value));
+    }
+    g_pendingExc.items[g_pendingExc.head + g_pendingExc.count++] = e;
     fire_mutex_unlock(&g_thrM);
 }
 /* Takes the oldest exception of a thread (false: none). */
@@ -11231,12 +16863,28 @@ FIRE_FN bool pendingExcPop(Value* e) {
     fire_mutex_lock(&g_thrM);
     any = g_pendingExc.count > 0;
     if (any) {
-        *e = g_pendingExc.items[0];
-        memmove(g_pendingExc.items, g_pendingExc.items + 1, (g_pendingExc.count - 1) * sizeof(Value));
-        g_pendingExc.count--;
+        *e = g_pendingExc.items[g_pendingExc.head++];
+        if (--g_pendingExc.count == 0) g_pendingExc.head = 0;
     }
     fire_mutex_unlock(&g_thrM);
     return any;
+}
+/* (the exceptions that end a thread or a job wait in a list of their own until its scopes are gone - the handler of the main program must not meet an object that
+ * the thread still destroys - and then go on, in their order) */
+FIRE_FN void exitExcAdd(struct ValueQueue** q, Value e) {
+    if (!*q) { *q = (struct ValueQueue*)fire_calloc(1, sizeof(ValueQueue)); if (!*q) allocFailed(); }
+    (*q)->items = (Value*)fire_growPush((*q)->items, &(*q)->count, &(*q)->cap, sizeof(Value));
+    (*q)->items[(*q)->count++] = e;
+}
+FIRE_FN void exitExcFlush(struct ValueQueue** q) {
+    uint32_t i;
+    if (!*q) return;
+    for (i = 0; i < (*q)->count; i++) pendingExcPush((*q)->items[i]);
+    free((*q)->items);
+    free(*q);
+    *q = NULL;
+    fire_atomic_or(&g_attn, ATTN_MAIN);
+    notifyEvent();
 }
 FIRE_FN uint32_t pendingExcCount(void) {
     uint32_t n;
@@ -11253,7 +16901,11 @@ typedef struct ThreadStart {
     OwnList* travel;   /* the copies that `taking` made for the thread (it adopts them into its global scope) */
     struct CancelNode* token;   /* `fire ... until x` */
     char* trailer;              /* stack traces: the line that ends the traces of the thread (malloc'ed; NULL: none) */
+    fire_atomic32* done;        /* a system thread of its own: set at the very end, then the next start joins it (ThreadSlot); NULL: a task */
 } ThreadStart;
+/* A system thread of its own (without tasks: the VM, `fire dedicated`) in g_threadList: joined at the end of the program or - as soon as it has ended - by the
+ * next `fire`, so that the stacks and records of thousands of short threads do not pile up until the end. */
+typedef struct ThreadSlot { fire_thread* t; fire_atomic32 done; } ThreadSlot;
 /* The line that ends the traces of the thread that the `fire` at `at` (g_traceStartAt: `main.fire:40`, set by the generated code right before it starts the
  * thread; NULL: no trace) starts now: `in thread 'Fire #1', started at main.fire:40` - numbered in the order of the starts (docs/spec/STACKTRACE.md). */
 FIRE_FN char* fire_traceThreadLine(void) {
@@ -11265,7 +16917,7 @@ FIRE_FN char* fire_traceThreadLine(void) {
     g_traceStartAt = NULL;
     snprintf(text, sizeof text, "in thread 'Fire #%u', started at %s", (unsigned)fire_atomic_add(&g_traceThreads, 1) + 1u, at);
     n = strlen(text);
-    r = (char*)malloc(n + 1);
+    r = (char*)fire_malloc(n + 1);
     if (r) memcpy(r, text, n + 1);
     return r;
 }
@@ -11281,6 +16933,9 @@ FIRE_FN void threadEntry(ThreadStart st) {
 #endif
     g_isThread = 1;
     g_isFire = 1;
+#ifndef FIRE_TASKS
+    fire_stackGuardSet(NULL, 0);   /* (a system thread of its own; a task has its coroutine's stack - taskEntry) */
+#endif
 #ifdef FIRE_NO_GIL
     g_domReader = 1;
 #endif
@@ -11290,10 +16945,11 @@ FIRE_FN void threadEntry(ThreadStart st) {
     gilAcquire();
 #endif
     g_attnMask = ATTN_ALL;
+    g_attnMask |= ATTN_PEER;
 #ifdef FIRE_NO_GIL
-    g_attnMask |= ATTN_PEER | ATTN_DOM;
-    threadRecBegin();
+    g_attnMask |= ATTN_DOM;
 #endif
+    threadRecBegin();
     g_tick = 4096;
     g_travel = st.travel;
     g_token = st.token;   /* (its count is the thread's now) */
@@ -11309,21 +16965,20 @@ FIRE_FN void threadEntry(ThreadStart st) {
     cancelRelease(g_token);             /* (the token of `fire ... until x`) */
     g_token = NULL;
     sectionAbort();
-#ifdef FIRE_NO_GIL
     threadRecEnd();
-#endif
     {   /* (the values the thread got - `taking` copies, what `handover` moved: their counts were the thread's; its body counted them for itself) */
         uint32_t i;
         for (i = 0; i < st.n; i++) release(st.args[i]);
     }
     free(st.args);
     free(g_pool.items);
-    g_pool.items = NULL; g_pool.top = 0; g_pool.cap = 0;
+    g_pool.items = NULL; g_pool.top = 0; g_pool.cap = 0; g_pool.kept = 0;
     free(g_traceTrailer);
     g_traceTrailer = NULL;
 #ifdef FIRE_SLOT_SEGMENTS
     slotSpill(0);   /* (the free slots this thread kept go back to the others) */
 #endif
+    exitExcFlush(&g_exitExc);   /* (the thread ended with an exception that nothing caught: its scopes, objects and what it got are gone - now the main program gets it, before the thread no longer counts as running) */
     fire_atomic_add(&g_threadsLive, (uint32_t)-1);
     notifyEvent();
 #ifdef FIRE_NO_GIL
@@ -11337,6 +16992,10 @@ FIRE_FN void threadEntry(ThreadStart st) {
 #elif defined(FIRE_TASK_STATE)
     fire_strandDetach();   /* (the state of this strand: nothing of it is used any more) */
 #endif
+#ifndef FIRE_TASKS
+    fire_stackGuardEnd();   /* (a system thread of its own: the stack of its crash handler) */
+#endif
+    if (st.done) fire_atomic_storeRelease(st.done, 1);   /* (nothing of the runtime is touched after this: whoever sees it may join the thread) */
 }
 /* What the platform starts for a fire thread. */
 FIRE_FN void threadMain(void* boxed) {
@@ -11383,9 +17042,12 @@ FIRE_FN void groupCallMain(void* p) {
     release(c->lam);
     if (c->sync) c->done = 1;   /* (fire_groupCall frees it) */
     else free(c);
+#ifdef FIRE_SLOT_SEGMENTS
+    slotSpill(0);   /* (as at the end of a fire thread: threadEntry) */
+#endif
     strandRelease();
     free(g_pool.items);
-    g_pool.items = NULL; g_pool.top = 0; g_pool.cap = 0;
+    g_pool.items = NULL; g_pool.top = 0; g_pool.cap = 0; g_pool.kept = 0;
     fire_strandDetach();
     fire_atomic_add(&g_groupLive, (uint32_t)-1);
     notifyEvent();   /* (the end of the program waits for the members) */
@@ -11395,8 +17057,8 @@ FIRE_FN bool fire_groupCall(Value lam, int argc, const Value* args) {
     FireTask* t;
     int i;
     if (!fire_curTask || fire_curTask != g_homeState || taskRunning() || argc > 8) return false;
-    c = (GroupCall*)calloc(1, sizeof(GroupCall));
-    t = (FireTask*)calloc(1, sizeof(FireTask));
+    c = (GroupCall*)fire_calloc(1, sizeof(GroupCall));
+    t = (FireTask*)fire_calloc(1, sizeof(FireTask));
     if (!c || !t) allocFailed();
     c->lam = lamKeep(lam);
     retain(lam);
@@ -11495,16 +17157,17 @@ FIRE_FN void fire_dedicateCaught(Handler* h) {
 /* `fire`: starts the thread that runs `fn(args)`; `travel` (may be null) holds the copies of the `taking` values. A dedicated one (`fire dedicated`) is a
  * system thread of its own, not a task of the pool. */
 FIRE_FN void fireThreadStart(void (*fn)(const Value*), const Value* args, uint32_t n, OwnList* travel, bool dedicated) {
-    ThreadStart* boxed = (ThreadStart*)malloc(sizeof(ThreadStart));
+    ThreadStart* boxed = (ThreadStart*)fire_malloc(sizeof(ThreadStart));
     uint32_t i;
     if (!boxed) allocFailed();
     boxed->fn = fn;
-    boxed->args = (Value*)malloc((n ? n : 1) * sizeof(Value));
+    boxed->args = (Value*)fire_malloc((n ? n : 1) * sizeof(Value));
     boxed->n = n;
     boxed->travel = travel;
     boxed->token = g_fireToken;   /* (`fire ... until x`: the thread follows it; a thread never follows its caller) */
     g_fireToken = NULL;
     boxed->trailer = fire_traceThreadLine();
+    boxed->done = NULL;
     if (!boxed->args) allocFailed();
     for (i = 0; i < n; i++) boxed->args[i] = args[i];
     fire_atomic_add(&g_threadsLive, 1);
@@ -11514,9 +17177,21 @@ FIRE_FN void fireThreadStart(void (*fn)(const Value*), const Value* args, uint32
     (void)dedicated;
 #endif
     {
-        fire_thread* t = fire_thread_start(threadMain, boxed, FIRE_THREAD_STACK_BYTES);
+        ThreadSlot* slot = (ThreadSlot*)fire_calloc(1, sizeof(ThreadSlot));
+        uint32_t i = 0;
+        if (!slot) allocFailed();
+        boxed->done = &slot->done;
+        slot->t = fire_thread_start(threadMain, boxed, FIRE_THREAD_STACK_BYTES);
         fire_mutex_lock(&g_thrM);
-        ptrVecPush(&g_threadList, t);
+        while (i < g_threadList.count) {   /* (the threads that have ended are joined now: they are gone, nothing waits for them) */
+            ThreadSlot* old = (ThreadSlot*)g_threadList.items[i];
+            if (fire_atomic_loadAcquire(&old->done)) {
+                fire_thread_join(old->t);
+                free(old);
+                g_threadList.items[i] = g_threadList.items[--g_threadList.count];
+            } else i++;
+        }
+        ptrVecPush(&g_threadList, slot);
         fire_mutex_unlock(&g_thrM);
     }
 }
@@ -11525,7 +17200,7 @@ FIRE_FN void fireThreadDedicated(void (*fn)(const Value*), const Value* args, ui
 
 /* The list that carries the copies for a new thread from the spawner to the thread. */
 FIRE_FN OwnList* newTravel(void) {
-    OwnList* l = (OwnList*)malloc(sizeof(OwnList));
+    OwnList* l = (OwnList*)fire_malloc(sizeof(OwnList));
     if (!l) allocFailed();
     ownListInit(l, 0, NULL);
     return l;
@@ -11556,7 +17231,7 @@ extern FIRE_RT_DATA PtrMap g_mailboxes;   /* Obj* -> Mailbox* */
 FIRE_FN void mailboxPush(Mailbox* b, Msg m) {
     if (b->count == b->cap) {
         uint32_t cap = b->cap ? b->cap * 2 : 8, i;
-        Msg* items = (Msg*)malloc(cap * sizeof(Msg));
+        Msg* items = (Msg*)fire_malloc(cap * sizeof(Msg));
         if (!items) allocFailed();
         for (i = 0; i < b->count; i++) items[i] = b->items[(b->head + i) % b->cap];
         free(b->items);
@@ -11582,7 +17257,7 @@ FIRE_FN Mailbox* mailboxOf(Obj* o) {
 }
 FIRE_FN void markActor(Value v) {
     Obj* o = asObj(v);
-    Mailbox* b = (Mailbox*)calloc(1, sizeof(Mailbox));
+    Mailbox* b = (Mailbox*)fire_calloc(1, sizeof(Mailbox));
     if (!b) allocFailed();
     o->h.flags |= 8;
     b->home = fire_strandKey();
@@ -11590,6 +17265,7 @@ FIRE_FN void markActor(Value v) {
     ptrMapPut(&g_mailboxes, o, b);
     fire_mutex_unlock(&g_mailboxM);
 }
+FIRE_FN void replyCrossTree(Owned* h);
 /* A call of an actor's method: it does not run, it is queued (the arguments travel with the message and are released after it ran). */
 FIRE_FN bool actorPost(Value self, MsgFn fn, const Value* args, uint32_t n, ActorReply* reply) {
     Mailbox* b = mailboxOf(asObj(self));
@@ -11597,7 +17273,7 @@ FIRE_FN bool actorPost(Value self, MsgFn fn, const Value* args, uint32_t n, Acto
     uint32_t i;
     if (!b) return false;
     m.fn = fn;
-    m.args = (Value*)malloc((n ? n : 1) * sizeof(Value));
+    m.args = (Value*)fire_malloc((n ? n : 1) * sizeof(Value));
     m.n = n;
     m.own = NULL;
     m.reply = reply;
@@ -11608,9 +17284,10 @@ FIRE_FN bool actorPost(Value self, MsgFn fn, const Value* args, uint32_t n, Acto
         retain(m.args[i]);
         /* an unclaimed argument (a `new`, a call result, a copy - it travels in the argument list of the call) belongs to the message until it runs */
         if (o && o->owner && o->owner->mark == AL_MARK) {
-            if (!m.own) { m.own = (OwnList*)malloc(sizeof(OwnList)); if (!m.own) allocFailed(); *m.own = scopeList(0xFFFFFFFFu); }
+            if (!m.own) { m.own = (OwnList*)fire_malloc(sizeof(OwnList)); if (!m.own) allocFailed(); *m.own = scopeList(0xFFFFFFFFu); }
             ownUnlink(o);
             ownLink(m.own, o);
+            replyCrossTree(o);   /* (the sender may hold its strings too: the actor gets copies, as with `handover`) */
         }
     }
     fire_mutex_lock(&g_mailboxM);
@@ -11665,7 +17342,7 @@ FIRE_FN void sectionYieldEnd(int32_t held);
 /* `await a.M()` from another strand: the message with a way back; this strand waits (a task parks) until the home ran it. Returns the result like a call
  * (the caller adopts it), or throws the exception of the method here. */
 FIRE_FN Value actorAwait(Value self, MsgFn fn, const Value* args, uint32_t n) {
-    ActorReply* reply = (ActorReply*)malloc(sizeof(ActorReply));
+    ActorReply* reply = (ActorReply*)fire_malloc(sizeof(ActorReply));
     int32_t held;
     bool ok, failed;
     Value r;
@@ -11694,11 +17371,12 @@ FIRE_FN Value actorAwait(Value self, MsgFn fn, const Value* args, uint32_t n) {
 }
 /* (the method's result for the caller: what the call made goes over, what the actor keeps - a field, a global - as a copy; the strings it owns as copies) */
 FIRE_FN void replyCrossTree(Owned* h) {
-    uint32_t k;
+    FireLen k;
     Value* items = NULL;
-    uint32_t n = 0;
+    FireLen n = 0;
     if (h->okind == O_Object) { items = objFields((Obj*)h); n = ((Obj*)h)->nfields; }
     else if (h->okind == O_Array && arrValues((Arr*)h)) { items = arrItems((Arr*)h); n = ((Arr*)h)->length; }
+    else if (h->okind == O_Lambda) { Lam* l = lamOfOwned(h); (void)strCross(LamV(l)); items = lamCaps(l); n = l->ncaps; }
     for (k = 0; k < n; k++) {
         Owned* c;
         strCrossAt(&items[k]);
@@ -11712,7 +17390,8 @@ FIRE_FN Value replyResult(Value r, OwnList* msgOwn, OwnList* travel, OwnList* li
     if (r.kind == K_Lambda && !lamOf(r)->home && lamOf(r)->on.kind == K_Class) lamSetHome(lamOf(r), lamOf(r));   /* (a bound lambda in the result: its calls come back here) */
     if (r.kind == K_Class && leafAlive(r) && (asObj(r)->h.flags & 8)) return r;   /* (an actor - a field of the actor, a registry of actors: its reference, like `fire with`) */
     if (o) {
-        if (o->owner && o->owner != msgOwn) { r = copyValue(r, true, list); o = ownedOf(r); }
+        /* (`list`: what the call made for its caller goes over as well - the enumerator of an array: a copy of it held a copy of the array that died with the list) */
+        if (o->owner && o->owner != msgOwn && o->owner != list) { r = copyValue(r, true, list); o = ownedOf(r); }
         if (!o) return r;
         if (o->owner) ownUnlink(o);
         ownLink(travel, o);
@@ -11753,12 +17432,12 @@ FIRE_FN Value complCopy(Value v, OwnList* owner) {
     return deepCopy(v, owner);
 }
 FIRE_FN Value fire_completion_new(void) {
-    ComplNode* n = (ComplNode*)calloc(1, sizeof(ComplNode));
+    ComplNode* n = (ComplNode*)fire_calloc(1, sizeof(ComplNode));
     if (!n) allocFailed();
     fire_atomic_store(&n->refs, 1);
     n->value = Undef();
     ownListInit(&n->travel, 0, NULL);
-    return Int((int64_t)(intptr_t)n);
+    return IntNative((int64_t)(intptr_t)n);
 }
 FIRE_FN Value fire_completion_ref(Value h) { ComplNode* n = complOf(h); if (n) fire_atomic_add(&n->refs, 1); return n ? h : Int(0); }
 FIRE_FN Value fire_completion_release(Value h) {
@@ -11897,9 +17576,9 @@ FIRE_FN void fdPollLoop(void* arg) {
         for (w = p->head; w; w = w->next) n++;
         if (n > cap) {
             uint32_t c = n * 2;
-            fire_pollfd* nf = (fire_pollfd*)realloc(fds, c * sizeof(fire_pollfd));
-            FdWaiter** nw = (FdWaiter**)realloc(who, c * sizeof(FdWaiter*));
-            if (!nf || !nw) { fire_mutex_unlock(&p->m); fatal("Out of memory."); }
+            fire_pollfd* nf = (fire_pollfd*)fire_realloc(fds, c * sizeof(fire_pollfd));
+            FdWaiter** nw = (FdWaiter**)fire_realloc(who, c * sizeof(FdWaiter*));
+            if (!nf || !nw) { fire_mutex_unlock(&p->m); outOfMemory(); }
             fds = nf; who = nw; cap = c;
         }
         memset(fds, 0, n * sizeof(fire_pollfd));
@@ -12190,7 +17869,6 @@ FIRE_FN int processMsg(Value v, bool blocking, OwnList* list) {
  * is a fire thread. A thread reads it directly, but changes it only inside a *section*: it queues a request and waits until the main program grants it (at a
  * safe point, or at `sync globals` with `#nosync`); the main program then waits until the section ends, so there is one writer at a time. A method call on an
  * object of the domain is one section as a whole. */
-#define F_SHARED ((uint8_t)64)
 extern FIRE_RT_DATA OwnList* g_domainRoot;   /* the global scope of the main program */
 FIRE_FN void markOwnedShared(Owned* c);
 /* A buffer of the domain carries the flag too (docs/language/15-threads-and-actors.md "Global buffers: shared memory"): not for its elements - a thread
@@ -12204,8 +17882,9 @@ FIRE_FN void markBufShared(Value v) { if (v.kind == K_Buffer && leafAlive(v)) ((
 #define FIRE_MARK_SHARED(h) ((h)->flags |= F_SHARED)
 #endif
 FIRE_FN void markArrayShared(Arr* a) {
-    uint32_t i;
+    FireLen i;
     if (a->h.flags & F_SHARED) return;
+    FIRE_ARR_COUNTED(a);   /* (before other threads see it: they never write its flags) */
     FIRE_MARK_SHARED(&a->h);
     if (!arrValues(a)) return;   /* (a packed array holds numbers only) */
     for (i = 0; i < a->length; i++) {
@@ -12230,7 +17909,7 @@ FIRE_FN void markOwnedShared(Owned* c) {
     } else if (c->okind == O_Array) markArrayShared((Arr*)c);
     else if (c->okind == O_Buffer) c->flags |= F_SHARED;
 }
-FIRE_FN void domainLink(OwnList* list, Owned* o) {
+FIRE_NOINLINE FIRE_FN void domainLink(OwnList* list, Owned* o) {
     if (list == g_domainRoot || (list->holder && (list->holder->flags & F_SHARED))) markOwnedShared(o);
 }
 /* The first `fire`: from now on what the global scope owns is shared. */
@@ -12246,11 +17925,43 @@ FIRE_FN void ensureDomain(void) {
 #endif
     if (g_domainRoot) for (c = g_domainRoot->head; c; c = c->next) markOwnedShared(c);
 }
-FIRE_FN bool sharedValue(Value v) {
+#ifdef FIRE_SECT_READS
+/* (Inside an operation of the runtime: only the wait - no section of this thread's originals is granted meanwhile, as at the lock of
+ * the globals without the GIL (domReadObject). terminate and the token of the thread end it: false, with the exception.) */
+FIRE_FN bool fire_readEnds(void);
+FIRE_FN void fire_readEnded(void);
+FIRE_COLD FIRE_FN bool leafAliveSect(Value v) {
+    for (;;) {
+        bool alive = true;
+        uint64_t seen;
+#ifndef FIRE_UNCHECKED
+        alive = slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v);
+#endif
+        if (!alive || !g_sectRun || !g_isThread || g_curSection || !(((const Owned*)v.p)->flags & F_SHARED)) return alive;
+        if (fire_readEnds()) { fire_readEnded(); return false; }
+        fire_mutex_lock(&g_evM);
+        seen = g_evCount;
+        fire_mutex_unlock(&g_evM);
+        gilRelease();
+        fire_mutex_lock(&g_evM);
+        if (g_evCount == seen) fire_cond_waitFor(&g_evCv, &g_evM, 5);
+        fire_mutex_unlock(&g_evM);
+        gilAcquire();
+    }
+}
+#endif
+FIRE_NOINLINE FIRE_FN bool sharedValue(Value v) {
     if (v.kind == K_Class) return leafAlive(v) && (FIRE_FLAGS_READ(&asObj(v)->h) & F_SHARED) != 0;   /* (a destroyed one: its memory may be gone - the access says so) */
     if (v.kind == K_Array && ownedOf(v)) return (FIRE_FLAGS_READ(&arrOf(v)->h) & F_SHARED) != 0;
     return false;
 }
+/* A store into a field that the generated code writes itself (CppGenerator DirectSetField): does a fire thread write into an object of the globals (or into one that
+ * is gone)? Then the field helper has to see to it. */
+FIRE_NOINLINE FIRE_FN bool foreignObjThread(Value v) { return !leafAlive(v) || (FIRE_FLAGS_READ(&objAt(v)->h) & F_SHARED) != 0; }
+FIRE_FN bool foreignObj(Value v) { return FIRE_UNLIKELY(g_isThread) && foreignObjThread(v); }
+
+/* A call from a fire thread (outside of a section) whose object is one of the globals: it runs in the main program (globalsCall) or in a section. */
+FIRE_NOINLINE FIRE_FN bool callsGlobals(Value self) { return g_secDepth == 0 && g_domainOn && sharedValue(self); }
 
 struct SectionReq { fire_atomic32 granted, done, refs; };   /* (granted/done: read by the other side while it waits) */
 typedef struct JobReq { Value lam; Value* args; uint32_t n; OwnList* holder; struct ActorReply* reply; MsgFn fn; } JobReq;   /* (fn: a method call - args[0] is the object) */
@@ -12258,11 +17969,21 @@ typedef struct Req { SectionReq* sec; JobReq* job; } Req;
 /* The requests of the threads (a ring queue). */
 typedef struct ReqQueue { Req* items; uint32_t head, count, cap; } ReqQueue;
 extern FIRE_RT_DATA ReqQueue g_reqs;
+#ifndef FIRE_NO_GIL
+/* A fire thread is inside a section (g_curSection is its own; one at a time). With the GIL the lock of the globals does not exist: a thread that reads the
+ * domain looks at this flag instead and waits (sectReadWait). The VM keeps it beside g_dbgArmed: one load before an instruction for both. */
+#ifdef FIRE_VM
+#define g_sectRun g_vmLook.on.sect
+#else
+extern FIRE_RT_DATA volatile int g_sectRun;
+#endif
+#endif
+extern FIRE_RT_DATA fire_atomic32 g_sectBusy;   /* how many threads hold a section of the globals or wait for one: from before the request until the end of the section (`try sync`) */
 FIRE_FN void reqPush(Req r) {
     fire_mutex_lock(&g_reqM);
     if (g_reqs.count == g_reqs.cap) {
         uint32_t cap = g_reqs.cap ? g_reqs.cap * 2 : 8, i;
-        Req* items = (Req*)malloc(cap * sizeof(Req));
+        Req* items = (Req*)fire_malloc(cap * sizeof(Req));
         if (!items) { fire_mutex_unlock(&g_reqM); allocFailed(); }
         for (i = 0; i < g_reqs.count; i++) items[i] = g_reqs.items[(g_reqs.head + i) % g_reqs.cap];
         free(g_reqs.items);
@@ -12359,9 +18080,93 @@ FIRE_FN bool fire_sectionGrantedAway(void* ctx) {
 FIRE_FN bool fire_sectionDone(void* ctx) { return fire_atomic_loadAcquire(&((SectionReq*)ctx)->done) != 0; }
 /* One side lets go of the request (the last one frees it). */
 FIRE_FN void sectionReqDrop(SectionReq* r) { if (fire_atomic_addAcqRel(&r->refs, (uint32_t)-1) == 1) free(r); }
-FIRE_FN void sectionAcquire(void) {
-    SectionReq* r = (SectionReq*)malloc(sizeof(SectionReq));
+/* The wait of `sync` for a section (`ends`: `terminate`, a cancelled token and its time limit end it - false: the section is not granted; not while the
+ * thread unwinds because of one already: what its `finally` and its destructors write back is written). Every other wait for one lasts until it is granted. */
+FIRE_FN bool sectionWait(bool (*granted)(void*), SectionReq* q, bool ends) {
+    SyncWait w;
+    if (!ends || g_leaving) return blockUntil(granted, q, false, 0);
+    w.granted = granted; w.q = q; w.token = fire_curToken();
+    blockUntil(fire_syncWaitPred, &w, true, w.token ? cancelDeadline(w.token) : 0);
+    return fire_sectionGranted(q);
+}
+/* (what the end of the wait means for the caller: the thread leaves, or the exception of its token) */
+FIRE_FN void sectionWaitEnded(void) {
+    CancelNode* token = fire_curToken();
+    int state = token ? cancelState(token) : 0;
+    if (state) fire_throwCancelled(state); else startLeave();
+}
+/* (the request given back: whoever takes it out of the queue finds it granted and done. False: it was granted at the last moment - the section is there) */
+FIRE_FN bool sectionGiveUp(SectionReq* q) {
+#ifdef FIRE_NO_GIL
+    if (!fire_domCas(&q->granted, 0, 1)) return false;
+#else
+    if (fire_sectionGranted(q)) return false;
+    fire_atomic_storeRelease(&q->granted, 1);
+#endif
+    fire_atomic_storeRelease(&q->done, 1);
+    notifyKey(q);
+    sectionReqDrop(q);
+    return true;
+}
+/* The wait of a read for the section of another thread: may it end before the section does - terminate, a cancelled token, its time limit? Not in a thread
+ * that leaves already (its `finally` and its destructors read what is there after the section), as with `sync`. */
+FIRE_FN bool fire_readEnds(void) {
+    if (g_leaving && !g_unwind.active) return false;
+    return terminateRequested() || (fire_curToken() && cancelState(fire_curToken()) != 0);
+}
+FIRE_FN void fire_readEnded(void) { if (!g_unwind.active) sectionWaitEnded(); }
+#ifdef FIRE_NO_GIL
+FIRE_FN bool fire_sectionOver(void* ctx) {
+    bool over;
+    (void)ctx;
+    fire_mutex_lock(&g_dom.m);
+    over = !g_dom.writer;
+    fire_mutex_unlock(&g_dom.m);
+    return over;
+}
+/* (an object or array of the domain, in the middle of an operation: only the wait. False: it has ended with an exception) */
+FIRE_COLD FIRE_FN bool domReadObject(void) {
+    if (g_domHeld) { g_domReader = 2; return true; }
+    if (domReadTry(g_pkgHeld, FIRE_READ_OBJECT)) return true;
+    fire_readEnded();
+    return false;
+}
+#define FIRE_SECT_KEY ((SectionReq*)(void*)&g_dom)
+#else
+FIRE_FN bool fire_sectionOver(void* ctx) { (void)ctx; return !g_sectRun; }
+#define FIRE_SECT_KEY NULL
+#endif
+/* A fire thread reads the globals: it waits until the section another thread runs is over (its own does not hold it up), without the GIL until it has the
+ * read side. It waits like `sync`: the task is parked, what other threads ask of its originals is done meanwhile, terminate and the token of the thread end
+ * the wait - g_unwind is active then. */
+FIRE_COLD FIRE_FN void sectReadWait(void) {
+#ifdef FIRE_NO_GIL
+    if (g_domHeld) { g_domReader = 2; return; }
+    while (!domReadTry(g_pkgHeld, FIRE_READ_GLOBAL)) {
+#else
+    if (g_isThread && !g_curSection) {
+#endif
+        SyncWait w;
+        const bool ends = !g_leaving || g_unwind.active;
+        w.granted = fire_sectionOver; w.q = FIRE_SECT_KEY; w.token = ends ? fire_curToken() : NULL;
+#ifdef FIRE_NO_GIL
+        fire_mutex_lock(&g_dom.m);
+        g_dom.parked++;
+        fire_mutex_unlock(&g_dom.m);
+#endif
+        blockUntil(fire_syncWaitPred, &w, ends, w.token ? cancelDeadline(w.token) : 0);
+#ifdef FIRE_NO_GIL
+        fire_mutex_lock(&g_dom.m);
+        g_dom.parked--;
+        fire_mutex_unlock(&g_dom.m);
+#endif
+        if (!fire_sectionOver(NULL) && fire_readEnds()) { fire_readEnded(); return; }
+    }
+}
+FIRE_FN bool sectionTake(bool ends) {
+    SectionReq* r = (SectionReq*)fire_malloc(sizeof(SectionReq));
     Req q;
+    bool ok;
     if (!r) allocFailed();
     fire_atomic_store(&r->granted, 0); fire_atomic_store(&r->done, 0); fire_atomic_store(&r->refs, 2);
     q.sec = r; q.job = NULL;
@@ -12370,13 +18175,31 @@ FIRE_FN void sectionAcquire(void) {
     notifyEvent();
 #ifdef FIRE_NO_GIL
     lentAddSC(&g_sectWaiters, 1);
-    blockUntil(fire_sectionGrantedAway, r, false, 0);
+    ok = sectionWait(fire_sectionGrantedAway, r, ends);
     fire_atomic_add(&g_sectWaiters, (uint32_t)-1);
+#else
+    ok = sectionWait(fire_sectionGrantedAway, r, ends);
+#endif
+    if (!ok && sectionGiveUp(r)) { fire_atomic_add(&g_sectBusy, (uint32_t)-1); return false; }
+#ifdef FIRE_NO_GIL
     domWriterEnter();
 #else
-    blockUntil(fire_sectionGrantedAway, r, false, 0);
+    g_sectRun = 1;
 #endif
     g_curSection = r;
+    return true;
+}
+FIRE_FN void sectionAcquire(void) { fire_atomic_add(&g_sectBusy, 1); sectionTake(false); }
+/* (`try sync`: false when another thread holds a section of the globals or waits for one; else this thread is counted - it is the one that waits for the
+ * next safe point of the main program, with sectionTake. The look and the counting are one step: of two threads that try at once one gets it) */
+FIRE_FN bool sectionTryCount(void) {
+#ifdef FIRE_NO_GIL
+    return fire_domCas(&g_sectBusy, 0, 1);
+#else
+    if (fire_atomic_load(&g_sectBusy)) return false;
+    fire_atomic_add(&g_sectBusy, 1);
+    return true;
+#endif
 }
 FIRE_FN void sectionRelease(void) {
     SectionReq* r = g_curSection;
@@ -12385,11 +18208,14 @@ FIRE_FN void sectionRelease(void) {
 #ifdef FIRE_NO_GIL
     domWriterLeave();
     fire_atomic_storeRelease(&r->done, 1);
+    fire_atomic_add(&g_sectBusy, (uint32_t)-1);
     sectFree();   /* (before the notification: the main program that waits for the end grants the next one at once) */
 #else
+    g_sectRun = 0;
     fire_atomic_storeRelease(&r->done, 1);
+    fire_atomic_add(&g_sectBusy, (uint32_t)-1);
 #endif
-    notifyKey(r);
+    notifyKey(r);   /* (with the GIL the readers wait for any event: sectReadWait) */
     sectionReqDrop(r);
 }
 FIRE_FN void sectionAbort(void) { if (g_curSection) { g_secDepth = 0; sectionRelease(); } }
@@ -12402,13 +18228,15 @@ FIRE_FN int32_t sectionYieldBegin(void) {
     return held;
 }
 FIRE_FN void sectionYieldEnd(int32_t held) { if (held > 0) { sectionAcquire(); g_secDepth = held; } }
-#ifdef FIRE_NO_GIL
-/* A fire thread as the owner of originals (without the GIL): `sync` from another thread into an original this thread owns (`taking` in this thread) is a
+/* A fire thread as the owner of originals: `sync` from another thread into an original this thread owns (`taking` in this thread) is a
  * section of this thread - asked for here, granted at this thread's next safe point or wait (threadServe), which then waits until the sync is done, as the
- * main program does for its globals. When the thread ends its originals are destroyed first (`sync` says undefined), then what is still asked is granted. */
+ * main program does for its globals - one at a time (serving). With the GIL too: a destructor that the write runs lets go of it. When the thread ends its originals are destroyed first (`sync` says undefined), then what is still asked is granted. */
 struct JobReq;
 typedef struct ThreadRec {
     fire_mutex m; SectionReq** reqs; uint32_t n, cap; fire_atomic32 pending, refs; bool dead;
+    uint32_t asked;   /* (under m) how many threads write into its originals or wait for that: threadRecAsk .. threadRecDone (`try sync`: 0, or false) */
+    void* writer;     /* (under m) the thread that writes right now (threadKey): a `sync` in a destructor that its write runs does not wait for itself */
+    bool serving;     /* (the thread's own) it waits for the end of a section: the next one, and the calls, after it */
     struct JobReq** calls; uint32_t ncalls, capcalls; fire_atomic32 callsPending;   /* calls of lambdas bound to its objects (docs/ROADMAP_TASKS.md step 8 (e)) */
 #ifdef FIRE_TASKS
     FireTask* task;   /* (a task: woken when something is asked of it - it may wait for something else) */
@@ -12418,6 +18246,20 @@ extern FIRE_RT_DATA fire_atomic32 g_peerPending;   /* asked sections of all thre
 FIRE_FN void threadRecDrop(ThreadRec* r) {
     if (fire_atomic_addAcqRel(&r->refs, (uint32_t)-1) == 1) { free(r->reqs); free(r->calls); free(r); }
 }
+FIRE_FN void* threadKey(void) { return (void*)&g_secDepth; }   /* (an address of the thread's own while it lives) */
+/* (something is asked of the owner: it looks again. The event first, then its task: one that is about to park for something else - keyed, notifyEvent does not
+ * wake it - either sees the new count of the events or is parking already when it is woken) */
+FIRE_FN void threadRecWake(ThreadRec* owner) {
+    notifyEvent();
+#ifdef FIRE_TASKS
+    fire_mutex_lock(&owner->m);
+    if (owner->task) taskWake(owner->task);
+    fire_mutex_unlock(&owner->m);
+#else
+    (void)owner;
+#endif
+}
+#ifdef FIRE_NO_GIL
 FIRE_FN void lamHomeRetain(void* box) { fire_atomic_add(&((ThreadRec*)box)->refs, 1); }
 FIRE_FN void lamHomeDrop(void* box) { threadRecDrop((ThreadRec*)box); }
 FIRE_FN void runJob(struct JobReq* j);
@@ -12426,7 +18268,7 @@ FIRE_FN void jobFail(struct JobReq* j);
  * once it has ended, they fail (its objects are gone). */
 FIRE_FN void threadServeCalls(void) {
     ThreadRec* r = g_self;
-    if (!r || !fire_atomic_load(&r->callsPending)) return;
+    if (!r || r->serving || !fire_atomic_load(&r->callsPending)) return;
     for (;;) {
         struct JobReq* j = NULL;
         bool dead;
@@ -12450,17 +18292,15 @@ FIRE_FN bool threadRecPostCall(ThreadRec* owner, struct JobReq* j) {
     owner->calls = (struct JobReq**)fire_growPush(owner->calls, &owner->ncalls, &owner->capcalls, sizeof(struct JobReq*));
     owner->calls[owner->ncalls++] = j;
     fire_atomic_store(&owner->callsPending, 1);
-#ifdef FIRE_TASKS
-    if (owner->task) taskWake(owner->task);
-#endif
     fire_mutex_unlock(&owner->m);
     fire_atomic_add(&g_peerPending, 1);
     fire_atomic_or(&g_attn, ATTN_PEER);
-    notifyEvent();
+    threadRecWake(owner);
     return true;
 }
+#endif
 FIRE_FN void threadRecBegin(void) {
-    ThreadRec* r = (ThreadRec*)calloc(1, sizeof(ThreadRec));
+    ThreadRec* r = (ThreadRec*)fire_calloc(1, sizeof(ThreadRec));
     if (!r) allocFailed();
     fire_mutex_init(&r->m);
     fire_atomic_store(&r->refs, 1);
@@ -12468,12 +18308,14 @@ FIRE_FN void threadRecBegin(void) {
     r->task = taskRunning() ? workerSelf()->cur : NULL;
 #endif
     g_self = r;
+#ifdef FIRE_NO_GIL
     lentJoin();   /* (every fire strand announces epochs: it may read a buffer of the shared domain - see "Global buffers" at bufRetire) */
+#endif
 }
 /* Grants what other threads asked of this one, one after the other (each: until its sync is done). */
 FIRE_FN void threadServe(void) {
     ThreadRec* r = g_self;
-    if (!r || !fire_atomic_load(&r->pending)) return;
+    if (!r || r->serving || !fire_atomic_load(&r->pending)) return;
     for (;;) {
         SectionReq* q = NULL;
         fire_mutex_lock(&r->m);
@@ -12487,14 +18329,18 @@ FIRE_FN void threadServe(void) {
         }
         fire_atomic_storeRelease(&q->granted, 1);
         notifyKey(q);
+        r->serving = true;
         blockUntil(fire_sectionDone, q, false, 0);
+        r->serving = false;
         sectionReqDrop(q);
     }
 }
 /* The end of the thread (its scopes are destroyed): nothing more is asked of it; what was asked is granted (the originals are gone). */
 FIRE_FN void threadRecEnd(void) {
     ThreadRec* r = g_self;
+#ifdef FIRE_NO_GIL
     lentLeave();
+#endif
     if (!r) return;
     fire_mutex_lock(&r->m);
     r->dead = true;
@@ -12503,33 +18349,58 @@ FIRE_FN void threadRecEnd(void) {
 #endif
     fire_mutex_unlock(&r->m);
     threadServe();
+#ifdef FIRE_NO_GIL
     threadServeCalls();   /* (what is still there fails: the thread's objects are gone) */
+#endif
     g_self = NULL;
     threadRecDrop(r);
 }
-/* Asks the owner of an original for its section (false: the owner has ended - nothing to wait for). */
-FIRE_FN SectionReq* threadRecAsk(ThreadRec* owner) {
-    SectionReq* q = (SectionReq*)malloc(sizeof(SectionReq));
+/* Asks the owner of an original for its section: threadRecAsk puts the request in (NULL: the owner has ended - nothing to wait for; or with `tryOnly`, when
+ * another thread has the section or waits for it - *busy), threadRecWait waits until it is granted. The look and the request are one step (under m). */
+FIRE_FN SectionReq* threadRecAsk(ThreadRec* owner, bool tryOnly, bool* busy) {
+    SectionReq* q = (SectionReq*)fire_malloc(sizeof(SectionReq));
     if (!q) allocFailed();
     fire_atomic_store(&q->granted, 0); fire_atomic_store(&q->done, 0); fire_atomic_store(&q->refs, 2);
     fire_mutex_lock(&owner->m);
-    if (owner->dead) { fire_mutex_unlock(&owner->m); free(q); return NULL; }
+    *busy = tryOnly && !owner->dead && owner->asked > 0;
+    if (owner->dead || *busy) { fire_mutex_unlock(&owner->m); free(q); return NULL; }
+    owner->asked++;
     owner->reqs = (SectionReq**)fire_growPush(owner->reqs, &owner->n, &owner->cap, sizeof(SectionReq*));
     owner->reqs[owner->n++] = q;
     fire_atomic_store(&owner->pending, 1);
-#ifdef FIRE_TASKS
-    if (owner->task) taskWake(owner->task);
-#endif
     fire_mutex_unlock(&owner->m);
     fire_atomic_add(&g_peerPending, 1);
     fire_atomic_or(&g_attn, ATTN_PEER);
-    notifyEvent();
-    blockUntil(fire_sectionGranted, q, false, 0);
+    threadRecWake(owner);
     return q;
 }
-#ifdef FIRE_TASKS
+FIRE_FN void threadRecUnask(ThreadRec* owner) {
+    fire_mutex_lock(&owner->m);
+    owner->asked--;
+    fire_mutex_unlock(&owner->m);
+}
+/* (false: terminate or the token ended the wait) */
+FIRE_FN bool threadRecWait(ThreadRec* owner, SectionReq* q) {
+    if (!q) return true;
+    if (!sectionWait(fire_sectionGranted, q, true) && sectionGiveUp(q)) { threadRecUnask(owner); return false; }
+    fire_mutex_lock(&owner->m);
+    owner->writer = threadKey();
+    fire_mutex_unlock(&owner->m);
+    return true;
+}
+FIRE_FN void threadRecDone(ThreadRec* owner, SectionReq* q) {
+    if (!q) return;
+    fire_mutex_lock(&owner->m);
+    owner->writer = NULL;
+    owner->asked--;
+    fire_mutex_unlock(&owner->m);
+    fire_atomic_storeRelease(&q->done, 1);
+    notifyKey(q);
+    sectionReqDrop(q);
+}
+#ifdef FIRE_AWAIT_SIDE
 FIRE_FN bool blockUntilServing(bool (*pred)(void*), void* ctx, bool stopOnTerminate, int64_t deadlineMs);
-/* ---- `await [ ... ]` side by side: every call but the last is a task of its own; the caller runs the last and then waits for the others. The calls get
+/* ---- `await [ ... ]` side by side: every call but the last is a task of its own (in the VM a system thread, with the GIL); the caller runs the last and then waits for the others. The calls get
  * the caller's objects lent (the caller waits): that is only safe when no two of them reach the same object - else they run one after the other. The
  * strings they reach may be counted by several at once: they count atomically from now on (R_SHARED). A task keeps its result and its exception in
  * arrays of its own (two tasks must not change the parts of one array at once); the caller moves them into res and fails when all are done. */
@@ -12542,7 +18413,16 @@ typedef struct AwaitItem {
     uint8_t left;                /* a `leave` in it */
     struct AwaitGroup* group;
     struct CancelNode* token;    /* the caller's token: an awaited call follows it */
+#ifndef FIRE_TASKS
+    fire_thread* thread;
+    const void* vm;              /* the caller's Vm: the call uses its global scope */
+#endif
 } AwaitItem;
+#ifndef FIRE_TASKS
+/* (vm_threads.c: the call on this thread, with a Vm of its own beside `vm`, the one of the strand that waits - fire_vmSelf there) */
+const void* fire_vmSelf(void);
+void fire_vmAwaitCall(const void* vm, Value lam, const Value* args, OwnList* list);
+#endif
 typedef struct AwaitGroup { fire_atomic32 pending; } AwaitGroup;
 FIRE_FN bool fire_awaitDone(void* ctx) { return fire_atomic_loadAcquire(&((AwaitGroup*)ctx)->pending) == 0; }
 /* (what a value reaches - objects, arrays, buffers into `seen`; false when one of them is in `others` already; the strings are shared) */
@@ -12588,26 +18468,54 @@ FIRE_FN void awaitItemMain(void* p) {
     AwaitItem* it = (AwaitItem*)p;
     Value args[3];
     g_isThread = 1;
+#ifdef FIRE_TASKS
     g_domReader = 1;
     g_attnMask = ATTN_ALL | ATTN_PEER | ATTN_DOM;
+#else
+    fire_stackGuardSet(NULL, 0);
+    gilAcquire();
+    g_attnMask = ATTN_ALL | ATTN_PEER;
+#endif
     g_tick = 4096;
     threadRecBegin();
-    if (fire_atomic_loadAcquire(&g_lentCount)) lentJoin();   /* (the caller may lend it a record that was lent to it) */
+#ifdef FIRE_TASKS
+    if (fire_atomic_loadAcquire(&g_lentCount)) lentJoin();   /* (the caller may lend it a frozen object that was lent to it) */
+#endif
     g_globalOwn = &it->global;
     g_token = it->token;
     args[0] = it->res1; args[1] = it->fails1; args[2] = Int((int64_t)0);
+#ifdef FIRE_TASKS
     callLam(it->lam, 3, args, &it->scratch);
+#else
+#ifdef FIRE_DEBUG
+    fire_dbgThreadBegin();
+#endif
+    fire_vmAwaitCall(it->vm, it->lam, args, &it->scratch);
+#ifdef FIRE_DEBUG
+    fire_dbgThreadEnd();
+#endif
+#endif
     if (g_unwind.active) { it->left = 1; clearUnwind(); }
     sectionAbort();
     threadRecEnd();
+#ifdef FIRE_TASKS
     strandRelease();
+#endif
     free(g_pool.items);
-    g_pool.items = NULL; g_pool.top = 0; g_pool.cap = 0;
+    g_pool.items = NULL; g_pool.top = 0; g_pool.cap = 0; g_pool.kept = 0;
     fire_strandDetach();
     {
         AwaitGroup* group = it->group;   /* (read before the count: at 0 the caller may free the items at once) */
         if (fire_atomic_addAcqRel(&group->pending, (uint32_t)-1) == 1) notifyKey(group);
     }
+#ifndef FIRE_TASKS
+    gilRelease();   /* (the caller, which needs the GIL to go on, joins this thread before it frees the items) */
+#ifdef FIRE_TLS_STRUCT
+    free(fire_tl());
+    fire_tls_set(NULL);
+#endif
+    fire_stackGuardEnd();
+#endif
 }
 /* (moves the one element of `one` - and what it owns of it - to element i of `all`) */
 FIRE_FN void awaitMove(Value one, Value all, uint32_t i, OwnList* fromGlobal) {
@@ -12647,7 +18555,7 @@ FIRE_FN bool awaitRunTasks(Value* lams, uint32_t n, Value res, Value fails, OwnL
         if (!ok) { copyMapFree(&all); return false; }
     }
     copyMapFree(&all);
-    items = (AwaitItem*)calloc(n, sizeof(AwaitItem));
+    items = (AwaitItem*)fire_calloc(n, sizeof(AwaitItem));
     if (!items) allocFailed();
     fire_atomic_store(&group.pending, n - 1);
     for (i = 0; i + 1 < n; i++) {
@@ -12660,12 +18568,17 @@ FIRE_FN bool awaitRunTasks(Value* lams, uint32_t n, Value res, Value fails, OwnL
         it->fails1 = ArrV(allocArr(1, list));
         ownListInit(&it->scratch, 0, NULL);
         ownListInit(&it->global, 0, NULL);
+#ifdef FIRE_TASKS
         taskSpawn(awaitItemMain, it, 0);
+#else
+        it->vm = fire_vmSelf();
+        it->thread = fire_thread_start(awaitItemMain, it, FIRE_THREAD_STACK_BYTES);
+#endif
     }
     {
         /* (the last one here, on the caller's strand) */
         Value args[3];
-        args[0] = res; args[1] = fails; args[2] = Int((int64_t)(n - 1));
+        args[0] = res; args[1] = fails; args[2] = IntNative((int64_t)(n - 1));
         FIRE_TRACE_CUT(callLam(lams[n - 1], 3, args, list));
     }
     {
@@ -12678,6 +18591,9 @@ FIRE_FN bool awaitRunTasks(Value* lams, uint32_t n, Value res, Value fails, OwnL
     }
     for (i = 0; i + 1 < n; i++) {
         AwaitItem* it = &items[i];
+#ifndef FIRE_TASKS
+        fire_thread_join(it->thread);   /* (its fire code is over: it only gives the GIL back) */
+#endif
         if (it->left) left = true;
         awaitMove(it->res1, res, i, NULL);
         awaitMove(it->fails1, fails, i, &it->global);
@@ -12690,27 +18606,27 @@ FIRE_FN bool awaitRunTasks(Value* lams, uint32_t n, Value res, Value fails, OwnL
     return true;
 }
 #endif
-FIRE_FN void threadRecDone(SectionReq* q) {
-    if (!q) return;
-    fire_atomic_storeRelease(&q->done, 1);
-    notifyKey(q);
-    sectionReqDrop(q);
-}
-#endif
 /* One change of the shared domain from a thread: the section lasts from sectionScopeEnter to sectionScopeExit (with what Enter returned).
  * `sectionScopeEnterV` for a value: only an object or array of the shared domain needs one. */
 FIRE_FN bool sectionScopeEnter(bool shared) {
     if (shared && g_isThread && g_secDepth == 0) { sectionAcquire(); g_secDepth = 1; return true; }
     return false;
 }
-FIRE_FN bool sectionScopeEnterV(Value v) {
-    if (g_isThread && g_secDepth == 0 && g_domainOn && sharedValue(v)) { sectionAcquire(); g_secDepth = 1; return true; }
+FIRE_NOINLINE FIRE_FN bool sectionScopeEnterThread(Value v) {
+    if (g_secDepth == 0 && g_domainOn && sharedValue(v)) { sectionAcquire(); g_secDepth = 1; return true; }
     return false;
 }
+FIRE_FN bool sectionScopeEnterV(Value v) { return FIRE_UNLIKELY(g_isThread) && sectionScopeEnterThread(v); }
 FIRE_FN void sectionScopeExit(bool entered) { if (entered) { g_secDepth = 0; sectionRelease(); } }
 /* `sync global { ... }`: in a thread the section starts here and ends at the matching exit (in the `finally` of the block); in the main program nothing. */
 FIRE_FN void sectionEnterOp(void) { if (g_isThread && g_secDepth++ == 0) sectionAcquire(); }
 FIRE_FN void sectionExitOp(void) { if (g_isThread && g_secDepth > 0 && --g_secDepth == 0) sectionRelease(); }
+
+/* `foreach` over an object of a class with `[RawList]` whose GetEnumerator has to run elsewhere: an actor, and for a thread outside a section an object of the
+ * main program - there the call goes the way of every method */
+FIRE_FN bool foreachElsewhere(Value v) {
+    return (FIRE_FLAGS_READ(&asObj(v)->h) & 8) || (g_isThread && g_secDepth == 0 && g_domainOn && sharedValue(v));
+}
 
 /* `fire global { ... } taking x`: the job (a lambda with the copies as parameters) is queued, the caller goes on. An argument that reaches an instance of a
  * `[NoCopy]` class is the ArgumentException before anything is copied or queued (no job runs). `fire on x` / `await on x` (onTarget): the first argument is the
@@ -12730,7 +18646,7 @@ FIRE_FN JobReq* jobMakeEx(Value lam, const Value* args, uint32_t n, bool onTarge
     }
     for (i = onTarget ? 1 : 0; i + asIs < n; i++)
         if (args[i].kind == K_Class && !noCopyFree(args[i], "fire global")) return NULL;
-    j = (JobReq*)malloc(sizeof(JobReq));
+    j = (JobReq*)fire_malloc(sizeof(JobReq));
     if (!j) allocFailed();
     j->lam = lam.kind == K_Lambda && lamOf(lam)->home ? lam : lamKeep(lam);   /* (a call at home: the lambda stays the caller's) */
     j->reply = reply;
@@ -12742,13 +18658,14 @@ FIRE_FN JobReq* jobMakeEx(Value lam, const Value* args, uint32_t n, bool onTarge
         Lam* l = lamOf(lam);
         uint32_t c;
         l->h.type |= R_SHARED;
+        if (l->on.kind == K_String && !(refOf(l->on)->type & R_SHARED) && refOf(l->on)->rc != IMMORTAL) refOf(l->on)->type |= R_SHARED;
         for (c = 0; c < l->ncaps; c++) if (isRef(lamCaps(l)[c]) && !(refOf(lamCaps(l)[c])->type & R_SHARED) && refOf(lamCaps(l)[c])->rc != IMMORTAL) refOf(lamCaps(l)[c])->type |= R_SHARED;
     }
 #endif
     retain(lam);
     j->n = n;
-    j->args = (Value*)malloc((n ? n : 1) * sizeof(Value));
-    j->holder = (OwnList*)malloc(sizeof(OwnList));
+    j->args = (Value*)fire_malloc((n ? n : 1) * sizeof(Value));
+    j->holder = (OwnList*)fire_malloc(sizeof(OwnList));
     if (!j->args || !j->holder) allocFailed();
     ownListInit(j->holder, 0, NULL);
     for (i = 0; i < n; i++) {
@@ -12794,6 +18711,18 @@ FIRE_FN Value awaitOnJob(Value lam, const Value* args, uint32_t n) { return awai
 FIRE_FN Value lamMsgRun(Value self, const Value* args, OwnList* list) { (void)self; return callLamV(args[0], (int)args[1].i, args + 2, list); }
 /* The call of a lambda bound to an object of the main program, from a fire thread (docs/ROADMAP_TASKS.md step 8 (e)): a job of the main program - the
  * arguments are copied for it, the thread waits (and yields) until the result or the exception comes back. */
+/* (a `ref` parameter of a lambda whose object lives in another thread: the variable is this thread's, its address does not go there) */
+FIRE_FN bool lamRefAway(Lam* l, int argc, const Value* args) {
+    int i;
+    for (i = 0; i < argc && i < 32; i++)
+        if (((l->refs >> i) & 1u) && isPtr(args[i])) {
+            char text[200];
+            snprintf(text, sizeof text, "Parameter %d of the lambda is a 'ref' parameter, and the lambda is bound to an object of another thread: a variable of this thread cannot be passed there.", i + 1);
+            fireError("ArgumentException", text);
+            return true;
+        }
+    return false;
+}
 FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* list) {
     Lam* l = lamOf(lam);
     if ((uint32_t)argc < l->nreq || (uint32_t)argc > l->nparams) {
@@ -12808,6 +18737,7 @@ FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* lis
         int i;
         if (!b || b->home == fire_strandKey()) return callLamV(lam, argc, args, list);
         if (argc > 16) return fireError("ArgumentException", "A lambda bound to an actor takes at most 16 arguments when it is called from another thread.");
+        if (lamRefAway(l, argc, args)) return Undef();
         av[0] = lam;
         av[1] = Int((int64_t)argc);
         for (i = 0; i < argc; i++) av[i + 2] = args[i].kind == K_Class ? copyValue(args[i], true, list) : args[i];
@@ -12816,6 +18746,7 @@ FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* lis
     if (l->home == 2) {
 #ifdef FIRE_NO_GIL
         if (!l->homeBox || l->homeBox == g_self) return callLamV(lam, argc, args, list);
+        if (lamRefAway(l, argc, args)) return Undef();
         return awaitJobEx(lam, args, (uint32_t)argc, false, l->homeBox);
 #else
         /* (with the GIL one thread runs at a time: the call may run here - unless its target is gone with its thread) */
@@ -12823,11 +18754,12 @@ FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* lis
         return callLamV(lam, argc, args, list);
 #endif
     }
+    if (lamRefAway(l, argc, args)) return Undef();
     return awaitJobEx(lam, args, (uint32_t)argc, false, NULL);
 }
 FIRE_FN Value awaitReplyOf(ActorReply* reply);
 FIRE_FN ActorReply* replyNew(void) {
-    ActorReply* reply = (ActorReply*)malloc(sizeof(ActorReply));
+    ActorReply* reply = (ActorReply*)fire_malloc(sizeof(ActorReply));
     if (!reply) allocFailed();
     fire_atomic_store(&reply->done, 0);
     fire_atomic_store(&reply->claim, 0);
@@ -12889,8 +18821,11 @@ FIRE_FN Value awaitReplyOf(ActorReply* reply) {
 
 /* A job runs on the main program with the real globals; an exception that it does not catch ends the job and goes to `catch threads`. */
 FIRE_FN Value jobUnhandled(Value exception) {
-    pendingExcPush(exception);
-    fire_atomic_or(&g_attn, ATTN_MAIN);
+    /* (it belongs to nobody on its way - excTravel took it from its scope - and waits in the queue of `catch threads`; what it holds goes with it: strings as
+     * copies for the main program when the job runs on another thread - `fire on` an object of a thread -, the objects it owns travel, a reference to an object
+     * of the job that the exception does not own is dead after the job's scopes went) */
+    { Owned* eo = ownedOf(exception); if (eo) replyCrossTree(eo); }
+    exitExcAdd(&g_jobExc, exception);   /* (it waits here until the scopes of the job are gone - runJob hands it on) */
     unwindTo(UW_LEAVE, NULL, Undef(), 0);
     return Undef();
 }
@@ -12952,6 +18887,7 @@ FIRE_FN void runJob(JobReq* j) {
     leave(&scratch);
     (void)i;
     jobFree(j);
+    exitExcFlush(&g_jobExc);   /* (the exception that ended the job: now it goes to the main program) */
 }
 /* A call that cannot run any more (the thread of its target has ended): the caller fails it (failed 2). */
 FIRE_FN void jobFail(JobReq* j) {
@@ -13024,9 +18960,7 @@ FIRE_FN int drainQueue(void) {
 extern FIRE_RT_DATA PtrMap g_originOf;   /* copy -> original (null: destroyed) */
 extern FIRE_RT_DATA PtrMap g_copiesOf;   /* original -> PtrVec* of its copies */
 extern FIRE_RT_DATA fire_mutex g_originM;  /* (both maps: a thread makes copies for its own threads, another syncs or destroys at the same time) */
-#ifdef FIRE_NO_GIL
 extern FIRE_RT_DATA PtrMap g_originOwner;   /* copy -> ThreadRec* of the fire thread that owns its original (none: the main program's) */
-#endif
 FIRE_FN void originAdd(Obj* copy, Obj* original) {
     void** slot;
     PtrVec* copies;
@@ -13034,13 +18968,11 @@ FIRE_FN void originAdd(Obj* copy, Obj* original) {
     original->h.flags |= 4;
     fire_mutex_lock(&g_originM);
     ptrMapPut(&g_originOf, copy, original);
-#ifdef FIRE_NO_GIL
     if (g_isThread && g_self) { fire_atomic_add(&g_self->refs, 1); ptrMapPut(&g_originOwner, copy, g_self); }
-#endif
     slot = ptrMapFind(&g_copiesOf, original);
     if (slot) copies = (PtrVec*)*slot;
     else {
-        copies = (PtrVec*)calloc(1, sizeof(PtrVec));
+        copies = (PtrVec*)fire_calloc(1, sizeof(PtrVec));
         if (!copies) allocFailed();
         ptrMapPut(&g_copiesOf, original, copies);
     }
@@ -13066,12 +18998,10 @@ FIRE_FN void originFree(Obj* o) {
             }
             ptrMapRemove(&g_originOf, o);
         }
-#ifdef FIRE_NO_GIL
         {
             void** ow = ptrMapFind(&g_originOwner, o);
             if (ow) { threadRecDrop((ThreadRec*)*ow); ptrMapRemove(&g_originOwner, o); }
         }
-#endif
     }
     if (o->h.flags & 4) {
         void** cs = ptrMapFind(&g_copiesOf, o);
@@ -13121,8 +19051,12 @@ FIRE_FN Value lamTakeCopy(Value v, OwnList* travel, uint32_t rc) {
     l = allocLamBare(a->nparams, a->ncaps, a->fn);
     l->h.rc = rc;
     l->nreq = a->nreq;
+    l->refs = a->refs;
     l->dflt = a->dflt;
     l->targs = a->targs;
+    l->origin = a->origin;
+    l->ptypes = a->ptypes;
+    l->psigs = a->psigs;
 #ifdef FIRE_REFLECTION
     l->sel = a->sel;
     l->nsel = a->nsel;
@@ -13130,6 +19064,7 @@ FIRE_FN Value lamTakeCopy(Value v, OwnList* travel, uint32_t rc) {
     l->on = a->on;
     lamSetHome(l, a);
     if (travel) ownLink(travel, &l->o);
+    if (a->on.kind == K_String || a->on.kind == K_Array || a->on.kind == K_Buffer) l->on = takeCopy(a->on, &l->store);   /* (as a capture) */
     for (i = 0; i < a->ncaps; i++) {
         Value c = takeCopy(lamCaps(a)[i], &l->store);   /* (a string or a lambda comes with its count, an object or an array belongs to the store) */
         if (c.kind != K_String && c.kind != K_Lambda) retain(c);
@@ -13174,7 +19109,6 @@ FIRE_FN bool takingNoCopyFree(const Value* vs, uint32_t n) {
 /* ---- `fire handover x`: x goes to the thread without a copy (the VM: Runtime.ObjectHandover). Everything reachable from x through fields and elements, and
  * what the objects (and arrays) own, moves as it is: a part whose owner moves too keeps it, every other part belongs to `travel` (the root scope of the thread)
  * from then on, whoever owned it before; the parts leave the shared domain of the globals. Actors and destroyed values stay shared references. */
-FIRE_FN Value ownedValue(Owned* h) { return h->okind == O_Object ? ObjV((Obj*)h) : h->okind == O_Array ? ArrV((Arr*)h) : h->okind == O_Lambda ? LamV(lamOfOwned(h)) : BufV((Buf*)h); }
 FIRE_COLD FIRE_FN Value handoverRefused(const char* what) {
     char text[200];
     snprintf(text, sizeof text, "'handover' rejected: %s", what);
@@ -13184,7 +19118,8 @@ FIRE_COLD FIRE_FN Value handoverRefused(const char* what) {
  * or an element, and in a fire thread for a part of the main program's globals (the thread does not own it). Nothing is changed. */
 FIRE_FN bool handoverDiscover(Value v, CopyMap* seen, Owned*** parts, uint32_t* count, uint32_t* cap) {
     Value* pending = NULL;
-    uint32_t pn = 0, pcap = 0, i;
+    FireLen i;
+    uint32_t pn = 0, pcap = 0;
     bool ok = true;
     if (!ownedOf(v)) return true;
     pending = (Value*)fire_growPush(pending, &pn, &pcap, sizeof(Value));
@@ -13273,7 +19208,7 @@ FIRE_FN Value fire_lambdaHandover(Value v, OwnList* temps) {
     Value out = v;
     Owned* o = ownedOf(v);
     if (!o) return v;
-    if (v.kind == K_Lambda) { if (o->owner) ownUnlink(o); ownLink(temps, o); return v; }   /* (a lambda moves as it is) */
+    if (v.kind == K_Lambda) { if (o->owner) ownUnlink(o); ownLink(temps, o); replyCrossTree(o); return v; }   /* (a lambda moves as it is) */
     if (!handoverFree(&v, 1)) return Undef();   /* (refused: the exception is set) */
     handOverAll(&v, &out, 1, temps);
     return out;
@@ -13284,7 +19219,7 @@ FIRE_FN Value fire_lambdaHandover(Value v, OwnList* temps) {
  * thread" (destroyedError, handedOverRef), as in the VM (Runtime.ObjectHandover.MoveAll). An original with `taking` copies counts as gone for their `sync`. */
 FIRE_FN void handOverAllEx(const Value* vs, Value* out, uint32_t n, OwnList* travel, bool retire);
 FIRE_FN void handOverAll(const Value* vs, Value* out, uint32_t n, OwnList* travel) { handOverAllEx(vs, out, n, travel, true); }
-/* (retire false: the parts keep their identity - a record that moves: nobody can change it, so the other references stay valid; step 9) */
+/* (retire false: the parts keep their identity - a frozen object that moves: nobody can change it, so the other references stay valid; step 9) */
 FIRE_FN void handOverAllEx(const Value* vs, Value* out, uint32_t n, OwnList* travel, bool retire) {
     CopyMap seen = {0};
     Owned** parts = NULL;
@@ -13293,7 +19228,7 @@ FIRE_FN void handOverAllEx(const Value* vs, Value* out, uint32_t n, OwnList* tra
         out[i] = vs[i];
         if (vs[i].kind == K_String) { out[i] = strCross(vs[i]); retain(out[i]); }
         else {
-            if (vs[i].kind == K_Lambda) retain(vs[i]);   /* (the thread's count; the lambda itself moves like a part) */
+            if (vs[i].kind == K_Lambda) { retain(vs[i]); (void)strCross(vs[i]); }   /* (the thread's count; the lambda itself moves like a part) */
             handoverDiscover(vs[i], &seen, &parts, &count, &cap);
         }   /* (checked before: handoverFree) */
     }
@@ -13317,7 +19252,7 @@ FIRE_FN void handOverAllEx(const Value* vs, Value* out, uint32_t n, OwnList* tra
     for (i = 0; i < count; i++) {
         uint32_t k;
         if (parts[i]->okind == O_Object) { Obj* o = (Obj*)parts[i]; for (k = 0; k < o->nfields; k++) strCrossAt(&objFields(o)[k]); }
-        else if (parts[i]->okind == O_Lambda) { Lam* l = lamOfOwned(parts[i]); for (k = 0; k < l->ncaps; k++) strCrossAt(&lamCaps(l)[k]); }
+        else if (parts[i]->okind == O_Lambda) { Lam* l = lamOfOwned(parts[i]); for (k = 0; k < l->ncaps; k++) strCrossAt(&lamCaps(l)[k]); if (l->on.kind == K_String) strCrossAt(&l->on); }
         else if (parts[i]->okind == O_Array && arrValues((Arr*)parts[i])) { Arr* a = (Arr*)parts[i]; for (k = 0; k < a->length; k++) strCrossAt(&arrItems(a)[k]); }
     }
 #endif
@@ -13325,7 +19260,7 @@ FIRE_FN void handOverAllEx(const Value* vs, Value* out, uint32_t n, OwnList* tra
 #ifndef FIRE_UNCHECKED
     if (retire) for (i = 0; i < count; i++) {
         Owned* h = parts[i];
-        uint32_t k;
+        FireLen k;
         if (h->okind == O_Object) {
             Obj* o = (Obj*)h;
             for (k = 0; k < o->nfields; k++) handoverRehome(&objFields(o)[k], &seen);
@@ -13365,7 +19300,7 @@ FIRE_FN void handOverAllEx(const Value* vs, Value* out, uint32_t n, OwnList* tra
  * element of one of their objects or arrays) and the arguments of a method of one of their objects (which runs as a job of the main program) go there: a
  * value as it is; an object (array, buffer, lambda) of the thread only when it is fresh (`new`, a call's result, `copy x`) or taken (`take x`) - it moves
  * like `handover` (every reference from before is dead) and joins the globals' domain. Another one of the thread is the ArgumentException; one of the main
- * program, an actor and a destroyed one stay the references they are (as in the VM: VM.ToMainGlobals, CallGlobalsMethodAtHome). */
+ * program, an actor and a destroyed one stay the references they are (as in the VM). */
 FIRE_FN void noteGlobalTake(Value v) { if (g_isThread) g_pendingTake = ownedOf(v); }
 FIRE_FN void noteGlobalClaim(Value v, OwnList* temps) {
     Owned* o;
@@ -13397,6 +19332,7 @@ FIRE_FN bool moveToMain(Value* v, OwnList* target, bool share) {
     if (v->kind == K_Lambda) {
         if (o->owner) ownUnlink(o);
         ownLink(target, o);
+        replyCrossTree(o);   /* (the thread may hold its strings too) */
     } else {
         if (!handoverFree(v, 1)) return false;
         handOverAll(v, &out, 1, target);
@@ -13424,6 +19360,37 @@ FIRE_FN bool toMainHolder(Value holder, Value* v, const char* what) {
         target = a->parts;
     }
     return toMainGlobals(v, target, what);
+}
+/* A pointer in a fire thread (it may be used: ptrValid). What it leads to may be the main program's: read like a global or a field of the globals (the wait for a section,
+ * a count of the thread's own), written in a section like an assignment there (rule 10). */
+FIRE_FN Value ptrHolder(Value p) {   /* (the object or the array it leads into; undefined: a variable, a buffer) */
+    Value h = Undef();
+#ifdef FIRE_SLOT_HDR
+    if (p.kind == K_PtrObj || p.kind == K_PtrElem) { h = p; h.kind = p.kind == K_PtrObj ? K_Class : K_Array; FIRE_PAD0(h) h.p = slotHdr(p.unit); }
+#endif
+    return h;
+}
+FIRE_FN Value ptrReadThread(Value p) {
+    Value h = ptrHolder(p), v;
+    if (ptrToGlobal(p)) {
+        if (FIRE_DOM_WAITS) { sectReadWait(); if (g_unwind.active) return Undef(); }
+        FIRE_DOM_LOAD(v, ptrLoad(p));
+        return v;
+    }
+    v = ptrLoad(p);
+    if (h.kind != K_Undefined) FIRE_DOM_TAKE((const Owned*)h.p, v);
+    return v;
+}
+FIRE_FN void ptrWriteThread(Value p, Value v) {
+    Value h = ptrHolder(p), err;
+    bool global = ptrToGlobal(p), ss;
+    if (p.kind == K_PtrObj && fieldPtrOf(p) && fieldPtrOf(p)->put) { ptrStore(p, v); return; }   /* (the setter sees to it) */
+    ss = global ? sectionScopeEnter(true) : h.kind != K_Undefined && sectionScopeEnterV(h);
+    if (!g_unwind.active && ptrValid(p, &err)   /* (again: it may have waited) */
+        && (global ? toMainGlobals(&v, NULL, "A global variable")
+            : h.kind == K_Undefined || !sharedValue(h) || toMainHolder(h, &v, h.kind == K_Class ? "A field of an object of the globals" : "An element of an array of the globals")))
+        ptrStore(p, v);
+    sectionScopeExit(ss);
 }
 /* `x.TakeGlobal()` in a fire thread: x goes to the global scope of the main program (in a section - the main program is held) and into the globals' domain;
  * it keeps its identity - the thread's references stay valid and reach it as an object of the globals (rule 10). */
@@ -13457,7 +19424,7 @@ FIRE_FN bool takeGlobalSafeRef(Owned* root, Value v) {
 }
 FIRE_FN bool takeGlobalSafeNode(Owned* root, Owned* node, int depth) {
     Owned* k;
-    uint32_t i;
+    FireLen i;
     if (depth > 10000) return true;
     if (node->okind == O_Object) {
         Obj* x = (Obj*)node;
@@ -13500,16 +19467,16 @@ FIRE_FN Value globalsCall(Value self, MsgFn fn, const Value* args, uint32_t n, c
     g_argIn = NULL;
     for (i = 0; i < n; i++) {
         Owned* o = ownedOf(args[i]);
-        if (mainGlobalsKind(args[i], o && al && o->owner == al) == 2) { g_pendingTake = NULL; mainNeedsWord(NULL, name); return Undef(); }
+        if (mainGlobalsKind(args[i], FIRE_TRUTH(o && al && o->owner == al)) == 2) { g_pendingTake = NULL; mainNeedsWord(NULL, name); return Undef(); }
     }
     g_pendingTake = NULL;
-    j = (JobReq*)malloc(sizeof(JobReq));
+    j = (JobReq*)fire_malloc(sizeof(JobReq));
     if (!j) allocFailed();
     j->lam = Undef();
     j->fn = fn;
     j->n = n + 1;
-    j->args = (Value*)malloc((n + 1) * sizeof(Value));
-    j->holder = (OwnList*)malloc(sizeof(OwnList));
+    j->args = (Value*)fire_malloc((n + 1) * sizeof(Value));
+    j->holder = (OwnList*)fire_malloc(sizeof(OwnList));
     if (!j->args || !j->holder) allocFailed();
     ownListInit(j->holder, 0, NULL);
     j->args[0] = self;
@@ -13529,7 +19496,7 @@ FIRE_FN Value globalsCall(Value self, MsgFn fn, const Value* args, uint32_t n, c
     return awaitReplyOf(reply);
 }
 
-/* ---- Channel (docs/ROADMAP_TASKS.md step 9, the VM: fire.Runtime.Channels): a bounded queue between threads. A node is an int handle, counted (every end -
+/* ---- Channel (docs/ROADMAP_TASKS.md step 9): a bounded queue between threads. A node is an int handle, counted (every end -
  * every Channel object - holds one count); what travels belongs to `hold` until it is received, the last end destroys what is left. Send waits while it is
  * full, Receive while it is empty (the task parks, the scheduler serves). */
 typedef struct ChanNode {
@@ -13543,6 +19510,7 @@ typedef struct ChanNode {
     OwnList hold;
     struct ChanNode* nextMain;   /* made by the main program: in g_mainChans (closed at its end when the threads that are left stand still) */
     struct ChanNode** prevMain;
+    bool ofMain;     /* in g_mainChans; never changes (prevMain does, when a neighbour goes: to be read under g_mainChansM only) */
 } ChanNode;
 /* The end of the program (the user: "Stillstand + Zeitlimit"): the channels the main program made (under g_mainChansM), the fire threads that wait in a
  * channel or for a socket (g_idleThreads: when it is all of them, nobody goes on), the limit of the wait (`#endwait`, ms; -1: none). */
@@ -13570,9 +19538,9 @@ FIRE_FN Value fire_chan_new(Value cap) {
     int64_t c = cap.kind == K_Int ? cap.i : 16;
     if (c < 1) return fireError("ArgumentException", "The capacity of a channel must be at least 1.");
     if (c > 1 << 24) c = 1 << 24;
-    n = (ChanNode*)calloc(1, sizeof(ChanNode));
+    n = (ChanNode*)fire_calloc(1, sizeof(ChanNode));
     if (!n) allocFailed();
-    n->buf = (Value*)malloc((size_t)c * sizeof(Value));
+    n->buf = (Value*)fire_malloc((size_t)c * sizeof(Value));
     if (!n->buf) allocFailed();
     n->cap = (uint32_t)c;
     n->room = n->cap;
@@ -13584,10 +19552,11 @@ FIRE_FN Value fire_chan_new(Value cap) {
         n->nextMain = g_mainChans;
         if (g_mainChans) g_mainChans->prevMain = &n->nextMain;
         n->prevMain = &g_mainChans;
+        n->ofMain = true;
         g_mainChans = n;
         fire_mutex_unlock(&g_mainChansM);
     }
-    return Int((int64_t)(intptr_t)n);
+    return IntNative((int64_t)(intptr_t)n);
 }
 FIRE_FN Value fire_chan_ref(Value h) { ChanNode* n = chanOf(h); if (n) fire_atomic_add(&n->refs, 1); return n ? h : Int(0); }
 FIRE_FN Value fire_chan_release(Value h) {
@@ -13597,7 +19566,7 @@ FIRE_FN Value fire_chan_release(Value h) {
     /* (the last end: what was not received is destroyed - had a receiver taken it, it would be gone with it too) */
     for (i = 0; i < n->n; i++) { Value v = n->buf[(n->head + i) % n->room]; if (v.kind == K_String) release(v); }
     destroyList(&n->hold);
-    if (n->prevMain) {
+    if (n->ofMain) {
         fire_mutex_lock(&g_mainChansM);
         *n->prevMain = n->nextMain;
         if (n->nextMain) n->nextMain->prevMain = n->prevMain;
@@ -13615,7 +19584,7 @@ FIRE_FN void chanPushAny(ChanNode* n, Value v) {
     if (fire_atomic_loadAcquire(&n->closed)) { fire_mutex_unlock(&n->m); return; }
     if (n->n == n->room) {
         uint32_t room = n->room * 2, i;
-        Value* buf = (Value*)malloc((size_t)room * sizeof(Value));
+        Value* buf = (Value*)fire_malloc((size_t)room * sizeof(Value));
         if (!buf) { fire_mutex_unlock(&n->m); allocFailed(); }
         for (i = 0; i < n->n; i++) buf[i] = n->buf[(n->head + i) % n->room];
         free(n->buf);
@@ -13631,22 +19600,22 @@ FIRE_FN void chanPushAny(ChanNode* n, Value v) {
     notifyEventAll();
 }
 FIRE_FN void lentWatchFire(LentWatch* w) {
-    Value h = Int((int64_t)(intptr_t)w->node);
+    Value h = IntNative((int64_t)(intptr_t)w->node);
     chanPushAny((ChanNode*)w->node, w->text);
     release(w->text);
     fire_chan_release(h);
     free(w);
 }
-/* `__chan_watch(v, node, text)` (Net.Channel; the VM: ChannelWatch): 0 - v is a value; 1 - a living record, lent from now on: when the lending ends (it
+/* `__chan_watch(v, node, text)` (Net.Channel; the VM: ChannelWatch): 0 - v is a value; 1 - a living frozen object, lent from now on: when the lending ends (it
  * dies, its owner moves it) `text` goes into the channel; 2 - another object, an array, a buffer, a lambda or something destroyed. */
 FIRE_FN Value fire_chan_watch(Value v, Value h, Value text) {
     ChanNode* n = chanOf(h);
     LentWatch* w;
     void** have;
     if (v.kind != K_Class && v.kind != K_Array && v.kind != K_Buffer && v.kind != K_Lambda) return Int(0);
-    if (v.kind != K_Class || !leafAlive(v) || !recordDesc(v) || !n) return Int(2);
+    if (v.kind != K_Class || !leafAlive(v) || !frozenDesc(v) || !n) return Int(2);
     lentMark(v);
-    w = (LentWatch*)malloc(sizeof(LentWatch));
+    w = (LentWatch*)fire_malloc(sizeof(LentWatch));
     if (!w) allocFailed();
     fire_atomic_add(&n->refs, 1);
     w->node = n;
@@ -13690,7 +19659,7 @@ FIRE_FN bool chanWait(ChanNode* n, bool (*pred)(void*), int64_t deadline) {
     return false;
 }
 /* `ch.Send(v)`: waits while it is full; false when it is closed (nothing moved). An object, array, buffer or lambda goes only when the call owns it (`owned`:
- * fresh, copied, taken) - it moves to the channel like `handover` (a record keeps its identity); a record without a word is lent (lentMark: its owner keeps
+ * fresh, copied, taken) - it moves to the channel like `handover` (a frozen object keeps its identity); a frozen object without a word is lent (lentMark: its owner keeps
  * it); a string goes as a copy for another thread. */
 FIRE_FN Value fire_chan_send(Value h, Value v, Value owned, OwnList* list) {
     ChanNode* n = chanOf(h);
@@ -13700,7 +19669,7 @@ FIRE_FN Value fire_chan_send(Value h, Value v, Value owned, OwnList* list) {
     if (!n || fire_atomic_loadAcquire(&n->closed)) return Bool(false);
     o = ownedOf(v);
     if (o && (v.kind == K_Lambda || leafAlive(v)) && !(o->okind == O_Object && (o->flags & 8))) {
-        if (!(owned.kind == K_Bool && owned.i) && v.kind == K_Class && recordDesc(v)) lentMark(v);   /* (a record without a word: lent) */
+        if (!(owned.kind == K_Bool && owned.i) && v.kind == K_Class && frozenDesc(v)) lentMark(v);   /* (a frozen object without a word: lent) */
         else {
             if (!(owned.kind == K_Bool && owned.i))
                 return fireError("ArgumentException", "Channel.Send: an object goes into a channel only with a word - 'copy x' (a copy) or 'take x' (moved) - or fresh ('new', the result of a call).");
@@ -13713,9 +19682,9 @@ FIRE_FN Value fire_chan_send(Value h, Value v, Value owned, OwnList* list) {
     if (fire_atomic_loadAcquire(&n->closed) || n->n >= n->cap) { fire_mutex_unlock(&n->m); return Bool(false); }
     if (moves) {
         Value out = v;
-        bool record = v.kind == K_Class && recordDesc(v) != NULL;
-        if (v.kind == K_Lambda) { if (o->owner) ownUnlink(o); ownLink(&n->hold, o); retain(v); }
-        else handOverAllEx(&v, &out, 1, &n->hold, !record || lentIs(v));   /* (a lent record that moves: the readers' references end) */
+        bool frozen = v.kind == K_Class && frozenDesc(v) != NULL;
+        if (v.kind == K_Lambda) { if (o->owner) ownUnlink(o); ownLink(&n->hold, o); retain(v); replyCrossTree(o); }   /* (its strings as copies) */
+        else handOverAllEx(&v, &out, 1, &n->hold, !frozen || lentIs(v));   /* (a lent frozen object that moves: the readers' references end) */
         v = out;
     } else if (v.kind == K_String) { v = strCross(v); retain(v); }
     else if (isRef(v)) retain(v);
@@ -13754,7 +19723,7 @@ FIRE_FN Value fire_chan_receive(Value h, Value limit, Value wait, OwnList* list)
     if (o && o->owner == &n->hold) { ownUnlink(o); ownLink(list, o); }
     fire_mutex_unlock(&n->m);
     notifyEventAll();
-    if (isRef(v) && refOf(v)->rc != IMMORTAL) poolPush(refOf(v));   /* (its count goes to the statement) */
+    if (isRef(v) && (FIRE_REF_SHARED(refOf(v)) || refOf(v)->rc != IMMORTAL)) poolPush(refOf(v));   /* (its count goes to the statement) */
     return v;
 }
 
@@ -13764,7 +19733,7 @@ FIRE_FN Value fire_chan_receive(Value h, Value limit, Value wait, OwnList* list)
 FIRE_FN void syncFields(Obj* src, Obj* tgt, bool flat);
 FIRE_FN Value syncSingle(Value src, Value tgt, Obj* container, bool flat) {
     bool srcObj = src.kind == K_Class, tgtObj = tgt.kind == K_Class;
-    uint32_t i;
+    FireLen i;
     if (srcObj && tgtObj) {
         if (!flat) syncFields(asObj(src), asObj(tgt), false);
         return tgt;
@@ -13842,7 +19811,7 @@ FIRE_FN void syncFields(Obj* src, Obj* tgt, bool flat) {
  * case B, copy nothing. The same walk as SyncEngine.RequireNoCopyFields in the VM. `seen`: the source objects visited (a cycle). */
 FIRE_FN bool syncNoCopyFields(Obj* src, Obj* tgt, bool flat, CopyMap* seen);
 FIRE_FN bool syncNoCopySingle(Value src, Value tgt, bool flat, CopyMap* seen) {
-    uint32_t i;
+    FireLen i;
     if (src.kind == K_Class && tgt.kind == K_Class) {
         Obj* s;
         if (flat || !leafAlive(src) || !leafAlive(tgt) || asObj(src) == asObj(tgt)) return true;
@@ -13869,71 +19838,78 @@ FIRE_FN bool syncNoCopyFields(Obj* src, Obj* tgt, bool flat, CopyMap* seen) {
     return true;
 }
 
-/* `sync x` / `sync flat x` (also the `try` forms: there is only one thread at a time, so nothing is ever busy): true, or `undefined` when the original does
- * not exist any more. */
-FIRE_FN Value syncValue(Value v, bool flat) {
-    Obj* copy;
-    Obj* original;
+/* The original of a `taking` copy (NULL: it does not exist any more). */
+FIRE_FN Obj* syncOriginal(Obj* copy, bool* known) {
     void** slot;
-    bool known, ss;
-    if (v.kind != K_Class) return kindError("sync on a value of type %s which is not an object.", v.kind);
-    copy = asObj(v);
-    /* (the original is written while the main program is held: a section - also when it is not in the shared domain, which costs only a short wait.
-     * An original of another fire thread is not held by it: docs/ROADMAP_TASKS.md 1e, open.) */
-#ifdef FIRE_NO_GIL
-    {
-        /* (an original of another fire thread: that thread's section; else - the main program's - a section of the main program) */
-        void** ow;
-        ThreadRec* owner;
-        fire_mutex_lock(&g_originM);
-        ow = ptrMapFind(&g_originOwner, copy);
-        owner = ow ? (ThreadRec*)*ow : NULL;
-        if (owner) fire_atomic_add(&owner->refs, 1);
-        fire_mutex_unlock(&g_originM);
-        if (owner && owner != g_self) {
-            int32_t held = sectionYieldBegin();   /* (no section of the main program is held while waiting for another thread) */
-            SectionReq* q = threadRecAsk(owner);
-            Value r;
-            threadRecDrop(owner);
-            fire_mutex_lock(&g_originM);
-            slot = ptrMapFind(&g_originOf, copy);
-            known = slot != NULL;
-            original = slot ? (Obj*)*slot : NULL;
-            fire_mutex_unlock(&g_originM);
-            if (!known) { threadRecDone(q); sectionYieldEnd(held); fatal("sync: this object is not a 'taking' copy (no SyncOrigin set)."); }
-            r = Undef();
-            if (original) {
-                CopyMap seen = {0};
-                bool ok = syncNoCopyFields(copy, original, flat, &seen);
-                copyMapFree(&seen);
-                if (ok) { syncFields(copy, original, flat); r = Bool(true); }
-            }
-            threadRecDone(q);
-            sectionYieldEnd(held);
-            return r;
-        }
-        if (owner) threadRecDrop(owner);
-    }
-    ss = sectionScopeEnter(g_domainOn);
-#else
-    ss = false;   /* (the GIL holds the others) */
-#endif
+    Obj* original;
     fire_mutex_lock(&g_originM);
     slot = ptrMapFind(&g_originOf, copy);
-    known = slot != NULL;
+    *known = slot != NULL;
     original = slot ? (Obj*)*slot : NULL;
     fire_mutex_unlock(&g_originM);
-    if (!known) { sectionScopeExit(ss); fatal("sync: this object is not a 'taking' copy (no SyncOrigin set)."); }
-    if (!original) { sectionScopeExit(ss); return Undef(); }
-    {
-        CopyMap seen = {0};
-        bool ok = syncNoCopyFields(copy, original, flat, &seen);
-        copyMapFree(&seen);
-        if (!ok) { sectionScopeExit(ss); return Undef(); }   /* (the ArgumentException: nothing was written back) */
-    }
+    return original;
+}
+/* (undefined: the original is gone, or the ArgumentException of `[NoCopy]` - nothing was written back) */
+FIRE_FN Value syncWrite(Obj* copy, bool flat, bool* known) {
+    Obj* original = syncOriginal(copy, known);
+    CopyMap seen = {0};
+    bool ok;
+    if (!original) return Undef();
+    ok = syncNoCopyFields(copy, original, flat, &seen);
+    copyMapFree(&seen);
+    if (!ok) return Undef();
     syncFields(copy, original, flat);
-    sectionScopeExit(ss);
     return Bool(true);
+}
+
+/* `sync x` / `sync flat x`: true, or `undefined` when the original does not exist any more. The original is written in a section of the thread that owns it -
+ * the main program (a section of the globals, also when the object is not in the shared domain) or another fire thread (ThreadRec): it stands at a safe
+ * point meanwhile, and one thread writes at a time. With the GIL the same: a section and a destructor let go of it in the middle.
+ * `try sync` (tryOnly): false when another thread holds the section or waits for it already; otherwise it waits like `sync` for the next safe point of the
+ * owner - an owner that computes is not "busy". `terminate` and a cancelled token end the wait: nothing is written. */
+FIRE_FN Value syncValue(Value v, bool flat, bool tryOnly) {
+    Obj* copy;
+    Value r;
+    bool known, own = false;
+    void** ow;
+    ThreadRec* owner;
+    if (v.kind != K_Class) return kindError("sync on a value of type %s which is not an object.", v.kind);
+    copy = asObj(v);
+    if (tryOnly && !syncOriginal(copy, &known) && known) return Undef();   /* (gone: never "busy") */
+    fire_mutex_lock(&g_originM);
+    ow = ptrMapFind(&g_originOwner, copy);
+    owner = ow ? (ThreadRec*)*ow : NULL;
+    if (owner) fire_atomic_add(&owner->refs, 1);
+    fire_mutex_unlock(&g_originM);
+    if (owner) {
+        fire_mutex_lock(&owner->m);
+        own = owner == g_self || owner->writer == threadKey();   /* (nobody to wait for: an original of its own, or it writes there already) */
+        fire_mutex_unlock(&owner->m);
+    }
+    if (owner && !own) {
+        bool busy;
+        SectionReq* q = threadRecAsk(owner, tryOnly, &busy);
+        int32_t held;
+        if (busy) { threadRecDrop(owner); return Bool(false); }
+        held = sectionYieldBegin();   /* (no section of the main program is held while waiting for another thread) */
+        if (!threadRecWait(owner, q)) { threadRecDrop(owner); sectionYieldEnd(held); sectionWaitEnded(); return Undef(); }
+        r = syncWrite(copy, flat, &known);
+        threadRecDone(owner, q);
+        threadRecDrop(owner);
+        sectionYieldEnd(held);
+    } else {
+        bool ss = !owner && g_domainOn && g_isThread && g_secDepth == 0;
+        if (owner) threadRecDrop(owner);
+        if (ss) {
+            if (!tryOnly) fire_atomic_add(&g_sectBusy, 1); else if (!sectionTryCount()) return Bool(false);
+            if (!sectionTake(true)) { sectionWaitEnded(); return Undef(); }
+            g_secDepth = 1;
+        }
+        r = syncWrite(copy, flat, &known);
+        sectionScopeExit(ss);
+    }
+    if (!known) fatal("sync: this object is not a 'taking' copy (no SyncOrigin set).");
+    return r;
 }
 
 /* The start of a thread: what the spawner copied for it now belongs to its global scope. */
@@ -13950,19 +19926,6 @@ FIRE_FN void adoptTravel(OwnList* into) {
     free(t);
 }
 
-/* The end of a thread whose global scope has to live on (the exception that is on its way to the main program belongs to it). */
-FIRE_FN void graveyardAdd(OwnList* list) {
-    OwnList* heap = (OwnList*)malloc(sizeof(OwnList));
-    Owned* o;
-    if (!heap) allocFailed();
-    *heap = *list;
-    for (o = heap->head; o; o = o->next) o->owner = heap;
-    list->head = list->tail = NULL;
-    fire_mutex_lock(&g_thrM);
-    ptrVecPush(&g_graveyard, heap);
-    fire_mutex_unlock(&g_thrM);
-}
-
 /* `leave`: the thread that calls it goes straight into the unwinding. */
 FIRE_FN void leaveNow(void) { startLeave(); }
 
@@ -13977,7 +19940,7 @@ FIRE_FN void terminateRequest(Value v) {
     if (first) {
         if (v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) {   /* the value outlives the scope that created it */
             Owned* o = ownedOf(v);
-            if (o) { if (o->owner) ownUnlink(o); ownLink(&g_terminateOwn, o); }
+            if (o) { if (o->owner) ownUnlink(o); ownLink(&g_terminateOwn, o); replyCrossTree(o); }
         } else { v = strCross(v); retain(v); }   /* (the main program reads it) */
         g_terminate.value = v;
         fire_atomic_store(&g_terminate.requested, 1);
@@ -13999,10 +19962,12 @@ FIRE_FN Value terminateValue(void) {
 
 /* A fire thread ends with an exception that nothing caught: it unwinds (finally blocks run) and the exception goes to the main program. */
 FIRE_FN Value threadUnhandled(Value exception) {
-    pendingExcPush(exception);
-    g_threadFailed = 1;
-    fire_atomic_or(&g_attn, ATTN_MAIN);
-    notifyEvent();
+    /* (it belongs to nobody on its journey - excTravel took it from its scope: the scopes and the global scope of this thread, which go in the usual way,
+     * destructors included, do not destroy it. It waits in the queue, with what it holds - strings as copies for the main program, the objects it owns -, until
+     * the main program delivers it to its `catch threads` handler, which owns it; references to objects of this thread that the exception does not own are
+     * dead then) */
+    { Owned* eo = ownedOf(exception); if (eo) replyCrossTree(eo); }
+    exitExcAdd(&g_exitExc, exception);   /* (it waits here until the thread has ended - its scopes and its global scope are gone: threadEntry hands it on) */
     startLeave();
     return Undef();
 }
@@ -14059,25 +20024,80 @@ FIRE_FN void hostServe(void) {
     g_noSyncDepth--;
 }
 
-/* When the main program serves its queue by itself (docs/spec/THREADING_DESIGN.md section 7; `SetAutoSync`, the same values as fire.Runtime.GlobalJobsMode):
+/* When the main program serves its queue by itself (docs/spec/THREADING_DESIGN.md section 7; `SetAutoSync`):
  * GJ_SAFEPOINTS (the default) at a loop's jump back and while waiting (`Sleep`, the wait functions), GJ_SLEEP only while waiting, GJ_SYNC never (`#nosync`);
  * `sync globals` and the end of the program always. A call (function entry) and a native call (`print`) are no safe points for it - as in the VM. */
 enum { GJ_SYNC = 0, GJ_SAFEPOINTS = 1, GJ_SLEEP = 2 };
 extern FIRE_RT_DATA uint8_t g_globalJobs;
-/* The exceptions of the fire threads (and of the jobs) that reached the main program: `catch threads`, or the program ends. */
+/* A `catch threads` handler that nothing matches: the exception is reported and the program ends like with an exception that nothing caught in the main program
+ * (SPEC 7.6) - the open scopes and the globals are destroyed, destructors included, the exception dies last, exit code 1. */
+#ifdef FIRE_VM
+void fire_vmMainFail(Value e);   /* (vm_core.c: the VM ends the script as at its bottom handler) */
+#endif
+FIRE_FN void threadExceptionFail(Value e) {
+    reportUnhandled(e);
+#if defined(FIRE_VM)
+    fire_vmMainFail(e);
+#elif defined(FIRE_EXCEPTIONS) && !defined(FIRE_LIBRARY)
+    fire_failEnd(e);
+#else
+    exitNow(1);
+#endif
+}
+/* What nobody could take at the end of the program - the program failed already, or it ends by `terminate`/`leave` - is reported like an exception that no handler
+ * matches (the line of its thread ends its trace), destroyed with its destructor and what it owns, and the exit code is 1 (SPEC 7.6). A signal that is on its way
+ * (`terminate`) does not interrupt the destructors: they are the end of the program. */
+FIRE_FN void pendingExcReportOne(Value e) {
+    uint8_t leaving = g_leaving;
+    reportUnhandled(e);
+    g_failExit = 1;
+    g_leaving = 1;
+    excDiscard(e);
+    g_leaving = leaving;
+}
+FIRE_FN void pendingExcReportAll(void) {
+    Value e;
+    while (pendingExcPop(&e)) pendingExcReportOne(e);
+}
+/* The exceptions of the fire threads (and of the jobs) that reached the main program: `catch threads`, or the program ends. The handler is a catch block: the exception
+ * belongs to the scope of the handler (excCatch) and dies when the handler is left, with its destructor and what it owns - unless the handler took it out (`keep = take e`);
+ * a `keep = e` without take points to a dead object after that (the DestroyedException), as in a `catch` of the thread's own. */
 FIRE_FN void deliverThreadExceptions(void) {
     Value e;
     while (!g_unwind.active && pendingExcPop(&e)) {
         Value (*handler)(Value) = NULL;
         uint32_t i;
+        if (g_failExit) { pendingExcReportOne(e); continue; }   /* (the program has failed already and ends: no handler any more - reported, destroyed, as at the end of the program) */
         for (i = 0; i < g_threadsCatchCount; i++)
             if (g_threadsCatches[i].typeId < 0 || excMatches(e, g_threadsCatches[i].typeId)) { handler = g_threadsCatches[i].fn; break; }
-        if (!handler) { reportUnhandled(e); exitNow(1); }
-        g_noSyncDepth++;   /* (a handler runs for itself, as in the VM) */
-        handler(e);
-        g_noSyncDepth--;
+        if (!handler) { threadExceptionFail(e); break; }
+        {
+            OwnList scope = scopeList(poolMark());
+#ifdef FIRE_VM
+            scope.depth = FIRE_VM_SCOPE_LIST;   /* (a scope like those of the VM: Debug mode watches what points to the exception when it dies, vm_dangle.c) */
+#endif
+            uint8_t leaving = g_leaving;
+            excCatch(e, &scope);
+            g_noSyncDepth++;   /* (a handler runs for itself, as in the VM) */
+            if (terminateRequested()) g_leaving = 1;   /* (the program ends by `terminate`, the exception of a thread that left on the way is still delivered: the handler is not interrupted by it) */
+            handler(e);
+            g_noSyncDepth--;
+            leave(&scope);   /* (the exception dies here: its destructor is not interrupted either) */
+            g_leaving = leaving;
+        }
     }
     if (!pendingExcCount()) fire_atomic_and(&g_attn, ~(uint32_t)ATTN_MAIN);
+}
+/* The exceptions that nobody took when the program ends (`terminate`, a leave, a handler that threw): they are destroyed in the order they came, with their
+ * destructors and what they own, without a message. `pendingExcClear` is the same without destructors, for the end of a script whose runtime is gone already. */
+FIRE_FN void pendingExcDiscardAll(void) {
+    Value e;
+    while (pendingExcPop(&e)) excDiscard(e);
+}
+FIRE_FN void pendingExcClear(void) {
+    g_zombies.quiet++;
+    pendingExcDiscardAll();
+    g_zombies.quiet--;
 }
 /* The main program at a safe point: what the fire threads left for it - their exceptions, and (as the mode says: `waiting` = Sleep or a wait function, else a loop's
  * jump back) the sections, jobs and host services. */
@@ -14116,16 +20136,27 @@ FIRE_COLD FIRE_FN bool pollSlow(bool loop) {
 #endif
         if (loop) mainPoll(false); else deliverThreadExceptions();
     }
+    if (g_attnMask & ATTN_PEER) {
+        threadServe();
 #ifdef FIRE_NO_GIL
-    if (g_attnMask & ATTN_PEER) { threadServe(); if (loop) threadServeCalls(); }
+        if (loop) threadServeCalls();
 #endif
+    }
     return g_unwind.active != 0;
 }
 
 /* A safe point for the signals (function entry, after a native function that waits): now and then the GIL is offered to the other threads, and the signals are
  * looked at - not the queue (ATTN_SECT). True when a leave/an exception is unwinding because of it. */
+/* (the tick has run out: out of line, every function entry and every loop has the test) */
+FIRE_COLD FIRE_FN bool pollTick(bool loop) {
+    g_tick = 4096;
+    gilYield();
+    if (FIRE_UNLIKELY(g_guard & FIRE_GUARD_POLL)) { fire_guardTrip(); return g_unwind.active != 0; }
+    if (!(fire_atomic_load(&g_attn) & g_attnMask & (loop ? ~(uint32_t)0 : ~(uint32_t)ATTN_SECT))) return false;
+    return pollSlow(loop);
+}
 FIRE_FN bool pollSignals(void) {
-    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) { g_tick = 4096; gilYield(); }
+    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) return pollTick(false);
     if (FIRE_LIKELY(!(fire_atomic_load(&g_attn) & g_attnMask & ~(uint32_t)ATTN_SECT))) return false;
     return pollSlow(false);
 }
@@ -14151,10 +20182,13 @@ FIRE_FN bool pollSignals(void) {
 #else
 #define FIRE_SELF_LOST(s) (FIRE_UNLIKELY(g_isThread) && (s).kind == K_Class && !leafAlive(s))
 #endif
+/* (the entry of a generated function with threads: a pending signal - pollSignals - and a lost `this`) */
+#define FIRE_POLL_GUARD(r) do { if (FIRE_UNLIKELY(pollSignals())) return r; } while (0)
+#define FIRE_SELF_GUARD(s, r) do { if (FIRE_SELF_LOST(s)) { destroyedErrorP(&(s)); return r; } } while (0)
 
 /* A loop's jump back: like pollSignals, and the main program serves its queue there (ATTN_SECT is in its mask only in the mode `safepoints`). */
 FIRE_FN bool pollLoop(void) {
-    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) { g_tick = 4096; gilYield(); }
+    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) return pollTick(true);
     if (FIRE_LIKELY(!(fire_atomic_load(&g_attn) & g_attnMask))) return false;
     return pollSlow(true);
 }
@@ -14200,14 +20234,28 @@ FIRE_FN bool fire_waitHelping(bool (*pred)(void*), void* ctx, int64_t ms) {
 #endif
 }
 FIRE_FN bool fire_frameWait(double seconds) { return fire_waitHelping(NULL, NULL, (int64_t)(seconds * 1000.0 + 0.5)); }
+/* The end of a sleep that its wait in whole milliseconds left over (sleepRemains). `w`: the wait for the task's token. */
+FIRE_FN void sleepRest(int64_t left, TokWait* w) {
+#ifdef FIRE_PLAT_FINE_SLEEP
+    if (left < TICKS_PER_MS) {
+        gilRelease();
+        fire_plat_sleepMicros((left + TICKS_PER_MS / 1000 - 1) / (TICKS_PER_MS / 1000));
+        gilAcquire();
+        return;
+    }
+#endif
+    if (w) blockUntil(fire_tokWaitPred, w, true, steadyMs() + 1);
+    else { (void)left; blockUntil(fire_sleepWake, NULL, true, steadyMs() + 1); }
+}
 FIRE_FN void sleepTicks(int64_t ticks) {
     int32_t held;
-    int64_t deadline;
+    int64_t deadline, from, left;
     /* (`Sleep(0)` is a safe point too: the main program serves its queue once, as in the VM) */
     if (ticks <= 0) { if (!g_isThread) fire_sleepWake(NULL); gilYield(); return; }
     /* a thread sleeping inside a method of a shared object gives its section back for the sleep */
     held = sectionYieldBegin();
-    deadline = steadyMs() + (ticks + TICKS_PER_MS - 1) / TICKS_PER_MS;
+    from = sleepClock();
+    deadline = steadyMs() + FIRE_SLEEP_MS(ticks);
     {
         CancelNode* token = fire_curToken();
         if (token) {
@@ -14218,6 +20266,7 @@ FIRE_FN void sleepTicks(int64_t ticks) {
             w.pred = NULL; w.ctx = NULL; w.token = token;
             if (limit && limit < deadline) deadline = limit;
             if (!cancelState(token)) blockUntil(fire_tokWaitPred, &w, true, deadline);
+            while (!cancelState(token) && !g_unwind.active && !terminateRequested() && (left = sleepRemains(from, ticks)) > 0) sleepRest(left, &w);
             sectionYieldEnd(held);
             state = cancelState(token);
             if (state) fire_throwCancelled(state);
@@ -14225,6 +20274,7 @@ FIRE_FN void sleepTicks(int64_t ticks) {
         }
     }
     blockUntil(fire_sleepWake, NULL, true, deadline);
+    while (!g_unwind.active && !terminateRequested() && (left = sleepRemains(from, ticks)) > 0) sleepRest(left, NULL);
     sectionYieldEnd(held);
 }
 
@@ -14233,10 +20283,11 @@ FIRE_FN void sleepTicks(int64_t ticks) {
 FIRE_FN bool fire_mainDone(void* ctx) {
     (void)ctx;
     deliverThreadExceptions();
+    if (g_failExit) { clearUnwind(); pendingExcReportAll(); }   /* (the program failed - a handler threw, nothing caught one: the unwinding is over, what is left is reported) */
     drainQueue();
     if (!g_unwind.active) hostServe();
     return fire_atomic_load(&g_threadsLive) == 0 && pendingExcCount() == 0 && reqCount() == 0
-#ifdef FIRE_TASKS
+#if defined(FIRE_TASKS) || defined(FIRE_VM_GROUP)
         && fire_atomic_load(&g_groupLive) == 0
 #endif
          && ((int32_t)fire_atomic_load(&g_hostHolds) <= 0 || terminateRequested());
@@ -14263,7 +20314,7 @@ FIRE_FN void mainFinish(void) {
             uint32_t live = fire_atomic_load(&g_threadsLive);
             int64_t now = steadyMs();
             if ((int32_t)fire_atomic_load(&g_hostHolds) > 0
-#ifdef FIRE_TASKS
+#if defined(FIRE_TASKS) || defined(FIRE_VM_GROUP)
                 || fire_atomic_load(&g_groupLive) != 0
 #endif
                 ) { from = now; continue; }   /* (windows or handlers of the main program may still feed its channels) */
@@ -14291,15 +20342,17 @@ FIRE_FN void mainFinish(void) {
         list = g_threadList;
         g_threadList.items = NULL; g_threadList.count = 0; g_threadList.cap = 0;
         fire_mutex_unlock(&g_thrM);
-        for (i = 0; i < list.count; i++) fire_thread_join((fire_thread*)list.items[i]);
+        for (i = 0; i < list.count; i++) { ThreadSlot* sl = (ThreadSlot*)list.items[i]; fire_thread_join(sl->t); free(sl); }
         free(list.items);
     }
     lentLeave();     /* (the threads are gone: what was lent to the main program is dead, the graves go now and later ones at once) */
+    pendingExcReportAll();   /* (what no `catch threads` handler took - the program ends by `terminate`, `leave` or a handler that threw: those exceptions are reported and die now) */
     g_leaving = 1;   /* the globals are destroyed now: nothing interrupts the destructors */
 }
 
 /* The exit code of the process: a `terminate` with a whole number gives it. */
 FIRE_FN int mainExitCode(void) {
+    if (g_failExit) return 1;   /* (an exception that nothing caught) */
     if (terminateRequested()) { Value v = terminateValue(); if (v.kind == K_Int) return (int)v.i; }
     return 0;
 }
@@ -14319,9 +20372,15 @@ FIRE_FN void fire_threadsInit(void) {
 #ifdef FIRE_SLOT_SEGMENTS
     fire_mutex_init(&g_slotM);
 #endif
+#if defined(FIRE_OBJ_POOL) && defined(FIRE_TASK_STATE)
+    objPoolInit();
+#endif
     fire_mutex_init(&g_thrM);
     fire_mutex_init(&g_reqM);
     fire_mutex_init(&g_mailboxM);
+#if defined(FIRE_REFLECTION) && defined(FIRE_NO_GIL)
+    fire_mutex_init(&g_probeM);
+#endif
     fire_mutex_init(&g_cancelM);
     fire_mutex_init(&g_originM);
     fire_mutex_init(&g_lentM);
@@ -14346,6 +20405,24 @@ FIRE_FN void fire_threadsInit(void) {
     ownListInit(&g_terminateOwn, 0, NULL);
 }
 #endif  /* FIRE_THREADS */
+/* the number of a type text in g_refTypes (ovRefKind): made once per place that passes an address */
+FIRE_COLD FIRE_FN uint8_t ovRefType(const char* text) {
+    int i;
+    uint8_t found = 0;
+#ifdef FIRE_THREADS
+    fire_mutex_lock(&g_thrM);
+#endif
+    for (i = 1; i < 256 && g_refTypes[i]; i++) if (strcmp(g_refTypes[i], text) == 0) { found = (uint8_t)i; break; }
+    if (!found && i < 256) {   /* (more than 255 types: not known, the value decides) */
+        size_t n = strlen(text) + 1;
+        char* copy = (char*)fire_malloc(n);
+        if (copy) { memcpy(copy, text, n); g_refTypes[i] = copy; found = (uint8_t)i; }
+    }
+#ifdef FIRE_THREADS
+    fire_mutex_unlock(&g_thrM);
+#endif
+    return found;
+}
 #ifndef FIRE_THREADS
 /* (a program without fire threads: no poller - the net package waits as before) */
 FIRE_FN Value fire_fd_wait(Value fdv, Value ev, Value msv) { (void)fdv; (void)ev; (void)msv; return Int(-1); }
@@ -14395,8 +20472,295 @@ uint32_t g_udCount = 0, g_udCap = 0;
 bool g_dimsAdded = false;
 const TextUnit* g_textUnits = NULL;
 uint32_t g_textUnitCount = 0;
+#if defined(FIRE_GUARDS) && defined(FIRE_SLOTS) && !defined(FIRE_SLOT_SEGMENTS)
+void slotsKeep(void) {
+    if (g_slots.cap < 16u * FIRE_TABLE_KEPT) return;   /* (a small table grows out of the reserve) */
+    if (g_slots.freedCap < FIRE_TABLE_KEPT) {   /* (they go there when they are needed) */
+        uint32_t* freed = (uint32_t*)realloc(g_slots.freed, FIRE_TABLE_KEPT * sizeof(uint32_t));
+        if (!freed) return;
+        g_slots.freed = freed;
+        g_slots.freedCap = FIRE_TABLE_KEPT;
+    }
+    while (g_slots.nkept < FIRE_TABLE_KEPT) {
+        uint32_t slot;
+        if (g_slots.nfree) slot = g_slots.freed[--g_slots.nfree];
+        else if (g_slots.count + FIRE_TABLE_KEPT < g_slots.cap) {
+            slot = g_slots.count++;
+            memset(&g_slots.e[slot], 0, sizeof(SlotEntry));
+            g_slots.born[slot] = 0;
+        }
+        else return;
+        g_slots.kept[g_slots.nkept++] = slot;
+    }
+}
+#endif
 #ifdef FIRE_OBJ_POOL
+/* (the blocks sorted by their address, as a balanced tree in their heads: nothing is allocated here) */
+static ObjBlock* objBlocksSorted(ObjBlock* list) {
+    ObjBlock* a = list;
+    ObjBlock* b = list;
+    ObjBlock* head = NULL;
+    ObjBlock** to = &head;
+    if (!list || !list->next) return list;
+    while (b->next && b->next->next) { a = a->next; b = b->next->next; }
+    b = a->next;
+    a->next = NULL;
+    a = objBlocksSorted(list);
+    b = objBlocksSorted(b);
+    while (a && b) {
+        ObjBlock** from = (uintptr_t)a < (uintptr_t)b ? &a : &b;
+        *to = *from;
+        to = &(*from)->next;
+        *from = *to;
+    }
+    *to = a ? a : b;
+    return head;
+}
+static ObjBlock* objBlocksTree(ObjBlock** list, uint32_t n) {
+    ObjBlock* left;
+    ObjBlock* root;
+    if (n == 0) return NULL;
+    left = objBlocksTree(list, n / 2u);
+    root = *list;
+    *list = root->next;
+    root->left = left;
+    root->right = objBlocksTree(list, n - n / 2u - 1u);
+    return root;
+}
+static ObjBlock* objBlockOf(ObjBlock* root, const void* p) {
+    ObjBlock* best = NULL;
+    while (root) {
+        if ((uintptr_t)root <= (uintptr_t)p) { best = root; root = root->right; } else root = root->left;
+    }
+    return best;
+}
+#ifdef FIRE_TASK_STATE
+/* The shared part (docs/spec/NATIVE_BACKEND.md "Der Objektkopf"), under its mutex: batches of freed objects by size (a batch hangs on its first object: its next
+ * object, the next batch, how many they are), the rests of pieces that strands left, single places of 8 bytes (too small for the head of a rest: only counted by
+ * objPoolTrim), and the newest block, from which the pieces are cut. Nothing is allocated under the mutex: running out of memory comes back to objPoolTrim. */
+typedef struct ObjBatch { struct ObjBatch* link; struct ObjBatch* next; size_t n; } ObjBatch;
+typedef struct ObjRest { struct ObjRest* next; size_t size; } ObjRest;
+static struct { fire_mutex m; ObjBatch* batches[FIRE_OBJ_SIZES]; ObjRest* rests; void* tiny; char* bump; char* end; size_t next; ObjBlock* blocks; } g_objDepot;
+void objPoolInit(void) { fire_mutex_init(&g_objDepot.m); }
+static void objBatchPut(size_t c, void* list, size_t n) {
+    ObjBatch* b = (ObjBatch*)list;
+    if (!b) return;
+    b->next = g_objDepot.batches[c];
+    b->n = n;
+    g_objDepot.batches[c] = b;
+}
+static void objRestPut(char* at, char* end) {
+    if ((size_t)(end - at) >= sizeof(ObjRest)) {
+        ObjRest* r = (ObjRest*)at;
+        r->size = (size_t)(end - at);
+        r->next = g_objDepot.rests;
+        g_objDepot.rests = r;
+    } else for (; at < end; at += 8) { *(void**)at = g_objDepot.tiny; g_objDepot.tiny = at; }
+}
+/* (under the mutex: a piece of at least `n` bytes, about `want`; false: a new block is needed) */
+static bool objPiece(ObjPool* pool, size_t n, size_t want) {
+    ObjRest** at = &g_objDepot.rests;
+    size_t rest;
+    int look;
+    for (look = 0; *at && look < 8; look++, at = &(*at)->next) {
+        ObjRest* r = *at;
+        if (r->size < n) continue;
+        *at = r->next;
+        pool->end = (char*)r + r->size;
+        pool->bump = (char*)r;
+        return true;
+    }
+    rest = (size_t)(g_objDepot.end - g_objDepot.bump);
+    if (rest < n) return false;
+    if (rest < want) want = rest;
+    pool->bump = g_objDepot.bump;
+    pool->end = g_objDepot.bump += want;
+    return true;
+}
+void* objPoolRefill(size_t c) {
+    ObjPool* pool = &g_objPool;
+    size_t n = c << 3, want = pool->next ? pool->next : (size_t)512u;
+    void* p;
+    if (pool->full[c]) {
+        p = pool->full[c];
+        pool->full[c] = NULL;
+        pool->n[c] = (uint8_t)FIRE_OBJ_BATCH;
+    } else {
+        ObjBatch* b;
+        fire_mutex_lock(&g_objDepot.m);
+        if ((b = g_objDepot.batches[c]) != NULL) {
+            g_objDepot.batches[c] = b->next;
+            pool->n[c] = (uint8_t)b->n;
+            p = b;
+        } else {
+            objRestPut(pool->bump, pool->end);
+            pool->bump = pool->end = NULL;
+            while (!objPiece(pool, n, want)) {
+                size_t size = g_objDepot.next ? g_objDepot.next : (size_t)16384u;
+                ObjBlock* block;
+                fire_mutex_unlock(&g_objDepot.m);
+                block = (ObjBlock*)malloc(size);
+                if (FIRE_UNLIKELY(!block) && FIRE_UNLIKELY((block = (ObjBlock*)fire_malloc(size = (size_t)16384u)) == NULL)) return NULL;   /* (the reserve gives a small one) */
+                fire_mutex_lock(&g_objDepot.m);
+                g_objDepot.next = size < (size_t)1048576u ? size * 2u : size;
+                objRestPut(g_objDepot.bump, g_objDepot.end);
+                block->next = g_objDepot.blocks;
+                block->size = size;
+                g_objDepot.blocks = block;
+                g_objDepot.bump = (char*)block + FIRE_OBJ_BLOCK_HEAD;
+                g_objDepot.end = (char*)block + size;
+            }
+            fire_mutex_unlock(&g_objDepot.m);
+            pool->next = want < (size_t)32768u ? want * 2u : want;
+            p = pool->bump;
+            pool->bump += n;
+            return p;
+        }
+        fire_mutex_unlock(&g_objDepot.m);
+    }
+    pool->free[c] = *(void**)p;
+    pool->n[c]--;
+    return p;
+}
+void objPoolSpill(size_t c) {
+    ObjPool* pool = &g_objPool;
+    if (pool->full[c]) {
+        fire_mutex_lock(&g_objDepot.m);
+        objBatchPut(c, pool->full[c], FIRE_OBJ_BATCH);
+        fire_mutex_unlock(&g_objDepot.m);
+    }
+    pool->full[c] = pool->free[c];
+    pool->free[c] = NULL;
+    pool->n[c] = 0;
+}
+static void objPoolGive(ObjPool* pool) {
+    size_t c;
+    for (c = 1; c < FIRE_OBJ_SIZES; c++) {
+        objBatchPut(c, pool->free[c], pool->n[c]);
+        objBatchPut(c, pool->full[c], FIRE_OBJ_BATCH);
+        pool->free[c] = pool->full[c] = NULL;
+        pool->n[c] = 0;
+    }
+    objRestPut(pool->bump, pool->end);
+    pool->bump = pool->end = NULL;
+}
+void objPoolLeave(void) {
+    if (!g_objPool.next) {   /* (it never cut a piece: often it had no object at all) */
+        size_t c;
+        for (c = 1; c < FIRE_OBJ_SIZES && !g_objPool.free[c] && !g_objPool.full[c]; c++) { }
+        if (c == FIRE_OBJ_SIZES) return;
+    }
+    fire_mutex_lock(&g_objDepot.m);
+    objPoolGive(&g_objPool);
+    fire_mutex_unlock(&g_objDepot.m);
+}
+/* (what the other strands have in their lists counts as used: their blocks stay) */
+bool objPoolTrim(void) {
+    ObjBlock* tree;
+    ObjBlock* list;
+    ObjBlock* b;
+    ObjBlock** to;
+    ObjRest** rest;
+    void** at;
+    uint32_t n = 0, c, empty = 0;
+    fire_mutex_lock(&g_objDepot.m);
+    if (fire_curTask) objPoolGive(&g_objPool);
+    objRestPut(g_objDepot.bump, g_objDepot.end);
+    g_objDepot.bump = g_objDepot.end = NULL;
+    g_objDepot.blocks = list = objBlocksSorted(g_objDepot.blocks);
+    for (b = list; b; b = b->next) { b->unused = FIRE_OBJ_BLOCK_HEAD; n++; }
+    tree = objBlocksTree(&list, n);
+    for (c = 1; c < FIRE_OBJ_SIZES; c++) {
+        ObjBatch* batch;
+        void* p;
+        for (batch = g_objDepot.batches[c]; batch; batch = batch->next)
+            for (p = batch; p; p = *(void**)p) objBlockOf(tree, p)->unused += (size_t)c * 8u;
+    }
+    for (rest = &g_objDepot.rests; *rest; rest = &(*rest)->next) objBlockOf(tree, *rest)->unused += (*rest)->size;
+    for (at = &g_objDepot.tiny; *at; at = (void**)*at) objBlockOf(tree, *at)->unused += 8u;
+    for (b = g_objDepot.blocks; b; b = b->next) if (b->unused == b->size) empty++;
+    if (empty) {
+        for (c = 1; c < FIRE_OBJ_SIZES; c++) {
+            /* (the batches anew from what stays) */
+            ObjBatch* batch = g_objDepot.batches[c];
+            void* kept = NULL;
+            size_t many = 0;
+            g_objDepot.batches[c] = NULL;
+            while (batch) {
+                ObjBatch* next = batch->next;
+                void* p = batch;
+                while (p) {
+                    void* after = *(void**)p;
+                    ObjBlock* of = objBlockOf(tree, p);
+                    if (of->unused != of->size) {
+                        *(void**)p = kept;
+                        kept = p;
+                        if (++many == FIRE_OBJ_BATCH) { objBatchPut(c, kept, many); kept = NULL; many = 0; }
+                    }
+                    p = after;
+                }
+                batch = next;
+            }
+            objBatchPut(c, kept, many);
+        }
+        for (rest = &g_objDepot.rests; *rest;) {
+            ObjBlock* of = objBlockOf(tree, *rest);
+            if (of->unused == of->size) *rest = (*rest)->next; else rest = &(*rest)->next;
+        }
+        for (at = &g_objDepot.tiny; *at;) {
+            ObjBlock* of = objBlockOf(tree, *at);
+            if (of->unused == of->size) *at = *(void**)*at; else at = (void**)*at;
+        }
+        for (to = &g_objDepot.blocks; *to;) {
+            b = *to;
+            if (b->unused == b->size) { *to = b->next; free(b); } else to = &b->next;
+        }
+    }
+    fire_mutex_unlock(&g_objDepot.m);
+    return empty != 0;
+}
+#else
 ObjPool g_objPool;
+bool objPoolTrim(void) {
+    ObjBlock* tree;
+    ObjBlock* list;
+    ObjBlock* current;
+    ObjBlock* b;
+    ObjBlock** to;
+    uint32_t n = 0, c, empty = 0;
+    if (!g_objPool.blocks) return false;
+    current = g_objPool.blocks;   /* (new objects come out of it) */
+    g_objPool.blocks = list = objBlocksSorted(g_objPool.blocks);
+    for (b = list; b; b = b->next) { b->unused = FIRE_OBJ_BLOCK_HEAD; n++; }
+    tree = objBlocksTree(&list, n);
+    for (c = 1; c <= FIRE_OBJ_POOL_MAX / 8u; c++) {
+        void* p;
+        for (p = g_objPool.free[c]; p; p = *(void**)p) objBlockOf(tree, p)->unused += (size_t)c * 8u;
+    }
+    for (b = g_objPool.blocks; b; b = b->next) if (b != current && b->unused == b->size) empty++;
+    if (empty) {
+        for (c = 1; c <= FIRE_OBJ_POOL_MAX / 8u; c++) {
+            void** at = &g_objPool.free[c];
+            while (*at) {
+                ObjBlock* of = objBlockOf(tree, *at);
+                if (of != current && of->unused == of->size) *at = *(void**)*at; else at = (void**)*at;
+            }
+        }
+    }
+    /* (the list without the empty ones, the current one first again) */
+    tree = NULL;
+    to = &tree;
+    for (b = g_objPool.blocks; b; b = list) {
+        list = b->next;
+        if (b == current) continue;
+        if (b->unused == b->size) free(b); else { *to = b; to = &b->next; }
+    }
+    *to = NULL;
+    current->next = tree;
+    g_objPool.blocks = current;
+    return empty != 0;
+}
+#endif
 #endif
 #ifdef FIRE_SLOTS
 SlotTable g_slots;
@@ -14410,17 +20774,29 @@ bool g_domainOn = false;
 const ResEntry* g_resources = NULL;
 const FireEnum* g_enums = NULL;
 const ArrClass* g_arrClasses = NULL;
+const char* g_refTypes[256];
 uint32_t g_arrClassCount = 0;
+const ArrClass* g_arrClassesOwn = NULL;
+uint32_t g_arrClassRoom = 0;
 uint32_t g_enumCount = 0;
 int g_resourceCount = 0;
+const ResSet* g_resourceSets = NULL;
 int g_argc = 0;
 char** g_argv = NULL;
 fire_TArgsEntry* g_targsHead = NULL;
+fire_TArgComposed* g_targsComposed = NULL;
+fire_KeptText* g_keptTexts = NULL;   /* fireImmortalText */
 #ifdef FIRE_REFLECTION
-ProbeNode* g_probeNodes = NULL;
+ProbeNode* g_probeNodes[FIRE_PROBE_LISTS];
+#ifdef FIRE_NO_GIL
+fire_mutex g_probeM;
+#endif
 int64_t g_probeNextId = 1;
 #endif
 int64_t g_defaultTimeoutTicks = 30LL * 10000000;
+uint32_t g_fireDeny = 0;
+int32_t g_fireWindowLimit = -1;
+int32_t g_fireWindowCount = 0;
 EnumerateItemsFn g_enumerateItems = NULL;
 #ifdef FIRE_THREADS
 Gil g_gil;
@@ -14497,20 +20873,24 @@ void (*g_domShareGlobals)(void) = NULL;
 #endif
 OwnList g_terminateOwn;
 fire_atomic32 g_threadsLive;
+#ifdef FIRE_VM_GROUP
+fire_atomic32 g_groupLive;
+#endif
 fire_atomic32 g_traceThreads;
 PtrVec g_threadList;
 ValueQueue g_pendingExc;
-PtrVec g_graveyard;
 PtrMap g_mailboxes;
 OwnList* g_domainRoot = NULL;
 ReqQueue g_reqs;
+fire_atomic32 g_sectBusy;
+#if !defined(FIRE_NO_GIL) && !defined(FIRE_VM)
+volatile int g_sectRun;
+#endif
 PtrMap g_originOf;
 PtrMap g_copiesOf;
 fire_mutex g_originM;
-#ifdef FIRE_NO_GIL
 PtrMap g_originOwner;
 fire_atomic32 g_peerPending;
-#endif
 ThreadsCatch* g_threadsCatches = NULL;
 uint32_t g_threadsCatchCount = 0, g_threadsCatchCap = 0;
 Value (*g_terminateFn)(Value) = NULL;
@@ -14638,16 +21018,23 @@ static const FireMethod* fireFindExtMethod(const char* const* isa, const char* n
     return NULL;
 }
 
+/* (in the tables of the class itself and of its bases) */
+static const FireMethod* fireFindOwnMethod(const FireClassDesc* d, const char* name, int argc, uint32_t* k) {
+    const FireMembers* const* t;
+    if (!d || !d->members) return NULL;
+    for (t = d->members; *t; t++) {
+        const FireMethod* m = fireMethodIn(*t, name, argc);
+        if (m) { *k = (*t)->k; return m; }
+    }
+    return NULL;
+}
+
 const FireMethod* fireFindMethod(uint32_t cls, const char* name, int argc, uint32_t* k) {
     const FireClassDesc* d = classDescOf(cls);
-    const FireMembers* const* t;
+    const FireMethod* m;
     if (!d) return NULL;
-    if (d->members)
-        for (t = d->members; *t; t++) {
-            const FireMethod* m = fireMethodIn(*t, name, argc);
-            if (m) { *k = (*t)->k; return m; }
-        }
-    return fireFindExtMethod(d->isa, name, argc, k);
+    m = fireFindOwnMethod(d, name, argc, k);
+    return m ? m : fireFindExtMethod(d->isa, name, argc, k);
 }
 
 /* A method of any value by name: of the class of a living object (its tables, then what plugins add), of a base value what plugins add to its type. */
@@ -14661,9 +21048,15 @@ const FireMethod* fireFindValueMethod(Value self, const char* name, int argc, ui
         case K_Int: return fireFindExtMethod(kInt, name, argc, k);
         case K_Float: return fireFindExtMethod(kFlt, name, argc, k);
         case K_Bool: return fireFindExtMethod(kBool, name, argc, k);
-        case K_Array: return fireFindExtMethod(kArr, name, argc, k);
+        case K_Array: case K_Buffer: return fireFindExtMethod(kArr, name, argc, k);
         default: return NULL;
     }
+}
+
+/* `foreach` over an object of the class `cls`, derived from `name`, a class with `[RawList]`: true when its GetEnumerator and its operator[] are those of that class. */
+bool foreachRawClass(uint32_t cls, const char* name) {
+    const FireClassDesc* d = classDescOf(cls);
+    return d != NULL && (d->flags & 4u) == 0 && fireClassIsSub(cls, name);
 }
 
 /* No method `name` with `argc` arguments: a class that has it with other numbers of arguments is an ArgumentException that lists them, otherwise a
@@ -14697,6 +21090,31 @@ Value fireCallMethod(Value self, const char* name, int argc, const Value* a, Own
     return fireNoMethod(self, name, argc);
 }
 
+/* What a dispatcher found last, per thread: the class ids stay, the tables of a class never change (what plugins add comes after them and is not kept here),
+ * and `name` is a literal of the generated code, so its address is enough. */
+typedef struct fire_MissEntry { const char* name; const FireMethod* m; uint32_t cls, k; int argc; } fire_MissEntry;
+Value fireMissed(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller) {
+    uint32_t k;
+    Value result;
+    const FireMethod* m;
+    if (self.kind == K_Class && leafAlive(self)) {
+        FIRE_TLS_CACHE(fire_MissEntry, cache, 64);
+        uint32_t cls = asObj(self)->cls;
+        uint32_t at = (uint32_t)(uintptr_t)name;
+        fire_MissEntry* e = &cache[(cls * 31u + at + (at >> 6)) & FIRE_TLS_CACHE_MASK(64)];
+        if (FIRE_LIKELY(e->name == name && e->cls == cls && e->argc == argc)) return e->m->fn(e->k, self, a, list, caller);
+        m = fireFindOwnMethod(classDescOf(cls), name, argc, &k);
+        if (m) {
+            e->name = name; e->m = m; e->cls = cls; e->k = k; e->argc = argc;
+            return m->fn(k, self, a, list, caller);
+        }
+    }
+    m = fireFindValueMethod(self, name, argc, &k);
+    if (m) return m->fn(k, self, a, list, caller);
+    if (fireCallFieldLambda(self, name, argc, a, list, caller, &result)) return result;
+    return fireNoMethod(self, name, argc);
+}
+
 static const FireField* fireFindField(uint32_t cls, const char* name, uint32_t* k) {
     const FireClassDesc* d = classDescOf(cls);
     const FireMembers* const* t;
@@ -14713,6 +21131,186 @@ static const FireField* fireFindField(uint32_t cls, const char* name, uint32_t* 
     return NULL;
 }
 
+/* The row of a field for the class `k` of its module; NULL: the class has no such field, or the name has functions. */
+static inline const FireSlot* fireSlotOf(const FireFieldDesc* f, uint32_t k) {
+    const FireSlot* s = f->slots;
+    const FireSlot* end = s + f->nslots;
+    k -= f->first;
+    for (; s != end; s++)
+        if (s->classes ? k / 32 < s->n && ((s->classes[k / 32] >> (k % 32)) & 1u) != 0 : s->n == k) return s;
+    return NULL;
+}
+static FIRE_NOINLINE bool fireSlotRefused(const FireFieldDesc* f, const FireSlot* s, Obj* o, uint32_t caller) {
+    const FireClassDesc* d;
+    char text[400];
+    /* (the usual one: the code of the object's own class; a class derived from the one that declares a private field may not) */
+    if (caller == FIRE_CALLER_ANY || ((d = classDescOf(caller)) != NULL && ((caller == o->cls && !(s->flags & 8)) || d->name == s->owner || strcmp(d->name, s->owner) == 0))) return false;
+    snprintf(text, sizeof text, "Field '%s' of '%s' is %s and cannot be accessed from here.", f->name, s->owner, s->flags & 8 ? "private" : "protected");
+    return fireRefused(caller, s->flags & 8 ? NULL : s->owner, text);
+}
+static Value fireSlotGet(const FireFieldDesc* f, const FireSlot* s, Obj* o, uint32_t base, uint32_t caller) {
+    if (s->owner && caller - base != s->ownerClass && fireSlotRefused(f, s, o, caller)) return Undef();
+    if (s->raw) return rawGetAt(objRaw(o) + s->at, s->raw, 0);
+    return fieldTaken(&o->h, objFields(o)[s->at]);
+}
+/* The checks of the declaration for a value that is not simply of the kind: false when one threw. */
+static FIRE_NOINLINE bool fireSlotCheck(const FireFieldDesc* f, const FireSlot* s, Obj* o, Value* v) {
+    static const fire_char16 letters[] = { 'u', 'n', 'i', 't', 'l', 'e', 's', 's', 0 };
+    static const Str unitless = { { IMMORTAL, R_Str }, 8, letters };
+    Value x = *v;
+    if (s->kind == K_String) { if (x.kind != K_String && x.kind != K_Undefined) x = guardStr(x); }
+    else if (s->kind != K_Undefined) {
+        x = s->flags & 1 ? guardKindNN(x, s->kind, (s->flags & 2) != 0, f->what, StrV(&unitless)) : guardKind(x, s->kind, (s->flags & 2) != 0, f->what, StrV(&unitless));
+        if (s->flags & 4) x = intProgram(x);
+    }
+    if (g_unwind.active) return false;
+    if (s->width) { x = storeWidth(x, s->width); if (g_unwind.active) return false; }
+    if (s->check) { x = s->check(x, o, f->what); if (g_unwind.active) return false; }
+    *v = x;
+    return true;
+}
+static inline void fireSlotSet(const FireFieldDesc* f, const FireSlot* s, Obj* o, Value x, uint32_t base, uint32_t caller) {
+    if (s->owner && caller - base != s->ownerClass && fireSlotRefused(f, s, o, caller)) return;
+    if (!(s->plain && x.kind == s->kind && x.unit == 0 && (x.reserved == 0 || x.kind == K_String) && x.wide == 0) && !fireSlotCheck(f, s, o, &x)) return;
+    g_unwind.gave = x;
+    if (s->raw) rawSetAt(objRaw(o) + s->at, s->raw, x);
+    else {
+        Value old = objFields(o)[s->at];
+        objFields(o)[s->at] = x;
+        FIRE_DOM_STORE(&o->h, x);
+        retain(x);
+        release(old);
+    }
+}
+/* (the description of the address of a number: made when it is first taken) */
+static Value fireSlotPtr(const FireFieldDesc* f, const FireSlot* s, Obj* o) {
+    static const fire_char16 letters[] = { 'u', 'n', 'i', 't', 'l', 'e', 's', 's', 0 };
+    static const Str unitless = { { IMMORTAL, R_Str }, 8, letters };
+    typedef struct Made { FireFieldPtr d; const FireSlot* slot; struct Made* next; } Made;
+    static Made* g_made = NULL;
+    Made* m;
+    if (!(s->flags & 1)) return objFieldPtr(o, &objFields(o)[s->at], NULL);
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_registryM);
+#endif
+    for (m = g_made; m && m->slot != s; m = m->next) { }
+    if (!m) {
+        m = (Made*)fire_calloc(1, sizeof *m);
+        if (!m) allocFailed();
+        m->d.name = f->name; m->d.raw = s->raw; m->d.declared = s->kind; m->d.unitless = (s->flags & 2) != 0; m->d.text = StrV(&unitless);
+        m->slot = s; m->next = g_made; g_made = m;
+    }
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_registryM);
+#endif
+    return objFieldPtr(o, s->raw ? (void*)(objRaw(o) + s->at) : (void*)&objFields(o)[s->at], &m->d);
+}
+/* (the first class of the module is not known here: `caller - base` is a number no class has, the names decide) */
+#define FIRE_NO_BASE(caller) ((caller) + 2u)
+/* ... of a row of a member table: `k` is a class of the module that has the member */
+static Value fireRowGet(const FireFieldDesc* f, uint32_t k, Value v, OwnList* list, uint32_t caller) {
+    const FireSlot* s = fireSlotOf(f, k);
+    return s ? fireSlotGet(f, s, asObj(v), FIRE_NO_BASE(caller), caller) : f->get ? f->get(k, v, list, caller) : missingField(v, f->name);
+}
+static void fireRowSet(const FireFieldDesc* f, uint32_t k, Value v, Value x, OwnList* list, uint32_t caller) {
+    const FireSlot* s = fireSlotOf(f, k);
+    if (s) fireSlotSet(f, s, asObj(v), x, FIRE_NO_BASE(caller), caller);
+    else if (f->set) f->set(k, v, x, list, caller);
+    else missingFieldSet(v, f->name);
+}
+static Value fireRowPtr(const FireFieldDesc* f, uint32_t k, Value v) {
+    const FireSlot* s = fireSlotOf(f, k);
+    if (s) return fireSlotPtr(f, s, asObj(v));
+    if (f->ptr) return f->ptr(k, v);
+    return fireFieldPtr(v, f->name);
+}
+
+Value fireFieldGet(const FireFieldDesc* f, uint32_t base, Value v, OwnList* list, uint32_t caller) {
+    const FireSlot* s;
+    uint32_t k;
+    if (FIRE_UNLIKELY(v.kind != K_Class)) return missingField(v, f->name);
+    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);
+    k = asObj(v)->cls - base;
+    if ((s = fireSlotOf(f, k)) != NULL) return fireSlotGet(f, s, asObj(v), base, caller);
+    if (f->get && k - f->first < f->count) return f->get(k, v, list, caller);
+    return fireGetField(v, f->name, list, caller);
+}
+/* (the store itself behind the probes and in a thread: from there to an object of the globals in one section, the value goes to the main program) */
+static FIRE_NOINLINE void fireFieldStore(const FireFieldDesc* f, uint32_t base, Value v, Value x, const char* name, OwnList* list, uint32_t caller) {
+    const FireSlot* s;
+    uint32_t k = asObj(v)->cls - base;
+#ifdef FIRE_THREADS
+    bool entered = false;
+    if (g_isThread) {
+        entered = sectionScopeEnterV(v);
+        if (sharedValue(v)) {
+            char what[240];
+            snprintf(what, sizeof what, "The field '%s' of an object of the globals", name);
+            if (!toMainHolder(v, &x, what)) { sectionScopeExit(entered); return; }
+        }
+    }
+#endif
+    if (f && (s = fireSlotOf(f, k)) != NULL) fireSlotSet(f, s, asObj(v), x, base, caller);
+    else if (f && f->set && k - f->first < f->count) f->set(k, v, x, list, caller);
+    else fireSetField(v, x, name, list, caller);
+#ifdef FIRE_THREADS
+    sectionScopeExit(entered);
+#endif
+}
+void fireFieldSet(const FireFieldDesc* f, uint32_t base, Value v, Value x, OwnList* list, uint32_t caller) {
+    const FireSlot* s;
+    if (FIRE_UNLIKELY(v.kind != K_Class)) { notObjectAssign(v); return; }
+    if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return; }
+#ifdef FIRE_REFLECTION
+    if (FIRE_UNLIKELY(asObj(v)->h.flags & 2)) { probedSet(v, f->name, x, f, base, caller); return; }
+#endif
+#ifdef FIRE_THREADS
+    if (FIRE_UNLIKELY(g_isThread)) { fireFieldStore(f, base, v, x, f->name, list, caller); return; }
+#endif
+    if (FIRE_LIKELY((s = fireSlotOf(f, asObj(v)->cls - base)) != NULL)) fireSlotSet(f, s, asObj(v), x, base, caller);
+    else fireFieldStore(f, base, v, x, f->name, list, caller);
+}
+Value fireFieldPtrOf(const FireFieldDesc* f, uint32_t base, Value v) {
+    const FireSlot* s;
+    uint32_t k;
+    if (FIRE_UNLIKELY(v.kind != K_Class)) return fireFieldPtr(v, f->name);
+    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);
+    k = asObj(v)->cls - base;
+    if ((s = fireSlotOf(f, k)) != NULL) return fireSlotPtr(f, s, asObj(v));
+    if (f->ptr && k - f->first < f->count) return f->ptr(k, v);
+    return fireFieldPtr(v, f->name);
+}
+
+/* `obj.name(args)` on an object whose class has no method `name` (with any number of arguments) but a field or property `name` that holds a lambda: the lambda is called
+ * (SPEC 4.2, the VM's OP_CallMethod) - for the dispatcher of a module, which finds the field in the tables of the class's module. false: no such field. */
+bool fireCallFieldLambda(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller, Value* result) {
+    const FireClassDesc* d;
+    const FireMembers* const* t;
+    const FireField* f;
+    uint32_t k, i;
+    Value v;
+    if (self.kind != K_Class || !leafAlive(self)) return false;
+    d = classDescOf(asObj(self)->cls);
+    if (d && d->members)
+        for (t = d->members; *t; t++)
+            for (i = 0; i < (*t)->nmethods; i++) if (strcmp((*t)->methods[i].name, name) == 0) return false;
+    f = fireFindField(asObj(self)->cls, name, &k);
+    if (f) v = fireRowGet(f->desc, k, self, list, caller);
+    else {   /* (a property) */
+        char accessor[200];
+        const FireMethod* m;
+        snprintf(accessor, sizeof accessor, "get_%s", name);
+        m = fireFindMethod(asObj(self)->cls, accessor, 0, &k);
+        if (!m) return false;
+        v = m->fn(k, self, NULL, list, caller);
+        adopt(v, list);
+    }
+    if (g_unwind.active) { *result = Undef(); return true; }
+    if (v.kind != K_Lambda) return false;
+    *result = callLamU(v, argc, a, list);
+    return true;
+}
+
 /* A field of an object (a real field of its class wins, otherwise its property `get_name`), by name like the VM. */
 Value fireGetField(Value v, const char* name, OwnList* list, uint32_t caller) {
     uint32_t k;
@@ -14722,7 +21320,7 @@ Value fireGetField(Value v, const char* name, OwnList* list, uint32_t caller) {
     if (v.kind != K_Class) return missingField(v, name);
     if (!leafAlive(v)) return destroyedError(v);
     f = fireFindField(asObj(v)->cls, name, &k);
-    if (f) return f->get(k, v, list, caller);
+    if (f) return fireRowGet(f->desc, k, v, list, caller);
     snprintf(accessor, sizeof accessor, "get_%s", name);
     m = fireFindMethod(asObj(v)->cls, accessor, 0, &k);
     if (m) { Value r = m->fn(k, v, NULL, list, caller); adopt(r, list); return r; }
@@ -14737,13 +21335,19 @@ void fireSetField(Value v, Value x, const char* name, OwnList* list, uint32_t ca
     if (v.kind != K_Class) { notObjectAssign(v); return; }
     if (!leafAlive(v)) { destroyedError(v); return; }
     f = fireFindField(asObj(v)->cls, name, &k);
-    if (f) { f->set(k, v, x, list, caller); return; }
+    if (f) { fireRowSet(f->desc, k, v, x, list, caller); return; }
     snprintf(accessor, sizeof accessor, "set_%s", name);
     m = fireFindMethod(asObj(v)->cls, accessor, 1, &k);
-    if (m) { Value r = m->fn(k, v, &x, list, caller); adopt(r, list); return; }
+    if (m) { Value r = m->fn(k, v, &x, list, caller); adopt(r, list); g_unwind.gave = x; return; }
     accessor[0] = 'g';
     if (fireFindMethod(asObj(v)->cls, accessor, 0, &k)) { noSetterError(v, name); return; }
     missingFieldSet(v, name);
+}
+
+bool fireFieldBuffer(Value v, Value* x, const char* name, OwnList* list) {
+    uint32_t k;
+    const FireField* f = v.kind == K_Class && leafAlive(v) ? fireFindField(asObj(v)->cls, name, &k) : NULL;
+    return !f || !f->buffer || fieldArrayFits(v, x, f->buffer, list);
 }
 
 Value fireFieldPtr(Value v, const char* name) {
@@ -14752,7 +21356,7 @@ Value fireFieldPtr(Value v, const char* name) {
     char text[300];
     if (v.kind == K_Class && !leafAlive(v)) return destroyedError(v);
     f = v.kind == K_Class ? fireFindField(asObj(v)->cls, name, &k) : NULL;
-    if (f && f->ptr) return f->ptr(k, v);
+    if (f && (f->desc->slots || f->desc->ptr)) return fireRowPtr(f->desc, k, v);
     snprintf(text, sizeof text, "The address of '%s' cannot be taken (it is a property or does not exist).", name);
     fatal(text);
 }
@@ -14767,6 +21371,22 @@ bool fireIsOf(uint32_t cls, const char* name) {
     return false;
 }
 
+bool fireNamesFit(const char* have, size_t n, const char* want, size_t wn, bool result) {
+    bool known = false;
+    uint32_t c;
+    char h[160], w[160];
+    if (n >= sizeof h || wn >= sizeof w) return true;
+    memcpy(h, have, n); h[n] = 0;
+    memcpy(w, want, wn); w[wn] = 0;
+    for (c = 0; c < g_classDescCount; c++) {
+        const char* name = g_classDescs[c].name;
+        if (!name) continue;
+        if (!strcmp(name, h)) { known = true; if (fireIsOf(c, w)) return true; }
+        if (!result && !strcmp(name, w) && fireIsOf(c, h)) return true;
+    }
+    return !known;
+}
+
 /* The class is `name` or derived from it (the access to a protected member). */
 bool fireClassIsSub(uint32_t cls, const char* name) {
     const FireClassDesc* d = classDescOf(cls);
@@ -14776,13 +21396,20 @@ bool fireClassIsSub(uint32_t cls, const char* name) {
     return false;
 }
 
+bool fireRefused(uint32_t caller, const char* cls, const char* text) {
+    /* (`__Tests`: the driver of `forge test` calls the tests whatever their access) */
+    if (caller == FIRE_CALLER_ANY || (cls && fireClassIsSub(caller, cls)) || fireClassIsSub(caller, "__Tests")) return false;
+    accessDenied(text);
+    return true;
+}
+
 /* The score of an object of class `cls` for a parameter of class `name` (overloads): `exact` for the class itself, one less per step to a derived class. */
 int fireClassScore(uint32_t cls, const char* name, int exact, int none) {
     const FireClassDesc* d = classDescOf(cls);
     int distance = 0;
     const char* const* n;
     if (!d || !d->isa) return none;
-    for (n = d->isa; *n; n++, distance++) if (strcmp(*n, name) == 0) return exact - distance;
+    for (n = d->isa; *n; n++, distance++) if (strcmp(*n, name) == 0) return exact - FIRE_OV_STEP * distance;
     return none;
 }
 
@@ -14791,18 +21418,27 @@ const TArg* fireTArgOf(Obj* o, const char* cls, int k) {
     return d && d->targOf ? d->targOf(o, cls, k) : NULL;
 }
 
-FIRE_RT_FN void fireProbeRawSet(Value obj, const char* name, Value value, OwnList* list, uint32_t caller) { fireSetField(obj, value, name, list, caller); }
+/* The write behind the probes */
+void fireProbeRawSet(const FireFieldDesc* f, uint32_t base, Value obj, const char* name, Value value, OwnList* list, uint32_t caller) {
+    if (!leafAlive(obj)) { destroyedError(obj); return; }   /* (a handler may have destroyed it) */
+    fireFieldStore(f, base, obj, value, name, list, caller);
+}
 
-Value fireProbeRawGet(Value obj, const char* name, OwnList* list) {
-    uint32_t k;
-    const FireField* f = fireFindField(asObj(obj)->cls, name, &k);
+/* The old value of a member a probe watches: the field, else the getter, else undefined (no access check: the write has its own). */
+Value fireProbeRawGet(const FireFieldDesc* f, uint32_t base, Value obj, const char* name, OwnList* list) {
+    uint32_t k = asObj(obj)->cls - base;
+    const FireSlot* s = f ? fireSlotOf(f, k) : NULL;
+    const FireField* row;
     const FireMethod* m;
     char accessor[200];
-    if (f && f->index >= 0) return objFields(asObj(obj))[f->index];
-    if (f && f->get) { Value r = f->get(k, obj, list, 0xFFFFFFFFu); adopt(r, list); return r; }   /* (a packed field: its place is its module's) */
+    if (s) return s->raw ? rawGetAt(objRaw(asObj(obj)) + s->at, s->raw, 0) : objFields(asObj(obj))[s->at];
+    if (f && f->get && k - f->first < f->count) return f->get(k, obj, list, FIRE_CALLER_ANY);   /* (it gives `list` what it made) */
+    row = fireFindField(asObj(obj)->cls, name, &k);
+    if (row && row->index >= 0) return objFields(asObj(obj))[row->index];
+    if (row) return fireRowGet(row->desc, k, obj, list, FIRE_CALLER_ANY);   /* (a packed field: its place is its module's) */
     snprintf(accessor, sizeof accessor, "get_%s", name);
     m = fireFindMethod(asObj(obj)->cls, accessor, 0, &k);
-    if (m) { Value r = m->fn(k, obj, NULL, list, 0xFFFFFFFFu); adopt(r, list); return r; }
+    if (m) { Value r = m->fn(k, obj, NULL, list, FIRE_CALLER_ANY); adopt(r, list); return r; }
     return Undef();
 }
 
@@ -14870,8 +21506,8 @@ static int32_t firePluginExcId(const char* name) {
     uint32_t i;
     const char** grown;
     for (i = 0; i < g_excCount; i++) if (strcmp(g_excNames[i], name) == 0) return (int32_t)i;
-    grown = (const char**)malloc((g_excCount + 1) * sizeof *grown);
-    if (!grown) fatal("out of memory");
+    grown = (const char**)fire_malloc((g_excCount + 1) * sizeof *grown);
+    if (!grown) outOfMemory();
     if (g_excCount) memcpy(grown, g_excNames, g_excCount * sizeof *grown);
     grown[g_excCount] = name;
     g_excNames = grown;   /* (the old table stays: another thread may read it) */
@@ -14885,8 +21521,8 @@ static uint8_t firePluginEnum(const FireEnum* e) {
     FireEnum* grown;
     for (i = 0; i < g_enumCount; i++) if (strcmp(g_enums[i].name, e->name) == 0) return (uint8_t)(i + 1);
     if (g_enumCount >= 255) fatal("too many enums");
-    grown = (FireEnum*)malloc((g_enumCount + 1) * sizeof *grown);
-    if (!grown) fatal("out of memory");
+    grown = (FireEnum*)fire_malloc((g_enumCount + 1) * sizeof *grown);
+    if (!grown) outOfMemory();
     if (g_enumCount) memcpy(grown, g_enums, g_enumCount * sizeof *grown);
     grown[g_enumCount] = *e;
     g_enums = grown;
@@ -14944,8 +21580,8 @@ static void firePluginUnits(const FirePlugin* p) {
                 c[n] = -1;
                 if (from[n] < 0 || (uint32_t)from[n] >= p->nconv || from[n] >= 64) continue;
                 if (conv[from[n]] < 0) {
-                    UnitConvFn* to = (UnitConvFn*)malloc((hostConv + 1) * sizeof *to);
-                    UnitConvFn* back = (UnitConvFn*)malloc((hostConv + 1) * sizeof *back);
+                    UnitConvFn* to = (UnitConvFn*)fire_malloc((hostConv + 1) * sizeof *to);
+                    UnitConvFn* back = (UnitConvFn*)fire_malloc((hostConv + 1) * sizeof *back);
                     if (!to || !back) outOfMemory();
                     if (hostConv) { memcpy(to, g_unitTo, hostConv * sizeof *to); memcpy(back, g_unitFrom, hostConv * sizeof *back); }
                     to[hostConv] = p->convTo[from[n]];
@@ -14962,7 +21598,7 @@ static void firePluginUnits(const FirePlugin* p) {
     }
     /* the units a text may name: those of the plugin the program does not know by that symbol */
     if (p->ntext) {
-        TextUnit* text = (TextUnit*)malloc((g_textUnitCount + p->ntext) * sizeof *text);
+        TextUnit* text = (TextUnit*)fire_malloc((g_textUnitCount + p->ntext) * sizeof *text);
         uint32_t n = g_textUnitCount;
         if (!text) outOfMemory();
         if (n) memcpy(text, g_textUnits, n * sizeof *text);
@@ -14985,6 +21621,10 @@ static Value fireRegisterPluginHeld(const FirePlugin* p, OwnList* list, bool* fr
     char t[600];
     for (i = 0; i < g_pluginCount; i++) if (g_plugins[i] == p) return firePluginClassNames(p, list);   /* (loaded before) */
     if (p->format != FIRE_PLUGIN_FORMAT) return firePlText("The library is a fire plugin of another version of fire: build it again.", list);
+    if (p->level > FIRE_FEATURE_LEVEL) {
+        snprintf(t, sizeof t, "it needs fire feature level %u; this program supports up to %u - build the program again with the fire that built the plugin.", (unsigned)p->level, (unsigned)FIRE_FEATURE_LEVEL);
+        return firePluginRefused(p, t, list);
+    }
     if (!g_pluginHost) return firePluginRefused(p, "this program cannot load fire plugins - build it with linkage \"shared\".", list);
     for (i = 0; i < p->ndeps; i++) {
         const char* has = g_pluginHost->moduleAbi(p->depNames[i]);
@@ -15031,6 +21671,11 @@ static Value fireRegisterPluginHeld(const FirePlugin* p, OwnList* list, bool* fr
         if (missing && strncmp(missing, "fire_cn_", 8) == 0) { snprintf(t, sizeof t, FIRE_PLUGIN_CNATIVE, (int)strlen(missing + 8), missing + 8); return firePluginRefused(p, t, list); }
         if (missing) { snprintf(t, sizeof t, "it needs '%s', which the program does not have.", missing); return firePluginRefused(p, t, list); }
     }
+    if (p->nres > 0) {
+        const char* other = fireResourceTaken(p->name);
+        if (other) { snprintf(t, sizeof t, "its resources have the numbers of those of the plugin '%s' - give one of the two another name.", other); return firePluginRefused(p, t, list); }
+        fireResourceAdd(p->name, p->resources, (int)p->nres);
+    }
     /* its units: the program's numbers (new ones for those it does not have) */
     firePluginUnits(p);
     if (!g_excNames) {
@@ -15043,9 +21688,9 @@ static Value fireRegisterPluginHeld(const FirePlugin* p, OwnList* list, bool* fr
     for (i = 0; i < p->nenums; i++) p->enumMap[i + 1] = firePluginEnum(&p->enums[i]);
     /* its arrays of a class: the program's entry of the same name, a new one for what the program does not have (the table copied - it is the program's) */
     if (p->narr > 0) {
-        ArrClass* t = (ArrClass*)malloc((g_arrClassCount + p->narr) * sizeof(ArrClass));
+        ArrClass* t = (ArrClass*)fire_malloc((g_arrClassCount + p->narr) * sizeof(ArrClass));
         uint32_t n = g_arrClassCount, k, j;
-        if (!t) fatal("out of memory");
+        if (!t) outOfMemory();
         if (n > 0) memcpy(t, g_arrClasses, n * sizeof(ArrClass));
         p->arrMap[0] = 0;
         for (k = 0; k < p->narr; k++) {
@@ -15058,17 +21703,17 @@ static Value fireRegisterPluginHeld(const FirePlugin* p, OwnList* list, bool* fr
     }
     /* its classes: the next ids */
     base = g_classDescCount;
-    rows = (FireClassDesc*)calloc(base + p->nclasses + 1, sizeof *rows);
-    if (!rows) fatal("out of memory");
+    rows = (FireClassDesc*)fire_calloc(base + p->nclasses + 1, sizeof *rows);
+    if (!rows) outOfMemory();
     if (base) memcpy(rows, g_classDescs, base * sizeof *rows);
     *p->base = base;
     p->fillClasses(rows + base);
     for (i = 0; i < p->nclasses; i++) {
         /* the catch types of the program an object of the class is (by the names of its chain) */
-        int32_t* types = (int32_t*)malloc((g_excStatic + 1) * sizeof *types);
+        int32_t* types = (int32_t*)fire_malloc((g_excStatic + 1) * sizeof *types);
         uint32_t n = 0;
         const char* const* c;
-        if (!types) fatal("out of memory");
+        if (!types) outOfMemory();
         for (j = 1; j < g_excStatic; j++)
             for (c = rows[base + i].isa; c && *c; c++) if (strcmp(*c, g_excNames[j]) == 0) { types[n++] = (int32_t)j; break; }
         types[n] = -1;
@@ -15077,16 +21722,16 @@ static Value fireRegisterPluginHeld(const FirePlugin* p, OwnList* list, bool* fr
     g_classDescs = rows;   /* (the old table stays: another thread may read it) */
     g_classDescCount = base + p->nclasses;
     if (p->rfRows) {
-        const void** rf = (const void**)malloc((g_pluginRfCount + p->nclasses) * sizeof *rf);
-        if (!rf) fatal("out of memory");
+        const void** rf = (const void**)fire_malloc((g_pluginRfCount + p->nclasses) * sizeof *rf);
+        if (!rf) outOfMemory();
         if (g_pluginRfCount) memcpy(rf, g_pluginRf, g_pluginRfCount * sizeof *rf);
         for (i = 0; i < p->nclasses; i++) rf[g_pluginRfCount + i] = p->rfRows[i];
         g_pluginRf = rf;
         g_pluginRfCount += p->nclasses;
     }
     if (p->nexts) {
-        FireExtTable* ext = (FireExtTable*)malloc((g_extCount + p->nexts) * sizeof *ext);
-        if (!ext) fatal("out of memory");
+        FireExtTable* ext = (FireExtTable*)fire_malloc((g_extCount + p->nexts) * sizeof *ext);
+        if (!ext) outOfMemory();
         if (g_extCount) memcpy(ext, g_extTables, g_extCount * sizeof *ext);
         for (i = 0; i < p->nexts; i++) { ext[g_extCount + i].cls = p->extClasses[i]; ext[g_extCount + i].members = p->extTables[i]; }
         g_extTables = ext;   /* (the old array stays: another thread may read it) */
@@ -15188,28 +21833,1340 @@ FIRE_RT_FN void firePluginsEnd(void) {
  * where the compiler inlines these the code is the same as with the Value. */
 FIRE_FN bool leafAliveP(const Value* v) { return leafAlive(*v); }
 FIRE_FN Value destroyedErrorP(const Value* v) { return destroyedError(*v); }
-FIRE_FN void retainP(const Value* v) { retain(*v); }
-FIRE_FN void releaseP(const Value* v) { release(*v); }
+FIRE_ALWAYS_INLINE FIRE_FN void retainP(const Value* v) { retainQ(*v); }
+FIRE_ALWAYS_INLINE FIRE_FN void releaseP(const Value* v) { releaseQ(*v); }
 FIRE_FN bool truthyP(const Value* v) { return truthy(*v); }
+/* (the macro of FIRE_UNOPT_MACROS: the bool before the call - the rest is truthy. The function stays the call: with the test in it gcc -O2 inlines otherwise, in
+ * the list benchmark 5 % more instructions) */
+#define FIRE_TRUTHYP_(pv) (FIRE_LIKELY((pv)->kind == K_Bool) ? (pv)->i != 0 : truthy(*(pv)))
 FIRE_FN Obj* objAtP(const Value* v) { return objAt(*v); }
-FIRE_FN void adoptP(const Value* v, OwnList* list) { adopt(*v, list); }
+#ifdef FIRE_UNOPT_MACROS
+#define objAtP(pv) objAt(*(pv))
+#endif
+/* (the cheap tests in front of the calls that only matter for a value with a header: an int, a float, a bool, a char or `undefined` is no owner's business - what the
+ * generated code does after almost every expression, and on plain numbers nearly always) */
+#define FIRE_OWNKIND(k) ((0xC60u >> (k)) & 1u)   /* K_Class, K_Lambda, K_Array, K_Buffer: what ownedOf can give a header for */
+#define FIRE_ADOPTP_(pv, list) ((FIRE_OWNKIND((pv)->kind) || isRef(*(pv))) ? adopt(*(pv), list) : (void)0)
+FIRE_ALWAYS_INLINE FIRE_FN void adoptP(const Value* v, OwnList* list) { FIRE_ADOPTP_(v, list); }
 FIRE_FN void ctorEndP(const Value* o) { ctorEnd(*o); }
-FIRE_FN bool recFieldOk(Value v) {
+FIRE_FN bool frzFieldOk(Value v) {
     switch (v.kind) {
-        case K_Class: return !leafAlive(v) || recordDesc(v) != NULL;
-        case K_Array: case K_Buffer: return false;
+        case K_Class: return !leafAlive(v) || frozenDesc(v) != NULL;
+        case K_Array: return !leafAlive(v) || arrIsFrozen(v);
+        case K_Buffer: return false;
         case K_Lambda: return lamOf(v)->ncaps == 0;
         default: return true;
     }
 }
-/* (the hash of a field of a record: a record by its content) */
-FIRE_FN int64_t recFieldHash(Value v) { return keyHash(v); }
-FIRE_FN void hoistFromP(const Value* v, OwnList* from, OwnList* to) { hoistFrom(*v, from, to); }
-FIRE_FN void transferTreeP(const Value* v, OwnList* const* lists, int n) { transferTree(*v, lists, n); }
-FIRE_FN void finishArgsP(const Value* result, OwnList* al) { finishArgs(*result, al); }
-FIRE_FN void claimToListP(const Value* v, OwnList* from, OwnList* to) { claimToList(*v, from, to); }
+/* (the hash of a field of a frozen object: a frozen object by its content) */
+FIRE_FN int64_t frzFieldHash(Value v) { return keyHash(v); }
+/* (first the list: what it does not hold cannot leave it) */
+#define FIRE_HOISTFROMP_(pv, from, to) ((from)->head && FIRE_OWNKIND((pv)->kind) ? hoistFrom(*(pv), from, to) : (void)0)
+FIRE_ALWAYS_INLINE FIRE_FN void hoistFromP(const Value* v, OwnList* from, OwnList* to) { FIRE_HOISTFROMP_(v, from, to); }
+FIRE_ALWAYS_INLINE FIRE_FN void transferTreeP(const Value* v, OwnList* const* lists, int n) {
+    int i;
+    if (!FIRE_OWNKIND(v->kind)) return;
+    for (i = 0; i < n; i++) if (lists[i]->head) { transferTree(*v, lists, n); return; }
+}
+FIRE_ALWAYS_INLINE FIRE_FN void finishArgsP(const Value* result, OwnList* al) { finishArgs(*result, al); }
+#define FIRE_CLAIMTOLISTP_(pv, from, to) ((from)->head && FIRE_OWNKIND((pv)->kind) ? claimToList(*(pv), from, to) : (void)0)
+FIRE_ALWAYS_INLINE FIRE_FN void claimToListP(const Value* v, OwnList* from, OwnList* to) { FIRE_CLAIMTOLISTP_(v, from, to); }
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * The crash report of a program with a window (docs/spec/STACKTRACE.md section 15; fire_crashWindowed, fire_crashOffer above). A program with a window has
+ * no console: when it ends with an unhandled exception, a run-time error or a crash, the report still goes to stderr as before, and then
+ *  * Windows: a message box (MessageBoxW, user32 loaded at that moment - no library on the link line) says what happened (the first line of the report) and
+ *    asks "Save the crash report?"; Yes writes `crash-<date>_<time>.txt` and a second box says where. The boxes run on a thread of their own (a stack of
+ *    their own after a stack overflow; the crashing thread waits). When no box appears within 15 s (the crash holds the loader lock or the heap's lock), the
+ *    crashing thread writes the file itself and ends the process.
+ *  * Linux and the BSDs (zenity or kdialog, when stderr is no terminal and there is a display) and macOS (osascript): the file is written first, then
+ *    /bin/sh runs the dialog in a process of its own (posix_spawn, without waiting for it): "Don't save" removes the file again, "Save" says where it is.
+ *    The program ends at once - the dialog lives on. Without a dialog the file stays, and stderr says where.
+ * FIRE_CRASH_DIALOG: 0/off - nothing of this; save - the file without asking (all systems). The folder: FIRE_CRASH_DIR, the program's own (not inside a
+ * bundle of macOS), Documents, Desktop (the home folder), the temporary folder - the first where the file can be created.
+ * What is safe where: everything the crash path does uses static buffers - no allocator, no stdio (both may be what crashed); the paths, the name, the tool,
+ * the offset of the local time are found when the program starts (fire_crashWindowed). POSIX: open/write/close/isatty/time are async-signal-safe;
+ * posix_spawn (no attributes, no file actions: no allocation; glibc uses clone(CLONE_VFORK), no atfork handlers) is not listed as safe but takes no lock
+ * of the process. Windows: CreateFileW/WriteFile/CreateThread from the vectored handler; the thread loads user32 and shows the boxes. A fault inside all
+ * this ends the process at once (g_crashStage 4).
+ * --------------------------------------------------------------------------------------------------------------------- */
+#if defined(FIRE_RT_IMPLEMENTATION) && !defined(FIRE_LIBRARY) && !defined(__cplusplus)
+#if (defined(_WIN32) || defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)) \
+    && !defined(__EMSCRIPTEN__) && !defined(ESP_PLATFORM) && !defined(FIRE_NO_CRASH_DIALOG)
+#define FIRE_CRASH_UI 1
+#endif
+#ifdef FIRE_CRASH_UI
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <errno.h>
+#include <fcntl.h>
+#include <spawn.h>
+#include <time.h>
+#include <unistd.h>
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#endif
+#endif
+#define FIRE_CRASH_DIRS 6
+static volatile int g_crashUi = 0;            /* 0: no message (a console program, FIRE_CRASH_DIALOG=0), 1: ask, 2: save without asking */
+static char g_crashName[256];                 /* the program's name: the title of the message */
+static char g_crashAbout[256];                /* "native, target linux, version 1.2.0.0" ("": not known) */
+static char g_crashExe[2048];                 /* the path of the executable (UTF-8) */
+static char g_crashKept[32768];               /* the report of a crash of the guards as it went to stderr (fire_crashKeep) */
+static volatile size_t g_crashKeptLen = 0;
+static char g_crashHead[3072];                /* the head of the file: program, time, Fire */
+static char g_crashFirst[700];                /* the first line of the report */
+static char g_crashTitle[400];                /* the title of the message */
+static char g_crashText[2400];                /* the text of the message, then what goes to stderr after the report */
+static char g_crashPath[2400];                /* the file that was written (UTF-8) */
+static int g_crashTime[6];                    /* the local time of the end: year, month, day, hour, minute, second */
+/* (text into a buffer of `cap` bytes from `at`: what fits, always ended by 0) */
+static size_t fire_cuCat(char* out, size_t at, size_t cap, const char* s) {
+    while (s && *s && at + 1 < cap) out[at++] = *s++;
+    out[at] = 0;
+    return at;
+}
+static size_t fire_cuNum(char* out, size_t at, size_t cap, long v, int width) {
+    char tmp[24];
+    int n = 0;
+    unsigned long u = v < 0 ? 0ul : (unsigned long)v;
+    do { tmp[n++] = (char)('0' + u % 10); u /= 10; } while (u != 0 || n < width);
+    while (n > 0 && at + 1 < cap) out[at++] = tmp[--n];
+    out[at] = 0;
+    return at;
+}
+static void fire_cuErr(const char* s) {
+    size_t n = strlen(s);
+#if defined(_WIN32)
+    DWORD written;
+    WriteFile(GetStdHandle(STD_ERROR_HANDLE), s, (DWORD)n, &written, NULL);
+#else
+    while (n > 0) {
+        ssize_t w = write(2, s, n);
+        if (w <= 0) break;
+        s += w;
+        n -= (size_t)w;
+    }
+#endif
+}
+/* (the report of a crash of the guards, kept as it is written: fire_crashPut) */
+static inline void fire_crashKeep(const char* text, size_t n) {
+    size_t at = g_crashKeptLen;
+    if (!g_crashUi) return;
+    if (n > sizeof g_crashKept - 1 - at) n = sizeof g_crashKept - 1 - at;
+    memcpy(g_crashKept + at, text, n);
+    g_crashKept[at + n] = 0;
+    g_crashKeptLen = at + n;
+}
+/* `crash-2026-12-09_14-03-22` (k > 1: `-k` after it) */
+static size_t fire_crashStem(char* out, size_t at, size_t cap, int k) {
+    at = fire_cuCat(out, at, cap, "crash-");
+    at = fire_cuNum(out, at, cap, g_crashTime[0], 4); at = fire_cuCat(out, at, cap, "-");
+    at = fire_cuNum(out, at, cap, g_crashTime[1], 2); at = fire_cuCat(out, at, cap, "-");
+    at = fire_cuNum(out, at, cap, g_crashTime[2], 2); at = fire_cuCat(out, at, cap, "_");
+    at = fire_cuNum(out, at, cap, g_crashTime[3], 2); at = fire_cuCat(out, at, cap, "-");
+    at = fire_cuNum(out, at, cap, g_crashTime[4], 2); at = fire_cuCat(out, at, cap, "-");
+    at = fire_cuNum(out, at, cap, g_crashTime[5], 2);
+    if (k > 1) { at = fire_cuCat(out, at, cap, "-"); at = fire_cuNum(out, at, cap, k, 1); }
+    return fire_cuCat(out, at, cap, ".txt");
+}
+/* The head of the file: "Crash report of spark\nProgram: /opt/spark/spark\nTime: 2026-12-09 14:03:22\nFire: native, target linux\n\n" */
+static void fire_crashMakeHead(void) {
+    size_t at = 0, cap = sizeof g_crashHead;
+    at = fire_cuCat(g_crashHead, at, cap, "Crash report of ");
+    at = fire_cuCat(g_crashHead, at, cap, g_crashName);
+    at = fire_cuCat(g_crashHead, at, cap, "\nProgram: ");
+    at = fire_cuCat(g_crashHead, at, cap, g_crashExe[0] ? g_crashExe : "(not known)");
+    at = fire_cuCat(g_crashHead, at, cap, "\nTime: ");
+    at = fire_cuNum(g_crashHead, at, cap, g_crashTime[0], 4); at = fire_cuCat(g_crashHead, at, cap, "-");
+    at = fire_cuNum(g_crashHead, at, cap, g_crashTime[1], 2); at = fire_cuCat(g_crashHead, at, cap, "-");
+    at = fire_cuNum(g_crashHead, at, cap, g_crashTime[2], 2); at = fire_cuCat(g_crashHead, at, cap, " ");
+    at = fire_cuNum(g_crashHead, at, cap, g_crashTime[3], 2); at = fire_cuCat(g_crashHead, at, cap, ":");
+    at = fire_cuNum(g_crashHead, at, cap, g_crashTime[4], 2); at = fire_cuCat(g_crashHead, at, cap, ":");
+    at = fire_cuNum(g_crashHead, at, cap, g_crashTime[5], 2);
+    if (g_crashAbout[0]) { at = fire_cuCat(g_crashHead, at, cap, "\nFire: "); at = fire_cuCat(g_crashHead, at, cap, g_crashAbout); }
+    fire_cuCat(g_crashHead, at, cap, "\n\n");
+}
+/* The title and the text of the message: "spark - error", "spark stopped because of an error:\n\n<first line>\n\nSave the crash report?" */
+static void fire_crashMakeMessage(void) {
+    size_t at;
+    at = fire_cuCat(g_crashTitle, 0, sizeof g_crashTitle, g_crashName);
+    fire_cuCat(g_crashTitle, at, sizeof g_crashTitle, " - error");
+    at = fire_cuCat(g_crashText, 0, sizeof g_crashText, g_crashName);
+    at = fire_cuCat(g_crashText, at, sizeof g_crashText, " stopped because of an error:\n\n");
+    at = fire_cuCat(g_crashText, at, sizeof g_crashText, g_crashFirst);
+    fire_cuCat(g_crashText, at, sizeof g_crashText, "\n\nSave the crash report?");
+}
+/* The name of the program from its path: the last part, without .exe */
+static void fire_crashNameOf(const char* path) {
+    const char* base = path;
+    const char* c;
+    size_t n;
+    for (c = path; *c; c++) if (*c == '/' || *c == '\\') base = c + 1;
+    n = fire_cuCat(g_crashName, 0, sizeof g_crashName, *base ? base : "The program");
+    if (n > 4 && (strcmp(g_crashName + n - 4, ".exe") == 0 || strcmp(g_crashName + n - 4, ".EXE") == 0)) g_crashName[n - 4] = 0;
+}
+static int fire_crashMode(void) {
+    const char* mode = getenv("FIRE_CRASH_DIALOG");
+    if (!mode || !*mode) return 1;
+    if (strcmp(mode, "0") == 0 || strcmp(mode, "off") == 0 || strcmp(mode, "no") == 0 || strcmp(mode, "false") == 0) return 0;
+    if (strcmp(mode, "save") == 0) return 2;
+    return 1;
+}
+#if defined(_WIN32)
+/* ---- Windows: the folders and the file in UTF-16, the message boxes on a thread of their own ---- */
+static wchar_t g_crashDirsW[FIRE_CRASH_DIRS][1024];
+static int g_crashDirCount = 0;
+static wchar_t g_crashPathW[1200];
+static wchar_t g_crashTitleW[400], g_crashTextW[2400];
+static const char* g_crashFirstArg;
+static const char* g_crashRestArg;
+static volatile LONG g_crashOwner;    /* who writes the file: 0 not decided, 1 the thread of the message (the user said yes), 2 the crashing thread (it gave up) */
+static volatile LONG g_crashLoaded;   /* the thread of the message has user32 */
+static volatile LONG g_crashResult;   /* 1 saved, 2 the user did not want it, 3 it could not be saved */
+typedef int (WINAPI* FireCrashBox)(HWND, LPCWSTR, LPCWSTR, UINT);
+typedef BOOL (WINAPI* FireCrashEnum)(DWORD, WNDENUMPROC, LPARAM);
+static FireCrashEnum g_crashEnum;
+static void fire_crashAddDirW(const wchar_t* a, const wchar_t* b) {
+    size_t n, m;
+    if (!a || !*a || g_crashDirCount >= FIRE_CRASH_DIRS) return;
+    n = wcslen(a);
+    m = b ? wcslen(b) : 0;
+    if (n + m + 2 >= 1024) return;
+    memcpy(g_crashDirsW[g_crashDirCount], a, n * sizeof(wchar_t));
+    while (n > 0 && (a[n - 1] == L'\\' || a[n - 1] == L'/')) n--;
+    if (b) { g_crashDirsW[g_crashDirCount][n++] = L'\\'; memcpy(g_crashDirsW[g_crashDirCount] + n, b, m * sizeof(wchar_t)); n += m; }
+    g_crashDirsW[g_crashDirCount][n] = 0;
+    g_crashDirCount++;
+}
+static void fire_crashSetupDirs(void) {
+    wchar_t buf[1024];
+    DWORD n;
+    g_crashDirCount = 0;
+    n = GetEnvironmentVariableW(L"FIRE_CRASH_DIR", buf, 1024);
+    if (n > 0 && n < 1024) fire_crashAddDirW(buf, NULL);
+    n = GetModuleFileNameW(NULL, buf, 1024);
+    if (n > 0 && n < 1024) {
+        wchar_t* slash = NULL;
+        wchar_t* c;
+        WideCharToMultiByte(CP_UTF8, 0, buf, -1, g_crashExe, (int)sizeof g_crashExe, NULL, NULL);
+        for (c = buf; *c; c++) if (*c == L'\\' || *c == L'/') slash = c;
+        if (slash) { *slash = 0; fire_crashAddDirW(buf, NULL); }
+    }
+    n = GetEnvironmentVariableW(L"USERPROFILE", buf, 1024);
+    if (n > 0 && n < 1024) { fire_crashAddDirW(buf, L"Documents"); fire_crashAddDirW(buf, L"Desktop"); }
+    n = GetTempPathW(1024, buf);
+    if (n > 0 && n < 1024) fire_crashAddDirW(buf, NULL);
+}
+static void fire_crashLocalTime(void) {
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    g_crashTime[0] = st.wYear; g_crashTime[1] = st.wMonth; g_crashTime[2] = st.wDay;
+    g_crashTime[3] = st.wHour; g_crashTime[4] = st.wMinute; g_crashTime[5] = st.wSecond;
+}
+static void fire_crashWriteW(HANDLE h, const char* s, size_t n) {
+    DWORD written;
+    while (n > 0) {
+        DWORD part = n > 65536 ? 65536 : (DWORD)n;
+        if (!WriteFile(h, s, part, &written, NULL) || written == 0) return;
+        s += written;
+        n -= written;
+    }
+}
+/* The file: in the first folder where it can be created (true: written, g_crashPath says where). */
+static bool fire_crashSave(void) {
+    int d, k;
+    const char* first = g_crashFirstArg ? g_crashFirstArg : "";
+    for (d = 0; d < g_crashDirCount; d++)
+        for (k = 1; k < 100; k++) {
+            char stem[64];
+            size_t n = wcslen(g_crashDirsW[d]), i, sn;
+            HANDLE h;
+            fire_crashStem(stem, 0, sizeof stem, k);
+            sn = strlen(stem);
+            if (n + sn + 2 >= sizeof g_crashPathW / sizeof g_crashPathW[0]) break;
+            memcpy(g_crashPathW, g_crashDirsW[d], n * sizeof(wchar_t));
+            g_crashPathW[n++] = L'\\';
+            for (i = 0; i < sn; i++) g_crashPathW[n++] = (wchar_t)(unsigned char)stem[i];
+            g_crashPathW[n] = 0;
+            h = CreateFileW(g_crashPathW, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (h == INVALID_HANDLE_VALUE) {
+                DWORD e = GetLastError();
+                if (e == ERROR_FILE_EXISTS || e == ERROR_ALREADY_EXISTS) continue;
+                break;
+            }
+            fire_crashWriteW(h, g_crashHead, strlen(g_crashHead));
+            fire_crashWriteW(h, first, strlen(first));
+            if (!*first || first[strlen(first) - 1] != '\n') fire_crashWriteW(h, "\n", 1);
+            if (g_crashRestArg) fire_crashWriteW(h, g_crashRestArg, strlen(g_crashRestArg));
+            CloseHandle(h);
+            if (!WideCharToMultiByte(CP_UTF8, 0, g_crashPathW, -1, g_crashPath, (int)sizeof g_crashPath, NULL, NULL)) g_crashPath[0] = 0;
+            return true;
+        }
+    g_crashPath[0] = 0;
+    return false;
+}
+static BOOL CALLBACK fire_crashSeen(HWND w, LPARAM seen) { (void)w; *(volatile int*)seen = 1; return FALSE; }
+/* The thread of the message: "Save the crash report?" - Yes writes it and says where. */
+static DWORD WINAPI fire_crashDialog(LPVOID arg) {
+    HMODULE user32 = LoadLibraryW(L"user32.dll");
+    FireCrashBox box = user32 ? (FireCrashBox)(void*)GetProcAddress(user32, "MessageBoxW") : NULL;
+    (void)arg;
+    if (!box) return 1;
+    g_crashEnum = (FireCrashEnum)(void*)GetProcAddress(user32, "EnumThreadWindows");
+    InterlockedExchange(&g_crashLoaded, 1);
+    if (box(NULL, g_crashTextW, g_crashTitleW, MB_YESNO | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST) != IDYES) { InterlockedExchange(&g_crashResult, 2); return 0; }
+    if (InterlockedCompareExchange(&g_crashOwner, 1, 0) != 0) return 0;   /* (the crashing thread gave up waiting: it writes the file) */
+    if (fire_crashSave()) {
+        static wchar_t done[1400];
+        size_t n;
+        static const wchar_t lead[] = L"The crash report was saved to:\n\n";
+        n = wcslen(lead);
+        memcpy(done, lead, n * sizeof(wchar_t));
+        if (n + wcslen(g_crashPathW) + 1 < sizeof done / sizeof done[0]) memcpy(done + n, g_crashPathW, (wcslen(g_crashPathW) + 1) * sizeof(wchar_t));
+        else done[n] = 0;
+        InterlockedExchange(&g_crashResult, 1);
+        box(NULL, done, g_crashTitleW, MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST);
+    } else {
+        InterlockedExchange(&g_crashResult, 3);
+        box(NULL, L"The crash report could not be saved: no folder could be written (the program's, Documents, Desktop, the temporary folder).",
+            g_crashTitleW, MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+    }
+    return 0;
+}
+/* Asks (true: the user answered - g_crashResult says what came of it; false: no message could be shown). */
+static bool fire_crashAsk(void) {
+    DWORD tid = 0;
+    HANDLE th;
+    volatile int seen = 0;
+    int waited = 0;
+    fire_crashMakeMessage();
+    if (!MultiByteToWideChar(CP_UTF8, 0, g_crashTitle, -1, g_crashTitleW, (int)(sizeof g_crashTitleW / sizeof g_crashTitleW[0]))) g_crashTitleW[0] = 0;
+    if (!MultiByteToWideChar(CP_UTF8, 0, g_crashText, -1, g_crashTextW, (int)(sizeof g_crashTextW / sizeof g_crashTextW[0]))) return false;
+    g_crashOwner = 0; g_crashLoaded = 0; g_crashResult = 0;
+    th = CreateThread(NULL, 256 * 1024, fire_crashDialog, NULL, 0, &tid);
+    if (!th) return false;
+    for (;;) {
+        if (WaitForSingleObject(th, 100) == WAIT_OBJECT_0) break;
+        waited += 100;
+        if (!seen && g_crashLoaded && g_crashEnum) g_crashEnum(tid, fire_crashSeen, (LPARAM)&seen);
+        if (!seen && waited >= 15000) {   /* (no message after 15 s: a lock the crash holds - written without asking) */
+            if (InterlockedCompareExchange(&g_crashOwner, 2, 0) == 0) { CloseHandle(th); return false; }
+            WaitForSingleObject(th, 5000);   /* (the user said yes just now: the thread writes it) */
+            break;
+        }
+    }
+    CloseHandle(th);
+    return g_crashResult != 0;
+}
+void fire_crashWindowed(const char* name, const char* about) {
+    int mode = fire_crashMode();
+    g_crashUi = 0;
+    if (!mode) return;
+    fire_crashSetupDirs();
+    if (name && *name) fire_cuCat(g_crashName, 0, sizeof g_crashName, name);
+    else fire_crashNameOf(g_crashExe);
+    if (about) fire_cuCat(g_crashAbout, 0, sizeof g_crashAbout, about);
+    g_crashUi = mode;
+}
+/* A program for Windows with the subsystem gui (the PE header of the executable says it: a native program, the C VM bundled with a program). */
+static inline void fire_crashAuto(void) {
+#if !defined(FIRE_VM_LIBRARY)
+    const unsigned char* base = (const unsigned char*)GetModuleHandleW(NULL);
+    const IMAGE_DOS_HEADER* dos = (const IMAGE_DOS_HEADER*)base;
+    if (base && dos->e_magic == IMAGE_DOS_SIGNATURE) {
+        const IMAGE_NT_HEADERS* nt = (const IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
+        if (nt->Signature == IMAGE_NT_SIGNATURE && nt->OptionalHeader.Subsystem == IMAGE_SUBSYSTEM_WINDOWS_GUI)
+#ifdef FIRE_VM
+            fire_crashWindowed(NULL, "the C VM, Windows");
+#else
+            fire_crashWindowed(NULL, "native, Windows");
+#endif
+    }
+#endif
+}
+void fire_crashOffer(const char* first, const char* rest) {
+    int mode = g_crashUi;
+    size_t n = 0;
+    const char* c;
+    bool asked = false;
+    if (!mode) return;
+    g_crashUi = 0;   /* (once; nothing more is kept) */
+    if (!first) first = "";
+    for (c = first; *c && *c != '\n' && n + 1 < sizeof g_crashFirst; c++) g_crashFirst[n++] = *c;
+    g_crashFirst[n] = 0;
+    g_crashFirstArg = first;
+    g_crashRestArg = rest;
+    fire_crashLocalTime();
+    fire_crashMakeHead();
+    if (mode == 1) asked = fire_crashAsk();
+    if (!asked) g_crashResult = fire_crashSave() ? 1 : 3;
+    if (g_crashResult == 1) { fire_cuErr("The crash report was saved to "); fire_cuErr(g_crashPath); fire_cuErr("\n"); }
+    else if (g_crashResult == 3) fire_cuErr("The crash report could not be saved (no folder could be written).\n");
+}
+#else
+/* ---- Linux, the BSDs, macOS ---- */
+static char g_crashDirs[FIRE_CRASH_DIRS][1024];
+static int g_crashDirCount = 0;
+static char g_crashTool[1024];       /* zenity, kdialog, osascript ("": none) */
+static const char* g_crashToolKind = "";
+static bool g_crashDisplay = false;  /* a display to show a dialog on */
+static long g_crashTzOff = 0;        /* the local time minus UTC, in seconds (when the program started) */
+static void fire_crashAddDir(const char* a, const char* b) {
+    size_t n;
+    if (!a || !*a || g_crashDirCount >= FIRE_CRASH_DIRS) return;
+    if (strlen(a) + (b ? strlen(b) : 0) + 2 >= sizeof g_crashDirs[0]) return;
+    n = fire_cuCat(g_crashDirs[g_crashDirCount], 0, sizeof g_crashDirs[0], a);
+    while (n > 1 && g_crashDirs[g_crashDirCount][n - 1] == '/') g_crashDirs[g_crashDirCount][--n] = 0;
+    if (b) { n = fire_cuCat(g_crashDirs[g_crashDirCount], n, sizeof g_crashDirs[0], "/"); fire_cuCat(g_crashDirs[g_crashDirCount], n, sizeof g_crashDirs[0], b); }
+    g_crashDirCount++;
+}
+/* (days since 1970-01-01 of a date, and back - H. Hinnant's algorithms) */
+static long fire_cuDays(long y, long m, long d) {
+    long era, yoe, doy, doe;
+    y -= m <= 2;
+    era = (y >= 0 ? y : y - 399) / 400;
+    yoe = y - era * 400;
+    doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
+    doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+static void fire_cuCivil(long long t, int* out) {
+    long long days = t / 86400, secs = t % 86400, era, doe, yoe, y, doy, mp, d, m;
+    if (secs < 0) { secs += 86400; days--; }
+    days += 719468;
+    era = (days >= 0 ? days : days - 146096) / 146097;
+    doe = days - era * 146097;
+    yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    y = yoe + era * 400;
+    doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    mp = (5 * doy + 2) / 153;
+    d = doy - (153 * mp + 2) / 5 + 1;
+    m = mp < 10 ? mp + 3 : mp - 9;
+    out[0] = (int)(y + (m <= 2)); out[1] = (int)m; out[2] = (int)d;
+    out[3] = (int)(secs / 3600); out[4] = (int)(secs / 60 % 60); out[5] = (int)(secs % 60);
+}
+/* (the local time from time() and the offset found at the start: localtime_r takes a lock and reads files - not in a signal handler) */
+static void fire_crashLocalTime(void) { fire_cuCivil((long long)time(NULL) + g_crashTzOff, g_crashTime); }
+static void fire_crashSetupTime(void) {
+    time_t now = time(NULL);
+    struct tm l, g;
+    if (!localtime_r(&now, &l) || !gmtime_r(&now, &g)) { g_crashTzOff = 0; return; }
+    g_crashTzOff = (fire_cuDays(l.tm_year + 1900L, l.tm_mon + 1L, l.tm_mday) - fire_cuDays(g.tm_year + 1900L, g.tm_mon + 1L, g.tm_mday)) * 86400L
+        + (l.tm_hour - g.tm_hour) * 3600L + (l.tm_min - g.tm_min) * 60L + (l.tm_sec - g.tm_sec);
+}
+/* (a program of the PATH: its full path into g_crashTool) */
+static bool fire_crashFindTool(const char* name) {
+    const char* path = getenv("PATH");
+    while (path && *path) {
+        const char* end = strchr(path, ':');
+        size_t n = end ? (size_t)(end - path) : strlen(path);
+        if (n > 0 && n + strlen(name) + 2 < sizeof g_crashTool) {
+            memcpy(g_crashTool, path, n);
+            g_crashTool[n] = '/';
+            strcpy(g_crashTool + n + 1, name);
+            if (access(g_crashTool, X_OK) == 0) return true;
+        }
+        if (!end) break;
+        path = end + 1;
+    }
+    g_crashTool[0] = 0;
+    return false;
+}
+static void fire_crashSetupTool(void) {
+    g_crashToolKind = "";
+#if defined(__APPLE__)
+    g_crashDisplay = true;
+    if (access("/usr/bin/osascript", X_OK) == 0) { strcpy(g_crashTool, "/usr/bin/osascript"); g_crashToolKind = "osascript"; }
+#else
+    {
+        const char* x = getenv("DISPLAY");
+        const char* w = getenv("WAYLAND_DISPLAY");
+        const char* desk = getenv("XDG_CURRENT_DESKTOP");
+        bool kde = desk && strstr(desk, "KDE") != NULL;
+        g_crashDisplay = (x && *x) || (w && *w);
+        if (kde && fire_crashFindTool("kdialog")) g_crashToolKind = "kdialog";
+        else if (fire_crashFindTool("zenity")) g_crashToolKind = "zenity";
+        else if (fire_crashFindTool("kdialog")) g_crashToolKind = "kdialog";
+    }
+#endif
+}
+static void fire_crashSetupDirs(void) {
+    const char* dir = getenv("FIRE_CRASH_DIR");
+    const char* home = getenv("HOME");
+    const char* tmp = getenv("TMPDIR");
+    g_crashDirCount = 0;
+    fire_crashAddDir(dir, NULL);
+    if (g_crashExe[0]) {
+        char own[1024];
+        char* slash;
+        fire_cuCat(own, 0, sizeof own, g_crashExe);
+        slash = strrchr(own, '/');
+        /* (not into the bundle of an application of macOS: it is signed) */
+        if (slash && slash != own && !strstr(own, ".app/Contents/")) { *slash = 0; fire_crashAddDir(own, NULL); }
+    }
+    if (home && *home) { fire_crashAddDir(home, "Documents"); fire_crashAddDir(home, "Desktop"); fire_crashAddDir(home, NULL); }
+    fire_crashAddDir(tmp && *tmp ? tmp : "/tmp", NULL);
+}
+static void fire_crashWriteAll(int fd, const char* s, size_t n) {
+    while (n > 0) {
+        ssize_t w = write(fd, s, n);
+        if (w <= 0) return;
+        s += w;
+        n -= (size_t)w;
+    }
+}
+/* The file: in the first folder where it can be created (true: written, g_crashPath says where). */
+static bool fire_crashSave(const char* first, const char* rest) {
+    int d, k;
+    for (d = 0; d < g_crashDirCount; d++)
+        for (k = 1; k < 100; k++) {
+            size_t at = fire_cuCat(g_crashPath, 0, sizeof g_crashPath, g_crashDirs[d]);
+            int fd;
+            if (at == 0 || g_crashPath[at - 1] != '/') at = fire_cuCat(g_crashPath, at, sizeof g_crashPath, "/");
+            fire_crashStem(g_crashPath, at, sizeof g_crashPath, k);
+            fd = open(g_crashPath, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+            if (fd < 0) {
+                if (errno == EEXIST) continue;
+                break;
+            }
+            fire_crashWriteAll(fd, g_crashHead, strlen(g_crashHead));
+            fire_crashWriteAll(fd, first, strlen(first));
+            if (!*first || first[strlen(first) - 1] != '\n') fire_crashWriteAll(fd, "\n", 1);
+            if (rest) fire_crashWriteAll(fd, rest, strlen(rest));
+            close(fd);
+            return true;
+        }
+    g_crashPath[0] = 0;
+    return false;
+}
+/* The dialog: /bin/sh runs it in a process of its own and the program does not wait for it (it ends now). Its arguments: the tool, its kind, the title, the
+ * text, the file. "Don't save" removes the file; an error of the tool (an option it does not know, no display after all) keeps it. */
+static const char kFireCrashScript[] =
+    "exec </dev/null >/dev/null 2>&1\n"
+    "t=$1 k=$2 title=$3 msg=$4 f=$5\n"
+    "case $k in\n"
+    "zenity) \"$t\" --question --no-markup --title=\"$title\" --text=\"$msg\" --ok-label=Save --cancel-label=\"Don't save\"; r=$?\n"
+    "  if [ $r -eq 0 ]; then \"$t\" --info --no-markup --title=\"$title\" --text=\"The crash report was saved to $f\"; elif [ $r -eq 1 ]; then rm -f \"$f\"; fi;;\n"
+    "kdialog) \"$t\" --title \"$title\" --warningyesno \"$msg\" --yes-label Save --no-label \"Don't save\"; r=$?\n"
+    "  if [ $r -eq 0 ]; then \"$t\" --title \"$title\" --msgbox \"The crash report was saved to $f\"; elif [ $r -eq 1 ]; then rm -f \"$f\"; fi;;\n"
+    "osascript) r=$(\"$t\" -e 'on run argv' -e 'display alert (item 1 of argv) message (item 2 of argv) as critical buttons {\"Close\", \"Save\"} default button \"Save\"' -e 'end run' \"$title\" \"$msg\")\n"
+    "  case $r in *:Save*) \"$t\" -e 'on run argv' -e 'display alert (item 1 of argv) message (item 2 of argv)' -e 'end run' \"$title\" \"The crash report was saved to $f\";; *:Close*) rm -f \"$f\";; esac;;\n"
+    "esac\n";
+static bool fire_crashAsk(void) {
+    char* argv[10];
+    pid_t pid;
+#if defined(__APPLE__)
+    char** env = *_NSGetEnviron();
+#else
+    extern char** environ;
+    char** env = environ;
+#endif
+    if (!g_crashToolKind[0] || !g_crashDisplay || isatty(2)) return false;
+    fire_crashMakeMessage();
+    argv[0] = (char*)"/bin/sh"; argv[1] = (char*)"-c"; argv[2] = (char*)kFireCrashScript; argv[3] = (char*)"sh";
+    argv[4] = g_crashTool; argv[5] = (char*)g_crashToolKind; argv[6] = g_crashTitle; argv[7] = g_crashText; argv[8] = g_crashPath; argv[9] = NULL;
+    return posix_spawn(&pid, "/bin/sh", NULL, NULL, argv, env) == 0;
+}
+void fire_crashWindowed(const char* name, const char* about) {
+    int mode = fire_crashMode();
+    g_crashUi = 0;
+    if (!mode) return;
+    if (fire_plat_programPath(g_crashExe, sizeof g_crashExe) <= 0) g_crashExe[0] = 0;
+    if (name && *name) fire_cuCat(g_crashName, 0, sizeof g_crashName, name);
+    else fire_crashNameOf(g_crashExe);
+    if (about) fire_cuCat(g_crashAbout, 0, sizeof g_crashAbout, about);
+    fire_crashSetupDirs();
+    fire_crashSetupTool();
+    fire_crashSetupTime();
+    g_crashUi = mode;
+}
+static inline void fire_crashAuto(void) { }
+void fire_crashOffer(const char* first, const char* rest) {
+    int mode = g_crashUi;
+    size_t n = 0;
+    const char* c;
+    if (!mode) return;
+    g_crashUi = 0;   /* (once; nothing more is kept) */
+    if (!first) first = "";
+    for (c = first; *c && *c != '\n' && n + 1 < sizeof g_crashFirst; c++) g_crashFirst[n++] = *c;
+    g_crashFirst[n] = 0;
+    fire_crashLocalTime();
+    fire_crashMakeHead();
+    if (!fire_crashSave(first, rest)) { fire_cuErr("The crash report could not be saved (no folder could be written).\n"); return; }
+    if (mode == 1 && fire_crashAsk()) { fire_cuErr("A dialog asks whether to keep the crash report "); fire_cuErr(g_crashPath); fire_cuErr("\n"); }
+    else { fire_cuErr("The crash report was saved to "); fire_cuErr(g_crashPath); fire_cuErr("\n"); }
+}
+#endif
+/* (the report a crash of the guards kept: offered when the process ends) */
+static inline void fire_crashOfferKept(void) { if (g_crashUi && g_crashKeptLen > 0) fire_crashOffer(g_crashKept, NULL); }
+#else
+/* (no message on this system: what was written to stderr is all) */
+void fire_crashWindowed(const char* name, const char* about) { (void)name; (void)about; }
+void fire_crashOffer(const char* first, const char* rest) { (void)first; (void)rest; }
+static inline void fire_crashKeep(const char* text, size_t n) { (void)text; (void)n; }
+static inline void fire_crashAuto(void) { }
+static inline void fire_crashOfferKept(void) { }
+#endif
+#endif
+
+/* ---------------------------------------------------------------------------------------------------------------------
+ * The guards (see "The guards" near the top): the stack limit, the memory reserve, the crash handler. In the one translation unit with the runtime's state.
+ * --------------------------------------------------------------------------------------------------------------------- */
+#if defined(FIRE_RT_IMPLEMENTATION) && !defined(FIRE_LIBRARY) && !defined(__cplusplus)
+#ifdef FIRE_VM
+/* The VM in C: the frames of its program as the trace of a crash (vm_trace.c), the end of a stack overflow it counted in frames (vm_core.c). */
+void fire_vmCrashTrace(void (*put)(const char* text));
+void fire_vmGuardCaught(void);
+#endif
+/* SIGPIPE is ignored (DECISIONS 14.12.2026 (6)): a write to a pipe or a socket whose reader is gone is the write's error (EPIPE), not the end of the program -
+ * print to a stdout nobody reads any more drops the text, a stream, a socket, a process's input report it as their other write errors. Set at the start of
+ * every fire program (fire_guardInit: the VM, a native program; not a library - its host decides); a child the program starts gets the default back before
+ * its exec (packages/process, `fire exec`). Windows has no such signal. */
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__) && (defined(__unix__) || defined(__APPLE__))
+#include <signal.h>
+#endif
+static inline void fire_pipeSignalIgnore(void) {
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__) && (defined(__unix__) || defined(__APPLE__)) && defined(SIGPIPE)
+    signal(SIGPIPE, SIG_IGN);
+#endif
+}
+#ifdef FIRE_GUARDS
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <signal.h>
+#include <unistd.h>
+#include <sys/resource.h>
+#if !defined(__APPLE__)
+/* (the file asks for POSIX 2008 only: sigaltstack and its flag are XSI) */
+int sigaltstack(const stack_t* ss, stack_t* old);
+#ifndef SS_DISABLE
+#if defined(__linux__)
+#define SS_DISABLE 2
+#else
+#define SS_DISABLE 4
+#endif
+#endif
+#endif
+#if defined(__GLIBC__) || defined(__APPLE__)
+#include <execinfo.h>
+#define FIRE_GUARD_BACKTRACE 1
+#endif
+#if !defined(__APPLE__) && !defined(__TINYC__)
+#include <pthread.h>
+#if defined(__FreeBSD__) || defined(__OpenBSD__)
+#include <pthread_np.h>
+#endif
+#elif defined(__APPLE__)
+#include <pthread.h>
+#endif
+#endif
+/* The reserve: FIRE_OOM_PARTS blocks held from the start; each allocation that fails gives one back and tries again - so the exceptions of several strands,
+ * and what their catch blocks need, find something too (g_oomLock: who changes them). */
+#define FIRE_OOM_PARTS 4
+#define FIRE_OOM_PART ((size_t)(FIRE_OOM_RESERVE) / FIRE_OOM_PARTS)
+static struct { void* p; size_t size; } g_oomReserve[FIRE_OOM_PARTS];
+static uint32_t g_oomAsked = 0;   /* (fire_oomRetake) */
+static fire_atomic32 g_oomLock;
+static void fire_oomLockTake(void) { while (fire_atomic_exchange(&g_oomLock, 1) != 0) { } }
+static void fire_oomLockGive(void) { fire_atomic_store(&g_oomLock, 0); }
+/* Gives a part of the reserve back (true: there was one). */
+static bool fire_reserveDrop(void) {
+    void* r = NULL;
+    int i;
+    fire_oomLockTake();
+    for (i = 0; i < FIRE_OOM_PARTS && !r; i++) {
+        r = g_oomReserve[i].p;
+        g_oomReserve[i].p = NULL;
+        g_oomReserve[i].size = 0;
+    }
+    fire_oomLockGive();
+    if (!r) return false;
+    free(r);
+    return true;
+}
+/* Takes the reserve again (true: it is held whole). While most of the memory is still in use smaller blocks will do: they carry the next exception too, and
+ * the next attempt replaces them. */
+static bool fire_reserveTake(void) {
+    bool whole = true;
+#if FIRE_OOM_RESERVE != 0
+    int i;
+    for (i = 0; i < FIRE_OOM_PARTS && whole; i++) {
+        size_t at, held, size = FIRE_OOM_PART;
+        void* r;
+        fire_oomLockTake();
+        held = g_oomReserve[i].size;
+        fire_oomLockGive();
+        if (held >= size) continue;
+        while ((r = malloc(size)) == NULL) {
+            whole = false;
+            size /= 4u;
+            if (size <= held || size < 4096u) break;
+        }
+        if (!r) break;
+        /* (touched, a byte per page: the pages are the program's, not only promised) */
+        for (at = 0; at < size; at += 4096u) ((volatile char*)r)[at] = (char)0xA5;
+        fire_oomLockTake();
+        if (g_oomReserve[i].size < size) { void* was = g_oomReserve[i].p; g_oomReserve[i].p = r; g_oomReserve[i].size = size; r = was; }
+        fire_oomLockGive();
+        free(r);
+    }
+#endif
+    return whole;
+}
+/* An allocation that worked only with the reserve: the OutOfMemoryException is pending on this strand - its next function entry or safe point throws it
+ * (a strand of a package that is not attached to the runtime has none: the reserve is gone without an exception). While the strand is handling one already
+ * (the exception itself, its catch block) the parts of the reserve are there for that; the last one is the next exception. */
+static void fire_oomAfter(bool got) {
+    if (!got) {   /* (too large even with the reserve: the caller fails as it did before - the reserve is taken again) */
+        bool whole = fire_reserveTake();
+#if defined(FIRE_TASK_STATE)
+        if (!fire_curTask) return;
+#endif
+        if (!whole) g_guard |= FIRE_GUARD_RETAKE;
+        return;
+    }
+#if defined(FIRE_TASK_STATE)
+    if (!fire_curTask) return;
+#endif
+    if ((g_guard & FIRE_GUARD_RESERVE) && g_oomReserve[FIRE_OOM_PARTS - 1].p) return;
+    g_guard |= FIRE_GUARD_OOM;
+    g_stackLimit = UINTPTR_MAX;   /* (every entry of a fire function trips) */
+    g_tick = 0;                   /* (the next safe point of a loop or a function with threads looks at the guards) */
+}
+void fire_oomPending(void) {
+#if defined(FIRE_TASK_STATE)
+    if (!fire_curTask) return;
+#endif
+    fire_reserveDrop();   /* (the exception needs it) */
+    if (!(g_guard & (FIRE_GUARD_OOM | FIRE_GUARD_RESERVE))) fire_oomAfter(true);
+}
+/* What the runtime itself holds and does not need (true: something was given back) */
+static bool fire_oomSpare(void) {
+#ifdef FIRE_OBJ_POOL
+    return objPoolTrim();
+#else
+    return false;
+#endif
+}
+/* One attempt: malloc(n), realloc(q, n) or `n` bytes of zeros. */
+static void* fire_oomTry(int how, void* q, size_t n) { return how == 0 ? malloc(n) : how == 1 ? realloc(q, n) : calloc(1, n); }
+/* An allocation failed. What is larger than the whole reserve does not take it away from the others; where other strands are out of memory too and have
+ * used the reserve up, theirs comes back when their catch blocks ended - this one waits for that a moment (at most a fifth of a second). */
+static void* fire_oomSlow(int how, void* q, size_t n) {
+    void* p = NULL;
+    bool any = false;
+#if defined(FIRE_THREADS) && !defined(FIRE_VM)
+    int wait;
+#endif
+    if (fire_oomSpare() && (p = fire_oomTry(how, q, n)) != NULL) return p;
+    if (n > (size_t)(FIRE_OOM_RESERVE)) return NULL;
+    while (!p && fire_reserveDrop()) { any = true; p = fire_oomTry(how, q, n); }
+#if defined(FIRE_THREADS) && !defined(FIRE_VM)
+    for (wait = 0; !p && wait < 200 && FIRE_OOM_RESERVE != 0; wait++) {
+        fire_plat_sleepMs(1);
+        any = true;
+        fire_reserveDrop();
+        p = fire_oomTry(how, q, n);
+    }
+#endif
+    if (any) fire_oomAfter(p != NULL);
+    return p;
+}
+void* fire_mallocSlow(size_t n) { return n == 0 ? NULL : fire_oomSlow(0, NULL, n); }
+void* fire_callocSlow(size_t count, size_t size) {
+    if (count == 0 || size == 0 || count > SIZE_MAX / size) return NULL;
+    return fire_oomSlow(2, NULL, count * size);
+}
+void* fire_reallocSlow(void* q, size_t n) { return n == 0 ? NULL : fire_oomSlow(1, q, n); }
+
+/* ---- The crash report: written without the allocator and without stdio (the state of either may be what crashed) ---- */
+static void fire_crashPut(const char* text) {
+    size_t n = strlen(text);
+    fire_crashKeep(text, n);   /* (a program with a window: the text for its message and its file, section 15) */
+#if defined(_WIN32)
+    DWORD written;
+    WriteFile(GetStdHandle(STD_ERROR_HANDLE), text, (DWORD)n, &written, NULL);
+#else
+    while (n > 0) {
+        ssize_t w = write(2, text, n);
+        if (w <= 0) break;
+        text += w;
+        n -= (size_t)w;
+    }
+#endif
+}
+static void fire_crashNum(char* out, uint64_t v, unsigned base, int minDigits) {
+    char tmp[24];
+    int n = 0, i;
+    do { unsigned d = (unsigned)(v % base); tmp[n++] = (char)(d < 10 ? '0' + d : 'a' + d - 10); v /= base; } while (v != 0 || n < minDigits);
+    for (i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
+    out[n] = 0;
+}
+#ifndef FIRE_VM
+/* One frame of the trace: `   at Store.Find (main.fire:2)`, as fire_traceFormat writes it. */
+static void fire_crashFrame(const FireFnInfo* fn, int32_t line) {
+    char num[24];
+    const char* file = fn ? fn->file : NULL;
+    fire_crashPut("   at ");
+    fire_crashPut(fn && fn->name ? fn->name : "?");
+    fire_crashPut(" (");
+    if (!file) fire_crashPut("prelude");
+    else if (FIRE_TRACE_IS_NATIVE(file)) fire_crashPut(file + 1);
+    else {
+        fire_crashPut(file);
+        if (line < 0) line = -line;
+        if (g_stackTrace == FIRE_TRACE_LINES && line > 0) { fire_crashNum(num, (uint64_t)line, 10, 1); fire_crashPut(":"); fire_crashPut(num); }
+    }
+    fire_crashPut(")\n");
+}
+#endif
+static volatile int g_crashFrames = 0;   /* (the frames written: none - the raw addresses follow) */
+#ifndef FIRE_VM
+/* The native build: the chain of the frames of this strand (g_traceTop) - at most the 48 innermost and the 16 outermost, like a trace. */
+static void fire_crashFireFrames(void) {
+    const FireTFrame* f;
+    uint32_t total = 0, i = 0;
+    char num[24];
+    for (f = g_traceTop; f && total < 100000000u; f = f->prev) if (f->fn) total++;
+    for (f = g_traceTop; f; f = f->prev) {
+        if (!f->fn) continue;
+        if (total <= FIRE_TRACE_MAX || i < FIRE_TRACE_INNER || i >= total - FIRE_TRACE_OUTER) { fire_crashFrame(f->fn, f->line); g_crashFrames++; }
+        else if (i == FIRE_TRACE_INNER) {
+            fire_crashNum(num, (uint64_t)(total - FIRE_TRACE_MAX), 10, 1);
+            fire_crashPut("   ... "); fire_crashPut(num); fire_crashPut(" more frames ...\n");
+        }
+        i++;
+    }
+}
+#else
+static void fire_crashVmFrame(const char* text) { fire_crashPut(text); g_crashFrames++; }
+#endif
+/* The raw return addresses of the C stack, where the fire frames cannot be had (`#stacktrace off`, a crash outside fire code). */
+static void fire_crashRaw(void) {
+#if defined(FIRE_GUARD_BACKTRACE)
+    void* frames[64];
+    int n = backtrace(frames, 64);
+    fire_crashPut("   (no fire stack trace; the native frames:)\n");
+    backtrace_symbols_fd(frames, n, 2);
+    {   /* (they go to stderr only: the report of a program with a window keeps their addresses) */
+        char num[24];
+        int i;
+        for (i = 0; i < n; i++) {
+            fire_crashKeep("   at 0x", 8);
+            fire_crashNum(num, (uint64_t)(uintptr_t)frames[i], 16, 1);
+            fire_crashKeep(num, strlen(num));
+            fire_crashKeep("\n", 1);
+        }
+    }
+#elif defined(_WIN32)
+    void* frames[64];
+    USHORT n = CaptureStackBackTrace(0, 64, frames, NULL), i;
+    char num[24];
+    fire_crashPut("   (no fire stack trace; the native frames:)\n");
+    for (i = 0; i < n; i++) {
+        HMODULE mod = NULL;
+        char name[MAX_PATH];
+        fire_crashPut("   at 0x");
+        fire_crashNum(num, (uint64_t)(uintptr_t)frames[i], 16, 1);
+        fire_crashPut(num);
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)frames[i], &mod) && mod
+            && GetModuleFileNameA(mod, name, sizeof name)) {
+            const char* base = name;
+            const char* c;
+            for (c = name; *c; c++) if (*c == '\\' || *c == '/') base = c + 1;
+            fire_crashPut(" ("); fire_crashPut(base); fire_crashPut("+0x");
+            fire_crashNum(num, (uint64_t)((uintptr_t)frames[i] - (uintptr_t)mod), 16, 1);
+            fire_crashPut(num); fire_crashPut(")");
+        }
+        fire_crashPut("\n");
+    }
+#else
+    fire_crashPut("   (no fire stack trace)\n");
+#endif
+}
+/* The trace of the crash: the fire frames as far as they can be read, else the raw addresses. A fault while they are read (a frame that is not there any
+ * more) ends the report there (the handler is entered again: fire_crashEnter). */
+static volatile int g_crashStage = 0;
+static void fire_crashTrace(void) {
+    g_crashStage = 2;
+    if (g_stackTrace != FIRE_TRACE_OFF) {
+#ifdef FIRE_VM
+        fire_vmCrashTrace(fire_crashVmFrame);
+#else
+        fire_crashFireFrames();
+#endif
+    }
+    g_crashStage = 3;
+    if (!g_crashFrames) fire_crashRaw();
+}
+/* The output of the program so far goes first, if stdout can be had without waiting (the crash may have happened inside stdio). */
+static void fire_crashFlush(void) {
+#if defined(_WIN32)
+    fflush(stdout);
+#else
+    if (ftrylockfile(stdout) == 0) { fflush(stdout); funlockfile(stdout); }
+#endif
+}
+/* (tell: not from a signal or an exception of Windows - only then does the debugger hear of the end; its lock and allocator may be what crashed, and the
+ * debugger sees the end anyway when the connection closes, with the exit code of the process) */
+FIRE_NORETURN static void fire_crashEnd(bool tell) {
+#ifdef FIRE_DEBUG
+    if (tell && g_dbgArmed) fire_dbgExited(FIRE_CRASH_EXIT);
+#else
+    (void)tell;
+#endif
+    /* (a program with a window: the message and the file of section 15 - once; a fault in there ends the process at once, fire_crashEnter) */
+    if (g_crashStage != 4) { g_crashStage = 4; fire_crashOfferKept(); }
+#if defined(_WIN32)
+    TerminateProcess(GetCurrentProcess(), FIRE_CRASH_EXIT);
+#endif
+    _exit(FIRE_CRASH_EXIT);
+}
+void fire_crash(const char* what) {
+    g_crashStage = 1;
+    fire_crashFlush();
+    fire_crashPut("Fatal error: ");
+    fire_crashPut(what);
+    fire_crashPut("\n");
+    fire_crashTrace();
+    fire_crashEnd(true);
+}
+/* (a second fault inside the report: what was written stays, the process ends) */
+static bool fire_crashEnter(void) {
+    if (g_crashStage == 0) { g_crashStage = 1; return true; }
+    if (g_crashStage == 4) { fire_crashEnd(false); return false; }   /* (a fault while the message or the file of a program with a window is made) */
+    if (g_crashStage == 2 && !g_crashFrames) { g_crashStage = 3; fire_crashPut("   (the fire stack trace could not be read)\n"); fire_crashRaw(); }
+    else fire_crashPut("   (the rest of the stack trace could not be read)\n");
+    fire_crashEnd(false);
+    return false;
+}
+/* The report of a stack overflow the entry checks did not see - the stack guard is off (`--stack-guard off`, Performance), or the overflow lies in C - without
+ * an address (it would differ from run to run): "Fatal error: Stack overflow: the calls are nested too deeply (SIGSEGV on the stack)". */
+#define FIRE_CRASH_STACK "Stack overflow: the calls are nested too deeply"
+/* Does the fault lie in the last part of the stack of this strand (below the soft limit, within a megabyte): a stack overflow the entry checks did not see
+ * (deep recursion in the runtime or in C, a frame larger than the reserve). */
+static bool fire_crashOnStack(uintptr_t at) {
+    uintptr_t soft = g_stackSoft;
+    return at >= 0x10000u && soft != 0 && soft != UINTPTR_MAX && at < soft && at + 1024u * 1024u > soft;
+}
+#if defined(_WIN32)
+static LONG WINAPI fire_crashVeh(EXCEPTION_POINTERS* e) {
+    const char* what;
+    char num[24];
+    DWORD code = e->ExceptionRecord->ExceptionCode;
+    uintptr_t at = 0;
+    bool onStack = false;
+    switch (code) {
+        case EXCEPTION_ACCESS_VIOLATION:
+            at = e->ExceptionRecord->NumberParameters >= 2 ? (uintptr_t)e->ExceptionRecord->ExceptionInformation[1] : 0;
+            onStack = fire_crashOnStack(at);
+            what = onStack ? FIRE_CRASH_STACK " (EXCEPTION_ACCESS_VIOLATION on the stack)" : "Access violation (EXCEPTION_ACCESS_VIOLATION)";
+            break;
+        case EXCEPTION_STACK_OVERFLOW: what = FIRE_CRASH_STACK " (EXCEPTION_STACK_OVERFLOW)"; break;
+        case EXCEPTION_IN_PAGE_ERROR: what = "Bus error (EXCEPTION_IN_PAGE_ERROR)"; break;
+        case EXCEPTION_DATATYPE_MISALIGNMENT: what = "Bus error (EXCEPTION_DATATYPE_MISALIGNMENT)"; break;
+        case EXCEPTION_ILLEGAL_INSTRUCTION: what = "Illegal instruction (EXCEPTION_ILLEGAL_INSTRUCTION)"; break;
+        case EXCEPTION_PRIV_INSTRUCTION: what = "Illegal instruction (EXCEPTION_PRIV_INSTRUCTION)"; break;
+        case EXCEPTION_INT_DIVIDE_BY_ZERO: what = "Arithmetic error (EXCEPTION_INT_DIVIDE_BY_ZERO)"; break;
+        case EXCEPTION_INT_OVERFLOW: what = "Arithmetic error (EXCEPTION_INT_OVERFLOW)"; break;
+        case EXCEPTION_ARRAY_BOUNDS_EXCEEDED: what = "Access violation (EXCEPTION_ARRAY_BOUNDS_EXCEEDED)"; break;
+        default: return EXCEPTION_CONTINUE_SEARCH;   /* (anything else - a C++ exception, a breakpoint - is not a crash of ours) */
+    }
+    if (!fire_crashEnter()) return EXCEPTION_CONTINUE_SEARCH;
+    fire_crashFlush();
+    fire_crashPut("Fatal error: ");
+    fire_crashPut(what);
+    if (code == EXCEPTION_ACCESS_VIOLATION && !onStack) { fire_crashNum(num, (uint64_t)at, 16, 1); fire_crashPut(" at address 0x"); fire_crashPut(num); }
+    fire_crashPut("\n");
+    fire_crashTrace();
+    fire_crashEnd(false);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+#else
+#ifndef SA_ONSTACK
+#define SA_ONSTACK 0x08000000
+#endif
+#ifndef SA_NODEFER
+#define SA_NODEFER 0x40000000
+#endif
+static void fire_crashSignal(int sig, siginfo_t* info, void* context) {
+    const char* what;
+    char num[24];
+    uintptr_t at = info ? (uintptr_t)info->si_addr : 0;
+    bool onStack = (sig == SIGSEGV || sig == SIGBUS) && fire_crashOnStack(at);
+    (void)context;
+    if (!fire_crashEnter()) return;
+    switch (sig) {
+        case SIGSEGV: what = onStack ? FIRE_CRASH_STACK " (SIGSEGV on the stack)" : "Segmentation fault (SIGSEGV)"; break;
+        case SIGBUS: what = onStack ? FIRE_CRASH_STACK " (SIGBUS on the stack)" : "Bus error (SIGBUS)"; break;
+        case SIGFPE: what = "Arithmetic error (SIGFPE)"; break;
+        case SIGILL: what = "Illegal instruction (SIGILL)"; break;
+        default: what = "Signal"; break;
+    }
+    fire_crashFlush();
+    fire_crashPut("Fatal error: ");
+    fire_crashPut(what);
+    if ((sig == SIGSEGV || sig == SIGBUS) && !onStack) { fire_crashNum(num, (uint64_t)at, 16, 1); fire_crashPut(" at address 0x"); fire_crashPut(num); }
+    fire_crashPut("\n");
+    fire_crashTrace();
+    fire_crashEnd(false);
+}
+#endif
+/* The stack of a system thread: its lowest usable address and size (false: not known). */
+static bool fire_stackOfThread(uintptr_t* low, size_t* size, bool mainThread) {
+    uintptr_t here = FIRE_SP();
+#if defined(_WIN32)
+    MEMORY_BASIC_INFORMATION mbi;
+    (void)mainThread;
+    if (!VirtualQuery((LPCVOID)here, &mbi, sizeof mbi) || !mbi.AllocationBase) return false;
+    *low = (uintptr_t)mbi.AllocationBase + 3u * 4096u;   /* (the guard pages at the end of the reservation) */
+    *size = here > *low ? here - *low : 0;
+    return true;
+#else
+    if (mainThread) {
+        /* (the main thread: the limit of its stack below the place where the program started - what lies above, the arguments and the environment, is small) */
+        struct rlimit rl;
+        size_t limit = 8u * 1024u * 1024u;
+        if (getrlimit(RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < (rlim_t)1024u * 1024u * 1024u) limit = (size_t)rl.rlim_cur;
+        if (limit < 256u * 1024u) return false;
+        limit -= 128u * 1024u;
+        *low = here - limit;
+        *size = limit;
+        return true;
+    }
+#if defined(__APPLE__)
+    {
+        pthread_t self = pthread_self();
+        uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(self);
+        size_t n = pthread_get_stacksize_np(self);
+        if (!top || n == 0) return false;
+        *low = top - n + 4096u;
+        *size = n;
+        return true;
+    }
+#elif defined(__TINYC__)
+    return false;
+#else
+    {
+        pthread_attr_t attr;
+        void* addr = NULL;
+        size_t n = 0;
+#if defined(__FreeBSD__) || defined(__OpenBSD__)
+        pthread_attr_init(&attr);
+        if (pthread_attr_get_np(pthread_self(), &attr) != 0) { pthread_attr_destroy(&attr); return false; }
+#else
+        extern int pthread_getattr_np(pthread_t, pthread_attr_t*);
+        if (pthread_getattr_np(pthread_self(), &attr) != 0) return false;
+#endif
+        if (pthread_attr_getstack(&attr, &addr, &n) != 0 || !addr || n == 0) { pthread_attr_destroy(&attr); return false; }
+        pthread_attr_destroy(&attr);
+        *low = (uintptr_t)addr + 4096u;
+        *size = n;
+        return true;
+    }
+#endif
+#endif
+}
+static void fire_stackGuardBounds(uintptr_t low, size_t size) {
+    size_t soft = size / 8, hard;
+    if (size < 128u * 1024u) { g_stackSoft = g_stackHard = 0; if (!(g_guard & FIRE_GUARD_OOM)) g_stackLimit = 0; return; }
+    if (soft < 32u * 1024u) soft = 32u * 1024u;
+    if (soft > 256u * 1024u) soft = 256u * 1024u;
+    hard = soft / 4;
+    if (hard < 16u * 1024u) hard = 16u * 1024u;
+    g_stackSoft = low + soft;
+    g_stackHard = low + hard;
+    if (!(g_guard & FIRE_GUARD_OOM)) g_stackLimit = (g_guard & FIRE_GUARD_SO) ? g_stackHard : g_stackSoft;
+}
+static bool g_guardsOn = false;
+/* A system thread that runs fire code gets a stack of its own for the crash handler too (the stack of a signal is per thread). */
+static void fire_guardThreadAltStack(void) {
+#if !defined(_WIN32)
+    if (g_guardsOn) {
+        stack_t ss, old;
+        if (sigaltstack(NULL, &old) == 0 && (old.ss_flags & SS_DISABLE)) {
+            void* p = malloc(64 * 1024);
+            if (!p) return;
+            memset(&ss, 0, sizeof ss);
+            ss.ss_sp = p;
+            ss.ss_size = 64 * 1024;
+            if (sigaltstack(&ss, NULL) != 0) free(p);   /* (kept for the life of the thread) */
+        }
+    }
+#endif
+}
+/* The thread ends: the stack of its crash handler (fire_guardThreadAltStack: 64 KB it malloc'ed itself) goes, or every thread that ended would keep it. */
+void fire_stackGuardEnd(void) {
+#if !defined(_WIN32)
+    if (g_guardsOn) {
+        stack_t old, off;
+        if (sigaltstack(NULL, &old) == 0 && !(old.ss_flags & SS_DISABLE) && old.ss_size == 64 * 1024 && old.ss_sp) {
+            memset(&off, 0, sizeof off);
+            off.ss_flags = SS_DISABLE;
+            off.ss_size = 64 * 1024;   /* (some systems insist on a size) */
+            if (sigaltstack(&off, NULL) == 0) free(old.ss_sp);
+        }
+    }
+#endif
+}
+void fire_stackGuardSet(const void* low, size_t size) {
+    uintptr_t l;
+    size_t n;
+#if defined(FIRE_TASK_STATE)
+    if (!fire_curTask) return;
+#endif
+    fire_guardThreadAltStack();
+    if (low) { fire_stackGuardBounds((uintptr_t)low, size); return; }
+    if (fire_stackOfThread(&l, &n, false)) fire_stackGuardBounds(l, n);
+#if defined(_WIN32)
+    { ULONG guarantee = 64u * 1024u; SetThreadStackGuarantee(&guarantee); }   /* (room for the handler of a stack overflow) */
+#endif
+}
+/* The crash handler: on a stack of its own (sigaltstack), so that it runs after a stack overflow too. */
+void fire_guardInit(void) {
+    uintptr_t low;
+    size_t size;
+    fire_pipeSignalIgnore();
+    if (g_guardsOn) return;
+#if defined(FIRE_TASK_STATE)
+    fire_strandAttach();   /* (the main program's strand holds the bounds: it gets its state here, before fire_threadsInit) */
+#endif
+    if (fire_stackOfThread(&low, &size, true)) fire_stackGuardBounds(low, size);
+    fire_reserveTake();
+    fire_crashAuto();   /* (Windows: an executable of the subsystem gui has the message of section 15) */
+    {
+        const char* off = getenv("FIRE_NO_CRASH_HANDLER");   /* (a debugger or a sanitizer that wants the signals itself) */
+        if (off && *off && *off != '0') return;
+    }
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+    return;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+    return;
+#endif
+#endif
+    g_guardsOn = true;
+#if defined(_WIN32)
+    { ULONG guarantee = 64u * 1024u; SetThreadStackGuarantee(&guarantee); }
+    AddVectoredExceptionHandler(0, fire_crashVeh);
+#else
+    {
+        static char altStack[64 * 1024];
+        stack_t ss;
+        struct sigaction sa;
+        int i;
+        static const int sigs[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL };
+#if defined(FIRE_GUARD_BACKTRACE)
+        { void* warm[2]; backtrace(warm, 2); }   /* (the first call loads what it needs - not in the handler) */
+#endif
+        memset(&ss, 0, sizeof ss);
+        ss.ss_sp = altStack;
+        ss.ss_size = sizeof altStack;
+        ss.ss_flags = 0;
+        sigaltstack(&ss, NULL);
+        memset(&sa, 0, sizeof sa);
+        sa.sa_sigaction = fire_crashSignal;
+        sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
+        sigemptyset(&sa.sa_mask);
+        for (i = 0; i < 4; i++) sigaction(sigs[i], &sa, NULL);
+    }
+#endif
+}
+/* (what the exception, its trace and the catch block need comes from the reserve - also when an array that is too large throws at once: the memory may be full
+ * to the last byte then, and an allocation of the catch block would be the next exception; the reserve is taken again when the catch block ended) */
+Value fire_oomThrow(void) {
+    fire_reserveDrop();
+    if (g_guard & FIRE_GUARD_OOM) g_stackLimit = (g_guard & FIRE_GUARD_SO) ? g_stackHard : g_stackSoft;
+    g_guard = (uint8_t)((g_guard & ~(FIRE_GUARD_OOM | FIRE_GUARD_RETAKE)) | FIRE_GUARD_RESERVE);
+    return fireError("OutOfMemoryException", "Out of memory.");
+}
+Value fire_guardTrip(void) {
+    if (g_guard & FIRE_GUARD_OOM) return fire_oomThrow();
+    if (g_guard & FIRE_GUARD_RETAKE) fire_oomRetake();
+    if (FIRE_SP() >= g_stackLimit) return Undef();
+    if (g_guard & FIRE_GUARD_SO) fire_crash("Stack overflow: the stack ran out while a StackOverflowException was being handled.");
+    g_guard |= FIRE_GUARD_SO;
+    g_stackLimit = g_stackHard;
+    return fireError("StackOverflowException", "Stack overflow: the calls are nested too deeply.");
+}
+/* (every 64th time: a program that goes on with nearly no memory left asks for it at every safe point) */
+void fire_oomRetake(void) {
+    if (!(g_guard & FIRE_GUARD_RETAKE) || (g_oomAsked++ & 63u) != 0) return;
+    if (fire_reserveTake()) g_guard &= (uint8_t)~FIRE_GUARD_RETAKE;
+}
+bool fire_oomPoll(void) {
+    if (g_unwind.active) return true;
+    fire_guardTrip();
+#ifdef FIRE_RESUMES
+    if (g_unwind.active && g_unwind.kind == UW_RESUMED) resumedGo();   /* (nothing waits at a safe point) */
+#endif
+    return g_unwind.active != 0;
+}
+void fire_guardCaught(void) {
+    if (g_guard & FIRE_GUARD_SO) {
+        g_guard &= (uint8_t)~FIRE_GUARD_SO;
+        if (!(g_guard & FIRE_GUARD_OOM)) g_stackLimit = g_stackSoft;
+    }
+#ifdef FIRE_VM
+    if (g_guard & FIRE_GUARD_FRAMES) { g_guard &= (uint8_t)~FIRE_GUARD_FRAMES; fire_vmGuardCaught(); }
+#endif
+    if (g_guard & FIRE_GUARD_RESERVE) {
+        /* (what the `try` block made may be destroyed only behind its catch block, or live on: the reserve is taken as far as it goes, and whole later) */
+        g_guard &= (uint8_t)~(FIRE_GUARD_RESERVE | FIRE_GUARD_RETAKE);
+        if (!fire_reserveTake() && !(fire_oomSpare() && fire_reserveTake())) { g_guard |= FIRE_GUARD_RETAKE; g_oomAsked = 0; }
+#if defined(FIRE_SLOTS) && !defined(FIRE_SLOT_SEGMENTS)
+        slotsKeep();
+#endif
+        if (!g_pool.kept && g_pool.cap > 2u * FIRE_TABLE_KEPT && g_pool.cap - g_pool.top > FIRE_TABLE_KEPT) { g_pool.kept = FIRE_TABLE_KEPT; g_pool.cap -= FIRE_TABLE_KEPT; }
+    }
+}
+#else
+/* (no guards on this platform: the checks are constants, the program ends as before) */
+void fire_stackGuardSet(const void* low, size_t size) { (void)low; (void)size; }
+void fire_stackGuardEnd(void) {}
+#ifdef FIRE_OOM_SMALL
+/* The small reserve (see FIRE_OOM_SMALL above). The strand whose allocation needed it gets the exception (g_guard is per strand); the block is one for the
+ * program. With threads its state is exchanged, never waited for: who finds another one at work (OOM_BUSY) goes on without the reserve. */
+static void* g_oomReserve = NULL;
+#ifdef FIRE_THREADS
+enum { OOM_NONE = 0, OOM_HELD = 1, OOM_BUSY = 2 };
+static fire_atomic32 g_oomState;
+#endif
+/* Gives the reserve back (true: there was one). */
+static bool fire_reserveDrop(void) {
+#ifdef FIRE_THREADS
+    uint32_t was = fire_atomic_exchange(&g_oomState, OOM_BUSY);
+    if (was == OOM_BUSY) return false;
+    if (was == OOM_HELD) { free(g_oomReserve); g_oomReserve = NULL; }
+    fire_atomic_store(&g_oomState, OOM_NONE);
+    return was == OOM_HELD;
+#else
+    if (!g_oomReserve) return false;
+    free(g_oomReserve);
+    g_oomReserve = NULL;
+    return true;
+#endif
+}
+/* Takes the reserve again (true: it is held). */
+static bool fire_reserveTake(void) {
+#ifdef FIRE_THREADS
+    uint32_t was;
+    if (fire_atomic_load(&g_oomState) == OOM_HELD) return true;
+    was = fire_atomic_exchange(&g_oomState, OOM_BUSY);
+    if (was == OOM_BUSY) return false;
+    if (was == OOM_NONE) g_oomReserve = malloc(FIRE_OOM_SMALL);
+    was = g_oomReserve ? OOM_HELD : OOM_NONE;
+    fire_atomic_store(&g_oomState, was);
+    return was == OOM_HELD;
+#else
+    if (!g_oomReserve) g_oomReserve = malloc(FIRE_OOM_SMALL);
+    return g_oomReserve != NULL;
+#endif
+}
+void fire_oomPending(void) {
+#if defined(FIRE_TASK_STATE)
+    if (!fire_curTask) return;
+#endif
+    if (g_guard & (FIRE_GUARD_OOM | FIRE_GUARD_RESERVE)) return;
+    fire_reserveDrop();   /* (the exception needs it) */
+    g_guard |= FIRE_GUARD_OOM;
+    g_tick = 0;   /* (with threads: the next safe point looks at the guards) */
+}
+/* The second attempt of an allocation that failed, without the reserve: the block, the exception pending - or NULL, the reserve taken again. */
+static void* fire_oomAgain(void* q, size_t n) {
+    void* p;
+    if (n == 0 || !fire_reserveDrop()) return NULL;
+    p = q ? realloc(q, n) : malloc(n);
+    if (!p) { fire_reserveTake(); return NULL; }
+#if defined(FIRE_TASK_STATE)
+    if (!fire_curTask) return p;
+#endif
+    g_guard |= FIRE_GUARD_OOM;
+    g_tick = 0;   /* (with threads: the next safe point looks at the guards) */
+    return p;
+}
+void* fire_malloc(size_t n) { void* p = malloc(n); return p ? p : fire_oomAgain(NULL, n); }
+void* fire_realloc(void* q, size_t n) { void* p = realloc(q, n); return p ? p : fire_oomAgain(q, n); }
+void* fire_calloc(size_t count, size_t size) {
+    void* p = calloc(count, size);
+    if (p || (size != 0 && count > (size_t)-1 / size)) return p;
+    p = fire_oomAgain(NULL, count * size);
+    if (p) memset(p, 0, count * size);
+    return p;
+}
+/* (what the exception itself, its message and its trace need comes from the reserve; it is taken again when the catch block ended) */
+Value fire_oomThrow(void) {
+    fire_reserveDrop();
+    g_guard = (uint8_t)((g_guard & ~(FIRE_GUARD_OOM | FIRE_GUARD_RETAKE)) | FIRE_GUARD_RESERVE);
+    return fireError("OutOfMemoryException", "Out of memory.");
+}
+void fire_oomRetake(void) { if ((g_guard & FIRE_GUARD_RETAKE) && fire_reserveTake()) g_guard &= (uint8_t)~FIRE_GUARD_RETAKE; }
+Value fire_guardTrip(void) {
+    if (g_guard & FIRE_GUARD_OOM) return fire_oomThrow();
+    fire_oomRetake();
+    return Undef();
+}
+bool fire_oomPoll(void) {
+    if (g_unwind.active) return true;   /* (the end of the program while something unwinds: it ends because of that) */
+    fire_guardTrip();
+    return g_unwind.active != 0;
+}
+void fire_guardInit(void) { fire_pipeSignalIgnore(); fire_crashAuto(); fire_reserveTake(); }
+#else
+void fire_guardInit(void) { fire_pipeSignalIgnore(); fire_crashAuto(); }
+Value fire_oomThrow(void) { return fireError("OutOfMemoryException", "Out of memory."); }
+Value fire_guardTrip(void) { return Undef(); }
+#endif
+void fire_guardCaught(void) {
+#ifdef FIRE_OOM_SMALL
+    /* (what the `try` block made is destroyed only after its catch block: when the memory is not there yet, the code behind the catch block and the next
+     * safe point try again) */
+    if (g_guard & FIRE_GUARD_RESERVE) { g_guard = (uint8_t)((g_guard & ~FIRE_GUARD_RESERVE) | FIRE_GUARD_RETAKE); fire_oomRetake(); }
+#endif
+#ifdef FIRE_VM
+    if (g_guard & FIRE_GUARD_FRAMES) { g_guard &= (uint8_t)~FIRE_GUARD_FRAMES; fire_vmGuardCaught(); }
+#endif
+}
+void fire_crash(const char* what) {
+    char first[600];
+    char* trace;
+    fflush(stdout);
+    snprintf(first, sizeof first, "Fatal error: %s", what);
+    fprintf(stderr, "%s\n", first);
+    trace = fire_traceTextHere();
+    if (trace) fputs(trace, stderr);
+    fflush(stderr);
+    fire_crashOffer(first, trace);
+    free(trace);
+    fire_plat_exit(FIRE_CRASH_EXIT);
+}
+#endif
+#endif
 
 FIRE_END
+
+/* (without an optimiser, the macros that evaluate their argument twice: the generated code and the bridges give a name, `&name` or `*pointer` here, no call) */
+#ifdef FIRE_UNOPT_MACROS
+#ifndef FIRE_SLOT_DOM
+#ifdef FIRE_UNCHECKED
+#define leafAlive(v) (1)
+#else
+#define leafAlive(v) FIRE_LIKELY(slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v))
+#endif
+#define leafAliveP(pv) leafAlive(*(pv))
+#endif
+#define retainP(pv) FIRE_RETAINQ_(*(pv))
+#define releaseP(pv) FIRE_RELEASEQ_(*(pv))
+#define truthyP(pv) FIRE_TRUTHYP_(pv)
+#define adoptP(pv, list) FIRE_ADOPTP_(pv, list)
+#define hoistFromP(pv, from, to) FIRE_HOISTFROMP_(pv, from, to)
+#define claimToListP(pv, from, to) FIRE_CLAIMTOLISTP_(pv, from, to)
+#define leaveT(list) ((void)(FIRE_UNLIKELY((list)->head != NULL) ? (leaveSlow(list), 0) : 0))
+#define leave(list) ((void)((FIRE_UNLIKELY((list)->head != NULL) || FIRE_UNLIKELY(g_pool.top > (list)->mark)) ? (leaveSlow(list), 0) : 0))
+#endif
 
 FIRE_CC_RUNTIME_END
 

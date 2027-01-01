@@ -1,0 +1,11 @@
+#strict
+// The same in strict mode: E6004 stays a warning (it is no judgment about types). Every package with drivers once, at its first #import;
+// a static member of a class of the package (`Gpio.Board.Chips()`) is a direct use of the package - it needs no driver, so no warning for gpio.
+#import "i2c"
+#import "spi"
+#import "i2c"
+#import "gpio"
+bool any = Gpio.Board.Chips().Count >= 0
+print(any)
+//# modes: Release
+//# name: types: a package with device drivers imported, none of them added - warning E6004 also in strict mode, once per package

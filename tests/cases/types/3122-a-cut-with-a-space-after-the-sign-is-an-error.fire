@@ -1,0 +1,4 @@
+int x = 300
+byte y = x$ byte
+//# modes: Release
+//# name: types: x$ byte - '$' never stands alone (E3178)

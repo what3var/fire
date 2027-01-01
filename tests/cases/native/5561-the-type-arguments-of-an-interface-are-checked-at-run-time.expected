@@ -1,0 +1,13 @@
+3
+strings: Parameter 'e' is of type IEnumerable<int>, not IEnumerable<string> (an object of class 'List').
+raw: Parameter 'e' is of type IEnumerable<int>, not IEnumerable<any> (an object of class 'List').
+any sequence any sequence
+derived 4
+an IEnumerator<int>
+fixed: Parameter 'e' is of type IEnumerator<int>, not IEnumerator<string> (an object of class 'StrIter').
+generic 0
+generic: Parameter 'e' is of type IEnumerable<int>, not IEnumerable<string> (an object of class 'Counted').
+raw class: Parameter 'e' is of type IEnumerable<int>, not IEnumerable<any> (an object of class 'RawSeq').
+pairs
+dictionary: Parameter 'e' is of type IEnumerable<KeyValuePair<string, int>>, not IEnumerable<KeyValuePair<string, float>> (an object of class 'Dictionary').
+variable: Variable 'v' is of type IEnumerable<int>, not IEnumerable<string> (an object of class 'List').

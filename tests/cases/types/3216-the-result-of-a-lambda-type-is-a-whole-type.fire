@@ -1,0 +1,20 @@
+// The result of a lambda type with type arguments, as an array, as a lambda type (DECISIONS Nachtrag 22.12.2026 (5)): it is checked as written
+List<int> lambda<int> ok1 = (int n) => new List<int>()
+List<int> l1 = ok1(1)
+int[] lambda<string> ok2 = (string s) => { int r[] = [s.Length]; return r }
+int a1[] = ok2("ab")
+int lambda<int> lambda<string> ok3 = (string s) => { return (int n) => n }
+int lambda<int> inner = ok3("x")
+int n1 = ok3("x")(2)
+Dictionary<string, int> lambda ok4 = () => new Dictionary<string, int>()
+any a = ok1
+var ok5 = a!(List<int> lambda<int>)
+List<int> l2 = ok5(2)
+List<string> lambda<int> wrong1 = (int n) => new List<int>()
+List<string> wrong2 = ok1(1)
+string wrong3[] = ok2("ab")
+string wrong4 = ok3("x")(2)
+List<int> lambda<int> wrong5 = ok4
+List<generic List> lambda wrong6 = ok4
+//# types: strict
+//# name: types: the result of a lambda type with type arguments, as an array or as a lambda type is checked as written

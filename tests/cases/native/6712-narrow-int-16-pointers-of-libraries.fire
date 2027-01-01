@@ -1,0 +1,22 @@
+// The handle of a library, its functions and the pointers they give are addresses: whole with a narrow `int`.
+#intwidth 16
+var libc = Library.Load("libc.so.6")
+any alloc = libc.Get("malloc", "void*(int)", release: "free")
+any len = libc.Get("strlen", "int(void*)")
+any set = libc.Get("memset", "void*(void*, int[32], int)")
+any h = alloc(16)
+set(h, 0, 16)
+set(h, 65, 5)
+print(len(h))
+print(h.Address != 0)
+int[64] kept = h.Address!int[64]
+print(kept == h.Address)
+delete h
+any abs = libc.Get("llabs", "int[64](int[64])")
+print(abs(-5000000000!int[64]))
+any name = libc.Get("strdup", "string(string)", release: "free")
+print(name("text"))
+print(Library.Load("libm.so.6").Get("sqrt", "float(float)")(16.0))
+//# needs: linux nosanitize
+//# windows: not run - the libraries are libc.so.6 and libm.so.6, names of Linux
+//# name: #intwidth 16: Library.Load, Get, release and the pointers of a library

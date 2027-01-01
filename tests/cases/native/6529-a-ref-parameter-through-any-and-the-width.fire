@@ -1,0 +1,48 @@
+class O { public byte b = 1; public int[8] n = 1 }
+class P {
+    public undefined Inc(ref int x) { x = 1000 }
+    public undefined Fl(ref float x) { x = 0.1 }
+    public undefined N8(ref int[8] x) { x = 7 }
+    public undefined By(ref byte x) { x = 200 }
+    public undefined Len(ref int[8] x : mm) { x = 3mm }
+}
+class Q : P { }
+class Ov { public undefined F(ref int x) { x = 1000 } public undefined F(ref string x) { x = "s" } }
+class R {
+    public static undefined Go(any p, any ov) {
+        int[8] v = 1
+        int i = 500
+        int[64] big = 1
+        byte b = 1
+        float[32] f = 1.0
+        float g = 1.0
+        int[8] a[2]
+        int[8] len : mm = 1mm
+        int long : mm = 1mm
+        any z = 5
+        O o = new O()
+        a[0] = 1
+        try { p.Inc(v) } catch (ArgumentException e) { print(e.Message) }
+        try { p.Inc(b) } catch (ArgumentException e) { print(e.Message) }
+        try { p.Inc(o.b) } catch (ArgumentException e) { print(e.Message) }
+        try { p.Inc(o.n) } catch (ArgumentException e) { print(e.Message) }
+        try { p.Inc(a[0]) } catch (ArgumentException e) { print(e.Message) }
+        try { p.Fl(f) } catch (ArgumentException e) { print(e.Message) }
+        try { p.N8(i) } catch (ArgumentException e) { print(e.Message) }
+        try { p.By(v) } catch (ArgumentException e) { print(e.Message) }
+        try { p.Len(long) } catch (ArgumentException e) { print(e.Message) }
+        try { ov.F(v) } catch (ArgumentException e) { print(e.Message) }
+        print("" + v + " " + b + " " + o.b + " " + o.n + " " + a[0] + " " + f + " " + i + " " + long)
+        p.Inc(i); p.Inc(big); p.Fl(g); p.N8(v); p.N8(a[0]); p.N8(o.n); p.By(b); p.By(o.b); p.Len(len); p.N8(z)
+        print("" + i + " " + big + " " + g + " " + v + " " + a[0] + " " + o.n + " " + b + " " + o.b + " " + len + " " + z)
+        ov.F(i)
+        any l = (ref int x) => { x = 1000 }
+        any l8 = (ref int[8] x) => { x = 9 }
+        try { l(v) } catch (ArgumentException e) { print(e.Message) }
+        l8(v)
+        l(i)
+        print("" + v + " " + i)
+    }
+}
+R.Go(new Q(), new Ov())
+//# name: A ref parameter through a receiver of unknown type compares the width of the variable too: an ArgumentException, and the variable is unchanged

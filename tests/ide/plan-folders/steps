@@ -1,0 +1,19 @@
+title: forge plan --json: der Eintrag der Ordnerlisten pro Ordner (entry) und syncGitignore am Projekt
+# App: includedDirectories ["data"], excludedDirectories ["gen", "tmp*"], syncGitignore false; Other: nichts geschrieben, die .gitignore daneben gilt
+forge plan --json Both.firesln --relative
+# ein Ordner, der genau in includedDirectories steht: der Eintrag ist sein Name
+contains "\"path\": \"data\",\n          \"state\": \"included\",\n          \"reason\": \"Listed\",\n          \"entry\": \"data\""
+# ein ausgeschlossener Ordner: der Eintrag, der ihn ausschliesst - der genaue Name oder das Muster
+contains "\"path\": \"gen\",\n          \"state\": \"excluded\",\n          \"reason\": \"Listed\",\n          \"entry\": \"gen\""
+contains "\"path\": \"tmpx\",\n          \"state\": \"excluded\",\n          \"reason\": \"Listed\",\n          \"entry\": \"tmp*\""
+# von der .gitignore ausgeschlossen: die Zeile
+contains "\"reason\": \"Gitignore\",\n          \"entry\": \"cache/\""
+# ohne Eintrag: null
+contains "\"path\": \"src\",\n          \"state\": \"included\",\n          \"reason\": \"Code\",\n          \"entry\": null"
+# syncGitignore des Projekts wie geschrieben: false, bei Other nicht geschrieben: null
+contains "\"syncGitignore\": false"
+contains "\"syncGitignore\": null"
+# nur App (ohne die .gitignore): cache ist dort nicht ausgeschlossen
+forge plan --json App.fireproj --relative
+contains "\"path\": \"cache\",\n          \"state\": \"undecided\",\n          \"reason\": \"None\",\n          \"entry\": null"
+lacks "\"reason\": \"Gitignore\""

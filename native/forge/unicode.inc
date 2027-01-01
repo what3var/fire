@@ -1,4 +1,4 @@
-/* The letters (Lu Ll Lt Lm Lo) and decimal digits (Nd) of the BMP as ranges of UTF-16 units - what char.IsLetter / char.IsDigit of .NET say
+/* The letters (Lu Ll Lt Lm Lo) and decimal digits (Nd) of the BMP as ranges of UTF-16 units - which characters a name may have
  * (Unicode 15.1.0, from Python's unicodedata; written by the generator in docs/spec/FORGE_C.md). Do not edit. */
 static const uint16_t fcLetterRanges[][2] = {
     {0x0041,0x005A}, {0x0061,0x007A}, {0x00AA,0x00AA}, {0x00B5,0x00B5}, {0x00BA,0x00BA}, {0x00C0,0x00D6}, {0x00D8,0x00F6}, {0x00F8,0x02C1},

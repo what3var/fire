@@ -1,0 +1,8 @@
+ok: the list of the caller outlives the dialog
+ok: one file
+ok: the copy is not the dialog's
+ok: FileNames belongs to the dialog
+ok: choosing again gives the dialog a new list, the one before goes
+ok: the list of the dialog went with it
+ok: the copy is still there
+ok: no growth with the dialogs

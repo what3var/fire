@@ -1,0 +1,5 @@
+<!-- A row of a list: the root is the element itself; its bindings read the item of the row (the data context of a row is its item). -->
+<Stack Class="Card4856" Spacing="2">
+  <Label Name="name" Text="{Binding Name}"/>
+  <Label Name="level" Text="{Binding Level, Converter=Text}"/>
+</Stack>

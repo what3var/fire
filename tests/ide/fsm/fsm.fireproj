@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "name": "fire-fsm",
+  "type": "library",
+  "import": "fsm",
+  "files": ["fsm.fire"],
+  "references": [{ "package": "fire-generator" }],
+  "settings": {
+    "version": "1.0.0",
+    "author": "tests",
+    "description": "A package with generators (tests/ide): .fsm state machines as fire classes, .rle resources as bytes."
+  },
+  "generators": [
+    { "files": ["*.fsm"], "output": "source", "class": "Fsm.Generator", "title": "State machine", "options": { "suffix": "Machine" } },
+    { "files": ["*.rle"], "output": "resource", "extension": ".bin", "class": "Fsm.RunLength", "title": "Run-length bytes" }
+  ],
+  "spark": {
+    "api": "1",
+    "newFiles": [ { "title": "State machine", "template": "templates/machine.fsm", "folderMenu": true } ],
+    "settings": [ { "id": "fsm.preview", "type": "bool", "default": true, "title": "Show the generated class", "page": "Editors/State machines" } ]
+  }
+}

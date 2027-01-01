@@ -1,0 +1,10 @@
+// A method with a `ref` parameter fits only a lambda type that writes `ref` there (SPEC 4.3): `lambda<int>` passes a value - TC038.
+class Calc {
+    public undefined Bump(ref int x) { x = x + 1 }
+    public static undefined Swap(ref int a, ref int b) { int t = a; a = b; b = t }
+}
+var c = new Calc()
+any lambda<int> bump = c.Bump
+any lambda<int, int> swap = Calc.Swap
+//# modes: Release
+//# name: types: a method with a ref parameter is no value of a lambda type without ref (TC038)

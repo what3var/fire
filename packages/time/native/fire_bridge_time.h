@@ -1,5 +1,5 @@
 /* fire native bridge "time" (C): the natives behind `#import "time"` (SPEC 8.15) - `Sleep` and what DateTime and TimeSpan are written with
- * (src/fire/Standard/TimePrelude.cs).
+ * (packages/time/time.fire).
  *
  * This file is the one implementation of the time functions, in C99 ("language": "c"): the native build puts it into the generated program, and the virtual
  * machine runs it in a shared library built from it (native/abi/fire_pkg_abi.h). It uses the runtime and, from the platform layer,
@@ -28,7 +28,7 @@
 static Value fire_tm_fail(const char* text) { return fireError("TimeException", text); }
 
 static Value fire_tm_ascii(const char* text, size_t n, OwnList* list) {
-    Str* s = allocStr((uint32_t)n, list);
+    Str* s = allocStr((FireLen)n, list);
     widenAscii(text, (uint32_t)n, strChars(s));
     return StrV(s);
 }
@@ -352,7 +352,7 @@ static Value fire_tm_format(Value ticks, Value format, OwnList* list) {
     Str* s;
     if (ticks.i < 0 || ticks.i > FIRE_TICKS_MAX) return fire_tm_outOfRange(ticks.i);
     f = strOf(format);
-    if (!fire_tm_formatText(ticks.i, f->data, f->length, &out)) {
+    if (!fire_tm_formatText(ticks.i, f->data, (size_t)f->length, &out)) {
         char text[176];
         size_t n = 0, i;
         free(out.data);
@@ -361,7 +361,7 @@ static Value fire_tm_format(Value ticks, Value format, OwnList* list) {
         snprintf(text + n, sizeof text - n, "'.");
         return fire_tm_fail(text);
     }
-    s = allocStr((uint32_t)out.length, list);
+    s = allocStr((FireLen)out.length, list);
     if (out.length > 0) memcpy(strChars(s), out.data, out.length * sizeof(fire_char16));
     free(out.data);
     return StrV(s);
@@ -386,7 +386,7 @@ static int fire_tm_parseText(const Str* str, int64_t* ticksOut) {
     int used[FIRE_TM_MAX_TOKENS];
     size_t numbers[FIRE_TM_MAX_TOKENS];
     size_t count = 0, numberCount = 0, k;
-    uint32_t i;
+    FireLen i;
     int64_t hour = 0, minute = 0, second = 0, fraction = 0, offset = 0;   /* fraction in ticks */
     int hasTime = 0, pm = 0, am = 0, anyDate = 0;
     int64_t year = 1, month = 1, day = 1, monthName = 0, result;

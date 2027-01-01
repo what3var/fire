@@ -35,6 +35,25 @@ static void fire_dev_serialInit(FireDevSerialPort* p) { p->fd = -1; }
 static void fire_dev_serialClose(FireDevSerialPort* p) {
     if (p->fd >= 0) { close(p->fd); p->fd = -1; }
 }
+static speed_t fire_dev_speed(int baud) {
+    switch (baud) {
+        case 1200: return B1200;
+        case 2400: return B2400;
+        case 4800: return B4800;
+        case 9600: return B9600;
+        case 19200: return B19200;
+        case 38400: return B38400;
+        case 57600: return B57600;
+        case 230400: return B230400;
+#ifdef B460800
+        case 460800: return B460800;
+#endif
+#ifdef B921600
+        case 921600: return B921600;
+#endif
+        default: return B115200;
+    }
+}
 static int fire_dev_serialOpen(FireDevSerialPort* p, const char* name) {
     struct termios tio;
     fire_dev_serialClose(p);
@@ -47,8 +66,8 @@ static int fire_dev_serialOpen(FireDevSerialPort* p, const char* name) {
     tio.c_lflag &= ~(tcflag_t)(ECHO | ECHONL | ICANON | ISIG | IEXTEN);
     tio.c_cflag &= ~(tcflag_t)(CSIZE | PARENB);
     tio.c_cflag |= CS8;
-    cfsetispeed(&tio, B115200);
-    cfsetospeed(&tio, B115200);
+    cfsetispeed(&tio, fire_dev_speed(fire_dev_baud));
+    cfsetospeed(&tio, fire_dev_speed(fire_dev_baud));
     tio.c_cflag |= (CLOCAL | CREAD);
     tio.c_cflag &= ~(tcflag_t)(PARENB | CSTOPB | CSIZE);
     tio.c_cflag |= CS8;

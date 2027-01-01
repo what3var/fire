@@ -1,0 +1,15 @@
+enum Kind { Small, Big }
+interface IThing { string Title() }
+class Thing : IThing {
+    public static int Count = 3
+    public static Thing First = new Thing()
+    public static string Label { get { return "label" } }
+    public Kind Size = Kind.Big
+    public string Name = "n"
+    public string Title() { return "t" }
+    public static Thing Make(string n) { var r = new Thing(); r.Name = n; return r }
+    public static List<Thing> All() { var l = new List<Thing>(); l.Add(new Thing()); return l }
+    public static T Same<T>(T v) { return v }
+}
+class Box<T> { public T Value; public static int Size = 4; public static Box<T> Of(T v) { var b = new Box<T>(); b.Value = v; return b } }
+namespace Inner { class Deep { public static int N = 5; public static Deep Get() { return new Deep() } public int X = 6 } }

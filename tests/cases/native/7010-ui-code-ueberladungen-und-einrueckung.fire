@@ -1,0 +1,130 @@
+#import "ui"
+#import "ui.code"
+
+// The editor of ui.code: the boxes of the signature and the hover switch between the overloads of a method; what is typed and pasted is indented.
+class T {
+    public static UI.Root Ui
+    public static UI.Code.CodeEditor Code
+    public static undefined Key(UI.Keys key) { T.Ui.Dispatch([24, key!int, 0, 0, false]); T.Ui.Dispatch([25, key!int, 0, 0]) }
+    public static undefined Type(string text) { foreach (c in text) { if (c == '\n') { T.Key(UI.Keys.Enter) } else { T.Ui.Dispatch([3, c.ToString()]) } } }
+    public static undefined Show(string title) {
+        print("-- " + title)
+        print(T.Code.Text.Replace("\t", "<tab>").Replace("\n", "|\n") + "|")
+    }
+    public static undefined Fresh(string text, defined int caret = -1) {
+        T.Code.Text = text
+        T.Code.SetCaret(caret < 0 ? text.Length : caret)
+        T.Ui.Draw()
+    }
+
+    public static List<UI.Code.SignatureItem> Overloads() {
+        var l = new List<UI.Code.SignatureItem>()
+        l.Add(new UI.Code.SignatureItem("Draw(int x)", ["int x"], "one"))
+        l.Add(new UI.Code.SignatureItem("Draw(int x, int y)", ["int x", "int y"], "two\nlines"))
+        l.Add(new UI.Code.SignatureItem("Draw(string text, int x)", ["string text", "int x"]))
+        return l
+    }
+    public static undefined Signature(string title) {
+        var b = T.Code.SignatureBox
+        print(title + ": " + (T.Code.SignatureOpen() ? b.Counter + " " + b.Item.Label + " [" + b.ActiveText + "]" : "closed"))
+    }
+}
+
+var fb = new Framebuffer(640, 400)
+var ui = new UI.Root(fb)
+var code = new UI.Code.CodeEditor("", 0, 0, 640, 400)
+code.Language = "fire"
+ui.Add(code)
+ui.Draw()
+ui.SetFocus(code)
+T.Ui = ui
+T.Code = code
+
+// ---- the signature ----
+code.OnSignatureHelp = func (int offset) => { code.ShowSignatures(T.Overloads(), 0, code.ArgumentAt(code.CallAt(trust offset), trust offset)) }
+T.Fresh("first\nDraw")
+T.Type("(")
+T.Signature("typed (")
+T.Key(UI.Keys.Down)
+T.Signature("down")
+T.Type("1,")
+T.Signature("chosen, goes on")
+T.Key(UI.Keys.Down)
+T.Key(UI.Keys.Down)
+T.Signature("around the end")
+T.Key(UI.Keys.Up)
+T.Signature("up")
+var box = code.SignatureBox
+print("wheel " + box.MouseWheel(ui, 0, 1))
+T.Signature("wheel up")
+ui.Draw()
+box.MouseDown(ui, 1, box.Left + 8, box.Top + 8)
+T.Signature("click on the arrow up")
+print("caret " + code.Caret)
+T.Type(")")
+T.Signature("behind the call")
+code.ShowSignature("Alone(int x)", ["int x"], 0)
+print("one alone: '" + box.Counter + "'")
+T.Key(UI.Keys.Up)
+print("one alone: Up moves the caret, line " + code.CaretLine)
+code.CloseSignature()
+
+// ---- the hover ----
+T.Fresh("var a = Draw(1)\nvar b = 2")
+code.ShowHovers(T.Overloads(), 1, 9)
+print("hover " + code.HoverBox.Counter + ": " + code.HoverBox.Text.Replace("\n", "/"))
+T.Key(UI.Keys.Down)
+print("hover " + code.HoverBox.Counter + ": " + code.HoverBox.Text + ", open " + code.HoverOpen())
+T.Key(UI.Keys.Left)
+print("another key: open " + code.HoverOpen())
+code.ShowHover("text", 9)
+T.Key(UI.Keys.Up)
+print("one text, Up: open " + code.HoverOpen())
+
+// ---- typing ----
+code.OnSignatureHelp = undefined
+T.Fresh("")
+T.Type("class A {\nint F() {\nif (true) {\nreturn 1\n}\nreturn 2\n}\n}\nvar x = 1")
+T.Show("blocks")
+T.Fresh("")
+T.Type("switch (x) {\ncase 1:\nprint(1)\ncase 2:\nprint(2)\ndefault:\nprint(3)\n}")
+T.Show("switch")
+T.Fresh("")
+T.Type("    Call(\n1,\n2\n)\nvar f = (int a) =>\na + 1")
+T.Show("brackets and =>")
+T.Fresh("    F()", 6)
+T.Type("\n")
+T.Show("between the brackets")
+T.Fresh("{ // a comment {")
+T.Type("\nx")
+T.Show("behind a comment")
+T.Fresh("var s = \"{\"")
+T.Type("\nx")
+T.Show("a { in a text")
+T.Fresh("    /// <summary>The text")
+T.Type("\ngoes on\n\nint a")
+T.Show("a documentation comment")
+code.InsertSpaces = false
+T.Fresh("")
+T.Type("a {\nb {\nc\n}\n}")
+T.Show("tabs")
+code.InsertSpaces = true
+T.Fresh("    a {\n        b\n        ")
+T.Type("}")
+code.Undo()
+T.Show("undo of a }")
+
+// ---- pasting ----
+T.Fresh("class A {\n    \n}", 14)
+code.PasteText("int F() {\n            return 1\n        }")
+T.Show("copied from the first character on")
+T.Fresh("class A {\n\n}", 10)
+code.PasteText("            int F() {\n                return 1\n\n            }\n")
+T.Show("whole lines, at the start of the line")
+T.Fresh("var x = ")
+code.PasteText("[\n  1,\n  2]")
+T.Show("behind a text: as it is")
+code.Language = ""
+T.Fresh("    ")
+code.PasteText("a\n b")
+T.Show("no language: as it is")

@@ -1,11 +1,11 @@
-/* native/base: what the tools in C (the VM, later forge) need besides the runtime (docs/ROADMAP_C_PORT.md, "Aufbau im Repository", L3):
+/* native/base: what the tools in C (the VM, forge) need besides the runtime:
  *
  *   FbArena      memory of one translation or one loaded program - many small allocations, freed at once (no single free)
  *   fbIntern     names: every text once in an arena, so that a name compares by its pointer
- *   FbMap        an ordered map text -> pointer: lookups by hash, iteration in the order of insertion (the C# code's Dictionary)
+ *   FbMap        an ordered map text -> pointer: lookups by hash, iteration in the order of insertion
  *   fbReadFile   a whole file into memory
  *
- * C11, no global state (everything hangs on a context the caller owns, L6), errors as results - an allocation that fails calls the handler of the
+ * C11, no global state (everything hangs on a context the caller owns), errors as results - an allocation that fails calls the handler of the
  * caller (`fbOutOfMemory`, which the program that includes this file defines). Header-only: `#define FIRE_BASE_IMPLEMENTATION` in one file. */
 #ifndef FIRE_BASE_H
 #define FIRE_BASE_H
@@ -29,7 +29,6 @@ void fbArenaFree(FbArena* a);
 typedef struct FbInterns { FbArena* arena; const char** tab; uint32_t cap, count; } FbInterns;
 uint32_t fbHash(const char* s, size_t n);
 const char* fbIntern(FbInterns* t, const char* s, size_t n);   /* the one copy of the text (made when it is new) */
-const char* fbInternFind(const FbInterns* t, const char* s, size_t n);   /* NULL when it is not there */
 
 /* ---- ordered map: interned (or any stable) key text -> value; the order of insertion is kept ---- */
 typedef struct FbMapEntry { const char* key; void* value; uint32_t hash; } FbMapEntry;
@@ -91,13 +90,6 @@ uint32_t fbHash(const char* s, size_t n) {
     return h;
 }
 static bool fbSame(const char* e, const char* s, size_t n) { return strncmp(e, s, n) == 0 && e[n] == 0; }
-const char* fbInternFind(const FbInterns* t, const char* s, size_t n) {
-    uint32_t i;
-    if (!t->cap) return NULL;
-    for (i = fbHash(s, n) & (t->cap - 1); t->tab[i]; i = (i + 1) & (t->cap - 1))
-        if (fbSame(t->tab[i], s, n)) return t->tab[i];
-    return NULL;
-}
 const char* fbIntern(FbInterns* t, const char* s, size_t n) {
     uint32_t i;
     if (t->count * 2 + 2 > t->cap) {

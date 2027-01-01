@@ -1,0 +1,406 @@
+// TextFormat (46_format.fire): the Markdown format operations on a text and a selection. A case is written as the text with the selection marked by "|":
+// one bar is a caret, two bars enclose the selection - the input before, the expected text with the new selection after.
+#import "testing"
+
+class FormatTests {
+    // Runs `op` on the marked text; gives the text after it with the new selection marked (the same text when nothing changed).
+    public static string Run(string op, string spec) {
+        var a = spec.IndexOf("|")
+        var rest = spec.Substring(0, a) + spec.Substring(a + 1)
+        var b = rest.IndexOf("|", a)
+        var text = rest
+        var s = a
+        var e = a
+        if (b >= 0) {
+            text = rest.Substring(0, b) + rest.Substring(b + 1)
+            e = b
+        }
+        Spark.Services.FormatResult r = undefined
+        if (op == "b") { r = Spark.Services.TextFormat.Bold(text, s, e) }
+        else if (op == "i") { r = Spark.Services.TextFormat.Italic(text, s, e) }
+        else if (op == "s") { r = Spark.Services.TextFormat.Strike(text, s, e) }
+        else if (op == "c") { r = Spark.Services.TextFormat.Code(text, s, e) }
+        else if (op == "h0") { r = Spark.Services.TextFormat.Heading(text, s, e, 0) }
+        else if (op == "h1") { r = Spark.Services.TextFormat.Heading(text, s, e, 1) }
+        else if (op == "h2") { r = Spark.Services.TextFormat.Heading(text, s, e, 2) }
+        else if (op == "h3") { r = Spark.Services.TextFormat.Heading(text, s, e, 3) }
+        else if (op == "ul") { r = Spark.Services.TextFormat.Bullets(text, s, e) }
+        else if (op == "ol") { r = Spark.Services.TextFormat.Numbers(text, s, e) }
+        else if (op == "task") { r = Spark.Services.TextFormat.Tasks(text, s, e) }
+        else if (op == "quote") { r = Spark.Services.TextFormat.Quote(text, s, e) }
+        else if (op == "in") { r = Spark.Services.TextFormat.Indent(text, s, e) }
+        else if (op == "out") { r = Spark.Services.TextFormat.Outdent(text, s, e) }
+        else if (op == "enter") { r = Spark.Services.TextFormat.Enter(text, s, e) }
+        else if (op == "block") { r = Spark.Services.TextFormat.CodeBlock(text, s, e) }
+        else if (op == "link") { r = Spark.Services.TextFormat.Link(text, s, e) }
+        else if (op == "rule") { r = Spark.Services.TextFormat.Rule(text, s, e) }
+        else { Testing.Assert.Fail("no operation " + op) }
+        var after = r.Apply(text)
+        Testing.Assert.IsTrue(r.SelStart >= 0 && r.SelEnd >= r.SelStart && r.SelEnd <= after.Length, "selection " + r.SelStart + ".." + r.SelEnd + " in " + after.Length)
+        if (r.SelStart == r.SelEnd) { return after.Substring(0, r.SelStart) + "|" + after.Substring(r.SelStart) }
+        return after.Substring(0, r.SelStart) + "|" + after.Substring(r.SelStart, r.SelEnd - r.SelStart) + "|" + after.Substring(r.SelEnd)
+    }
+
+    static undefined Is(string expected, string op, string spec) {
+        Testing.Assert.AreEqual(expected, FormatTests.Run(op, spec), op + " on " + spec)
+    }
+
+    [Test "bold, italic, strike, code: a selection is wrapped (the selection stays on the text), the same again takes the markers off"]
+    undefined InlineToggle() {
+        FormatTests.Is("one **|two|** three", "b", "one |two| three")
+        FormatTests.Is("one |two| three", "b", "one **|two|** three")
+        FormatTests.Is("one *|two|* three", "i", "one |two| three")
+        FormatTests.Is("one |two| three", "i", "one *|two|* three")
+        FormatTests.Is("one ~~|two|~~ three", "s", "one |two| three")
+        FormatTests.Is("one |two| three", "s", "one ~~|two|~~ three")
+        FormatTests.Is("one `|two|` three", "c", "one |two| three")
+        FormatTests.Is("one |two| three", "c", "one `|two|` three")
+        // the selection with the markers at its edges
+        FormatTests.Is("one |two| three", "b", "one |**two**| three")
+        FormatTests.Is("one |two| three", "i", "one |*two*| three")
+        // as one replacement: only what changed
+        var r = Spark.Services.TextFormat.Bold("one two three", 4, 7)
+        Testing.Assert.IsTrue(r.Changed)
+        Testing.Assert.AreEqual(4, r.Start)
+        Testing.Assert.AreEqual(3, r.Removed)
+        Testing.Assert.AreEqual("**two**", r.Inserted)
+        Testing.Assert.AreEqual("one **two** three", r.Apply("one two three"))
+    }
+
+    [Test "without a selection the word at the caret is wrapped (the caret stays in it); in a formatted word the markers go; between words the pair is put in and the caret between"]
+    undefined InlineCaret() {
+        FormatTests.Is("one **tw|o** three", "b", "one tw|o three")
+        FormatTests.Is("one **two|** three", "b", "one two| three")
+        FormatTests.Is("one **|two** three", "b", "one |two three")
+        FormatTests.Is("one tw|o three", "b", "one **tw|o** three")
+        FormatTests.Is("**tw|o**", "b", "tw|o")
+        FormatTests.Is("tw|o", "b", "**tw|o**")
+        FormatTests.Is("a **|**", "b", "a |")
+        FormatTests.Is("a |", "b", "a **|**")
+        FormatTests.Is("a *|*", "i", "a |")
+        FormatTests.Is("a |", "i", "a *|*")
+        FormatTests.Is("a `|`", "c", "a |")
+        FormatTests.Is("|", "b", "**|**")
+        FormatTests.Is("**|**", "b", "|")
+        FormatTests.Is("tw|o", "c", "`tw|o`")
+        FormatTests.Is("`tw|o`", "c", "tw|o")
+        // snake_case and numbers are words
+        FormatTests.Is("**snake_ca|se2**", "b", "snake_ca|se2")
+    }
+
+    [Test "inside a span of another kind and mixed cases: bold inside italic, italic inside bold, a part of a bold span, selections that hold markers inside"]
+    undefined InlineMixed() {
+        FormatTests.Is("***|x|***", "i", "**|x|**")
+        FormatTests.Is("**|x|**", "i", "***|x|***")
+        FormatTests.Is("*|x|*", "b", "***|x|***")
+        FormatTests.Is("***|x|***", "b", "*|x|*")
+    }
+
+    [Test "a part of a span: the rest stays formatted on each side; a selection over a formatted part is made one span; the spaces stay outside the markers"]
+    undefined InlineSplit() {
+        FormatTests.Is("**hello** |world|", "b", "**hello |world|**")
+        FormatTests.Is("|hello| **world**", "b", "**|hello| world**")
+        FormatTests.Is("**a** |b| **c**", "b", "**a |b| c**")
+        FormatTests.Is("**|a b c|**", "b", "|a **b** c|")
+        FormatTests.Is("**|a b c|**", "b", "|**a** **b** c|")
+        // italic out of ***bold italic***: the italic markers go, the bold stay
+        FormatTests.Is("**|x|**", "i", "***|x|***")
+        // the spaces of the selection stay outside the markers
+        FormatTests.Is("a **|b|** c", "b", "a| b |c")
+    }
+
+    [Test "underscores count as markers when a span is taken off; a code span takes a longer fence when the text holds backticks"]
+    undefined Underscore() {
+        FormatTests.Is("one |two| three", "i", "one _|two|_ three")
+        FormatTests.Is("one |two| three", "b", "one __|two|__ three")
+        FormatTests.Is("``|a`b|``", "c", "|a`b|")
+        FormatTests.Is("`` |`x| ``", "c", "|`x|")
+        FormatTests.Is("|a`b|", "c", "``|a`b|``")
+        FormatTests.Is("a `|b|` `c`", "c", "a |b| `c`")
+    }
+
+    [Test "inside a fenced code block nothing is formatted; a selection that touches one is left alone, too"]
+    undefined InlineInCode() {
+        FormatTests.Is("```\n|a|\n```", "b", "```\n|a|\n```")
+        FormatTests.Is("```\na|\n```", "b", "```\na|\n```")
+        FormatTests.Is("|a\n```\nb\n```|", "b", "|a\n```\nb\n```|")
+        FormatTests.Is("~~~\n|x|\n~~~", "c", "~~~\n|x|\n~~~")
+        // an unclosed block runs to the end
+        FormatTests.Is("```\n|x|", "i", "```\n|x|")
+        // after the block it works again
+        FormatTests.Is("```\nx\n```\n**|y|**", "b", "```\nx\n```\n|y|")
+        // bold in a code span is not made
+        FormatTests.Is("a `|b|` c", "b", "a `|b|` c")
+    }
+
+    [Test "a selection over several lines: every line on its own, blank lines and the marks of a list, quote or heading are left out; one toggle for all"]
+    undefined InlineLines() {
+        FormatTests.Is("**|one**\n**two|**", "b", "|one\ntwo|")
+        FormatTests.Is("- **|one**\n\n> **two|**", "b", "|- one\n\n> two|")
+        FormatTests.Is("## **|a|**", "b", "## |a|")
+        FormatTests.Is("|one\ntwo|", "b", "|**one**\n**two**|")
+        // some formatted, some not: all get it (the formatted stay as they are)
+        FormatTests.Is("**|one**\n**two|**", "b", "|**one**\ntwo|")
+        FormatTests.Is("1. **|one|**", "b", "1. |one|")
+        FormatTests.Is("- [ ] **|one|**", "b", "- [ ] |one|")
+    }
+
+    [Test "line breaks are kept (\\r\\n); umlauts and emoji (surrogate pairs) sit right in the offsets"]
+    undefined InlineUnicode() {
+        FormatTests.Is("**|one|**\r\ntwo", "b", "|one|\r\ntwo")
+        FormatTests.Is("**|one**\r\n**two|**\r\n", "b", "|one\r\ntwo|\r\n")
+        FormatTests.Is("Grüße **|Wörter|**", "b", "Grüße |Wörter|")
+        FormatTests.Is("a **😀|** b", "b", "a 😀| b")
+        FormatTests.Is("a **|😀|** b", "b", "a |😀| b")
+        FormatTests.Is("😀 *|äöü|*", "i", "😀 |äöü|")
+        FormatTests.Is("😀 |äöü|", "i", "😀 *|äöü|*")
+        // the replacement never starts or ends inside a pair
+        var text = "😀 😁"
+        var r = Spark.Services.TextFormat.Bold(text, 3, 5)
+        Testing.Assert.AreEqual("😀 **😁**", r.Apply(text))
+        Testing.Assert.AreEqual(3, r.Start)
+    }
+
+    [Test "headings: set, change the level, the same level again takes it off; on every line of the selection; a quote stays, a list mark makes way"]
+    undefined Headings() {
+        FormatTests.Is("# |text|", "h1", "|text|")
+        FormatTests.Is("|text|", "h1", "# |text|")
+        FormatTests.Is("### |a|", "h3", "## |a|")
+        FormatTests.Is("|a|", "h0", "### |a|")
+        FormatTests.Is("|a|", "h0", "|a|")
+        FormatTests.Is("## |a\n## b|", "h2", "|a\nb|")
+        FormatTests.Is("## |a\n## b|", "h2", "|a\n## b|")
+        FormatTests.Is("|a\nb|", "h2", "## |a\n## b|")
+        FormatTests.Is("# |", "h1", "|")
+        FormatTests.Is("## |a|", "h2", "- |a|")
+        FormatTests.Is("> # |q|", "h1", "> |q|")
+        FormatTests.Is("## |a|\n\n## b", "h2", "|a|\n\n## b")
+        FormatTests.Is("## |a\n\n## b|", "h2", "|a\n\nb|")
+        FormatTests.Is("## |#tag|", "h2", "|#tag|")
+        FormatTests.Is("```\n|# x|\n```", "h1", "```\n|# x|\n```")
+        FormatTests.Is("# Überschrift |😀|", "h1", "Überschrift |😀|")
+        FormatTests.Is("# |a|\r\nb", "h1", "|a|\r\nb")
+    }
+
+    [Test "bullets, tasks and numbers: set on every line, toggle off, convert between them; blank lines are skipped; indentation, quote and the marker character stay"]
+    undefined Lists() {
+        FormatTests.Is("- |a\n- b|", "ul", "|a\nb|")
+        FormatTests.Is("|a\nb|", "ul", "- |a\n- b|")
+        FormatTests.Is("- |a|", "ul", "1. |a|")
+        FormatTests.Is("- |a|", "ul", "- [ ] |a|")
+        FormatTests.Is("|a|", "ul", "* |a|")
+        FormatTests.Is("- |a\n\n- b|", "ul", "|a\n\nb|")
+        FormatTests.Is("  - |a|", "ul", "  |a|")
+        FormatTests.Is("> - |a|", "ul", "> |a|")
+        FormatTests.Is("- |", "ul", "|")
+        FormatTests.Is("- |a\n* b|", "ul", "|a\n* b|")
+        FormatTests.Is("- [ ] |a|", "task", "|a|")
+        FormatTests.Is("|a|", "task", "- [ ] |a|")
+        FormatTests.Is("|a|", "task", "- [x] |a|")
+        FormatTests.Is("|a|", "task", "- [/] |a|")
+        FormatTests.Is("|a|", "task", "- [#] |a|")
+        FormatTests.Is("- [ ] |a|", "task", "- |a|")
+        FormatTests.Is("* [ ] |a|", "task", "* |a|")
+        FormatTests.Is("- [ ] |a|", "task", "1. |a|")
+        FormatTests.Is("- [ ] |a\n- [x] b|", "task", "|a\n- [x] b|")
+        FormatTests.Is("- |a|", "ul", "- [x] |a|")
+        FormatTests.Is("- |a|\r\n- b", "ul", "|a|\r\n- b")
+        FormatTests.Is("- |ä\n- 😀|", "ul", "|ä\n😀|")
+        FormatTests.Is("- ## |a|", "ul", "## |a|")
+    }
+
+    [Test "numbers: counted on from 1 (or from the item above), per indentation, taken off again; the numbers behind are counted anew"]
+    undefined Numbers() {
+        FormatTests.Is("1. |a\n2. b\n3. c|", "ol", "|a\nb\nc|")
+        FormatTests.Is("|a\nb|", "ol", "1. |a\n2. b|")
+        FormatTests.Is("1. x\n2. |a\n3. b|", "ol", "1. x\n|a\nb|")
+        FormatTests.Is("1. |a\n  1. b\n2. c|", "ol", "|a\n  b\nc|")
+        FormatTests.Is("1. |a|", "ol", "- |a|")
+        FormatTests.Is("1. |a\n2. b|", "ol", "1. |a\n- b|")
+        FormatTests.Is("1) |a\n2) b|", "ol", "1) |a\n- b|")
+        FormatTests.Is("1. |a|\n2. b", "ol", "|a|\n2. b")
+    }
+
+    [Test "a quote on the lines (blank lines inside get a bare mark), taken off again one level; a code block inside a selection goes with it"]
+    undefined Quotes() {
+        FormatTests.Is("> |a\n> b|", "quote", "|a\nb|")
+        FormatTests.Is("|a\nb|", "quote", "> |a\n> b|")
+        FormatTests.Is("> |a\n>\n> b|", "quote", "|a\n\nb|")
+        FormatTests.Is("|a\n\nb|", "quote", "> |a\n>\n> b|")
+        FormatTests.Is("> |", "quote", "|")
+        FormatTests.Is("|", "quote", "> |")
+        FormatTests.Is("> |a|", "quote", "> > |a|")
+        FormatTests.Is("|a|", "quote", "> |a|")
+        FormatTests.Is("> |a|", "quote", "|a|")
+        FormatTests.Is("> - |a|", "quote", "- |a|")
+        FormatTests.Is("> |a\n> b|", "quote", "|a\n> b|")
+        FormatTests.Is("> |```\n> x\n> ```|", "quote", "|```\nx\n```|")
+        FormatTests.Is("```\n|x|\n```", "quote", "```\n|x|\n```")
+        FormatTests.Is("> |a|\r\n", "quote", "|a|\r\n")
+    }
+
+    [Test "indent and outdent: a list item goes under the item above by the width of its marker (two spaces for bullets, three for 1.), other lines by two spaces or a tab as the text indents; numbers are counted anew"]
+    undefined Indentation() {
+        FormatTests.Is("- a\n  |- b|", "in", "- a\n|- b|")
+        FormatTests.Is("1. a\n   |1. b|", "in", "1. a\n|1. b|")
+        FormatTests.Is("1. a\n   |1. b|\n2. c", "in", "1. a\n|2. b|\n3. c")
+        FormatTests.Is("1. a\n   |1. b\n   2. c|\n2. d", "in", "1. a\n|2. b\n3. c|\n4. d")
+        FormatTests.Is("1. a\n   |- b|", "in", "1. a\n|- b|")
+        FormatTests.Is("- a\n    |- b|", "in", "- a\n  |- b|")
+        FormatTests.Is("  |a|", "in", "|a|")
+        FormatTests.Is("  |a\n  b|", "in", "|a\nb|")
+        FormatTests.Is("  - |a|", "in", "- |a|")
+        FormatTests.Is("\tx\n\t|- b|", "in", "\tx\n|- b|")
+        FormatTests.Is("> - a\n>   |- b|", "in", "> - a\n> |- b|")
+        FormatTests.Is("- a\r\n  |- b|\r\n", "in", "- a\r\n|- b|\r\n")
+        FormatTests.Is("- a\n|- b|", "out", "- a\n  |- b|")
+        FormatTests.Is("|- b|", "out", "|- b|")
+        FormatTests.Is("1. a\n|2. b|\n3. c", "out", "1. a\n   |1. b|\n2. c")
+        FormatTests.Is("|a|", "out", "  |a|")
+        FormatTests.Is("|a|", "out", " |a|")
+        FormatTests.Is("|a|", "out", "|a|")
+        FormatTests.Is("- a\n  - b\n  |- c|", "out", "- a\n  - b\n    |- c|")
+        FormatTests.Is("|\tx|", "out", "|\t\tx|")
+    }
+
+    [Test "Enter in a list: the next marker (numbers counted on, tasks open again), the text behind the caret goes into the item; an empty item ends the list; else the editor's own line break"]
+    undefined Enters() {
+        FormatTests.Is("- a\n- |", "enter", "- a|")
+        FormatTests.Is("- ab\n- |cd", "enter", "- ab|cd")
+        FormatTests.Is("* a\n* |", "enter", "* a|")
+        FormatTests.Is("1. a\n2. |", "enter", "1. a|")
+        FormatTests.Is("1. a\n2. |\n3. b", "enter", "1. a|\n2. b")
+        FormatTests.Is("1) a\n2) |", "enter", "1) a|")
+        FormatTests.Is("- [x] a\n- [ ] |", "enter", "- [x] a|")
+        FormatTests.Is("  - a\n  - |", "enter", "  - a|")
+        FormatTests.Is("|", "enter", "- |")
+        FormatTests.Is("|", "enter", "  - |")
+        FormatTests.Is("|", "enter", "1. |")
+        FormatTests.Is("|", "enter", "- [ ] |")
+        FormatTests.Is("> |", "enter", "> - |")
+        FormatTests.Is("> a\n> |", "enter", "> a|")
+        FormatTests.Is("|", "enter", "> |")
+        FormatTests.Is("- a\r\n- |\r\nb", "enter", "- a|\r\nb")
+        // not a list: unchanged (the caller does the ordinary Enter)
+        FormatTests.Is("abc|", "enter", "abc|")
+        FormatTests.Is("# a|", "enter", "# a|")
+        FormatTests.Is("|- a", "enter", "|- a")
+        FormatTests.Is("```\n- a|\n```", "enter", "```\n- a|\n```")
+        FormatTests.Is("|a|", "enter", "|a|")
+        // umlauts
+        FormatTests.Is("- ä😀\n- |x", "enter", "- ä😀|x")
+        Testing.Assert.IsTrue(Spark.Services.TextFormat.InList("- a", 3, 3))
+        Testing.Assert.IsTrue(Spark.Services.TextFormat.InList("1. a", 0, 0))
+        Testing.Assert.IsFalse(Spark.Services.TextFormat.InList("a", 0, 0))
+        Testing.Assert.IsFalse(Spark.Services.TextFormat.InList("```\n- a\n```", 6, 6))
+    }
+
+    [Test "code block: ``` around the lines, the same again takes the block off (also with a language); the fence is longer than any in the text; an empty line gets an empty block"]
+    undefined CodeBlocks() {
+        FormatTests.Is("```\n|a\nb|\n```", "block", "|a\nb|")
+        FormatTests.Is("|a\nb|", "block", "```\n|a\nb|\n```")
+        FormatTests.Is("```\nab|c\n```", "block", "ab|c")
+        FormatTests.Is("```\n|\n```", "block", "|")
+        FormatTests.Is("x|", "block", "```fire\nx|\n```")
+        FormatTests.Is("x\n|y|", "block", "x\n```\n|y|\n```")
+        FormatTests.Is("```\na|\n```\n", "block", "a|\n")
+        FormatTests.Is("a|\n", "block", "```\na|\n```\n")
+        FormatTests.Is("before\n|", "block", "before\n```\n|\n```")
+        FormatTests.Is("|", "block", "```\n|\n```")
+        FormatTests.Is("```\r\n|a|\r\n```\r\nb", "block", "|a|\r\nb")
+        FormatTests.Is("  ```\n  |x|\n  ```", "block", "  |x|")
+        FormatTests.Is("> ```\n> |a|\n> ```", "block", "> |a|")
+        FormatTests.Is("a\n|b", "block", "a\n```\n|b")
+        FormatTests.Is("a\n|", "block", "a\n```\n|\n```")
+    }
+
+    [Test "link: the selection is the label with the caret in the empty parentheses, an address is the target, the word at the caret is taken, nothing makes []() ; inside a link it is taken off"]
+    undefined Links() {
+        FormatTests.Is("[text](|)", "link", "|text|")
+        FormatTests.Is("foo [bar](|)", "link", "foo ba|r")
+        FormatTests.Is("a [|]()", "link", "a |")
+        FormatTests.Is("[|](https://x.y)", "link", "|https://x.y|")
+        FormatTests.Is("[|](www.x.y)", "link", "|www.x.y|")
+        FormatTests.Is("|text|", "link", "[te|xt](http://x)")
+        FormatTests.Is("a |text| b", "link", "a [|text|](http://x) b")
+        FormatTests.Is("|alt|", "link", "![al|t](p.png)")
+        FormatTests.Is("[two words](|)", "link", "|two words|")
+        FormatTests.Is("[äöü](|)", "link", "|äöü|")
+        FormatTests.Is("```\n|a|\n```", "link", "```\n|a|\n```")
+        FormatTests.Is("see [a](u) and [b](|)", "link", "see [a](u) and |b|")
+        FormatTests.Is("|a|", "link", "[|a|](u(1))")
+        FormatTests.Is("[a](|)\r\nb", "link", "|a|\r\nb")
+    }
+
+    [Test "rule: --- below the last line with blank lines around, the caret behind it; on an empty line it takes its place"]
+    undefined Rules() {
+        FormatTests.Is("abc\n\n---\n|", "rule", "abc|")
+        FormatTests.Is("abc\n\n---\n|def", "rule", "abc|\ndef")
+        FormatTests.Is("a\n\n---\n|", "rule", "a\n|")
+        FormatTests.Is("---\n|", "rule", "|")
+        FormatTests.Is("a\n\n---\n|b", "rule", "a\n|\nb")
+        FormatTests.Is("a\nb\n\n---\n|", "rule", "|a\nb|")
+        FormatTests.Is("a\r\n\r\n---\r\n|", "rule", "a|\r\n")
+        FormatTests.Is("```\n|x|\n```", "rule", "```\n|x|\n```")
+    }
+
+    [Test "the state of the buttons: bold, italic, strike, code, link, heading level, list kind, quote, code block"]
+    undefined States() {
+        var t = "a **b *c*** ~~d~~ `e` [f](g)\n## h\n- [ ] i\n1. j\n> k\n```\nl\n```\n"
+        var st = Spark.Services.TextFormat.State(t, 4, 4)
+        Testing.Assert.IsTrue(st.Bold)
+        Testing.Assert.IsFalse(st.Italic)
+        st = Spark.Services.TextFormat.State(t, 7, 8)
+        Testing.Assert.IsTrue(st.Bold)
+        Testing.Assert.IsTrue(st.Italic)
+        st = Spark.Services.TextFormat.State(t, 0, 0)
+        Testing.Assert.IsFalse(st.Bold || st.Italic || st.Strike || st.Code || st.Link)
+        st = Spark.Services.TextFormat.State(t, t.IndexOf("d"), t.IndexOf("d"))
+        Testing.Assert.IsTrue(st.Strike)
+        st = Spark.Services.TextFormat.State(t, t.IndexOf("e"), t.IndexOf("e") + 1)
+        Testing.Assert.IsTrue(st.Code)
+        st = Spark.Services.TextFormat.State(t, t.IndexOf("f"), t.IndexOf("f"))
+        Testing.Assert.IsTrue(st.Link)
+        st = Spark.Services.TextFormat.State(t, t.IndexOf("h"), t.IndexOf("h"))
+        Testing.Assert.AreEqual(2, st.Heading)
+        Testing.Assert.AreEqual(0, st.List)
+        st = Spark.Services.TextFormat.State(t, t.IndexOf("i"), t.IndexOf("i"))
+        Testing.Assert.AreEqual(3, st.List)
+        st = Spark.Services.TextFormat.State(t, t.IndexOf("j"), t.IndexOf("j"))
+        Testing.Assert.AreEqual(2, st.List)
+        st = Spark.Services.TextFormat.State(t, t.IndexOf("k"), t.IndexOf("k"))
+        Testing.Assert.IsTrue(st.Quote)
+        st = Spark.Services.TextFormat.State(t, t.IndexOf("l"), t.IndexOf("l"))
+        Testing.Assert.IsTrue(st.InCodeBlock)
+        Testing.Assert.IsFalse(st.Bold)
+        // the empty text and a caret at the end
+        st = Spark.Services.TextFormat.State("", 0, 0)
+        Testing.Assert.AreEqual(0, st.Heading)
+        st = Spark.Services.TextFormat.State("**a**", 5, 5)
+        Testing.Assert.IsFalse(st.Bold && false)
+    }
+
+    [Test "the edge cases of the offsets: the empty text, a selection given backwards or beyond the text, a caret in the marks of a line"]
+    undefined Edges() {
+        FormatTests.Is("**|**", "b", "|")
+        FormatTests.Is("# |", "h1", "|")
+        FormatTests.Is("- |", "ul", "|")
+        var r = Spark.Services.TextFormat.Bold("one two", 7, 4)
+        Testing.Assert.AreEqual("one **two**", r.Apply("one two"))
+        r = Spark.Services.TextFormat.Bold("one two", 4, 99)
+        Testing.Assert.AreEqual("one **two**", r.Apply("one two"))
+        r = Spark.Services.TextFormat.Bold("- item", 0, 0)
+        Testing.Assert.AreEqual("- **item**", r.Apply("- item"))
+        r = Spark.Services.TextFormat.Bold("   ", 1, 2)
+        Testing.Assert.IsFalse(r.Changed)
+        Testing.Assert.AreEqual(1, r.SelStart)
+        Testing.Assert.AreEqual(2, r.SelEnd)
+        r = Spark.Services.TextFormat.Heading("a\nb", 0, 99, 1)
+        Testing.Assert.AreEqual("# a\n# b", r.Apply("a\nb"))
+        Testing.Assert.AreEqual("\r\n", Spark.Services.TextFormat.Eol("a\r\nb"))
+        Testing.Assert.AreEqual("\n", Spark.Services.TextFormat.Eol("a\nb"))
+        Testing.Assert.AreEqual("\t", Spark.Services.TextFormat.IndentUnit("a\n\tb\n"))
+        Testing.Assert.AreEqual("  ", Spark.Services.TextFormat.IndentUnit("a\n  b\n"))
+        Testing.Assert.AreEqual("  ", Spark.Services.TextFormat.IndentUnit("a\n"))
+    }
+}

@@ -1,0 +1,190 @@
+throw
+caught out
+  ~site in
+  ~try
+  ~exc in
+  ~catch
+  ~outer try
+  ~exc out
+  ~outer catch
+outer finally
+rethrow
+caught same
+  ~site same
+  ~try
+  ~catch
+  ~outer try
+  ~exc same
+  ~outer catch
+outer finally
+nested
+caught d
+  ~site c
+  ~try c
+  ~exc c
+  ~catch c
+  ~site a
+  ~try a
+  ~exc a
+  ~catch a
+  ~outer try
+  ~exc d
+  ~outer catch
+outer finally
+finally
+  ~site in
+  ~try
+  ~exc in
+  ~catch
+finally
+  ~finally
+caught out
+  ~outer try
+  ~exc out
+  ~outer catch
+outer finally
+finally throws
+  ~site in
+  ~try
+  ~exc in
+  ~catch
+caught from finally
+  ~exc out
+  ~finally
+  ~outer try
+  ~exc from finally
+  ~outer catch
+outer finally
+finally returns
+  ~site in
+  ~try
+  ~exc in
+  ~catch
+  ~exc out
+  ~finally
+5
+  ~outer try
+outer finally
+return
+  ~site in
+  ~try
+  ~exc in
+  ~catch
+  ~finally
+4
+  ~outer try
+outer finally
+return of two
+  ~site b
+  ~try q
+  ~exc b
+  ~catch q
+  ~site a
+  ~try
+  ~exc a
+  ~catch
+  ~function
+6
+  ~outer try
+outer finally
+loop
+  ~site 0
+  ~try 0
+  ~exc 0
+  ~catch 0
+  ~round 0
+  ~site 1
+  ~try 1
+  ~exc 1
+  ~catch 1
+  ~round 1
+behind
+  ~outer try
+outer finally
+loop throws
+  ~round 1
+caught loop
+  ~catch block
+  ~site 2
+  ~try 2
+  ~block
+  ~exc 2
+  ~catch 2
+  ~round 2
+  ~outer try
+  ~exc loop
+  ~outer catch
+outer finally
+resume
+  ~catch
+  ~exc v1
+resumed undefined
+  ~val
+x undefined
+caught after resume
+  ~val
+  ~try
+  ~exc v2
+  ~catch
+  ~outer try
+  ~exc after resume
+  ~outer catch
+outer finally
+resume the outer one
+  ~val
+  ~try q
+  ~exc v2
+  ~catch q
+  ~catch
+  ~exc v1
+resumed undefined
+  ~val
+  ~try
+  ~outer try
+outer finally
+constructor
+caught no G
+  ~site ctor
+  ~ctor try
+  ~exc ctor
+  ~ctor catch
+  ~ctor
+  ~outer try
+  ~exc no G
+  ~outer catch
+outer finally
+a destructor with a try
+caught out
+  ~site in
+  ~site bad
+  ~bad try
+  ~exc bad
+  ~bad catch
+  ~Bad
+  ~try
+  ~exc in
+  ~catch
+  ~site bad
+  ~bad try
+  ~exc bad
+  ~bad catch
+  ~Bad
+  ~outer try
+  ~exc out
+  ~outer catch
+outer finally
+top
+ok
+  ~site in2
+  ~inner try
+  ~exc in2
+  ~inner catch
+  ~site in
+  ~top try
+  ~exc in
+  ~top catch
+last in
+  ~site in
+  ~top try
+  ~top catch
+  ~exc in

@@ -1,0 +1,49 @@
+// blocks inside of a `try` that have no scope of their own in the VM (docs/spec/VM_C.md): a resume leaves the variable alone there, or gives it its first value
+any bad = "text"
+class P {
+    public string name
+    construct(string n) { this.name = n }
+    destruct() { print("  gone " + this.name) }
+}
+class T {
+    public static undefined Zero(int before) {
+        int a = 1
+        if (before > 0) {
+            int b = 2
+            {
+                int c = 3
+                defined int d = bad
+                int e = bad
+                print("  " + a + " " + b + " " + c + " " + d + " " + (e == undefined) + " " + before)
+            }
+            print("  " + b)
+        }
+    }
+    public static undefined Objects(int n) {
+        for (int i = 0; i < n; i++) {
+            if (i != 1) {
+                P none = bad!P
+                P first = none ?? new P("first " + i)
+                if (i == 2) {
+                    P no = bad!P
+                    P second = no ?? new P("second")
+                    print("  both " + first.name + " " + second.name)
+                }
+                print("  end of " + i)
+            }
+        }
+        print("  left")
+    }
+    public static undefined Outer() {
+        P kept = undefined
+        for (int i = 0; i < 2; i++) {
+            int x = i
+            if (x == 1) { kept = new P("o"); kept = bad!P }
+        }
+        print("  kept " + kept.name)
+    }
+}
+class Count { public static int N = 0 }
+print("numbers"); try { T.Zero(7) } catch (Exception e) { e.resume() }
+print("objects"); try { T.Objects(3) } catch (Exception e) { Count.N++; e.resume() }
+print("outer"); try { T.Outer() } catch (Exception e) { e.resume() }

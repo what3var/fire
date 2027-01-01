@@ -1,0 +1,10 @@
+List: a;b;
+Doubled: 100;101;102; reads 3 [1] 101
+Untouched: 4;5; [0] 4
+Offset: 1000;1001; Count 2
+Deeper: 100;101;
+Shifted: item 0;item 1; count 6
+typed: 1000;
+any: 100;
+ints 30
+floats 2

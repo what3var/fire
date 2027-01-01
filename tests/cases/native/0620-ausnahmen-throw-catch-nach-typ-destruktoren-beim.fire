@@ -1,7 +1,6 @@
 class Err : Exception {
-    string message
-    int code
-    construct(string m, int c) { this.message = m; this.code = c }
+    public int code
+    construct(string m, int c) { this.Message = m; this.code = c }
 }
 class Other : Exception {
     construct() { }
@@ -17,7 +16,7 @@ class T {
         if (n == 0) { throw new Err("bottom", 42) }
         return T.Deep(n - 1) + 1
     }
-    static int Safe(int x) {
+    public static int Safe(int x) {
         try {
             return T.Deep(x)
         } catch (Other o) {
@@ -32,7 +31,7 @@ try {
     var a = new Res("A")
     print(T.Safe(2))
 } catch (Err e) {
-    print("caught " + e.message + " " + e.code)
+    print("caught " + e.Message + " " + e.code)
 } finally {
     print("outer finally")
 }

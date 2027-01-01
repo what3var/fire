@@ -1,0 +1,1 @@
+{ "name": "Plug", "references": [ { "project": "../Lib/Lib.fireproj" } ], "settings": { "linkage": "plugin" } }

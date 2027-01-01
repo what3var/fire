@@ -16,7 +16,7 @@
  * One implementation for everything: the native build puts it into the program and the virtual machine runs it in a shared library (native/abi/fire_pkg_abi.h).
  * Right handed, Y up; a camera without rotation looks along -Z; angles in radians, lengths in meters (the fire side converts the units).
  *
- * (A port of the C++ renderer: every computation is done in the same order with the same float functions, so the pixels are the same as before.) */
+ * (The order of the computations and the float functions they use decide the pixels: the expected pictures of the tests hold only while both stay.) */
 #ifndef FIRE_S3D_ENGINE_H
 #define FIRE_S3D_ENGINE_H
 
@@ -127,7 +127,12 @@ typedef int S3dCond;
 #endif
 
 /* ---- vectors and matrices ---------------------------------------------------------------------------------------------------------------- */
+#ifdef __TINYC__
+/* (tcc 0.9.27 on x64 puts the 12 bytes that a function returns down as 16 and writes over the variable next to them: with 16 there is nothing beyond) */
+typedef struct S3dVec3 { float x, y, z, unused; } S3dVec3;
+#else
 typedef struct S3dVec3 { float x, y, z; } S3dVec3;
+#endif
 static inline S3dVec3 s3d_v3(float x, float y, float z) { S3dVec3 r; r.x = x; r.y = y; r.z = z; return r; }
 static inline S3dVec3 s3d_add(S3dVec3 a, S3dVec3 b) { return s3d_v3(a.x + b.x, a.y + b.y, a.z + b.z); }
 static inline S3dVec3 s3d_sub(S3dVec3 a, S3dVec3 b) { return s3d_v3(a.x - b.x, a.y - b.y, a.z - b.z); }
@@ -323,6 +328,8 @@ static void s3d_meshCompact(S3dMesh* m) {
     }
     if (quv) {
         m->uvStep = uvMax <= 32.0f ? 1.0f / 1024.0f : uvMax / 32767.0f;
+        /* as fine as 16 bits allow, in powers of two (whole texels stay exact): 1/1024 is two texels of a 2048 atlas */
+        while (m->uvStep > 1.0f / 65536.0f && uvMax <= m->uvStep * 0.5f * 32767.0f) m->uvStep *= 0.5f;
         for (i = 0; i < n * 2; i++) { float q = m->uv[i] / m->uvStep; quv[i] = (int16_t)(q >= 0 ? q + 0.5f : q - 0.5f); }
     }
     if (idx16) { for (i = 0; i < m->idxN; i++) idx16[i] = (uint16_t)m->idx[i]; S3D_FREE(m->idx); m->idx = NULL; m->idxCap = 0; }
@@ -386,6 +393,9 @@ static int s3d_meshFinishFloats(S3dMesh* m) {
     return 1;
 }
 
+/* The smaller pictures of a texture (mipmaps): level 1 is half as wide and high, the next half of that, down to 1 x 1 - one block, level l at px + at[l] * 4. */
+typedef struct S3dMips { int n; int w[15], h[15]; s3d_size at[15]; s3d_size texels; uint8_t* px; } S3dMips;
+
 struct S3dTexture {
     int w, h;
     uint8_t* rgba;
@@ -396,6 +406,7 @@ struct S3dTexture {
     int refs;          /* (the bridge: the users of the texture - its fire object and the objects that show it) */
     uint8_t* lean;     /* the lean renderer (s3d_lean.h): the texels as indices of the palette `leanKey`, or NULL */
     uint32_t leanKey;
+    s3d_size leanN;    /* (their number: with those of the mipmaps behind them, when they were there) */
     float strength;    /* (the bridge: how strongly the bump map tilts the light, Texture.BumpStrength) */
     int filter;        /* how the colours are read between the texels: S3D_FILTER_* (the bump map is always bilinear; the lean renderer always reads the nearest texel) */
     int busy;          /* (the bridge: pictures that are drawn with it now - its texels and bump map change only when none is) */
@@ -404,6 +415,8 @@ struct S3dTexture {
     uint32_t* alphaSum;
     int alphaCell, alphaGw, alphaGh;
     uint32_t alphaVersion;
+    int mipOn;         /* Texture.Mipmaps: the smaller pictures are used where the texture is drawn small */
+    S3dMips* mips;     /* they, once an object with the texture was queued (they stay until the texture ends: a picture may be drawn with them), or NULL */
 };
 
 /* Texture.Filter: bilinear (smooth), the nearest texel (hard pixels), or sharp bilinear (hard pixels, but a one screen pixel wide blend at the texel edges: no shimmer when the texels are not a whole number of
@@ -413,8 +426,63 @@ enum { S3D_FILTER_BILINEAR = 0, S3D_FILTER_NEAREST = 1, S3D_FILTER_SHARP = 2 };
 static void s3d_texFree(S3dTexture* t) {
     if (t == NULL) return;
     s3d_gpu_releaseTexture(t);
-    S3D_FREE(t->rgba); S3D_FREE(t->bump); S3D_FREE(t->lean); S3D_FREE(t->alphaSum);
+    S3D_FREE(t->rgba); S3D_FREE(t->bump); S3D_FREE(t->lean); S3D_FREE(t->alphaSum); S3D_FREE(t->mips);
     S3D_FREE(t);
+}
+/* Makes the smaller pictures: a texel is the mean of the ones it covers, their colours weighted by their alpha (what cannot be seen does not tint what can). NULL: no memory. */
+static S3dMips* s3d_texMipsMake(const S3dTexture* t) {
+    S3dMips m, *r;
+    int l = 0, w = t->w, h = t->h, x, y, sx, sy;
+    const uint8_t* from = t->rgba;
+    m.n = 0; m.texels = 0; m.w[0] = w; m.h[0] = h; m.at[0] = 0;
+    while ((w > 1 || h > 1) && m.n < 14) {
+        w = s3d_maxi(1, w >> 1); h = s3d_maxi(1, h >> 1);
+        m.n++;
+        m.w[m.n] = w; m.h[m.n] = h; m.at[m.n] = m.texels;
+        m.texels += (s3d_size)w * (s3d_size)h;
+    }
+    r = (S3dMips*)S3D_MALLOC(sizeof(S3dMips) + m.texels * 4);
+    if (r == NULL) return NULL;
+    *r = m;
+    r->px = (uint8_t*)(r + 1);
+    for (l = 1; l <= m.n; l++) {
+        int fw = m.w[l - 1], fh = m.h[l - 1];
+        uint8_t* to = r->px + m.at[l] * 4;
+        w = m.w[l]; h = m.h[l];
+        for (y = 0; y < h; y++) {
+            int y0 = (int)((int32_t)y * fh / h), y1 = (int)((((int32_t)y + 1) * fh + h - 1) / h);
+            for (x = 0; x < w; x++, to += 4) {
+                int x0 = (int)((int32_t)x * fw / w), x1 = (int)((((int32_t)x + 1) * fw + w - 1) / w);
+                uint32_t c0 = 0, c1 = 0, c2 = 0, a = 0, n = 0;
+                for (sy = y0; sy < y1; sy++) {
+                    const uint8_t* p = from + ((s3d_size)sy * (s3d_size)fw + (s3d_size)x0) * 4;
+                    for (sx = x0; sx < x1; sx++, p += 4) { uint32_t k = p[3]; c0 += p[0] * k; c1 += p[1] * k; c2 += p[2] * k; a += k; n++; }
+                }
+                if (a == 0) { const uint8_t* p = from + ((s3d_size)y0 * (s3d_size)fw + (s3d_size)x0) * 4; to[0] = p[0]; to[1] = p[1]; to[2] = p[2]; to[3] = 0; }
+                else {
+                    to[0] = (uint8_t)((c0 + a / 2) / a); to[1] = (uint8_t)((c1 + a / 2) / a); to[2] = (uint8_t)((c2 + a / 2) / a);
+                    to[3] = (uint8_t)((a + n / 2) / n);
+                }
+            }
+        }
+        from = r->px + m.at[l] * 4;
+    }
+    return r;
+}
+/* (on a small machine they are off, and a program takes the code only when it switches them on: fire_bridge_scene3d.h sets it then) */
+#if defined(FIRE_S3D_LEAN_ONLY) || defined(ESP_PLATFORM) || defined(__DOS__)
+#define S3D_MIPS_ASKED 1
+static S3dMips* (*g_s3dMipsMake)(const S3dTexture* t);
+#endif
+/* The mipmaps a picture draws a texture with (asked when an object is queued); NULL: none - they are off, the filter reads the nearest texel, or there is no memory. */
+static const S3dMips* s3d_mipsOf(S3dTexture* t) {
+    if (t == NULL || !t->mipOn || t->filter == S3D_FILTER_NEAREST || (t->w <= 1 && t->h <= 1)) return NULL;
+#ifdef S3D_MIPS_ASKED
+    if (t->mips == NULL && g_s3dMipsMake) t->mips = g_s3dMipsMake(t);
+#else
+    if (t->mips == NULL) t->mips = s3d_texMipsMake(t);
+#endif
+    return t->mips;
 }
 static void s3d_texPrepare(S3dTexture* t) {
     s3d_size i, n = (s3d_size)t->w * (s3d_size)t->h * 4;
@@ -624,6 +692,9 @@ static inline int s3d_floorInt(float x) { int i = (int)x; return i - (x < (float
  * --------------------------------------------------------------------------------------------------------------------------------------------- */
 #define S3D_ATTRS 10   /* z, 1/w, u/w, v/w, normal/w (3), position/w (3) */
 
+/* The six sides of a view in the world (left, right, bottom, top, near, far): inside is n * p + d >= 0, in meters. */
+typedef struct S3dSides { S3dVec3 n[6]; float d[6]; } S3dSides;
+
 /* One object drawn into the frame: what its triangles share. */
 typedef struct S3dBatch {
     S3dSurface s;
@@ -634,6 +705,8 @@ typedef struct S3dBatch {
     float sortKey;               /* the distance to the camera: blended objects are drawn from far to near */
     int blended;
     int bumpWanted;
+    const S3dMips *mips, *glowMips;   /* the mipmaps of the texture and of the emission map, or NULL */
+    int culled;                  /* 1: outside the view - nothing of it is drawn, it is here for its shadow only; 2: its shadow does not reach the view either */
     S3dClipVertex* cv; s3d_size cvN, cvCap;   /* software: the vertices in world space, with the transformed texture coordinates and the clip space position */
 } S3dBatch;
 
@@ -646,6 +719,7 @@ typedef struct S3dTri {
     S3dVec3 fn;                 /* the face normal (world) */
     int constNormal;
     int bump;
+    int small, smallGlow;       /* somewhere in it a pixel may cover more than a texel of the texture (of the emission map) with mipmaps */
     S3dVec3 tangent, bitangent; /* world directions of increasing u and v (for bump mapping) */
 } S3dTri;
 
@@ -712,6 +786,9 @@ enum { S3D_BACKEND_SOFTWARE = 0, S3D_BACKEND_HARDWARE = 1, S3D_BACKEND_DIRECT = 
 typedef struct S3dFrame {
     int w, h;
     float* depth;
+    int viewOk;                /* vp and sides are the ones of the camera that queues (worked out with its first object) */
+    S3dMat4 vp;
+    S3dSides sides;
     uint32_t clearColor;       /* the colour of FrameClear (the hardware backend clears with it) */
     S3dBatch* batches; s3d_size batchN, batchCap, batchInit;   /* batchInit: the slots that were ever used (their vertex memory is kept) */
     S3dTri* opaque; s3d_size opaqueN, opaqueCap;
@@ -738,7 +815,7 @@ typedef struct S3dFrame {
 #ifndef FIRE_S3D_LEAN_ONLY   /* (a build with the lean renderer only, s3d_lean.h: the frames, shadows and rows of the full renderer are not in it) */
 static void s3d_gpu_releaseFrame(S3dFrame* f);
 
-static void s3d_frameEmpty(S3dFrame* f) { f->batchN = 0; f->opaqueN = 0; f->blendedN = 0; f->backN = 0; }
+static void s3d_frameEmpty(S3dFrame* f) { f->viewOk = 0; f->batchN = 0; f->opaqueN = 0; f->blendedN = 0; f->backN = 0; }
 static int s3d_frameResize(S3dFrame* f, int nw, int nh) {
     s3d_size n = (s3d_size)nw * (s3d_size)nh, i;
     float* d = (float*)S3D_MALLOC(n * sizeof(float) + 1);
@@ -844,15 +921,15 @@ static inline S3dTexels s3d_texels(int w, int h, float u, float v) {
 }
 
 /* Texture coordinates in repeat mode, bilinear. `alpha` is the transparency of the point (0..1). */
-static inline S3dVec3 s3d_sampleTexels(const S3dTexture* t, S3dTexels q, float* alpha) {
-    const uint8_t *p00 = &t->rgba[q.i00 * 4], *p10 = &t->rgba[q.i10 * 4], *p01 = &t->rgba[q.i01 * 4], *p11 = &t->rgba[q.i11 * 4];
+static inline S3dVec3 s3d_sampleTexels(const uint8_t* rgba, S3dTexels q, float* alpha) {
+    const uint8_t *p00 = &rgba[q.i00 * 4], *p10 = &rgba[q.i10 * 4], *p01 = &rgba[q.i01 * 4], *p11 = &rgba[q.i11 * 4];
     float w00 = (1 - q.tx) * (1 - q.ty), w10 = q.tx * (1 - q.ty), w01 = (1 - q.tx) * q.ty, w11 = q.tx * q.ty;
     const float k = 1.0f / 255.0f;
     *alpha = (p00[3] * w00 + p10[3] * w10 + p01[3] * w01 + p11[3] * w11) * k;
     return s3d_v3((p00[0] * w00 + p10[0] * w10 + p01[0] * w01 + p11[0] * w11) * k, (p00[1] * w00 + p10[1] * w10 + p01[1] * w01 + p11[1] * w11) * k,
                   (p00[2] * w00 + p10[2] * w10 + p01[2] * w01 + p11[2] * w11) * k);
 }
-static inline S3dVec3 s3d_sampleTexture(const S3dTexture* t, float u, float v, float* alpha) { return s3d_sampleTexels(t, s3d_texels(t->w, t->h, u, v), alpha); }
+static inline S3dVec3 s3d_sampleTexture(const S3dTexture* t, float u, float v, float* alpha) { return s3d_sampleTexels(t->rgba, s3d_texels(t->w, t->h, u, v), alpha); }
 
 /* One coordinate of sharp bilinear (in texels, the centres at i + 0.5): within a texel it stays on its value, only the last `fw` texels (one screen pixel) before the edge blend into the next. When a
  * texel is smaller than a pixel it is plain bilinear. */
@@ -876,14 +953,39 @@ static inline S3dVec3 s3d_sampleFiltered(const S3dTexture* t, float u, float v, 
         if (y < 0) y = 0;
         q.i00 = q.i10 = q.i01 = q.i11 = (s3d_size)y * (s3d_size)t->w + (s3d_size)x;
         q.tx = q.ty = 0;
-        return s3d_sampleTexels(t, q, alpha);
+        return s3d_sampleTexels(t->rgba, q, alpha);
     }
     if (t->filter == S3D_FILTER_SHARP) {
         float px = (u - (float)s3d_floorInt(u)) * (float)t->w, py = (v - (float)s3d_floorInt(v)) * (float)t->h;
         px = s3d_sharpen(px, fu); py = s3d_sharpen(py, fv);
-        return s3d_sampleTexels(t, s3d_texels(t->w, t->h, px / (float)t->w, py / (float)t->h), alpha);
+        return s3d_sampleTexels(t->rgba, s3d_texels(t->w, t->h, px / (float)t->w, py / (float)t->h), alpha);
     }
     return s3d_sampleTexture(t, u, v, alpha);
+}
+
+/* The level of the mipmaps for a pixel that covers `uu`, `vv` ... texels (squared, the longer way of the two): 0 the texture itself (a texel or less), 1 half of it ... The logarithm is the
+ * exponent of the float and, between, a straight line. */
+static inline float s3d_mipLevel(float ux, float vx, float uy, float vy) {
+    float a = ux * ux + vx * vx, b = uy * uy + vy * vy;
+    uint32_t bits;
+    if (b > a) a = b;
+    if (!(a > 1.0f)) return 0;
+    if (a > 1e30f) a = 1e30f;
+    memcpy(&bits, &a, sizeof bits);
+    return ((float)((int32_t)(bits >> 23) - 127) + (float)(bits & 0x7FFFFFu) * (1.0f / 8388608.0f)) * 0.5f;
+}
+/* The colour at `level`: bilinear in the level next to it, or mixed from the two around it. */
+static S3dVec3 s3d_sampleMips(const S3dTexture* t, const S3dMips* m, float u, float v, float level, float* alpha) {
+    int l = (int)level;
+    float k = (level - (float)l - 0.2f) * (1.0f / 0.6f), a0, a1;   /* (near a level only that one: half the work, and the way between them has no step) */
+    S3dVec3 c0, c1;
+    if (k >= 1) { k = 0; l++; }
+    if (l >= m->n) { l = m->n; k = 0; }
+    c0 = s3d_sampleTexels(l ? m->px + m->at[l] * 4 : t->rgba, s3d_texels(m->w[l], m->h[l], u, v), &a0);
+    if (k <= 0) { *alpha = a0; return c0; }
+    c1 = s3d_sampleTexels(m->px + m->at[l + 1] * 4, s3d_texels(m->w[l + 1], m->h[l + 1], u, v), &a1);
+    *alpha = a0 + (a1 - a0) * k;
+    return s3d_v3(c0.x + (c1.x - c0.x) * k, c0.y + (c1.y - c0.y) * k, c0.z + (c1.z - c0.z) * k);
 }
 
 static inline float s3d_sampleBump(const S3dTexture* t, float u, float v) {
@@ -967,7 +1069,14 @@ static void s3d_rasterTri(uint8_t* rgba, S3dFrame* f, const S3dContext* ctx, con
                     float ta;
                     S3dVec3 tc;
                     u = cur[2] * kk; v = cur[3] * kk;
-                    if (tex->filter == S3D_FILTER_SHARP) {
+                    if (t->small) {
+                        /* (mipmaps: the texels under one screen pixel along x and y) */
+                        float tw = (float)tex->w * kk, th = (float)tex->h * kk, level;
+                        level = s3d_mipLevel((t->gx[2] - u * t->gx[1]) * tw, (t->gx[3] - v * t->gx[1]) * th, (t->gy[2] - u * t->gy[1]) * tw, (t->gy[3] - v * t->gy[1]) * th);
+                        tc = s3d_sampleMips(tex, b->mips, u, v, level, &ta);
+                        if (s->cutoff > 0) s3d_sampleFiltered(tex, u, v, 1, 1, &ta);   /* (a cut-out keeps its shape: leaves do not melt away in the distance) */
+                    }
+                    else if (tex->filter == S3D_FILTER_SHARP) {
                         /* the texels under one screen pixel: the derivatives of u = (u/w) / (1/w) along x and y */
                         float uxd = (t->gx[2] - u * t->gx[1]) * kk, uyd = (t->gy[2] - u * t->gy[1]) * kk;
                         float vxd = (t->gx[3] - v * t->gx[1]) * kk, vyd = (t->gy[3] - v * t->gy[1]) * kk;
@@ -991,7 +1100,13 @@ static void s3d_rasterTri(uint8_t* rgba, S3dFrame* f, const S3dContext* ctx, con
                     float ga;
                     S3dVec3 gc;
                     if (!texOn) { u = cur[2] * kk; v = cur[3] * kk; }
-                    if (glow->filter == S3D_FILTER_SHARP) {
+                    if (t->smallGlow) {
+                        /* (mipmaps: the texels under one screen pixel along x and y) */
+                        float tw = (float)glow->w * kk, th = (float)glow->h * kk, level;
+                        level = s3d_mipLevel((t->gx[2] - u * t->gx[1]) * tw, (t->gx[3] - v * t->gx[1]) * th, (t->gy[2] - u * t->gy[1]) * tw, (t->gy[3] - v * t->gy[1]) * th);
+                        gc = s3d_sampleMips(glow, b->glowMips, u, v, level, &ga);
+                    }
+                    else if (glow->filter == S3D_FILTER_SHARP) {
                         float uxd = (t->gx[2] - u * t->gx[1]) * kk, uyd = (t->gy[2] - u * t->gy[1]) * kk;
                         float vxd = (t->gx[3] - v * t->gx[1]) * kk, vyd = (t->gy[3] - v * t->gy[1]) * kk;
                         gc = s3d_sampleFiltered(glow, u, v, (fabsf(uxd) + fabsf(uyd)) * (float)glow->w, (fabsf(vxd) + fabsf(vyd)) * (float)glow->h, &ga);
@@ -1104,6 +1219,22 @@ static inline void s3d_planeOf(const float* sx, const float* sy, float a0, float
     *gy = (d2 * x1 - d1 * x2) * invDet;
 }
 
+/* Whether a pixel of the triangle may cover more than one texel of a texture of tw x th texels: at the corners the change of u and v is known exactly, between them it is no more than the biggest
+ * of theirs over the smallest w. */
+static int s3d_drawnSmall(const S3dTri* t, const S3dScreenVertex* const* v, int tw, int th) {
+    float most = 0, w = 1e30f;
+    int i;
+    for (i = 0; i < 3; i++) {
+        float iw = v[i]->invW, u0 = v[i]->u, v0 = v[i]->v, a, b;
+        a = (t->gx[2] * iw - u0 * t->gx[1]) * (float)tw; b = (t->gx[3] * iw - v0 * t->gx[1]) * (float)th;
+        most = s3d_maxf(most, a * a + b * b);
+        a = (t->gy[2] * iw - u0 * t->gy[1]) * (float)tw; b = (t->gy[3] * iw - v0 * t->gy[1]) * (float)th;
+        most = s3d_maxf(most, a * a + b * b);
+        w = s3d_minf(w, iw);
+    }
+    w *= w;
+    return most > w * w;
+}
 static int s3d_setupTri(S3dTri* t, const S3dScreenVertex* a, const S3dScreenVertex* b, const S3dScreenVertex* c, int height) {
     float det, lo, hi, inv;
     t->sx[0] = a->sx; t->sx[1] = b->sx; t->sx[2] = c->sx;
@@ -1144,6 +1275,44 @@ static S3dMat4 s3d_viewProjection(const S3dCamera* cam, int w, int h) {
     S3D_AT(proj, 2, 2) = (farP + nearP) / (nearP - farP); S3D_AT(proj, 2, 3) = 2 * farP * nearP / (nearP - farP);
     S3D_AT(proj, 3, 2) = -1;
     return s3d_mul(proj, view);
+}
+
+/* The sides of the view of a camera (any matrix that leads into -w <= x, y, z <= w). */
+static void s3d_sidesOf(const S3dMat4* vp, S3dSides* s) {
+    int i;
+    for (i = 0; i < 6; i++) {
+        const float *r = &vp->m[(i >> 1) * 4], *w = &vp->m[12];
+        float k = (i & 1) ? -1.0f : 1.0f, l;
+        S3dVec3 n = s3d_v3(w[0] + k * r[0], w[1] + k * r[1], w[2] + k * r[2]);
+        l = s3d_length(n);
+        l = l > 1e-20f ? 1.0f / l : 0.0f;
+        s->n[i] = s3d_scale(n, l);
+        s->d[i] = (w[3] + k * r[3]) * l;
+    }
+}
+/* How far the box of a mesh, placed by `model`, reaches over one side (meters; below 0: all of it is outside). A little room for the rounding of the numbers. */
+static float s3d_reach(const S3dSides* s, int side, const S3dMat4* model, const S3dMesh* mesh) {
+    S3dVec3 n = s->n[side], c = s3d_transformPoint(model, s3d_scale(s3d_add(mesh->bmin, mesh->bmax), 0.5f)), h = s3d_scale(s3d_sub(mesh->bmax, mesh->bmin), 0.5f);
+    float at = s3d_dot(n, c), r = fabsf(n.x * model->m[0] + n.y * model->m[4] + n.z * model->m[8]) * h.x + fabsf(n.x * model->m[1] + n.y * model->m[5] + n.z * model->m[9]) * h.y
+                                + fabsf(n.x * model->m[2] + n.y * model->m[6] + n.z * model->m[10]) * h.z;
+    return at + s->d[side] + r + 1e-3f + 1e-5f * (fabsf(at) + fabsf(s->d[side]) + r);
+}
+static int s3d_outside(const S3dSides* s, const S3dMat4* model, const S3dMesh* mesh) {
+    int i;
+    for (i = 0; i < 6; i++) if (s3d_reach(s, i, model, mesh) < 0) return 1;
+    return 0;
+}
+/* Whether an object outside the view cannot throw a shadow into it either: it is behind a side of the view that the light leads away from. Directional light: `to` is
+ * the way of its rays, `room` meters for the soft edge of the shadow; point light: `to` is its place, `room` the edge at a distance of 1m. */
+static int s3d_shadowOutside(const S3dSides* s, const S3dMat4* model, const S3dMesh* mesh, int point, S3dVec3 to, float room) {
+    int i;
+    if (point) room *= s3d_length(s3d_sub(s3d_transformPoint(model, s3d_scale(s3d_add(mesh->bmin, mesh->bmax), 0.5f)), to))
+                       + s3d_length(s3d_transformDir(model, s3d_scale(s3d_sub(mesh->bmax, mesh->bmin), 0.5f)));
+    for (i = 0; i < 6; i++) {
+        float reach = s3d_reach(s, i, model, mesh);
+        if (reach < -room && (point ? s3d_dot(s->n[i], to) + s->d[i] - reach > room : s3d_dot(s->n[i], to) <= 0)) return 1;
+    }
+    return 0;
 }
 
 /* The matrices of an object: model = T(pos) * R * S * T(-pivot) (a billboard replaces R by a turn towards the camera) and the normal matrix (R * S^-1, the inverse transpose of the
@@ -1210,14 +1379,18 @@ static int s3d_meshReadsAlpha(const S3dMesh* mesh, const S3dSurface* surf, const
 }
 
 /* Queues one mesh for the frame: its matrices and its look; nothing is transformed or drawn before `s3d_flush`. The camera places the mesh (and a billboard faces it). The mesh and the
- * texture have to live until the flush. */
-static void s3d_queueMesh(S3dFrame* f, const S3dCamera* cam, const S3dMesh* mesh, const S3dObjectParams* obj, const S3dSurface* surf, const S3dTexture* tex) {
+ * texture have to live until the flush. 0: the mesh is outside the view (it is queued when its shadow counts, or when it is a backdrop: the fog asks whether there is one). */
+static int s3d_queueMesh(S3dFrame* f, const S3dCamera* cam, const S3dMesh* mesh, const S3dObjectParams* obj, const S3dSurface* surf, const S3dTexture* tex) {
     S3dMat4 model, normalM;
     S3dVec3 centre;
     S3dBatch* batch;
-    if (f->w <= 0 || f->h <= 0 || mesh->idxN < 3) return;
-    if (!S3D_GROW(f->batches, f->batchCap, f->batchN + 1)) return;
+    int culled;
+    if (f->w <= 0 || f->h <= 0 || mesh->idxN < 3) return 0;
+    if (!f->viewOk) { f->vp = s3d_viewProjection(cam, f->w, f->h); s3d_sidesOf(&f->vp, &f->sides); f->viewOk = 1; }
     s3d_objectMatrices(cam, obj, surf, &model, &normalM);
+    culled = s3d_outside(&f->sides, &model, mesh);
+    if (culled && !surf->background && (!surf->castShadows || surf->opacity < 1.0f)) return 0;
+    if (!S3D_GROW(f->batches, f->batchCap, f->batchN + 1)) return 0;
 
     /* a slot that was used before keeps its vertex memory; a new one starts empty */
     if (f->batchN >= f->batchInit) { memset(&f->batches[f->batchN], 0, sizeof(S3dBatch)); f->batchInit = f->batchN + 1; }
@@ -1232,17 +1405,52 @@ static void s3d_queueMesh(S3dFrame* f, const S3dCamera* cam, const S3dMesh* mesh
     batch->s = *surf;
     batch->tex = (surf->useTexture && tex && tex->w > 0 && tex->h > 0) ? tex : NULL;
     if (surf->emissiveTex && (surf->emissiveTex->w <= 0 || surf->emissiveTex->h <= 0 || surf->emissiveStrength == 0)) batch->s.emissiveTex = NULL;
+    if (!culled) { batch->mips = s3d_mipsOf((S3dTexture*)batch->tex); batch->glowMips = s3d_mipsOf((S3dTexture*)batch->s.emissiveTex); }
     batch->mesh = mesh;
     batch->cam = *cam;
     batch->model = model;
     batch->normalM = normalM;
-    batch->vp = s3d_viewProjection(cam, f->w, f->h);
+    batch->vp = f->vp;
+    batch->culled = culled;
     /* (a backdrop is neither: it has a pass of its own, before the others) */
     batch->blended = !surf->background && surf->cutoff <= 0 && (surf->opacity < 1.0f || (batch->tex && s3d_meshReadsAlpha(mesh, surf, batch->tex)));
     if (surf->background) { batch->s.castShadows = 0; batch->s.receiveShadows = 0; batch->s.reflect = 0; }
     centre = s3d_transformPoint(&model, s3d_scale(s3d_add(mesh->bmin, mesh->bmax), 0.5f));
     batch->sortKey = s3d_length(s3d_sub(centre, cam->pos));
     batch->bumpWanted = surf->bump != 0 && batch->tex && batch->tex->bump != NULL;
+    return !culled;
+}
+/* The casters of shadows (of a frame whose lights are planned: ctx->shadowN sets, `lights` the ones they were planned for) outside the view whose shadows do not reach it: culled 2.
+ * `coarser`: how many times wider the texels are than planned (the atlas of the hardware backend may be too small for all maps). */
+static void s3d_cullShadows(S3dFrame* f, const S3dLight* lights, s3d_size lightCount, float coarser) {
+    s3d_size bi, li;
+    for (bi = 0; bi < f->batchN; bi++) {
+        S3dBatch* b = &f->batches[bi];
+        int set = 0, reaches = 0;
+        if (!b->culled || !b->s.castShadows || b->blended) continue;
+        for (li = 0; li < lightCount && !reaches && set < f->ctx.shadowN; li++) {
+            const S3dLight* l = &lights[li];
+            const S3dShadowMap* m;
+            if (!l->castShadows || l->kind == S3D_LIGHT_AMBIENT) continue;
+            m = &f->ctx.shadows[set++].maps[0];
+            /* (six texels: the four around a point, and the way it is moved along its normal) */
+            if (m->ortho) reaches = !s3d_shadowOutside(&f->sides, &b->model, b->mesh, 0, s3d_normalize(l->dir), coarser * 6.0f / (m->sx * (float)m->res));
+            else reaches = !s3d_shadowOutside(&f->sides, &b->model, b->mesh, 1, l->pos, coarser * 12.0f / (m->f * (float)m->res));
+        }
+        if (!reaches) b->culled = 2;
+    }
+}
+/* The sides of a shadow map of a point light (its face of the cube): a caster outside them draws nothing into it. */
+static void s3d_mapSides(const S3dShadowMap* m, float nearPlane, S3dSides* sides) {
+    S3dMat4 p;
+    int k;
+    for (k = 0; k < 4; k++) {
+        S3D_AT(p, 0, k) = m->f * S3D_AT(m->view, 0, k);
+        S3D_AT(p, 1, k) = m->f * S3D_AT(m->view, 1, k);
+        S3D_AT(p, 2, k) = k == 3 ? -nearPlane : 0.0f;
+        S3D_AT(p, 3, k) = -S3D_AT(m->view, 2, k);
+    }
+    s3d_sidesOf(&p, sides);
 }
 
 static S3dScreenVertex s3d_toScreen(const S3dClipVertex* c, int w, int h) {
@@ -1348,6 +1556,13 @@ static void s3d_setupBatch(S3dFrame* f, int batchIndex) {
                 tri.fn = fn;
                 tri.constNormal = constNormal;
                 tri.bump = batch->bumpWanted;
+                tri.small = tri.smallGlow = 0;
+                if (batch->mips || batch->glowMips) {
+                    const S3dScreenVertex* c3[3];
+                    c3[0] = &sv[0]; c3[1] = &sv[i]; c3[2] = &sv[i + 1];
+                    if (batch->mips) tri.small = s3d_drawnSmall(&tri, c3, batch->tex->w, batch->tex->h);
+                    if (batch->glowMips) tri.smallGlow = s3d_drawnSmall(&tri, c3, surf->emissiveTex->w, surf->emissiveTex->h);
+                }
                 tri.tangent = tangent; tri.bitangent = bitangent;
                 s3d_pushTri(f, batch->blended, &tri);
             }
@@ -1517,11 +1732,14 @@ static void s3d_renderShadowMap(S3dShadowMap* m, const S3dFrame* f, float nearPl
     s3d_size n = (s3d_size)m->res * (s3d_size)m->res, i, bi, t;
     S3dVec3* view = NULL;
     s3d_size viewCap = 0;
+    S3dSides sides;
+    if (!m->ortho) s3d_mapSides(m, nearPlane, &sides);
     for (i = 0; i < n; i++) m->depth[i] = 1e30f;
     for (bi = 0; bi < f->batchN; bi++) {
         const S3dBatch* b = &f->batches[bi];
         const S3dMesh* mesh = b->mesh;
-        if (!b->s.castShadows || b->blended || !mesh) continue;   /* transparent objects cast no shadow */
+        if (!b->s.castShadows || b->blended || !mesh || b->culled == 2) continue;   /* transparent objects cast no shadow */
+        if (!m->ortho && s3d_outside(&sides, &b->model, mesh)) continue;            /* (another face of the light) */
         if (!S3D_GROW(view, viewCap, b->cvN + 1)) break;
         for (i = 0; i < b->cvN; i++) view[i] = s3d_transformPoint(&m->view, s3d_v3(b->cv[i].wx, b->cv[i].wy, b->cv[i].wz));
         for (t = 0; t + 2 < mesh->idxN; t += 3) {
@@ -1611,18 +1829,40 @@ static void s3d_planShadows(S3dContext* ctx, const S3dLight* lights, s3d_size li
     }
 }
 
+/* Software: the corners of a caster outside the view in the world (the only thing its shadow needs). 0 when the memory is gone. */
+static int s3d_placeBatch(S3dBatch* b) {
+    s3d_size n = b->mesh->posN / 3, i;
+    b->cvN = 0;
+    if (!S3D_GROW(b->cv, b->cvCap, n + 1)) return 0;
+    for (i = 0; i < n; i++) { S3dVec3 p = s3d_transformPoint(&b->model, s3d_meshPos(b->mesh, i)); b->cv[i].wx = p.x; b->cv[i].wy = p.y; b->cv[i].wz = p.z; }
+    b->cvN = n;
+    return 1;
+}
+/* Whether the box of a caster lies in lo..hi: it does not make the bounds bigger, its corners need not be looked at. */
+static int s3d_boxInside(const S3dBatch* b, S3dVec3 lo, S3dVec3 hi) {
+    int c;
+    for (c = 0; c < 8; c++) {
+        const S3dVec3 *l = &b->mesh->bmin, *h = &b->mesh->bmax;
+        S3dVec3 p = s3d_transformPoint(&b->model, s3d_v3((c & 1) ? h->x : l->x, (c & 2) ? h->y : l->y, (c & 4) ? h->z : l->z));
+        if (!(p.x >= lo.x && p.y >= lo.y && p.z >= lo.z && p.x <= hi.x && p.y <= hi.y && p.z <= hi.z)) return 0;
+    }
+    return 1;
+}
+
 /* Software: plans the shadow maps around the casters (from their transformed vertices) and draws them. */
-static void s3d_buildShadows(S3dContext* ctx, const S3dFrame* f, const S3dLight* lights, s3d_size lightCount, const S3dFlushSettings* st) {
+static void s3d_buildShadows(S3dContext* ctx, S3dFrame* f, const S3dLight* lights, s3d_size lightCount, const S3dFlushSettings* st) {
     int any = 0, k, i, count = 0;
     S3dVec3 lo = s3d_v3(1e30f, 1e30f, 1e30f), hi = s3d_v3(-1e30f, -1e30f, -1e30f);
     s3d_size bi, vi;
     S3dShadowJob job;
     ctx->shadowN = 0;
     if (!st->shadows) return;
-    /* the casters' bounds */
-    for (bi = 0; bi < f->batchN; bi++) {
-        const S3dBatch* b = &f->batches[bi];
-        if (!b->s.castShadows || b->blended) continue;
+    /* the casters' bounds: all of them, also the ones outside the view (the shadow map must not depend on where the camera looks, or the edges of the shadows crawl) - of those,
+     * only the ones that make the bounds bigger are looked at corner by corner */
+    for (i = 0; i < 2; i++) for (bi = 0; bi < f->batchN; bi++) {
+        S3dBatch* b = &f->batches[bi];
+        if (!b->s.castShadows || b->blended || (b->culled != 0) != i) continue;
+        if (b->culled && ((any && s3d_boxInside(b, lo, hi)) || !s3d_placeBatch(b))) continue;
         for (vi = 0; vi < b->cvN; vi++) {
             const S3dClipVertex* v = &b->cv[vi];
             lo = s3d_v3(s3d_minf(lo.x, v->wx), s3d_minf(lo.y, v->wy), s3d_minf(lo.z, v->wz));
@@ -1632,6 +1872,12 @@ static void s3d_buildShadows(S3dContext* ctx, const S3dFrame* f, const S3dLight*
     }
     if (!any) return;
     s3d_planShadows(ctx, lights, lightCount, st, lo, hi);
+    if (ctx->shadowN == 0) return;
+    s3d_cullShadows(f, lights, lightCount, 1);
+    for (bi = 0; bi < f->batchN; bi++) {
+        S3dBatch* b = &f->batches[bi];
+        if (b->culled == 1 && b->cvN == 0 && b->s.castShadows && !b->blended) s3d_placeBatch(b);
+    }
     job.maps = (S3dShadowMap**)S3D_MALLOC(sizeof(S3dShadowMap*) * ((s3d_size)ctx->shadowN * 6 + 1));
     if (job.maps == NULL) { ctx->shadowN = 0; return; }
     for (k = 0; k < ctx->shadowN; k++)
@@ -1959,6 +2205,7 @@ static void s3d_flushSoftware(uint8_t* rgba, S3dFrame* f, const S3dCamera* cam, 
     int bands, workers;
     f->opaqueN = 0; f->blendedN = 0; f->backN = 0;
     for (bi = 0; bi < f->batchN; bi++) {
+        if (f->batches[bi].culled) { f->batches[bi].cvN = 0; continue; }
         if (!s3d_transformBatch(&f->batches[bi])) continue;
         s3d_setupBatch(f, (int)bi);
     }
@@ -1972,7 +2219,7 @@ static void s3d_flushSoftware(uint8_t* rgba, S3dFrame* f, const S3dCamera* cam, 
     workers = (s3d_size)f->w * (s3d_size)f->h < 20000 ? 1 : s3d_workerCount(st, (s3d_size)bands);
     /* reflections: only when an opaque surface of the picture reflects (else nothing of them is done) */
     f->reflectOn = 0;
-    for (bi = 0; bi < f->batchN; bi++) if (f->batches[bi].s.reflect > 0 && !f->batches[bi].blended) { f->reflectOn = 1; break; }
+    for (bi = 0; bi < f->batchN; bi++) if (f->batches[bi].s.reflect > 0 && !f->batches[bi].blended && !f->batches[bi].culled) { f->reflectOn = 1; break; }
     if (f->reflectOn) {
         s3d_size n = (s3d_size)f->w * (s3d_size)f->h;
         if (!S3D_GROW(f->reflect, f->reflectCap, n) || !S3D_GROW(f->reflectN, f->reflectNCap, n * 2) || !S3D_GROW(f->reflectSrc, f->reflectSrcCap, n * 4)) f->reflectOn = 0;

@@ -1,0 +1,8 @@
+any big[] = [undefined, 3]
+int p[] = [undefined, 3]
+try { defined int x[] = copy!defined int[] big; print(x[0]) } catch (Exception e) { print(e.Message) }
+try { int x[] = copy!defined int[] big; print(x[0]) } catch (Exception e) { print(e.Message) }
+try { defined int x[] = copy p; print(x[0]) } catch (Exception e) { print(e.Message) }
+try { defined int x[] = [undefined, 3]; print(x[0]) } catch (Exception e) { print(e.Message) }
+try { defined int x[] = copy!int[] big; print(x[0]) } catch (Exception e) { print(e.Message) }
+//# name: copy!defined int[]: an undefined element is an ArgumentException, not 0

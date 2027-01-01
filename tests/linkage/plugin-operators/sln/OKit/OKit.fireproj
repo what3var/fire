@@ -1,0 +1,1 @@
+{ "name": "OKit", "type": "library", "import": "OKit", "references": [ { "project": "../OApi/OApi.fireproj" } ], "settings": { "linkage": "plugin" } }

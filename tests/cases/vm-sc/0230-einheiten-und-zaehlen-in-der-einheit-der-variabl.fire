@@ -1,4 +1,4 @@
-class P { static any py = 0cm }
+class P { public static any py = 0cm }
 var i = 5.0cm
 i--
 print(i)

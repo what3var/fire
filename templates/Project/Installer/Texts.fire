@@ -1,0 +1,28 @@
+#import "i18n"
+#import "platform"
+
+namespace Installer {
+    // The texts, one file per language in i18n/. For another language: copy setup.en.json, translate it and add a line to Load.
+    class Texts {
+        public static undefined Load(Platform.Product product) {
+            Texts.Add("en", new Resource("i18n/setup.en.json").Text(), product)
+            Texts.Add("de", new Resource("i18n/setup.de.json").Text(), product)
+            Texts.Add("fr", new Resource("i18n/setup.fr.json").Text(), product)
+            Texts.Add("es", new Resource("i18n/setup.es.json").Text(), product)
+            Texts.Add("pl", new Resource("i18n/setup.pl.json").Text(), product)
+            Texts.Add("ru", new Resource("i18n/setup.ru.json").Text(), product)
+        }
+
+        // {name}, {version} and {command} are the same everywhere: they are filled in here, so the markup can say {I18n setup:welcome.title.New}.
+        static undefined Add(string language, string text, Platform.Product product) {
+            I18n.Add("setup", language, text.Replace("{name}", Texts.InJson(product.Name)).Replace("{version}", Texts.InJson(product.Version)).Replace("{command}", Texts.InJson(product.Command != "" ? product.Command : product.Program)))
+        }
+        static string InJson(string text) { return text.Replace("\\", "\\\\").Replace("\"", "\\\"") }
+
+        // The languages there are ("en", "de", ...), and the one of now.
+        public static List<string> Languages() { return new List<string>(I18n.Cultures("setup").Split("|")) }
+        public static string Language { get { return I18n.Info.Language } }
+
+        public static string Text(string key) { return I18n.Text("setup", key) }
+    }
+}

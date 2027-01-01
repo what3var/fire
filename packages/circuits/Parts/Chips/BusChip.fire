@@ -1,0 +1,100 @@
+#import "i2c"
+#import "spi"
+
+namespace Circuits {
+    /// <summary>A chip of the kernel that can hang on a simulated bus and hears every transfer to it, as a display does: `bus` "i2c" (at `address`) or "spi" (every transfer is a time its
+    /// chip was selected), "" for one with all its pins in the circuit. The bus is that of this program, or that of the program a link has (Circuits.PinLink).</summary>
+    class BusChip : Chip {
+        /// <summary>It hangs on a simulated bus (it has no pins for its data).</summary>
+        public bool OnBus = false
+        public defined int Address = 0
+        string bus
+        Circuits.PinLink link
+        defined int linked = -1
+        defined int linkHandle = 0
+        byte taken[]
+        // written while the circuit was not compiled
+        List<byte[]> waiting = new List<byte[]>(Owns.Values)
+
+        construct(string type, string layout, string bus, defined int address, Circuits.PinLink link, defined int bits, defined int flags) : base(type, layout, bits, flags) {
+            this.bus = bus
+            this.OnBus = bus != ""
+            this.Address = address
+            this.link = link
+            this.taken = new byte[this.OnBus && link == undefined ? 4096 : 1]
+            if (!this.OnBus) { return }
+            if (link == undefined) {
+                if (bus == "i2c") { I2c.Sim.AddPort(address) } else { Spi.Sim.FetchTransfer(this.taken) }
+            } else {
+                this.linked = __CirLinkChip(link.Handle, bus == "i2c" ? 1 : 2, bus == "i2c" ? address : 0)
+                if (this.linked < 0) { throw new ArgumentException("A display on the I2C bus has an address of 0 to 127.") }
+                this.linkHandle = link.Handle
+            }
+        }
+        destruct() {
+            if (!this.OnBus) { return }
+            if (this.linked >= 0) { __CirLinkDrop(this.linkHandle, this.linked) }
+            else if (this.bus == "i2c") { try { I2c.Sim.Remove(this.Address) } catch (Exception e) { } }
+        }
+
+        public override bool Compile(Circuits.Solver solver) {
+            base.Compile(solver)
+            foreach (b in this.waiting) { solver.ChipWrite(this.index, b, b.length) }
+            this.waiting.Clear()
+            if (this.linked >= 0) { __CirLinkBindChip(solver.Handle, this.link.Handle, this.linked, this.index) }
+            // (what this program writes on its bus is fetched before a step)
+            this.StepsInFire = this.OnBus && this.linked < 0
+            this.CommitsInFire = false
+            return !this.StepsInFire
+        }
+        public override undefined StampStep(Circuits.Solver solver) {
+            if (!this.OnBus || this.linked >= 0) {
+                this.StepsInFire = false
+                return
+            }
+            while (true) {
+                var n = this.bus == "i2c" ? I2c.Sim.FetchTransfer(this.Address, this.taken) : Spi.Sim.FetchTransfer(this.taken)
+                if (n == 0) { return }
+                solver.ChipWrite(this.index, this.taken, n)
+            }
+        }
+        /// <summary>A transfer for it, as over its bus.</summary>
+        public undefined Write(byte bytes[]) {
+            var plan = this.Plan()
+            if (plan != undefined && this.index >= 0) {
+                plan.ChipWrite(this.index, bytes, bytes.length)
+                return
+            }
+            var kept = new byte[bytes.length]
+            for (int i = 0; i < kept.length; i++) { kept[i] = bytes[i] }
+            this.waiting.Add(take kept)
+        }
+
+        /// <summary>The dots it shows, row by row from the top, eight in a byte with the left one highest: how many bytes of `into` they fill; -1 while it is not in a running circuit.</summary>
+        public defined int Picture(byte into[]) {
+            var plan = this.Plan()
+            return plan == undefined || this.index < 0 ? -1 : plan.ChipPicture(this.index, into)
+        }
+
+        /// <summary>How many dots it shows.</summary>
+        public defined int LitDots() {
+            var picture = new byte[1024]
+            var n = this.Picture(picture)
+            var lit = 0
+            for (int i = 0; i < n; i++) { for (int b = picture[i] & 255; b != 0; b = b >> 1) { lit = lit + (b & 1) } }
+            return lit
+        }
+
+        /// <summary>The layout of a chip with these pins on its left; `power`: the first two are its supply, whose current it takes, `out`: the last one is an output.</summary>
+        protected static string LeftPins(string names, defined bool power, defined bool out = false) {
+            var n = names.Split(",")
+            var l = "4," + n.length + "|"
+            for (defined int i = 0; i < n.length; i++) {
+                var mode = 0
+                if (power && i < 2) { mode = 2 } else if (out && i == n.length - 1) { mode = 1 }
+                l = l + (i > 0 ? ";" : "") + Circuits.Chip.P("W", i, n[i], i, mode)
+            }
+            return l
+        }
+    }
+}

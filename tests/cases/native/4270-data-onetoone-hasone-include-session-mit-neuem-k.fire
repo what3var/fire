@@ -2,27 +2,27 @@
 #import "data.memory"
 [Table "users"]
 class User {
-    [Key] int id
-    [Required] [Length 50] string name
-    [Check "age >= 0"] int age
-    [DbType "sqlite: NUMERIC; memory: NUMBER; *: TEXT"] string note
-    [HasOne "userId"] Profile profile
+    [Key] public int id
+    [Required] [Length 50] public string name
+    [Check "age >= 0"] public int age
+    [DbType "sqlite: NUMERIC; memory: NUMBER; *: TEXT"] public string note
+    [HasOne "userId"] public Profile profile
     construct() { }
 }
 [Table "profiles"]
 [Check "length(bio) < 100"]
 class Profile {
-    [Key] int id
-    [Unique] int userId
-    string bio
-    [BelongsTo "userId"] User user
+    [Key] public int id
+    [Unique] public int userId
+    public string bio
+    [BelongsTo "userId"] public User user
     construct() { }
 }
 [Table "adults"]
 [View "SELECT id, name FROM users WHERE age >= 18"]
 class Adult {
     int id
-    string name
+    public string name
     construct() { }
 }
 foreach (url in ["sqlite::memory:", "memory:"]) {
@@ -62,8 +62,8 @@ foreach (url in ["sqlite::memory:", "memory:"]) {
     print(q.ToSql())
     print("with toys " + q.First().name)
     print("adults " + db.From<Adult>().Count() + " " + db.From<Adult>().First().name)
-    try { db.Execute("insert into users(name, age) values ('Neg', -1)") } catch (Data.ConstraintException e) { print("check " + e.message) }
-    try { db.Execute("insert into profiles(userId, bio) values (99, ?)", ["x".PadRight(120, 'y')]) } catch (Data.ConstraintException e) { print("table check " + e.message) }
+    try { db.Execute("insert into users(name, age) values ('Neg', -1)") } catch (Data.ConstraintException e) { print("check " + e.Message) }
+    try { db.Execute("insert into profiles(userId, bio) values (99, ?)", ["x".PadRight(120, 'y')]) } catch (Data.ConstraintException e) { print("table check " + e.Message) }
     db.Close()
 }
 //# note: One-to-one ([HasOne] and [BelongsTo] on a unique foreign key: Include, the session, a condition over it), a view ([View] - Ensure makes it, queries

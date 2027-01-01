@@ -48,8 +48,8 @@ print(s.length + " " + s[0] + " " + s[2] + " " + c.Slice(4).length)
 var hay = "hello world".ToBytes()
 print(hay.IndexOf(111) + " " + hay.IndexOf(111, 5) + " " + hay.IndexOf("wor".ToBytes()) + " " + hay.IndexOf(999) + " " + hay.IndexOf("xyz".ToBytes()))
 print(hay.Compare("hello world".ToBytes()) + " " + hay.Compare("hello".ToBytes()) + " " + "abc".ToBytes().Compare("abd".ToBytes()))
-try { b.ReadInt32(14) } catch (IndexOutOfBoundsException ex) { print(ex.message) }
-try { b.WriteFloat32(2, "x") } catch (ArgumentException ex) { print(ex.message) }
-try { Bits.PopCount(1.5) } catch (ArgumentException ex) { print(ex.message) }
-try { c.Fill(0, 4, 5) } catch (IndexOutOfBoundsException ex) { print(ex.message) }
+try { b.ReadInt32(14) } catch (IndexOutOfBoundsException ex) { print(ex.Message) }
+try { b.WriteFloat32(2, "x") } catch (ArgumentException ex) { print(ex.Message) }
+try { Bits.PopCount(1.5) } catch (ArgumentException ex) { print(ex.Message) }
+try { c.Fill(0, 4, 5) } catch (IndexOutOfBoundsException ex) { print(ex.Message) }
 //# name: Bit-Hilfen: >>> und >>>=, Bits (PopCount, LeadingZeros, TrailingZeros, Rotate, ReverseBytes/Bits, Extract/Insert, Float-Bits 64/32/16), Puffer: ReadInt16 ... WriteFloat64 in beiden Byte-Reihenfolgen, Fill, CopyTo (ueberlappend), Slice, IndexOf, Compare, Fehler

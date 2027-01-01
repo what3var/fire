@@ -1,6 +1,6 @@
-/* native/forge/project/cli.c - the command line of projects and solutions and the measures of Phase D 3 (commit de45e7e4): the options of `build` and
- * `publish` with a project (CommandLineParser.Parse, the part they read), `forge-c publish` (CommandLine.Publish), `forge-c projectplan <file>` (what
- * FrontendDump.DumpProjectPlan prints) and `forge-c fpk <file.fpk>` (FrontendDump.DumpPackage). */
+/* native/forge/project/cli.c - the command line of projects and solutions: the options of `build` and
+ * `publish` with a project, `forge-c publish`, `forge-c projectplan <file>` (the model of a project or solution as text)
+ * and `forge-c fpk <file.fpk>` (a package as it is read). */
 
 static int pjParseArgs(int argc, char** argv, PjBuildArgs* a, bool publish) {
     int i;
@@ -29,6 +29,9 @@ static int pjParseArgs(int argc, char** argv, PjBuildArgs* a, bool publish) {
             a->engine = fcAsciiIEq(e, "vm") ? "vm" : "native";
         }
         else if (streq0(s, "--linkage")) a->linkage = PJ_VALUE();
+        else if (fcAsciiIEq(s, "--no-scripts") || strncasecmp(s, "--trust=", 8) == 0) { }   /* (tools/automation.c: no script is there, or none runs) */
+        else if (strncasecmp(s, "--debug-script=", 15) == 0) { }
+        else if (fcAsciiIEq(s, "--trust") || fcAsciiIEq(s, "--debug-script")) { (void)PJ_VALUE(); }
         else if (fcAsciiIEq(s, "--host")) {
             a->host = PJ_VALUE();
             if (!a->host || !*a->host) { fprintf(stderr, "--host must be followed by the program the plugin is built for.\n"); return 2; }
@@ -49,6 +52,18 @@ static int pjParseArgs(int argc, char** argv, PjBuildArgs* a, bool publish) {
             const char* v = PJ_VALUE();
             if (v && fcAsciiIEq(v, "speed")) a->optimize = 0; else if (v && fcAsciiIEq(v, "size")) a->optimize = 1;
             else { fprintf(stderr, "--optimize must be followed by speed or size.\n"); return 2; }
+        }
+        else if (streq0(s, "--stack-guard")) {   /* (process-wide, linker.c fcLinkStackGuard: docs/spec/STACKTRACE.md section 14) */
+            const char* v = PJ_VALUE();
+            if (!v || (fcProcessStackGuard = fcStackGuardParse(v)) < 0) { fprintf(stderr, "--stack-guard must be followed by on, off or auto.\n"); return 2; }
+        }
+        else if (streq0(s, "--memory-reserve")) {   /* (process-wide, linker.c fcLinkMemoryReserve) */
+            const char* v = PJ_VALUE();
+            if (!v || (fcProcessMemoryReserve = fcMemoryReserveParse(v)) == FC_RESERVE_BAD) { fprintf(stderr, "--memory-reserve must be followed by a size (bytes, or 4KB, 1MB; 0: none) or auto.\n"); return 2; }
+        }
+        else if (streq0(s, "--array-width")) {   /* (process-wide, linker.c fcSetArrayWidth) */
+            const char* v = PJ_VALUE();
+            if (!v || (fcProcessArrayWidth = fcArrayWidthParse(v)) == FC_ARRAY_BAD) { fprintf(stderr, "--array-width must be followed by native, 32 or 64.\n"); return 2; }
         }
         else if (streq0(s, "--keep-all")) a->keepAll = true;
         else if (streq0(s, "--keep")) a->keep = true;
@@ -71,7 +86,7 @@ static int pjBuildCommand(int argc, char** argv, const char* prelude, const char
     if (r >= 0) return r;
     return pjBuildMain(&a, prelude, storeRoot);
 }
-/* CommandLine.Publish: the projects of the solution that publish (or -p, or the one project of a .fireproj), the log on stdout, the diagnostics on stderr */
+/* `publish`: the projects of the solution that publish (or -p, or the one project of a .fireproj), the log on stdout, the diagnostics on stderr */
 static int pjPublishRun(FcCtx* c, const char* file, int files, const char* projectName, const char* toolchainName, int quick, const char* prelude, const char* storeRoot) {
     FcBuf out = {0}, err = {0};
     PjOut po;
@@ -100,7 +115,7 @@ static int pjPublishRun(FcCtx* c, const char* file, int files, const char* proje
             bool ok = true;
             FcList* results;
             int i, k;
-            options.toolchain = toolchainName; options.includeDisabled = projects != NULL; options.quick = quick; options.rebuild = false;
+            options = pjPublishOptionsOf(toolchainName, projects != NULL, quick);
             results = pjPublish(c, &po, w, projects, &options, prelude, storeRoot, &ok);
             for (i = 0; i < results->count; i++) {
                 PjPublishResult* p = (PjPublishResult*)results->items[i];
@@ -109,7 +124,7 @@ static int pjPublishRun(FcCtx* c, const char* file, int files, const char* proje
             result = ok ? 0 : 1;
         }
     } FC_CATCH(c) {
-        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) fcBufFmt(&err, "forge-c: %s\n", c->err.message);
+        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8);
         else fcBufFmt(&err, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?");
         result = 2;
     } FC_END_TRY;
@@ -120,7 +135,7 @@ static int pjPublishRun(FcCtx* c, const char* file, int files, const char* proje
     fcBufFree(&err);
     return result;
 }
-/* `forge-c publish <project|solution> [-p <project>] [--toolchain <name>] [--quick[=0|1]]` (CommandLine.Publish) */
+/* `forge-c publish <project|solution> [-p <project>] [--toolchain <name>] [--quick[=0|1]]` */
 static int pjPublishCommand(int argc, char** argv, const char* prelude, const char* storeRoot) {
     PjBuildArgs a;
     FcCtx ctx;
@@ -133,7 +148,7 @@ static int pjPublishCommand(int argc, char** argv, const char* prelude, const ch
     return result;
 }
 
-/* ---- `projectplan <file>`: the measure of the model (FrontendDump.DumpProjectPlan prints the same) ---- */
+/* ---- `projectplan <file>`: what the model of the projects says, as text ---- */
 typedef struct PjDump { FcCtx* c; FcBuf* o; const char* root; } PjDump;
 static const char* pjDumpPath(PjDump* d, const char* path) { return path ? pjRelative(d->c, d->root, pjFull(d->c, path, ".")) : "-"; }
 static void pjDumpLine(PjDump* d, const char* indent, const char* key, const char* value) {
@@ -148,14 +163,17 @@ static void pjDumpSettings(PjDump* d, const char* indent, const PjSettings* s) {
     int i;
 #define PJD(name, v) if (v) pjDumpLine(d, indent, "setting", fcFmt(c, name "=%s", v))
 #define PJDI(name, v) if ((v) != FC_NULL_INT) pjDumpLine(d, indent, "setting", fcFmt(c, name "=%d", v))
-    PJD("subsystem", s->subsystem); PJD("mode", s->mode); PJDI("floatWidth", s->floatWidth); PJDI("intWidth", s->intWidth); PJD("name", s->name); PJD("codename", s->codename);
+    PJD("subsystem", s->subsystem); PJD("mode", s->mode); PJDI("floatWidth", s->floatWidth); PJDI("intWidth", s->intWidth);
+    if (s->arrayWidth) pjDumpLine(d, indent, "setting", s->arrayWidth == FC_ARRAY_NATIVE ? "arrayWidth=native" : fcFmt(c, "arrayWidth=%d", s->arrayWidth));
+    PJD("name", s->name); PJD("codename", s->codename);
     PJD("description", s->description); PJD("author", s->author); PJD("license", s->license); PJD("comments", s->comments);
     if (s->icon) pjDumpLine(d, indent, "setting", fcFmt(c, "icon=%s", pjDumpPath(d, s->icon)));
     PJD("version", s->version); PJD("fileVersion", s->fileVersion);
     if (s->defines) for (i = 0; i < s->defines->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "define=%s", (const char*)s->defines->items[i]));
-    PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
+    if (s->noWarn) for (i = 0; i < s->noWarn->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "noWarn=%s", (const char*)s->noWarn->items[i]));
+    PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("markupBinding", s->markupBinding); PJD("versionAutoIncrement", s->versionAutoIncrement); PJD("defaultNamespace", s->defaultNamespace); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
     if (s->output) pjDumpLine(d, indent, "setting", fcFmt(c, "output=%s", pjDumpPath(d, s->output)));
-    PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace);
+    PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace); PJD("stackGuard", s->stackGuard); PJD("memoryReserve", s->memoryReserve);
     if (s->arguments) for (i = 0; i < s->arguments->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "argument=%s", (const char*)s->arguments->items[i]));
     PJD("port", s->port); PJDI("baud", s->baud);
 #undef PJD
@@ -228,11 +246,22 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
         pjDumpLine(d, "  ", "copy", fcFmt(c, "%s %s", item->relativePath, item->always ? "always" : "newer"));
     }
     for (i = 0; i < p->ignoredFiles->count; i++) pjDumpLine(d, "  ", "ignored", pjDumpPath(d, (const char*)p->ignoredFiles->items[i]));
+    for (i = 0; i < p->win32Resources->count; i++) pjDumpLine(d, "  ", "win32Resource", pjDumpPath(d, (const char*)p->win32Resources->items[i]));
+    if (p->project->desktopEntry == 0) pjDumpLine(d, "  ", "desktopEntry", "off");
+    for (i = 0; p->project->fileTypes && i < p->project->fileTypes->count; i++) {
+        const PjFileType* t = (const PjFileType*)p->project->fileTypes->items[i];
+        pjDumpLine(d, "  ", "fileType", fcFmt(c, "%s %s%s%s", t->mimeType ? t->mimeType : "-", fgJoin(c, t->extensions, ","), t->openWithOnly ? " openWithOnly" : "",
+            t->icon && *t->icon ? fcFmt(c, " %s", pjDumpPath(d, t->icon)) : ""));
+        /* (what the program and Windows know it by: id, ProgID, the ID of its icon group and the icon of it; its group) */
+        pjDumpLine(d, "  ", "fileTypeId", fcFmt(c, "%s %s %d%s%s", pjFileTypeId(c, t), pjFileTypeProgId(c, p->project, t), pjFileTypeIconId(t, i),
+            t->winIcon && *t->winIcon ? fcFmt(c, " %s", pjDumpPath(d, t->winIcon)) : "", t->group ? fcFmt(c, " group=%s", t->group) : ""));
+    }
     {
-        FcList* folders = pjPublishTargetFolders(c, p, w->solution ? w->solution->directory : NULL);
+        FcList* folders = pjPublishTargetFolders(c, p, w->solution ? w->solution->directory : NULL, pjBuildTag(c, NULL, NULL, NULL));
         const PjPublish* pub = p->project->publish;
         for (i = 0; i < folders->count; i++) pjDumpLine(d, "  ", "publishFolder", pjDumpPath(d, (const char*)folders->items[i]));
-        if (pub) pjDumpLine(d, "  ", "publish", fcFmt(c, "enabled=%s clean=%d", pub->enabled ? "true" : "false", pub->clean));
+        if (p->project->tag) pjDumpLine(d, "  ", "tag", p->project->tag);
+        if (pub) pjDumpLine(d, "  ", "publish", fcFmt(c, "enabled=%s clean=%d", pjPublishes(p->project) ? "true" : "false", pub->clean));
     }
     FC_TRY(c) {
         plan = pjPlanCreate(w, p, false);
@@ -271,8 +300,8 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
         order = pjLibraryOrder(c, plan, names);
         for (i = 0; i < order->count; i++) pjDumpLine(d, "  ", "libraryOrder", ((PjLibrary*)order->items[i])->importName);
     }
-    pjDumpLine(d, "  ", "outputFolder", pjDumpPath(d, pjOutputFolder(c, p->project->directory, fgHostTarget()->name, "release")));
-    pjDumpLine(d, "  ", "programPath", pjDumpPath(d, pjProgramPath(c, p->project->directory, p->project->name, fgHostTarget()->name, "release", fgHostTarget()->programExtension)));
+    pjDumpLine(d, "  ", "outputFolder", pjDumpPath(d, pjOutputFolder(c, p->project->directory, pjBuildTag(c, NULL, NULL, NULL))));
+    pjDumpLine(d, "  ", "programPath", pjDumpPath(d, pjProgramPath(c, p->project->directory, p->project->name, pjBuildTag(c, NULL, NULL, NULL), fgHostTarget()->programExtension)));
     if (p->project->type == PJ_LIBRARY && plan->errors->count == 0) {
         FcList* imports = fcListNew(c);
         FcList* keys = fcListNew(c);
@@ -281,7 +310,7 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
         pjDumpLine(d, "  ", "packagePath", pjDumpPath(d, pjPackagePathFor(c, plan, NULL)));
         pjDumpLine(d, "  ", "packageVersion", pjPackageVersion(c, plan->settings->version));
         FC_TRY(c) {
-            flat = pjFlatten(c, plan->sources, imports, keys, values, p->project->directory);
+            flat = pjFlatten(c, plan->sources, imports, keys, values, p->project->directory, plan->settings);
         } FC_CATCH(c) {
             if (c->err.kind != FC_ERR_PROJECT) fcRethrow(c);
             pjDumpLine(d, "  ", "flatten-exception", c->err.message);
@@ -328,7 +357,7 @@ static int pjProjectPlanDump(const char* path, FILE* f) {
     return 0;
 }
 
-/* ---- `fpk <file.fpk>`: a package as Fpk.ReadManifest reads it, and its entries ---- */
+/* ---- `fpk <file.fpk>`: a package as pkReadManifest reads it, and its entries ---- */
 static int pjPackageDump(const char* path, FILE* f) {
     FcCtx ctx;
     FcCtx* c = &ctx;
@@ -385,7 +414,7 @@ static int pjProjectBuildPlanHook(FcCtx* c, const char* path, NbBuild* b, NbConf
     return 1;
 }
 
-/* `fbc <mode> <project|solution>`: the program of the startup project linked for the VM (a library: as ProjectBuilder.Check compiles it) */
+/* `fbc <mode> <project|solution>`: the program of the startup project linked for the VM (a library: as pjCheck compiles it) */
 static FcLinked* pjLinkProjectFile(FcCtx* c, const char* path, const char* prelude, const char* storeRoot, int mode, bool native) {
     PjWorkspace* w = pjWorkspaceOpen(c, path);
     PjPlan* plan = pjPlanOrThrow(w, pjSelectProject(w, NULL));

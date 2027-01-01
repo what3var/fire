@@ -1,0 +1,657 @@
+#import "spark.api"
+#import "ui.code"
+#import "i18n"
+#import "filesystem"
+
+namespace SparkApp {
+    // The built-in editor of text and code - the first editor written against spark.api: a UI.Code.CodeEditor with the language of the file
+    // (host.LanguageFor: fire with its lexer, and serve through the language when it is connected). It keeps its own undo (the code editor's).
+    class TextEditorFactory : Spark.IEditorFactory {
+        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new TextEditor(doc, host) }
+    }
+
+    class TextEditor : Spark.EditorBase {
+        public UI.Code.CodeEditor Code
+        public Spark.ILanguage Language
+        defined int watch = 0
+        // the content is being put in by Reload (no change of the document)
+        bool loading = false
+        // forge's formatter for a script (undefined: another kind of text)
+        public Spark.CodeFormat Format = undefined
+        bool isScript = false
+        // the file belongs to a project (a .fireproj in its folder or above): its strip has no tools of the run - Start, the steps and the configuration
+        // are the Run tool strip's, which runs the project - only the breakpoint and the members; the small mode (no Run strip) shows them all
+        bool inProject = false
+        bool runToolsShown = true
+
+        construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
+            this.Code = new UI.Code.CodeEditor(doc.Text(), 0, 0, -1, -1)
+            this.Code.FontSize = 14
+            this.Code.ReadOnly = doc.ReadOnly
+            this.Language = host.LanguageFor(doc.Path != "" || !doc.Title.EndsWith(".diff") ? doc.Path : doc.Title)
+            if (this.Language != undefined) {
+                var lexer = this.Language.Lexer()
+                this.Code.Lexer = take lexer   // (the editor owns the lexer of its language)
+                this.isScript = this.Language.Id == "fire"
+                this.Language.Opened(doc, doc.Text())
+            }
+            this.Code.OnChange = func () on this => { this.Edited() }
+            this.Code.OnCaret = func () on this => { this.Moved() }
+            this.Code.OnCompletion = func (int offset) on this => { this.Complete(offset) }
+            this.Code.OnHover = func (int offset, int line, int column) on this => { this.HoverAt(offset) }
+            this.Code.OnSignatureHelp = func (int offset) on this => { this.SignatureAt(offset) }
+            // Ctrl+click (Cmd+click): the definition of the name there, like F12
+            if (this.isScript) { this.Code.OnCtrlClick = func (int offset) on this => { this.GoToDefinition() } }
+            this.MemberTexts = new List<string>()
+            this.MemberLines = new List<int>()
+            this.MemberLevels = new List<int>()
+            this.MemberColumns = new List<int>()
+            this.inProject = this.isScript && doc.Path != "" && SparkApp.Generators.ProjectOf(doc.Path) != ""
+            if (this.isScript) { this.Format = new Spark.CodeFormat(host, this.Code, "fire") }
+            this.tools = this.MakeTools()
+            this.Code.OnEditMenu = func (UI.MenuItem holder) on this => { this.AddMenuRows(holder) }
+        }
+
+        // The rows spark adds to the right click of a text (after Undo ... Select All of the code editor; a right click outside the selection puts the
+        // caret there first): in a code file Go to Definition, Find All References, Rename, Refactor (Move to Namespace, Split into Class Files),
+        // Toggle Comment, Toggle Breakpoint, Run to Cursor, the markup of a code-behind; in every text Find in Files - each with the key of its command in the menus.
+        public undefined AddMenuRows(UI.MenuItem holder) {
+            var editable = !this.Code.ReadOnly
+            if (this.isScript) {
+                holder.Add(SparkApp.TextEditor.Row("menu.edit.goToDefinition", "F12", SparkApp.Icons.Code(), true, func () on this => { this.GoToDefinition() }))
+                holder.Add(SparkApp.TextEditor.Row("menu.edit.findReferences", "Shift+F12", undefined, true, func () on this => { this.FindReferences() }))
+                holder.Add(UI.MenuItem.Separator())
+                holder.Add(SparkApp.TextEditor.Row("menu.edit.rename", "F2", SparkApp.Icons.Rename(), editable, func () on this => { this.RenameSymbol() }))
+                var refactor = SparkApp.TextEditor.Row("menu.edit.refactor", "", SparkApp.Icons.Refactor(), true, undefined)
+                refactor.Add(SparkApp.TextEditor.Row("menu.edit.refactor.move", "", SparkApp.Icons.Refactor(), editable, func () on this => { this.MoveToNamespace() }))
+                refactor.Add(SparkApp.TextEditor.Row("menu.edit.refactor.split", "", SparkApp.Icons.Refactor(), this.Document.Path != "", func () on this => { this.SplitIntoClasses() }))
+                holder.Add(take refactor)
+                holder.Add(UI.MenuItem.Separator())
+                holder.Add(SparkApp.TextEditor.Row("menu.edit.toggleComment", "Ctrl+Shift+C", SparkApp.Icons.Comment(), editable, func () on this => { this.ToggleComment() }))
+                holder.Add(SparkApp.TextEditor.Row("menu.edit.formatDocument", "Shift+Alt+F", undefined, this.CanEdit("formatDocument"), func () on this => { this.FormatCode(false) }))
+                holder.Add(SparkApp.TextEditor.Row("menu.edit.formatSelection", "Ctrl+Shift+Alt+F", undefined, this.CanEdit("formatSelection"), func () on this => { this.FormatCode(true) }))
+                // (the breakpoints belong to files: a document without one has none)
+                if (this.Document.Path != "") {
+                    holder.Add(SparkApp.TextEditor.Row("menu.run.breakpoint", "F9", SparkApp.Icons.Breakpoint(), true, func () on this => { this.ToggleBreakpoint() }))
+                    holder.Add(SparkApp.TextEditor.Row("menu.run.runToCursor", "Ctrl+F10", undefined, this.CanRunToCursor, func () on this => { this.RunToCursor() }))
+                }
+                var markup = SparkApp.TextEditor.MarkupOf(this.Document.Path)
+                if (markup != "") {
+                    holder.Add(UI.MenuItem.Separator())
+                    holder.Add(SparkApp.TextEditor.Row("menu.edit.openMarkup", "", SparkApp.Icons.Open(), true, func () on this => { this.OpenMarkup() }))
+                }
+                holder.Add(UI.MenuItem.Separator())
+            }
+            holder.Add(SparkApp.TextEditor.Row("menu.edit.findInFiles", "Ctrl+Shift+F", SparkApp.Icons.Find(), true, func () on this => { this.FindInFiles() }))
+        }
+
+        static UI.MenuItem Row(string key, string shortcut, UI.Geometry icon, bool enabled, undefined lambda action) {
+            var m = new UI.MenuItem(I18n.Text("spark", key), try take action)
+            m.Shortcut = shortcut
+            if (icon != undefined) { m.Icon = take icon }
+            m.Enabled = enabled
+            return m
+        }
+
+        // The markup whose code-behind the file is (`X.fxml` of `X.fxml.fire`); "": none.
+        public static string MarkupOf(string path) {
+            if (path == undefined || !path.ToLower().EndsWith(".fxml.fire")) { return "" }
+            var markup = path.Substring(0, path.Length - 5)
+            return IO.File.Exists(markup) ? markup : ""
+        }
+
+        // Opens the markup of a code-behind (in the markup designer).
+        public undefined OpenMarkup() {
+            var markup = SparkApp.TextEditor.MarkupOf(this.Document.Path)
+            if (markup != "") { this.Host.Open(markup) }
+        }
+
+        // F9 from the right click: the breakpoint of the caret's line (the right click put the caret there).
+        public undefined ToggleBreakpoint() {
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                h.Bench.ToggleBreakpoint(h.Bench)
+            }
+        }
+
+        // Ctrl+F10 from the right click: the program runs to the caret's line.
+        public undefined RunToCursor() {
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                h.Bench.RunToCursor(h.Bench)
+            }
+        }
+
+        bool CanRunToCursor {
+            get {
+                if (!(this.Host is of EditorHost)) { return false }
+                EditorHost h = this.Host!EditorHost
+                return h.Bench.menuRunToCursor.Enabled
+            }
+        }
+
+        // Edit > Find in Files with the selection, else the word at the caret.
+        public undefined FindInFiles() {
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                var text = this.Code.SelectedText
+                h.Bench.Finder.Show(text != "" ? text : this.WordAtCaret())
+            }
+        }
+
+        // ---- the classes and members of the file: one box in the toolbar (a tree like the box of the build target), it follows the caret ----
+
+        // the entries (serve's outline: a class, its members indented below it - alphabetical -, an enum) with their lines (from 1) and the column of the name
+        public List<string> MemberTexts
+        public List<int> MemberLines
+        public List<int> MemberLevels
+        public List<int> MemberColumns
+        // how often the box got new entries (the tests)
+        public defined int MemberFills = 0
+
+        // The outline of serve (List<Spark.Symbol>) into the box: the classes (interfaces, enums) in the order of the file, their members by name below.
+        // The box is built anew only when the entries changed; the entry of the caret is chosen.
+        public undefined SetMembers(generic List symbols) {
+            var texts = new List<string>()
+            var lines = new List<int>()
+            var levels = new List<int>()
+            var tops = new List<Spark.Symbol>()
+            foreach (x in symbols) {
+                Spark.Symbol sym = x!Spark.Symbol
+                // (a namespace has no line of its own in the outline: its classes stand at the top)
+                if (sym.Kind == "namespace" || sym.Line <= 0) { continue }
+                tops.Add(sym)
+            }
+            tops.Sort((Spark.Symbol a, Spark.Symbol b) => a.Line - b.Line)
+            foreach (top in tops) {
+                texts.Add(top.Name)
+                lines.Add(top.Line)
+                levels.Add(0)
+                var kids = new List<Spark.Symbol>()
+                foreach (c in top.Children) { if (c.Line > 0) { kids.Add(c) } }
+                kids.Sort((Spark.Symbol a, Spark.Symbol b) => SparkApp.TextEditor.CompareMembers(a, b))
+                foreach (c in kids) {
+                    texts.Add(SparkApp.TextEditor.MemberText(c))
+                    lines.Add(c.Line)
+                    levels.Add(1)
+                }
+            }
+            var key = "|".Join(texts) + "#" + lines.Count
+            foreach (l in lines) { key = key + "," + l }
+            var item = this.tools.Find("code.members")
+            if (item == undefined || key == this.membersKey) { return }
+            this.membersKey = key
+            this.MemberColumns.Clear()
+            for (var i = 0; i < lines.Count; i = i + 1) { this.MemberColumns.Add(this.ColumnOfName(lines[i] ?? 0, texts[i])) }
+            item.Choices.Clear()
+            item.Levels.Clear()
+            if (texts.Count == 0) {
+                item.Choices.Add(I18n.Text("spark", "tool.members.none"))
+                item.Levels.Add(0)
+            } else {
+                for (var i = 0; i < texts.Count; i = i + 1) {
+                    item.Choices.Add(texts[i])
+                    item.Levels.Add(levels[i])
+                }
+            }
+            this.MemberTexts = take texts
+            this.MemberLines = take lines
+            this.MemberLevels = take levels
+            item.Selected = this.MemberAt(this.Code.CaretLine + 1)
+            this.MemberFills = this.MemberFills + 1
+            this.tools.Changed()
+        }
+        string membersKey = ""
+
+        // A method or a constructor with "()" behind its name, anything else as it is.
+        public static string MemberText(Spark.Symbol s) { return s.Kind == "method" || s.Kind == "constructor" ? s.Name + "()" : s.Name }
+
+        // The constructors first, then by name (case does not count).
+        static defined int CompareMembers(Spark.Symbol a, Spark.Symbol b) {
+            var ca = a.Kind == "constructor" ? 0 : 1
+            var cb = b.Kind == "constructor" ? 0 : 1
+            if (ca != cb) { return ca - cb }
+            var by = a.Name.ToLower().CompareTo(b.Name.ToLower())
+            if (by != 0) { return by }
+            return a.Line - b.Line
+        }
+
+        // Where the name stands in its line (from 1; 1 when it is not there).
+        defined int ColumnOfName(defined int line, string text) {
+            if (line < 1 || line > this.Code.LineCount) { return 1 }
+            var name = text.EndsWith("()") ? text.Substring(0, text.Length - 2) : text
+            var at = SparkApp.TextEditor.WordIndex(this.Code.GetLine(line - 1), name)
+            return at < 0 ? 1 : at + 1
+        }
+
+        // The first place of `name` as a whole word in `line` (-1: none).
+        public static defined int WordIndex(string line, string name) {
+            if (name == "") { return -1 }
+            defined int from = 0
+            while (from <= line.Length - name.Length) {
+                var at = line.IndexOf(name, from)
+                if (at < 0) { return -1 }
+                var end = at + name.Length
+                if ((at == 0 || !SparkApp.TextEditor.IsWord(line[at - 1])) && (end >= line.Length || !SparkApp.TextEditor.IsWord(line[end]))) { return at }
+                from = at + 1
+            }
+            return -1
+        }
+
+        // The entry of a line (from 1): the last class or member that begins on it or before it (-1: none - the caret is above the first class).
+        public defined int MemberAt(defined int line) {
+            defined int best = -1
+            defined int bestLine = 0
+            for (var i = 0; i < this.MemberLines.Count; i = i + 1) {
+                var l = this.MemberLines[i] ?? 0
+                if (l <= line && l >= bestLine) {
+                    best = i
+                    bestLine = l
+                }
+            }
+            return best
+        }
+
+        // The box follows the caret: the entry of its line is chosen (the strip shows it without being built anew).
+        undefined FollowCaret() {
+            var item = this.tools.Find("code.members")
+            if (item == undefined || this.MemberLines.Count == 0) { return }
+            var at = this.MemberAt(this.Code.CaretLine + 1)
+            if (at != item.Selected) { item.Selected = at }
+        }
+
+        // An entry of the box was chosen: the caret goes to its name, the editor gets the focus.
+        public undefined MemberChosen(defined int i) {
+            if (i < 0 || i >= this.MemberLines.Count) { return }
+            this.Code.GoTo(this.MemberLines[i] - 1, i < this.MemberColumns.Count ? this.MemberColumns[i] - 1 : 0)
+            var root = this.Code.Host
+            if (root != undefined) { root.SetFocus(this.Code) }
+        }
+
+        // Refactor > Split into class files for the file of this editor.
+        public undefined SplitIntoClasses() {
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                h.Bench.Splitter.Ask(this.Document.Path)
+            }
+        }
+
+        // A monospaced font of the system for code; "console" (the built-in bitmap font) where none of them is installed - the font of the interface may be proportional.
+        public static string CodeFont() {
+            foreach (name in ["Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono", "Consolas", "Menlo", "Liberation Mono", "Noto Sans Mono", "Ubuntu Mono", "FreeMono",
+                    "Nimbus Mono PS", "Courier New"]) {
+                if (Fonts.Has(name)) { return name }
+            }
+            return "console"
+        }
+
+        // The tools of the run in a script's strip (RunToolsFor: hidden for a file of a project in the full mode).
+        static List<string> RunToolIds() {
+            return new List<string>(["run.mode", "run.engine", "run.start", "run.pause", "run.restart", "run.stop", "run.stepOver", "run.stepInto", "run.stepOut"])
+        }
+
+        // The tools of the run show for a script that belongs to no project, and in the small mode (it has no Run strip); for a file of a project the
+        // strip keeps the breakpoint and the members. true when it changed.
+        public bool RunToolsFor(bool small) {
+            var show = small || !this.inProject
+            if (!this.isScript || show == this.runToolsShown) { return false }
+            this.runToolsShown = show
+            foreach (id in SparkApp.TextEditor.RunToolIds()) { this.tools.SetVisible(id, show) }
+            this.tools.Changed()
+            return true
+        }
+
+        // The tools of a script: its configuration and engine in the pill, Start, Pause, restart, stop and the steps of the debugger (only for a script
+        // that belongs to no project, RunToolsFor), the breakpoint and the members; of any other text the word wrap and find.
+        Spark.Toolbar MakeTools() {
+            var bar = new Spark.Toolbar()
+            if (this.isScript) {
+                // (the mode and the engine that are set now: a script opened later shows them too)
+                defined int now = 0
+                defined int engine = 0
+                if (this.Host is of EditorHost) {
+                    EditorHost h = this.Host!EditorHost
+                    now = h.Bench.Runner.Mode
+                    engine = h.Bench.Runner.Engine
+                }
+                var mode = bar.AddSelector("run.mode", I18n.Text("spark", "tool.mode"), "Debug|Release|Performance", now, func (int i) on this => { this.ModeChosen(i) })
+                mode.Icon = "Settings"
+                bar.AddSelector("run.engine", I18n.Text("spark", "tool.engine"), I18n.Text("spark", "selector.vm") + "|" + I18n.Text("spark", "selector.native"), engine, func (int i) on this => { this.EngineChosen(i) })
+                var start = bar.AddSparkCommand(Spark.CommandIds.Start(), I18n.Text("spark", "tool.start"), "Play", I18n.Text("spark", "tool.start.tip"))
+                start.ShowText = true
+                start.IconColor = 0x3FB950
+                start.Priority = 9
+                var pause = bar.AddSparkCommand(Spark.CommandIds.Pause(), I18n.Text("spark", "tool.pause"), "Pause", I18n.Text("spark", "tool.pause"))
+                pause.Enabled = false
+                pause.Priority = 1
+                bar.AddSparkCommand(Spark.CommandIds.Restart(), I18n.Text("spark", "tool.restart"), "Restart", I18n.Text("spark", "tool.restart")).Priority = 5
+                bar.AddSparkCommand(Spark.CommandIds.Stop(), I18n.Text("spark", "tool.stop"), "Stop", I18n.Text("spark", "tool.stop")).IconColor = 0xC84B31
+                bar.AddSparkCommand(Spark.CommandIds.StepOver(), I18n.Text("spark", "tool.stepOver"), "StepOver", I18n.Text("spark", "tool.stepOver"))
+                bar.AddSparkCommand(Spark.CommandIds.StepInto(), I18n.Text("spark", "tool.stepInto"), "StepInto", I18n.Text("spark", "tool.stepInto"))
+                bar.AddSparkCommand(Spark.CommandIds.StepOut(), I18n.Text("spark", "tool.stepOut"), "StepOut", I18n.Text("spark", "tool.stepOut")).Priority = -1
+                var bp = bar.AddSparkCommand(Spark.CommandIds.Breakpoint(), I18n.Text("spark", "tool.breakpoint"), "Breakpoint", I18n.Text("spark", "tool.breakpoint"))
+                bp.Priority = -2
+                bp.IconColor = 0xE51400
+                // the classes and members of the file (filled by SetMembers from serve's outline)
+                bar.AddSeparator()
+                var members = bar.AddSelector("code.members", I18n.Text("spark", "tool.members.tip"), [I18n.Text("spark", "tool.members.none")], 0, func (int i) on this => { this.MemberChosen(i) })
+                members.Levels.Add(0)
+                members.Width = 260
+            } else {
+                var wrap = bar.AddCommand("text.wrap", I18n.Text("spark", "tool.wrap"), "Wrap", I18n.Text("spark", "tool.wrap"), func () on this => { this.ToggleWrap() })
+                wrap.Checkable = true
+                bar.AddSparkCommand(Spark.CommandIds.Find(), I18n.Text("spark", "tool.find"), "Find", I18n.Text("spark", "tool.find"))
+            }
+            return bar
+        }
+
+        undefined ModeChosen(defined int i) { this.Host.Status(I18n.Text("spark", "tool.mode") + ": " + this.tools.Find("run.mode").SelectedText()) }
+        undefined EngineChosen(defined int i) { this.Host.Status(I18n.Text("spark", "tool.engine") + ": " + this.tools.Find("run.engine").SelectedText()) }
+
+        undefined ToggleWrap() {
+            this.Code.WordWrap = !this.Code.WordWrap
+            this.tools.Changed()
+        }
+
+        public override UI.Element View() { return this.Code }
+
+        public undefined Edited() {
+            if (this.loading) { return }
+            // (the editor dropped the places of the symbol: the next caret move asks anew)
+            this.highlightedWord = ""
+            this.highlightStart = -1
+            this.Document.MarkChanged()
+            if (this.Language != undefined) { this.Language.Changed(this.Document, this.Code.Text) }
+            // (the breakpoints moved with their lines: the debugger hears it at once, also while a session runs)
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                h.Bench.Debugger.TextEdited(this, this.Document.Path)
+            }
+        }
+
+        undefined Moved() {
+            this.Host.Status("")
+            this.HighlightSymbol()
+            this.FollowCaret()
+        }
+
+        // The places of the name at the caret get a background (serve's references in this document): asked again only when the caret is on another
+        // name; an answer for a caret that has moved on is dropped.
+        string highlightedWord = ""
+        defined int highlightStart = -1
+        undefined HighlightSymbol() {
+            if (!this.isScript || !(this.Language is of FireLanguage)) { return }
+            var c = this.Code
+            var text = c.Text
+            var a = c.Caret
+            while (a > 0 && SparkApp.TextEditor.IsWord(text[a - 1])) { a = a - 1 }
+            var name = this.WordAtCaret()
+            if (name == "" || SparkApp.TextEditor.IsDigit(name[0])) {
+                this.highlightedWord = ""
+                this.highlightStart = -1
+                c.ClearSymbolHighlights()
+                return
+            }
+            if (name == this.highlightedWord && a == this.highlightStart) { return }
+            this.highlightedWord = name
+            this.highlightStart = a
+            c.ClearSymbolHighlights()
+            FireLanguage fl = this.Language!FireLanguage
+            defined int start = a
+            fl.Occurrences(this.Document, c.Caret, func (any offsets, any lengths) on this => { this.Highlighted(offsets!int[], lengths!int[], (taking start)) })
+        }
+
+        undefined Highlighted(int offsets[], int lengths[], defined int start) {
+            if (start != this.highlightStart) { return }
+            // (a name with one place only - its declaration - is not worth a mark)
+            if (offsets.length < 2) { return }
+            this.Code.SetSymbolHighlights(offsets, lengths)
+        }
+
+        static bool IsDigit(char ch) { return ch >= '0' && ch <= '9' }
+
+        undefined Complete(defined int offset) {
+            if (this.Language == undefined) { return }
+            this.Language.Complete(this.Document, offset, func (List<UI.Code.CompletionItem> items, int start) on this => {
+                if (items != undefined && items.Count > 0) { this.Code.ShowCompletion(items, start) }
+            })
+        }
+
+        public undefined SignatureAt(defined int offset) {
+            if (this.Language == undefined) { return }
+            if (this.Language is of Spark.ILanguageOverloads all) {
+                all.Signatures(this.Document, offset, func (List<UI.Code.SignatureItem> items, int selected, int active) on this => { this.Code.ShowSignatures(items, selected ?? 0, active ?? 0) })
+                return
+            }
+            this.Language.Signature(this.Document, offset, func (string label, generic List parameters, int active, string documentation) on this => {
+                string names[] = new string[parameters.Count]
+                for (var i = 0; i < parameters.Count; i = i + 1) { names[i] = parameters[i] }
+                this.Code.ShowSignature(label, names, active, documentation)
+            })
+        }
+
+        // F12: where the name at the caret is declared - this file, another one (it opens), or a prelude (read only).
+        undefined GoToDefinition() {
+            if (this.Language == undefined) { return }
+            this.Language.Definition(this.Document, this.Code.Caret, func (Spark.Location place) on this => {
+                if (place == undefined) {
+                    this.Host.Status(I18n.Text("spark", "status.noDefinition"))
+                    return
+                }
+                this.Host.Open(place.Path, place.Line, place.Column)
+            })
+        }
+
+        // Shift+F12: every place of the name at the caret, in the References panel.
+        undefined FindReferences() {
+            if (this.Language == undefined) { return }
+            var name = this.WordAtCaret()
+            this.Language.References(this.Document, this.Code.Caret, func (generic List places) on this => { this.ShowReferences(places, name) })
+        }
+
+        undefined ShowReferences(generic List places, string name) {
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                h.Bench.ShowReferences(places, name)
+            }
+        }
+
+        // F2: the name at the caret gets a new one, in the whole project (the workbench asks and applies; Renamer).
+        undefined RenameSymbol() {
+            if (this.Language == undefined || this.Code.ReadOnly) { return }
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                h.Bench.Renamer.Ask(this.Document, this.Code.Caret, this.WordAtCaret())
+            }
+        }
+
+        // Move to Namespace: the class (interface, enum) at the caret goes into another namespace (the workbench asks and applies; Renamer).
+        undefined MoveToNamespace() {
+            if (this.Language == undefined || this.Code.ReadOnly) { return }
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                h.Bench.Renamer.AskMove(this.Document, this.Code.Caret, this.WordAtCaret())
+            }
+        }
+
+        public string WordAtCaret() {
+            var c = this.Code
+            var text = c.Text
+            var a = c.Caret
+            var b = c.Caret
+            while (a > 0 && SparkApp.TextEditor.IsWord(text[a - 1])) { a = a - 1 }
+            while (b < text.Length && SparkApp.TextEditor.IsWord(text[b])) { b = b + 1 }
+            return text.Substring(a, b - a)
+        }
+
+        // The expression of a hover at `offset`: the name there with the names before it joined by dots (`p.x` on x, `this.count`); "" none (a
+        // number, a keyword, no name).
+        public static string ExpressionAt(string text, defined int offset) {
+            if (offset < 0 || offset >= text.Length || !SparkApp.TextEditor.IsWord(text[offset])) { return "" }
+            var a = offset
+            var b = offset
+            while (a > 0 && SparkApp.TextEditor.IsWord(text[a - 1])) { a = a - 1 }
+            while (b < text.Length && SparkApp.TextEditor.IsWord(text[b])) { b = b + 1 }
+            if (text[a] >= '0' && text[a] <= '9') { return "" }
+            // the names before it: name.name.this
+            while (a >= 2 && text[a - 1] == '.' && SparkApp.TextEditor.IsWord(text[a - 2])) {
+                var c = a - 1
+                while (c > 0 && SparkApp.TextEditor.IsWord(text[c - 1])) { c = c - 1 }
+                a = c
+            }
+            var e = text.Substring(a, b - a)
+            foreach (k in ["var", "if", "else", "for", "while", "return", "class", "new", "true", "false", "undefined", "func", "foreach", "in", "public", "static", "int", "float", "string", "bool", "construct", "import"]) {
+                if (e == k) { return "" }
+            }
+            return e
+        }
+
+        public static bool IsWord(char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' }
+
+        // The diagnostics of the document (all their sources): squiggles - from the column to the end of the word there, a whole line when the column
+        // is not known; then the regions of folding and of #if anew (they follow the same text).
+        public undefined ShowDiagnostics(generic List items) {
+            var c = this.Code
+            c.ClearDiagnostics()
+            foreach (x in items) {
+                Spark.Diagnostic d = x!Spark.Diagnostic
+                var line = UI.M.Max(0, d.Line - 1)
+                if (line >= c.LineCount) { line = c.LineCount - 1 }
+                if (line < 0) { continue }
+                var text = c.GetLine(line)
+                var from = 0
+                var to = text.Length
+                if (d.Column > 0) {
+                    from = UI.M.Min(text.Length, d.Column - 1)
+                    to = from
+                    while (to < text.Length && SparkApp.TextEditor.IsWord(text[to])) { to = to + 1 }
+                    if (to == from) { to = UI.M.Min(text.Length, from + 1) }
+                }
+                if (to <= from) {
+                    from = 0
+                    to = UI.M.Max(1, text.Length)
+                }
+                c.AddDiagnostic(line, from, line, to, d.Kind!int, d.Message)
+            }
+            this.RefreshRegions()
+        }
+
+        undefined RefreshRegions() {
+            if (this.Language == undefined || !this.isScript) { return }
+            this.Language.Folding(this.Document, func (any starts, any ends) on this => { this.Code.SetFolding(starts!int[], ends!int[]) })
+            this.Language.Inactive(this.Document, func (any starts, any ends) on this => { this.Code.SetInactiveRegions(starts!int[], ends!int[]) })
+        }
+
+        public undefined HoverAt(defined int offset) {
+            // paused in the debugger: the value of the name there (a path like p.x, this.count), evaluated by the program
+            if (this.isScript && this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                if (h.Bench.Debugger.Hover(this, SparkApp.TextEditor.ExpressionAt(this.Code.Text, offset), offset)) { return }
+            }
+            if (this.Language == undefined) { return }
+            if (this.Language is of Spark.ILanguageOverloads all) {
+                all.Hovers(this.Document, offset, func (List<UI.Code.SignatureItem> items, int selected) on this => { if (items.Count > 0) { this.Code.ShowHovers(items, selected ?? 0, offset) } })
+                return
+            }
+            this.Language.Hover(this.Document, offset, func (string text) on this => {
+                if (text != undefined && text != "") { this.Code.ShowHover(text, offset) }
+            })
+        }
+
+        public override bool Save(Spark.IDocument doc) {
+            doc.SetText(this.Code.Text)
+            return true
+        }
+
+        public override undefined Reload(Spark.IDocument doc) {
+            this.loading = true
+            this.Code.SetText(doc.Text())
+            this.loading = false
+            if (this.Language != undefined) { this.Language.Changed(this.Document, this.Code.Text) }
+        }
+
+        public override bool OwnUndo { get { return true } }
+        public override bool CanUndo { get { return this.Code.CanUndo } }
+        public override bool CanRedo { get { return this.Code.CanRedo } }
+        public override undefined Undo() { this.Code.Undo() }
+        public override undefined Redo() { this.Code.Redo() }
+
+        public override bool CanEdit(string command) {
+            if (command == "copy" || command == "selectAll" || command == "find" || command == "findNext" || command == "findPrevious" || command == "goToLine") { return true }
+            if (command == "cut" || command == "paste" || command == "delete" || command == "replace") { return !this.Code.ReadOnly }
+            if (command == "toggleComment") { return !this.Code.ReadOnly && this.isScript }
+            if (command == "formatDocument" || command == "formatSelection") { return this.Format != undefined && this.Format.Can(command == "formatSelection") }
+            if (command == "goToDefinition" || command == "findReferences") { return this.isScript }
+            if (command == "renameSymbol" || command == "moveToNamespace") { return this.isScript && !this.Code.ReadOnly }
+            return false
+        }
+
+        public override bool Edit(string command) {
+            var c = this.Code
+            if (command == "cut") { c.Cut() }
+            else if (command == "copy") { c.Copy() }
+            else if (command == "paste") { c.Paste() }
+            else if (command == "delete") { c.DeleteAtCarets(false, false) }
+            else if (command == "selectAll") { c.SelectAll() }
+            else if (command == "find") { c.OpenFind(false) }
+            else if (command == "replace") { c.OpenFind(true) }
+            else if (command == "findNext") { c.FindNext() }
+            else if (command == "findPrevious") { c.FindPrevious() }
+            else if (command == "toggleComment") { this.ToggleComment() }
+            else if (command == "formatDocument") { this.FormatCode(false) }
+            else if (command == "formatSelection") { this.FormatCode(true) }
+            else if (command == "goToDefinition") { this.GoToDefinition() }
+            else if (command == "findReferences") { this.FindReferences() }
+            else if (command == "renameSymbol") { this.RenameSymbol() }
+            else if (command == "moveToNamespace") { this.MoveToNamespace() }
+            else { return false }
+            return true
+        }
+
+        // Format Document / Format Selection: forge puts the blanks and the indentation in order (Spark.CodeFormat); the status bar says how it went.
+        public undefined FormatCode(bool selection) {
+            if (this.Format == undefined) { return }
+            this.Format.Start(selection, func (string outcome, string reason, int line) on this => {
+                this.Host.Status(I18n.Format("spark", "status.format." + outcome, "reason", reason, "line", line))
+            })
+        }
+
+        // `//` in front of the lines of the selection, or away when all of them have it (one step of undo).
+        undefined ToggleComment() {
+            var c = this.Code
+            var first = c.LineOf(c.SelectionStart)
+            var last = c.LineOf(c.SelectionStart + c.SelectionLength)
+            var all = true
+            for (var l = first; l <= last; l = l + 1) {
+                if (!c.GetLine(l).Trim().StartsWith("//")) { all = false }
+            }
+            c.BeginGroup()
+            for (var k = first; k <= last; k = k + 1) {
+                var line = c.GetLine(k)
+                var start = c.OffsetOf(k, 0)
+                if (all) {
+                    var at = line.IndexOf("//")
+                    c.Replace(start + at, 2, "")
+                } else {
+                    c.Replace(start, 0, "//")
+                }
+            }
+            c.EndGroup()
+        }
+
+        public override string SelectedText() { return this.Code.SelectedText }
+
+        public override string Position() { return I18n.Format("spark", "status.position", "line", this.Code.CaretLine + 1, "column", this.Code.CaretColumn + 1) }
+
+        public override undefined GoTo(defined int line, defined int column) { this.Code.GoTo(UI.M.Max(0, line - 1), UI.M.Max(0, column - 1)) }
+
+        public override undefined Activate() {
+            var root = this.Code.Host
+            if (root != undefined) { root.SetFocus(this.Code) }
+        }
+
+        public override undefined Dispose() {
+            if (this.Language != undefined) { this.Language.Closed(this.Document) }
+        }
+    }
+}

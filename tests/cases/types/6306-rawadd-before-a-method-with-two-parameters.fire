@@ -1,0 +1,2 @@
+class A { [RawAdd] public undefined Add(int v, int w) { } }
+//# name: RawAdd before a method with two parameters

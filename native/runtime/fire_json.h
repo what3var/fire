@@ -7,9 +7,9 @@
 
 FIRE_BEGIN
 
-/* A field as JSON sees it (JsonMethods.JsonField): the name in the JSON text, the slot in the object, the declared type (`int`, `Point`, `List<Point>`, `$0`, "" for
+/* A field as JSON sees it: the name in the JSON text, the slot in the object, the declared type (`int`, `Point`, `List<Point>`, `$0`, "" for
  * an untyped one) and the unit it is declared with (0: none). */
-/* `arr`: a field declared as a typed array without a unit (FieldInfo.RequiredArray: the element | the rank << 8; 0: none) - what is read for it is typed */
+/* `arr`: a field declared as a typed array (FieldInfo.RequiredArray: the element | the rank << 8; 0: none) - what is read for it is typed */
 typedef struct JsonFieldInfo { const char* name; uint32_t slot; const char* type; uint32_t unit; uint16_t arr; uint8_t defined; uint8_t raw; uint16_t rawOff; int8_t half; uint32_t arrClass; const uint32_t* arrMap; } JsonFieldInfo;   /* (arrClass: `Dog pets[]` - the entry of the elements in g_arrClasses, 0: a number array; arrMap: a library module's - the entry is arrMap[arrClass], see TArg) */   /* (half: a narrow field - nvGet/nvSet, 0 or 1; -1: a whole slot) */   /* (raw: a packed field - FIRE_RAW_*, at rawOff of objRaw) */   /* (defined: the kind of a `defined` field, SPEC 8.10b) */
 /* A class: its name (as the program knows it, `Box`1` for a generic one whose plain name is taken), the plain name, its fields, `flags` (1 actor, 2 has
  * OnDeserialized(), 4 the List of the prelude, 8 JsonObject, 16 not serializable: `[NotSerializable]` or `"serializable": false` in its package) and the number of its
@@ -44,7 +44,7 @@ Value fire_jsonCall(int argc, Value op, Value a1, Value a2, const char* callType
 
 enum { JSON_FLAG_ACTOR = 1, JSON_FLAG_HOOK = 2, JSON_FLAG_LIST = 4, JSON_FLAG_OBJECT = 8, JSON_FLAG_EXCLUDED = 16 };
 
-/* What a class that is not serializable says (the same text as the VM, JsonMethods.NotSerializableReason). */
+/* What a class that is not serializable says (the same text as the VM). */
 #define JSON_NOT_SERIALIZABLE "it is not serializable ([NotSerializable] on it or a base class, or \"serializable\": false in its package)."
 
 typedef struct JsCtx {
@@ -56,11 +56,11 @@ typedef struct JsCtx {
 } JsCtx;
 
 static void* jsAlloc(JsCtx* J, size_t n) {
-    void* p = malloc(n ? n : 1);
+    void* p = fire_malloc(n ? n : 1);
     if (FIRE_UNLIKELY(!p)) allocFailed();
     if (J->nblocks == J->capBlocks) {
         size_t cap = J->capBlocks ? J->capBlocks * 2 : 64;
-        void** grown = (void**)realloc(J->blocks, cap * sizeof(void*));
+        void** grown = (void**)fire_realloc(J->blocks, cap * sizeof(void*));
         if (FIRE_UNLIKELY(!grown)) allocFailed();
         J->blocks = grown;
         J->capBlocks = cap;
@@ -106,7 +106,7 @@ static const char* jsCat5(JsCtx* J, const char* a, const char* b, const char* c,
 static bool jsEq(const char* a, const char* b) { return strcmp(a, b) == 0; }
 static bool jsEndsWith(const char* s, const char* tail) { size_t n = strlen(tail), m = strlen(s); return m >= n && memcmp(s + m - n, tail, n) == 0; }
 
-/* A destroyed object, array or buffer met while writing: the DestroyedException any access gives, not a silent `null` (JsonMethods.DestroyedReason). */
+/* A destroyed object, array or buffer met while writing: the DestroyedException any access gives, not a silent `null`. */
 #define JSON_DESTROYED "A value to write to JSON is destroyed: an object, array or buffer that belonged to a block that has ended (give it with `take` to what keeps it) or that was deleted."
 static void jsFail(JsCtx* J, const char* text, const char* cls) {
     if (J->failed) return;
@@ -180,9 +180,56 @@ static const char* jsTrim(JsCtx* J, const char* s, size_t a, size_t b) {
     while (b > a && s[b - 1] == ' ') b--;
     return jsDup(J, s + a, b - a);
 }
+/* A `defined` type argument is "!int" in the texts of the compiler, "defined int" where a person reads it: in `$type` and in the messages. */
+static const char* jsShown(JsCtx* J, const char* type) {
+    const char* at;
+    while ((at = strchr(type, '!')) != NULL) {
+        size_t n = (size_t)(at - type), from = n;
+        if (at[1] == '[') {   /* ("int![]": `defined int[]` - the word goes before the type the brackets belong to) */
+            int depth = 0;
+            for (; from > 0 && (depth > 0 || (type[from - 1] != '<' && type[from - 1] != ',')); from--) depth += type[from - 1] == '>' ? 1 : type[from - 1] == '<' ? -1 : 0;
+        }
+        type = jsCat5(J, jsDup(J, type, from), "defined ", jsDup(J, type + from, n - from), at + 1, "");
+    }
+    while ((at = strchr(type, '~')) != NULL) {   /* ("int~[]": `frozen int[]`, "int~[][]": `(frozen int[])[]`) */
+        size_t n = (size_t)(at - type), from = n;
+        int depth = 0;
+        bool open = at[3] == '[';
+        for (; from > 0 && (depth > 0 || (type[from - 1] != '<' && type[from - 1] != ',' && !(type[from - 1] == ' ' && from > 1 && type[from - 2] == ','))); from--) depth += type[from - 1] == '>' ? 1 : type[from - 1] == '<' ? -1 : 0;
+        type = jsCat5(J, jsDup(J, type, from), open ? "(" : "", fireIsFrozenShown(type + from) ? "" : "frozen ", jsDup(J, type + from, n - from), jsCat3(J, "[]", open ? ")" : "", at + 3));
+    }
+    return type;
+}
+static const char* jsMarked(JsCtx* J, const char* type) {
+    const char* at = type;
+    while ((at = strstr(at, "frozen ")) != NULL) {   /* (the way back of jsShown) */
+        size_t n = (size_t)(at - type), len, e;
+        int depth = 0;
+        bool paren = n > 0 && type[n - 1] == '(';
+        const char* marks = "";
+        if (n > 0 && !strchr("<, (", type[n - 1])) { at += 7; continue; }
+        at += 7;
+        for (len = 0; at[len] && (depth > 0 || (at[len] != ',' && at[len] != '>' && at[len] != ')')); len++) depth += at[len] == '<' ? 1 : at[len] == '>' ? -1 : 0;
+        for (e = len; fireIsArrText(at, e); e -= 2) marks = jsCat(J, "~[]", marks);
+        type = jsCat5(J, jsDup(J, type, n - paren), jsDup(J, at, e), marks, at + len + (paren && at[len] == ')'), "");
+        at = type + (n - paren);
+    }
+    at = type;
+    while ((at = strstr(at, "defined ")) != NULL) {
+        size_t n = (size_t)(at - type), len;
+        int depth = 0;
+        if (n > 0 && type[n - 1] != '<' && type[n - 1] != ',' && type[n - 1] != ' ') { at += 8; continue; }
+        at += 8;
+        for (len = 0; at[len] && (depth > 0 || (at[len] != ',' && at[len] != '>')); len++) depth += at[len] == '<' ? 1 : at[len] == '>' ? -1 : 0;
+        if (fireIsArrText(at, len)) type = jsCat5(J, jsDup(J, type, n), jsDup(J, at, len - 2), "!", at + len - 2, "");   /* ("int~[]": "int~![]") */
+        else type = jsCat3(J, jsDup(J, type, n), "!", at);
+        at = type + n;
+    }
+    return type;
+}
 /* `List<Point>` -> ("List", ["Point"]), `Point` -> ("Point", []). */
 static const char* jsSplitGeneric(JsCtx* J, const char* type, JsStrs* args) {
-    const char* lt = strchr(type, '<');
+    const char* lt = strchr(type[0] == '!' ? ++type : type, '<');
     size_t len = strlen(type), start, i;
     int depth = 0;
     if (!lt || len == 0 || type[len - 1] != '>') return type;
@@ -196,7 +243,7 @@ static const char* jsSplitGeneric(JsCtx* J, const char* type, JsStrs* args) {
     if (args) jsPushStr(J, args, jsTrim(J, type, start, len - 1));
     return jsTrim(J, type, 0, (size_t)(lt - type));
 }
-/* GenericClassNames.PlainName: `Box`1` -> `Box`. */
+/* The plain name of a class: `Box`1` -> `Box`. */
 static const char* jsPlainName(JsCtx* J, const char* name) {
     const char* tick = strchr(name, '`');
     return tick ? jsDup(J, name, (size_t)(tick - name)) : name;
@@ -204,42 +251,104 @@ static const char* jsPlainName(JsCtx* J, const char* name) {
 static const char* jsPlain(JsCtx* J, const char* type) { return jsPlainName(J, jsSplitGeneric(J, type, NULL)); }
 static const char* jsElementType(JsCtx* J, const char* type) {
     JsStrs args = {NULL, 0, 0};
-    if (jsEndsWith(type, "[]")) return jsDup(J, type, strlen(type) - 2);
+    if (jsEndsWith(type, "[]")) return jsDup(J, type, fireArrTextElem(type, strlen(type)));
     if (jsEq(jsSplitGeneric(J, type, &args), "List") && args.n == 1) return args.p[0];
     return "";
 }
 /* The text of a type argument as the VM keeps it ("" when not known). */
-static const char* jsTArgName(const TArg* t) {
+static const char* jsTArgName(JsCtx* J, const TArg* t) {
     const char* text;
+    const char* at;
     if (!t) return "";
     text = jsonTArgText(t);
-    return text ? text : (t->display ? t->display : "");
+    if (text) return text;
+    text = t->display ? jsMarked(J, t->display) : "";
+    while ((at = strstr(text, " : ")) != NULL) text = jsCat3(J, jsDup(J, text, (size_t)(at - text)), ":", at + 3);   /* ("List<int : cm>": a unit found at run time) */
+    return text;
+}
+/* the unit a type text names ("cm" of "int:cm"); false: none of the program, or no single one ("any", "any m") */
+static bool jsUnitNamed(const char* name, uint32_t* unit) {
+    uint32_t i;
+    for (i = 0; i < g_udCount; i++) if (g_ud[i].name && strcmp(g_ud[i].name, name) == 0) { *unit = i; return true; }
+    return false;
 }
 /* The type arguments of an object (none when it has none or one is not known). */
 static JsStrs jsTypeArgs(JsCtx* J, Obj* o, const JsonClassInfo* c) {
     JsStrs result = {NULL, 0, 0};
     uint32_t k;
     if (!objTArgs(o) || !c || c->ntparams == 0) return result;
-    for (k = 0; k < c->ntparams; k++) jsPushStr(J, &result, jsTArgName(objTArgs(o)[k]));
+    for (k = 0; k < c->ntparams; k++) jsPushStr(J, &result, jsTArgName(J, objTArgs(o)[k]));
     return result;
 }
-/* The type of a slot with a type parameter of the class (`$0`) replaced by the object's type argument. */
+/* The text of a slot's type with the type parameters of the class (`$0`, `List<$0>[]`) replaced by `args`, from *s on; not known (NULL, ""): `any` inside of
+ * another type, else nothing. Written at out + pos, the new end is returned. (The generator has the same: fgJsonSubst.) */
+static size_t jsSubstPut(char* out, size_t pos, size_t cap, const char* t, size_t n) {
+    if (pos + n >= cap) n = cap > pos + 1 ? cap - pos - 1 : 0;
+    memcpy(out + pos, t, n);
+    return pos + n;
+}
+static size_t jsSubstAt(const char** s, const char* const* args, uint32_t nargs, bool nested, char* out, size_t pos, size_t cap) {
+    const char* p = *s;
+    char mark = *p == '!' || *p == '?' ? *p++ : 0;
+    size_t start = pos;
+    if (*p == '$') {
+        uint32_t k = (uint32_t)atoi(p + 1);
+        const char* arg = k < nargs && args[k] && args[k][0] ? args[k] : nested ? "any" : "";
+        for (p++; *p >= '0' && *p <= '9'; p++) {}
+        pos = jsSubstPut(out, pos, cap, arg, strlen(arg));
+    } else {
+        const char* e = p;
+        while (*e && *e != '<' && *e != ',' && *e != '>') e++;
+        pos = jsSubstPut(out, pos, cap, p, (size_t)(e - p));
+        p = e;
+        if (*p == '<') {
+            for (;;) {
+                pos = jsSubstPut(out, pos, cap, p, 1);   /* (`<`, `,`) */
+                for (p++; *p == ' '; p++) {}
+                pos = jsSubstAt(&p, args, nargs, true, out, pos, cap);
+                if (*p != ',') break;
+            }
+            if (*p == '>') p++;
+            pos = jsSubstPut(out, pos, cap, ">", 1);
+        }
+    }
+    while (*p == '[' || *p == '~' || (*p == '!' && p[1] == '[')) {   /* (`T items[]`: the elements of a plain array; an array of what is not known is not known) */
+        bool frozen = *p == '~', defined = p[frozen] == '!', known = pos > start && !(pos - start == 3 && !memcmp(out + start, "any", 3));
+        p += (defined ? 3 : 2) + frozen;
+        if (!known) continue;
+        if (out[start] == '!') { memmove(out + start, out + start + 1, pos - start - 1); pos--; }
+        if (fireIsDefinedArrText(out + start, pos - start)) { memcpy(out + pos - 3, "[]", 2); pos--; }
+        pos = jsSubstPut(out, pos, cap, frozen ? "~[]" : "[]", frozen ? 3 : 2);
+        if (defined && fireCanDefineArrText(out + start, pos - start)) pos = jsSubstPut(out, pos - 2, cap, "![]", 3);
+    }
+    if (mark == '!' && pos > start && out[start] != '!' && !fireIsDefinedArrText(out + start, pos - start) && !(pos - start == 3 && !memcmp(out + start, "any", 3)) && pos + 2 < cap) {
+        if (fireCanDefineArrText(out + start, pos - start)) pos = jsSubstPut(out, pos - 2, cap, "![]", 3);
+        else if (!fireIsArrText(out + start, pos - start)) { memmove(out + start + 1, out + start, pos - start); out[start] = '!'; pos++; }
+    } else if (mark == '?' && pos > start && pos + 2 < cap) {   /* (`undefined T v`: null is a value of it) */
+        if (out[start] == '!') { memmove(out + start, out + start + 1, pos - start - 1); pos--; }
+        else if (out[start] == '$') { memmove(out + start + 1, out + start, pos - start); out[start] = '?'; pos++; }
+    }
+    *s = p;
+    return pos;
+}
+/* The type of a slot with the type parameters of the class replaced by the object's type arguments. */
 static const char* jsSubstitute(JsCtx* J, const char* type, Obj* o, const JsonClassInfo* c) {
-    size_t len = strlen(type), end = 1;
-    uint32_t k;
-    const char* arg;
-    if (len < 2 || type[0] != '$') return type;
-    while (end < len && type[end] >= '0' && type[end] <= '9') end++;
-    k = (uint32_t)atoi(jsDup(J, type + 1, end - 1));
-    arg = o && objTArgs(o) && c && k < c->ntparams ? jsTArgName(objTArgs(o)[k]) : "";
-    return arg[0] == 0 ? "" : jsCat(J, arg, type + end);
+    const char* args[FIRE_TARGS_MAX];
+    char out[1024];
+    uint32_t k, n = o && objTArgs(o) && c ? c->ntparams : 0;
+    size_t len;
+    if (!strchr(type, '$')) return type[0] == '?' ? type + 1 : type;
+    if (n > FIRE_TARGS_MAX) n = FIRE_TARGS_MAX;
+    for (k = 0; k < n; k++) args[k] = jsTArgName(J, objTArgs(o)[k]);
+    len = jsSubstAt(&type, args, n, false, out, 0, sizeof out);
+    return len ? jsDup(J, out, len) : "";
 }
 
 static const char* const kJsB64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-static const char* jsBase64(JsCtx* J, const uint8_t* p, uint32_t n) {
+static const char* jsBase64(JsCtx* J, const uint8_t* p, FireLen n) {
     char* out = (char*)jsAlloc(J, (size_t)(n + 2) / 3 * 4 + 1);
     size_t k = 0;
-    uint32_t i;
+    FireLen i;
     for (i = 0; i < n; i += 3) {
         uint32_t b = (uint32_t)p[i] << 16 | (i + 1 < n ? (uint32_t)p[i + 1] << 8 : 0) | (i + 2 < n ? p[i + 2] : 0);
         out[k++] = kJsB64[(b >> 18) & 63];
@@ -279,7 +388,7 @@ static bool jsFromBase64(JsCtx* J, const fire_char16* s, size_t n, JsBytes* out)
     return chars % 4 == 0 && pad <= 2;
 }
 
-/* A float as JSON: the shortest text that reads back as the same number, always with a `.` or an exponent (JsonMethods.FormatFloat). */
+/* A float as JSON: the shortest text that reads back as the same number, always with a `.` or an exponent. */
 static void jsFloat(JsCtx* J, JsU16* out, double d) {
     char text[48];
     int n = formatFloating(d, false, text);
@@ -362,6 +471,34 @@ static bool jsOwns(const void* container, uint8_t containerKind, const Owned* it
     if (containerKind == K_Array) { const Arr* a = (const Arr*)container; return a->parts && item->owner == a->parts; }
     return false;
 }
+/* A Dictionary is an object of its entries (`{"a": 5}`): the slot of a field of its table, by its name; false: `c` is no Dictionary (of the prelude) */
+static const JsonFieldInfo* jsFieldNamed(const JsonClassInfo* c, const char* name) {
+    uint32_t i;
+    for (i = 0; i < c->njson; i++) if (jsEq(c->fields[i].name, name)) return &c->fields[i];
+    return NULL;
+}
+static bool jsIsDictionary(const JsonClassInfo* c) { return jsEq(c->plain, "Dictionary") && jsFieldNamed(c, "keys") && jsFieldNamed(c, "vals") && jsFieldNamed(c, "live") && jsFieldNamed(c, "used"); }
+typedef struct JsEntries { Value *keys, *vals, *live; int64_t n; } JsEntries;
+static Value jsNamedGet(Obj* o, const JsonFieldInfo* f) { return f->raw ? rawGet(o, f->raw, f->rawOff, f->unit) : jsFieldGet(o, f->slot, f->half); }
+/* its entries: the places 0..n-1 of the three arrays, those with `live` true (n 0: destroyed or empty) */
+static JsEntries jsEntriesOf(Obj* o, const JsonClassInfo* c) {
+    JsEntries e = {NULL, NULL, NULL, 0};
+    Value k = jsNamedGet(o, jsFieldNamed(c, "keys")), v = jsNamedGet(o, jsFieldNamed(c, "vals")), l = jsNamedGet(o, jsFieldNamed(c, "live")), used = jsNamedGet(o, jsFieldNamed(c, "used"));
+    if (k.kind != K_Array || v.kind != K_Array || l.kind != K_Array || !leafAlive(k) || !leafAlive(v) || !leafAlive(l) || used.kind != K_Int) return e;
+    e.n = used.i;
+    if (e.n > (int64_t)arrOf(k)->length) e.n = arrOf(k)->length;
+    if (e.n > (int64_t)arrOf(v)->length) e.n = arrOf(v)->length;
+    if (e.n > (int64_t)arrOf(l)->length) e.n = arrOf(l)->length;
+    e.keys = arrItems(arrOf(k)); e.vals = arrItems(arrOf(v)); e.live = arrItems(arrOf(l));
+    return e;
+}
+static bool jsLiveEntry(const JsEntries* e, int64_t i) { return e->live[i].kind == K_Bool && e->live[i].i != 0; }
+/* the members of an object can only be named by texts, and a name with `$` in front is JSON's own: false - it is written as `"$entries": [[key, value], ...]` */
+static bool jsPlainKeys(const JsEntries* e) {
+    int64_t i;
+    for (i = 0; i < e->n; i++) if (jsLiveEntry(e, i)) { const Str* s; if (e->keys[i].kind != K_String) return false; s = strOf(e->keys[i]); if (s->length > 0 && s->data[0] == '$') return false; }
+    return true;
+}
 static int jsIdOf(JsWriter* w, const void* key) { JsSeen* e = jsSeenFind(&w->map, key); return e ? e->id : 0; }
 
 static void jsDiscover(JsWriter* w, Value start) {
@@ -417,6 +554,15 @@ static void jsDiscover(JsWriter* w, Value start) {
                         jsGrow(J, (void**)&stack, n, &cap, sizeof(JsPending));
                         stack[n].v = arrItems(a)[k]; stack[n].container = o; stack[n].containerKind = K_Class; n++;
                     }
+                }
+                continue;
+            }
+            if (jsIsDictionary(c)) {   /* (keys and values belong to the dictionary) */
+                JsEntries en = jsEntriesOf(o, c);
+                for (k = en.n * 2 - 1; k >= 0; k--) {
+                    if (!jsLiveEntry(&en, k / 2)) continue;
+                    jsGrow(J, (void**)&stack, n, &cap, sizeof(JsPending));
+                    stack[n].v = (k & 1 ? en.vals : en.keys)[k / 2]; stack[n].container = o; stack[n].containerKind = K_Class; n++;
                 }
                 continue;
             }
@@ -519,12 +665,14 @@ static const char* jsTypeName(JsWriter* w, Obj* o, const JsonClassInfo* c) {
     JsStrs args = jsTypeArgs(w->J, o, c);
     const char* joined = "";
     size_t i;
-    if (args.n == 0) return c->plain;
-    for (i = 0; i < args.n; i++) {
-        if (args.p[i][0] == 0) return c->plain;
-        joined = i ? jsCat3(w->J, joined, ",", args.p[i]) : args.p[i];
+    bool known = false;
+    for (i = 0; i < args.n; i++) {   /* (`any`: an argument that is not known; none is: the class alone) */
+        const char* one = args.p[i][0] ? args.p[i] : "any";
+        if (!jsEq(one, "any")) known = true;
+        joined = i ? jsCat3(w->J, joined, ",", one) : one;
     }
-    return jsCat5(w->J, c->plain, "<", joined, ">", "");
+    if (!known) return c->plain;
+    return jsCat5(w->J, c->plain, "<", jsShown(w->J, joined), ">", "");
 }
 
 static void jsWriteObject(JsWriter* w, Obj* o, const char* type, const void* container, uint8_t containerKind, bool isRoot) {
@@ -584,6 +732,34 @@ static void jsWriteObject(JsWriter* w, Obj* o, const char* type, const void* con
                 jsWriteValue(w, arrItems(va)[i], "", o, K_Class, false, 0);
             }
         }
+    } else if (jsIsDictionary(c)) {
+        JsEntries en = jsEntriesOf(o, c);
+        JsStrs own = jsTypeArgs(J, o, c);
+        const char* keyType;
+        const char* valueType;
+        bool plain = jsPlainKeys(&en), firstE = true;
+        int64_t i;
+        if (own.n != 2) { own.n = 0; jsSplitGeneric(J, type, &own); }
+        keyType = own.n == 2 ? own.p[0] : ""; valueType = own.n == 2 ? own.p[1] : "";
+        if (!plain) { jsKey(w, "$entries", &first); jsPush16(J, &w->out, '['); w->depth++; }
+        for (i = 0; i < en.n && !J->failed; i++) {
+            Value item;
+            if (!jsLiveEntry(&en, i)) continue;
+            if (plain) { const Str* s = strOf(en.keys[i]); jsKey16(w, s->data, s->length, &first); }
+            else {
+                if (!firstE) jsPush16(J, &w->out, ',');
+                firstE = false;
+                jsNewLine(w);
+                jsPush16(J, &w->out, '[');
+                jsWriteValue(w, en.keys[i], keyType, o, K_Class, false, 0);
+                jsAscii(J, &w->out, w->indent ? ", " : ",");
+            }
+            item = en.vals[i];
+            if (item.kind == K_Lambda || isPtr(item)) jsAscii(J, &w->out, "null");
+            else jsWriteValue(w, item, valueType, o, K_Class, false, 0);
+            if (!plain) jsPush16(J, &w->out, ']');
+        }
+        if (!plain) { w->depth--; if (!firstE) jsNewLine(w); jsPush16(J, &w->out, ']'); }
     } else {
         uint32_t i;
         for (i = 0; i < c->njson && !J->failed; i++) {
@@ -602,6 +778,7 @@ static void jsWriteObject(JsWriter* w, Obj* o, const char* type, const void* con
 static void jsWriteValue(JsWriter* w, Value v, const char* type, const void* container, uint8_t containerKind, bool isRoot, uint32_t unit) {
     JsCtx* J = w->J;
     if (J->failed) return;
+    if (type[0] == '!') type++;
     switch (v.kind) {
         case K_Undefined: jsAscii(J, &w->out, "null"); return;
         case K_Bool: jsAscii(J, &w->out, v.i ? "true" : "false"); return;
@@ -621,9 +798,9 @@ static void jsWriteValue(JsWriter* w, Value v, const char* type, const void* con
             const char* b64;
             if (!leafAlive(v)) { jsFail(J, JSON_DESTROYED, "DestroyedException"); return; }
             b = bufOf(v);
-            if (b->elem != 1) {
+            if (!bufIsBytes(b)) {
                 /* a buffer of machine words (SPEC 8.10): an array of numbers (unsigned) */
-                uint32_t k;
+                FireLen k;
                 char t[24];
                 jsPush16(J, &w->out, '[');
                 for (k = 0; k < b->length; k++) {
@@ -661,7 +838,7 @@ static void jsWriteValue(JsWriter* w, Value v, const char* type, const void* con
     }
 }
 
-/* ---- parsing (the same parser and messages as JsonMethods.JsonParser) ---- */
+/* ---- parsing (the VM runs it too, native/vm/vm_json.c) ---- */
 enum { JN_NULL, JN_BOOL, JN_NUMBER, JN_STRING, JN_ARRAY, JN_OBJECT };
 typedef struct JsNode JsNode;
 typedef struct JsMember { const fire_char16* key; size_t klen; JsNode* node; } JsMember;
@@ -846,8 +1023,8 @@ static JsNode* jsParse(JsParser* ps) {
 }
 
 /* ---- reading: the parsed tree into fire values ---- */
-typedef struct JsFixup { Value container; uint32_t slot; int64_t id; } JsFixup;
-typedef struct JsSlot { Value container; uint32_t index; bool has; } JsSlot;
+typedef struct JsFixup { Value container; FireLen slot; int64_t id; } JsFixup;
+typedef struct JsSlot { Value container; FireLen index; bool has; } JsSlot;
 typedef struct JsIdEntry { int64_t id; Value value; bool used; } JsIdEntry;
 typedef struct JsReader {
     JsCtx* J;
@@ -859,6 +1036,8 @@ typedef struct JsReader {
     size_t nfixups, capFixups;
     Value* hooks;
     size_t nhooks, capHooks;
+    Value* fills;     /* the dictionaries that were read: each one, its keys and its values (two arrays) - Json fills them (Dictionary.__JsonFill), inner ones first */
+    size_t nfills, capFills;
 } JsReader;
 
 static size_t jsHashId(int64_t id) { uint64_t x = (uint64_t)id; x ^= x >> 33; x *= 0xff51afd7ed558ccdULL; x ^= x >> 33; return (size_t)x; }
@@ -903,7 +1082,7 @@ static OwnList* jsOwnerIn(Value container) {
     if (!a->parts) a->parts = newPartsList(&a->h);
     return a->parts;
 }
-static void jsStore(Value container, uint32_t slot, Value v) {
+static void jsStore(Value container, FireLen slot, Value v) {
     Value* target = container.kind == K_Class ? &objFields(objAt(container))[slot] : &arrItems(arrOf(container))[slot];
     release(*target);
     *target = v;
@@ -918,7 +1097,7 @@ static void jsFieldStore(Value obj, uint32_t slot, int half, Value v) { if (half
 static const char* jsDescribe(JsCtx* J, const char* type) {
     if (type[0] == 0) return "a value";
     if (jsEndsWith(type, "[]")) return "an array";
-    return jsCat3(J, "'", type, "'");
+    return jsCat3(J, "'", jsShown(J, type), "'");
 }
 static Value jsMismatch(JsReader* r, const char* path, const char* type, const char* found) {
     return jsReadFail(r, jsCat(r->J, jsCat5(r->J, path, ": expected ", jsDescribe(r->J, type), ", found ", found), "."));
@@ -969,20 +1148,77 @@ static bool jsEnumParse(const FireEnum* e, const fire_char16* s, size_t n, int64
     return true;
 }
 
-static Value jsReadNumber(JsReader* r, const char* text, bool isInt, const char* type, uint32_t unit, const char* path) {
-    static const char* const ints[] = {"int", "byte", "long", "short", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"};
-    static const char* const floats[] = {"float", "double", "float32", "float64"};
-    size_t k;
-    int64_t i;
-    for (k = 0; k < sizeof ints / sizeof ints[0]; k++)
-        if (jsEq(type, ints[k])) {
-            double d;
-            if (isInt && jsParseLong(text, &i)) return fire_IntU(i, unit);
-            d = strtod(text, NULL);
-            if (d == floor(d) && fabs(d) < 9.2e18) return fire_IntU((int64_t)d, unit);
-            return jsReadFail(r, jsCat3(r->J, path, ": expected a whole number, found ", jsCat(r->J, text, ".")));
+/* What a type text demands of the unit of its numbers ("int", "float:cm", "int:any", "int:any m"), as the declaration does (SPEC 4.3): JU_NONE no unit, JU_ONE the unit
+ * *want, JU_DIM one of its dimension, JU_ANY every one - also a unit the program does not know; `unit`: that of a field of an older program, whose text names none.
+ * *head: how much of the text is the number. JU_ANY and *head 0: the text is no number type ("", "any", a class). */
+enum { JU_ANY, JU_NONE, JU_ONE, JU_DIM };
+static int jsUnitDemand(const char* type, uint32_t unit, uint32_t* want, size_t* head) {
+    TNum num;
+    *want = unit; *head = 0;
+    if (!targNumParse(type, strlen(type), &num)) return jsEq(type, "word") ? JU_NONE : JU_ANY;
+    *head = num.head;
+    if (num.demand == NULL) return unit ? JU_ONE : JU_NONE;
+    if (jsEq(num.demand, "any")) return JU_ANY;
+    if (strncmp(num.demand, "any ", 4) == 0) return jsUnitNamed(num.demand + 4, want) ? JU_DIM : JU_ANY;
+    if (unit || jsUnitNamed(num.demand, want)) return unitIsUnitless(*want) ? JU_NONE : JU_ONE;
+    return JU_ANY;
+}
+#define JS_NO_UNIT 0xFFFFFFFFu
+/* The kind and the width of a number type of a slot ("byte", "int[16]", "float32"): false for any other type; bits 0: the plain `int` or `float`. */
+static bool jsNumType(const char* type, TNum* num) {
+    size_t n = strlen(type), k;
+    if (targNumParse(type, n, num)) return true;
+    memset(num, 0, sizeof *num);
+    num->head = n;
+    if (jsEq(type, "long")) { num->bits = 64; return true; }
+    if (jsEq(type, "short")) { num->bits = 16; return true; }
+    if (jsEq(type, "double")) { num->isFloat = true; return true; }
+    if (type[0] == 'u') { num->isUnsigned = true; type++; }
+    k = strncmp(type, "int", 3) == 0 ? 3 : !num->isUnsigned && strncmp(type, "float", 5) == 0 ? 5 : 0;
+    if (!k || type[k] < '1' || type[k] > '9') return false;
+    num->isFloat = k == 5;
+    num->bits = atoi(type + k);
+    return true;
+}
+static Value jsReadPlain(JsReader* r, const char* text, bool isInt, const char* type, uint32_t unit, const char* path);
+/* A number for the type `type`; `unit`: the unit of the field, `given`: the one written in the text (`$unit`; JS_NO_UNIT: none). It is checked as an assignment to
+ * the field is: converted into the unit of the type, an error where it is no unit of it - a number without one in the text has that of the type. An int must fit
+ * the width of its slot (`byte b`, `List<int[16]>`, an `int` of 32 bits), a float is rounded to it. */
+static Value jsReadNumber(JsReader* r, const char* text, bool isInt, const char* type, uint32_t unit, uint32_t given, const char* path) {
+    size_t head;
+    uint32_t want;
+    int demand = jsUnitDemand(type, unit, &want, &head);
+    const char* plain = head ? jsDup(r->J, type, head) : type;
+    TNum num;
+    Value v = jsReadPlain(r, text, isInt, plain, given != JS_NO_UNIT ? given : demand == JU_ONE ? want : unit, path);
+    if (r->J->failed) return v;
+    if (!(given == JS_NO_UNIT || demand == JU_ANY || (demand == JU_NONE ? unitIsUnitless(given) : unitEq(given, want)))) {
+        if (demand == JU_NONE ? !(head && g_ud[given].ulconv >= 0) : !unitCompatible(given, want))   /* (dB becomes the plain number it stands for) */
+            return jsMismatch(r, path, type, jsCat5(r->J, "'", v.kind == K_Float ? "float" : "int", ":", g_ud[given].name, "'"));
+        v = adaptUnit(v, demand == JU_NONE ? 0 : want, demand == JU_DIM, v.kind == K_Float, Undef());
+    }
+    if (jsNumType(plain, &num)) {
+        if (num.isFloat) { if (v.kind == K_Float && num.bits > 0 && num.bits < 64) v = fire_FloatU((Real)roundFloatToWidth((double)v.f, num.bits), v.unit); }
+        else if (v.kind == K_Int) {
+            if (num.bits ? !fire_intFitsWidth(v.i, num.bits, num.isUnsigned) : FIRE_INT_CUT(v.i) != v.i)
+                return jsMismatch(r, path, type, given == JS_NO_UNIT || unitIsUnitless(given) ? text : jsCat(r->J, text, g_ud[given].name));
+            if (!num.bits) v = fire_IntU(v.i, v.unit);
         }
-    for (k = 0; k < sizeof floats / sizeof floats[0]; k++) if (jsEq(type, floats[k])) return fire_FloatU((Real)strtod(text, NULL), unit);
+    }
+    return v;
+}
+/* ... the number itself, in the unit `unit` */
+static Value jsReadPlain(JsReader* r, const char* text, bool isInt, const char* type, uint32_t unit, const char* path) {
+    int64_t i;
+    TNum num;
+    if (jsNumType(type, &num)) {
+        double d = strtod(text, NULL);
+        if (num.isFloat) return fire_FloatU((Real)d, unit);
+        if (isInt && jsParseLong(text, &i)) return IntNativeU(i, unit);
+        if (d == floor(d) && fabs(d) < 9.2e18) return IntNativeU((int64_t)d, unit);
+        if (d == floor(d)) return jsMismatch(r, path, type, text);   /* (it fits no int) */
+        return jsReadFail(r, jsCat3(r->J, path, ": expected a whole number, found ", jsCat(r->J, text, ".")));
+    }
     if (jsEq(type, "word")) {
         /* a machine word (SPEC 8.10): a whole number up to 2^64-1 (a negative one in two's complement), cut to the width */
         char* end = NULL;
@@ -992,7 +1228,7 @@ static Value jsReadNumber(JsReader* r, const char* text, bool isInt, const char*
         return jsReadFail(r, jsCat3(r->J, path, ": expected a whole number, found ", jsCat(r->J, text, ".")));
     }
     if (type[0] == 0 || jsEq(type, "any")) {
-        if (isInt && jsParseLong(text, &i)) return fire_IntU(i, unit);
+        if (isInt && jsParseLong(text, &i) && FIRE_INT_CUT(i) == i) return fire_IntU(i, unit);
         return fire_FloatU((Real)strtod(text, NULL), unit);
     }
     {   /* (a slot of an enum: its number - what Serialize writes) */
@@ -1002,7 +1238,7 @@ static Value jsReadNumber(JsReader* r, const char* text, bool isInt, const char*
     return jsMismatch(r, path, type, text);
 }
 
-static Value jsNewString(JsReader* r, const fire_char16* s, size_t n) { return newStrFrom(s, (uint32_t)n, r->scope); }
+static Value jsNewString(JsReader* r, const fire_char16* s, size_t n) { return newStrFrom(s, (FireLen)n, r->scope); }
 
 static Value jsFromString(JsReader* r, const fire_char16* s, size_t n, const char* type, OwnList* owner, const char* path, uint32_t unit) {
     if (type[0] == 0 || jsEq(type, "any") || jsEq(type, "string")) return jsNewString(r, s, n);
@@ -1010,7 +1246,10 @@ static Value jsFromString(JsReader* r, const fire_char16* s, size_t n, const cha
         if (n == 1) return Char(s[0]);
         return jsReadFail(r, jsCat5(r->J, path, ": expected one character, found \"", jsUtf8(r->J, s, n), "\".", ""));
     }
-    if (jsEq(type, "float") || jsEq(type, "double") || jsEq(type, "float32") || jsEq(type, "float64")) {
+    if (jsEq(type, "float") || strncmp(type, "float:", 6) == 0 || jsEq(type, "double") || jsEq(type, "float32") || jsEq(type, "float64")) {
+        uint32_t want;
+        size_t head;
+        if (jsUnitDemand(type, unit, &want, &head) == JU_ONE) unit = want;
         if (js16IsAscii(s, n, "NaN")) return fire_FloatU((Real)NAN, unit);
         if (js16IsAscii(s, n, "Infinity")) return fire_FloatU((Real)INFINITY, unit);
         if (js16IsAscii(s, n, "-Infinity")) return fire_FloatU((Real)-INFINITY, unit);
@@ -1019,8 +1258,8 @@ static Value jsFromString(JsReader* r, const fire_char16* s, size_t n, const cha
         JsBytes bytes = {NULL, 0, 0};
         Buf* b;
         if (!jsFromBase64(r->J, s, n, &bytes)) return jsReadFail(r, jsCat(r->J, path, ": expected base64 bytes."));
-        b = allocBuf((uint32_t)bytes.n, owner);
-        b->little = 1;
+        b = allocBuf((FireLen)bytes.n, owner);
+        bufSetLittle(b, true);
         if (bytes.n) memcpy(bufBytes(b), bytes.p, bytes.n);
         return BufV(b);
     }
@@ -1041,6 +1280,36 @@ static const char* jsIndexPath(JsCtx* J, const char* path, size_t i) {
     return jsCat(J, path, index);
 }
 
+/* The type argument of a text: one the program names, or - `List<Dog>` of a field `List<List<T>>` of a `Rows<Dog>` - made of its parts (native; the VM knows every
+ * text). NULL: not known. */
+static const TArg* jsTArgOf(JsCtx* J, const char* text) {
+    size_t n = strlen(text);
+    const TArg* t = n ? jsonTArgFor(text) : NULL;
+    if (t || !n || jsEq(text, "any")) return t;
+    {   /* ("int:cm": a unit no type argument of the program names) */
+        TNum num;
+        uint32_t unit;
+        if (targNumParse(text, n, &num) && num.demand && jsUnitNamed(num.demand, &unit) && (t = jsonTArgFor(jsDup(J, text, num.head))) != NULL) return fireTArgUnit(t, unit);
+    }
+    if (text[0] == '!') return fireTArgDefined(jsTArgOf(J, text + 1));
+    if (fireIsArrText(text, n)) {
+        bool defined = fireIsDefinedArrText(text, n);
+        t = fireTArgArray(jsTArgOf(J, jsDup(J, text, fireArrTextElem(text, n))), false);
+        if (fireIsFrozenArrText(text, n)) t = fireTArgFrozen(t);
+        return t && defined ? fireTArgDefined(t) : t;
+    }
+    if (text[n - 1] == '>') {
+        JsStrs args = {NULL, 0, 0};
+        const TArg* items[FIRE_TARGS_MAX];
+        const char* tmpl = jsCat(J, jsSplitGeneric(J, text, &args), "<any");
+        size_t i;
+        if (args.n == 0 || args.n > FIRE_TARGS_MAX) return NULL;
+        for (i = 0; i < args.n; i++) { items[i] = jsTArgOf(J, args.p[i]); if (i) tmpl = jsCat(J, tmpl, ",any"); }
+        return fireTArgComposeN(jsonTArgFor(jsCat(J, tmpl, ">")), items, (uint32_t)args.n);
+    }
+    return NULL;
+}
+
 /* The TArgs for these type argument texts (null when none is known). */
 static TArgs jsTypeArgsFor(JsCtx* J, const char* const* args, size_t n) {
     const TArg** found;
@@ -1048,7 +1317,7 @@ static TArgs jsTypeArgsFor(JsCtx* J, const char* const* args, size_t n) {
     size_t i;
     if (n == 0) return NULL;
     found = (const TArg**)jsAlloc(J, n * sizeof(const TArg*));
-    for (i = 0; i < n; i++) { found[i] = jsonTArgFor(args[i]); any = any || found[i]; }
+    for (i = 0; i < n; i++) { found[i] = jsTArgOf(J, args[i]); any = any || found[i]; }
     return any ? internTArgsN(found, (uint32_t)n) : NULL;
 }
 
@@ -1068,16 +1337,16 @@ static Value jsBuildList(JsReader* r, JsNode* a, const char* type, OwnList* owne
     if (element[0]) objSetTArgs(objAt(list), jsTypeArgsFor(r->J, &element, 1));
     if (hasId) jsIdSet(r, id, list);
     n = a->nitems;
-    items = allocArr((uint32_t)(n > 8 ? n : 8), objOwned(objAt(list)));
+    items = allocArr((FireLen)(n > 8 ? n : 8), objOwned(objAt(list)));
     itemsV = ArrV(items);
     for (i = 0; i < n && !r->J->failed; i++) {
         JsSlot s;
         Value item;
-        s.container = itemsV; s.index = (uint32_t)i; s.has = true;
+        s.container = itemsV; s.index = (FireLen)i; s.has = true;
         /* (the elements belong to the list itself, as Add gives them - not to its array: Grow deletes the old array, and RemoveAt, Take and TakeAt ask
          * `is from this`, DECISIONS D3) */
         item = jsBuild(r, a->items[i], element, objOwned(objAt(list)), jsIndexPath(r->J, path, i), 0, s);
-        jsStore(itemsV, (uint32_t)i, item);
+        jsStore(itemsV, (FireLen)i, item);
     }
     jsStore(list, (uint32_t)sp->listItems, itemsV);
     jsFieldStore(list, (uint32_t)sp->listCount, sp->listCountHalf, fire_IntU((int64_t)n, 0));
@@ -1086,10 +1355,15 @@ static Value jsBuildList(JsReader* r, JsNode* a, const char* type, OwnList* owne
     return list;
 }
 
+/* Is `v` a value of the type argument `t` (its text `type`) - an array without an element type becomes one of it when its elements fit */
+#ifndef FIRE_JSON_HOLDS
+#define FIRE_JSON_HOLDS(v, t, type) (!(t) || targHolds(v, t))
+#endif
 static Value jsBuildArray(JsReader* r, JsNode* a, const char* type, OwnList* owner, const char* path, bool hasId, int64_t id) {
     JsCtx* J = r->J;
     if (jsEndsWith(type, "[]") || type[0] == 0 || jsEq(type, "any") || jsEq(type, "class")) {
-        const char* element = jsEndsWith(type, "[]") ? jsDup(J, type, strlen(type) - 2) : "";
+        const char* element = fireIsDefinedArrText(type, strlen(type)) ? jsCat(J, "!", jsDup(J, type, fireArrTextElem(type, strlen(type))))   /* (`defined int[]`: a null is none of its elements) */
+            : jsEndsWith(type, "[]") ? jsDup(J, type, fireArrTextElem(type, strlen(type))) : "";
         Arr* arr;
         Value value;
         size_t i;
@@ -1104,8 +1378,8 @@ static Value jsBuildArray(JsReader* r, JsNode* a, const char* type, OwnList* own
                 if (item->kind != JN_NUMBER || !jsParseLong(item->num, &b) || b < 0 || b > 255) return jsReadFail(r, jsCat(J, jsIndexPath(J, path, i), ": expected a byte."));
                 bytes[i] = (uint8_t)b;
             }
-            buf = allocBuf((uint32_t)a->nitems, owner);
-            buf->little = 1;
+            buf = allocBuf((FireLen)a->nitems, owner);
+            bufSetLittle(buf, true);
             if (a->nitems) memcpy(bufBytes(buf), bytes, a->nitems);
             bv = BufV(buf);
             if (hasId) jsIdSet(r, id, bv);
@@ -1113,28 +1387,32 @@ static Value jsBuildArray(JsReader* r, JsNode* a, const char* type, OwnList* own
         }
         if (jsEq(element, "word") && !r->plain) {
             /* a word array (`word data[]`): a buffer of machine words (SPEC 8.10) */
-            Buf* buf = allocBufOf((uint32_t)a->nitems, FIRE_WORD_ELEM, owner);
+            Buf* buf = allocBufOf((FireLen)a->nitems, FIRE_WORD_ELEM, owner);
             Value bv = BufV(buf);
             for (i = 0; i < a->nitems; i++) {
                 JsNode* item = a->items[i];
                 Value wv;
                 if (item->kind != JN_NUMBER) return jsReadFail(r, jsCat(J, jsIndexPath(J, path, i), ": expected a whole number."));
-                wv = jsReadNumber(r, item->num, true, "word", 0, jsIndexPath(J, path, i));
+                wv = jsReadNumber(r, item->num, true, "word", 0, JS_NO_UNIT, jsIndexPath(J, path, i));
                 if (J->failed) return bv;
-                bufWordSet(buf, (uint32_t)i, wv.w);
+                bufWordSet(buf, (FireLen)i, wv.w);
             }
             if (hasId) jsIdSet(r, id, bv);
             return bv;
         }
-        arr = allocArr((uint32_t)a->nitems, owner);
+        arr = allocArr((FireLen)a->nitems, owner);
         value = ArrV(arr);
         if (hasId) jsIdSet(r, id, value);
         for (i = 0; i < a->nitems && !J->failed; i++) {
             JsSlot s;
             Value item;
-            s.container = value; s.index = (uint32_t)i; s.has = true;
+            s.container = value; s.index = (FireLen)i; s.has = true;
             item = jsBuild(r, a->items[i], element, jsOwnerIn(value), jsIndexPath(J, path, i), 0, s);
-            jsStore(value, (uint32_t)i, item);
+            jsStore(value, (FireLen)i, item);
+        }
+        if (fireIsFrozenArrText(type, strlen(type)) && !J->failed) {   /* (an element of a container: nothing later gives it its type, and until then it could be written) */
+            const TArg* t = jsTArgOf(J, type);
+            if (!FIRE_JSON_HOLDS(value, t, type)) return jsMismatch(r, path, type, "an array of other elements");
         }
         return value;
     }
@@ -1148,7 +1426,7 @@ static bool jsIdOfNode(JsReader* r, JsNode* node, const char* path, int64_t* id)
     return false;
 }
 
-/* A class name of JSON (`Point`, `Box<int>`) as the program knows it (GenericClassNames.Mangle when the plain name is taken). */
+/* A class name of JSON (`Point`, `Box<int>`) as the program knows it (with the arity when the plain name is taken: `Box`1`). */
 static int32_t jsClassFor(JsCtx* J, const char* name, JsStrs* args) {
     const char* plainName = jsSplitGeneric(J, name, args);
     if (args->n > 0) {
@@ -1185,6 +1463,105 @@ static bool jsSameIgnoreCase(const char* a, const char* b) {
     return true;
 }
 
+/* 0, false, "", the first value of an enum: what a slot of this type starts with; false: a class, an array - nothing */
+static bool jsFirstValue(JsCtx* J, const char* type, OwnList* owner, Value* v) {
+    static const fire_char16 kNone = 0;
+    TNum num;
+    uint16_t e;
+    (void)J;
+    if (targNumParse(type, strlen(type), &num)) {
+        uint32_t u = 0, i;
+        if (num.demand && strncmp(num.demand, "any", 3))
+            for (i = 1; i < g_udCount && !u; i++) if ((g_ud[i].name && !strcmp(g_ud[i].name, num.demand)) || (g_ud[i].display && !strcmp(g_ud[i].display, num.demand))) u = i;
+        *v = num.isFloat ? Float((Real)0, u) : num.bits == 64 ? IntW(0, u, 64) : Int(0, u);
+    }
+    else if (jsEq(type, "bool")) *v = Bool(false);
+    else if (jsEq(type, "char")) *v = Char(0);
+    else if (jsEq(type, "word")) *v = WordV(0);
+    else if (jsEq(type, "string")) *v = newStrFrom(&kNone, 0, owner);
+    else if ((e = jsEnumIndex(type)) != 0 && g_enums[e - 1].count > 0) *v = EnumV(g_enums[e - 1].members[0].value, e);
+    else return false;
+    return true;
+}
+/* an array of numbers read for a field that declares one (`int a[]`, `int a[] : cm`): typed as the declaration types it, with the unit its messages name */
+static void jsTypeNumbers(Value v, const JsonFieldInfo* field) {
+    char text[200];
+    size_t n = strlen(field->type), head;
+    uint32_t want;
+    uint8_t flags = (uint8_t)(((field->arr & 0x40) ? TU_DEFINED : 0) | ((field->arr & 0x80) ? TU_FROZEN : 0));
+    const char* shown = "(no unit)";
+    int demand;
+    while (n > 2 && field->type[n - 1] == ']' && field->type[n - 2] == '[') n = fireArrTextElem(field->type, n);   /* ("int[16]:m[]": the number) */
+    if (n >= sizeof text) return;
+    memcpy(text, field->type, n); text[n] = 0;
+    demand = jsUnitDemand(text, field->unit, &want, &head);
+    if (demand == JU_ANY && head && !jsEq(text + head, ":any")) return;   /* (a unit that is not known here) */
+    if (demand == JU_ANY && head) { flags |= TU_ANY; shown = "any"; }
+    else if (demand == JU_ONE) { flags |= TU_UNIT; shown = g_ud[want].display ? g_ud[want].display : g_ud[want].name; }
+    else if (demand == JU_DIM) { flags |= TU_UNIT | TU_DIMONLY; shown = text + head + 1; }
+    typeArray(v, (uint8_t)(field->arr & 0x3F), field->arr >> 8, (flags & TU_UNIT) ? want : 0, flags, fireImmortalText(shown), 1);
+}
+/* A Dictionary: the members are its entries, or `"$entries": [[key, value], ...]` where a key is no text. The hashes are the program's (GetHashCode of a key):
+ * what is read here waits in two arrays until the program fills the table. */
+static Value jsBuildDictionary(JsReader* r, JsNode* o, const char* type, const JsStrs* args, const JsonClassInfo* c, uint32_t cls, OwnList* owner, const char* path, bool hasId, int64_t id) {
+    JsCtx* J = r->J;
+    JsNode* entries = jsNodeGet(o, "$entries");
+    const char* keyType = args->n == 2 ? args->p[0] : "";
+    const char* valueType = args->n == 2 ? args->p[1] : "";
+    const char* bareKey = keyType[0] == '!' ? keyType + 1 : keyType;
+    bool textKeys = bareKey[0] == 0 || jsEq(bareKey, "any") || jsEq(bareKey, "string");
+    Value dict, keys, vals;
+    OwnList* own;
+    size_t n = 0, i;
+    for (i = 0; i < o->nmembers; i++) {
+        const JsMember* m = &o->members[i];
+        if (js16IsAscii(m->key, m->klen, "$type") || js16IsAscii(m->key, m->klen, "$id") || js16IsAscii(m->key, m->klen, "$entries")) continue;
+        n++;
+    }
+    if (n && !textKeys) return jsReadFail(r, jsCat5(J, path, ": a ", jsDescribe(J, type), " has no text keys: its entries are read from \"$entries\": [[key, value], ...].", ""));
+    if (entries && entries->kind != JN_ARRAY) return jsReadFail(r, jsCat(J, path, ": '$entries' is no array."));
+    dict = newObjectR(cls, c->nfields, c->nraw, owner);
+    own = objOwned(objAt(dict));
+    if (args->n > 0) objSetTArgs(objAt(dict), jsTypeArgsFor(J, args->p, args->n));
+    if (hasId) jsIdSet(r, id, dict);
+    if (entries) n += entries->nitems;
+    keys = ArrV(allocArr((FireLen)n, r->scope));
+    vals = ArrV(allocArr((FireLen)n, r->scope));
+    n = 0;
+    for (i = 0; i < (entries ? entries->nitems : 0) && !J->failed; i++) {
+        JsNode* e = entries->items[i];
+        const char* at = jsIndexPath(J, jsCat(J, path, ".$entries"), i);
+        JsSlot s;
+        s.has = true; s.index = (FireLen)n;
+        if (e->kind != JN_ARRAY || e->nitems != 2) return jsReadFail(r, jsCat(J, at, ": expected [key, value]."));
+        s.container = keys;
+        jsStore(keys, (FireLen)n, jsBuild(r, e->items[0], keyType, own, jsIndexPath(J, at, 0), 0, s));
+        s.container = vals;
+        jsStore(vals, (FireLen)n, jsBuild(r, e->items[1], valueType, own, jsIndexPath(J, at, 1), 0, s));
+        n++;
+    }
+    for (i = 0; i < o->nmembers && !J->failed; i++) {
+        const JsMember* m = &o->members[i];
+        JsSlot s;
+        if (js16IsAscii(m->key, m->klen, "$type") || js16IsAscii(m->key, m->klen, "$id") || js16IsAscii(m->key, m->klen, "$entries")) continue;
+        s.container = vals; s.index = (FireLen)n; s.has = true;
+        jsStore(keys, (FireLen)n, jsNewString(r, m->key, m->klen));
+        jsStore(vals, (FireLen)n, jsBuild(r, m->node, valueType, own, jsCat3(J, path, ".", jsUtf8(J, m->key, m->klen)), 0, s));
+        n++;
+    }
+    for (i = 0; i < 3; i++) {
+        jsGrow(J, (void**)&r->fills, r->nfills, &r->capFills, sizeof(Value));
+        r->fills[r->nfills++] = i == 0 ? dict : i == 1 ? keys : vals;
+    }
+    return dict;
+}
+/* (a Dictionary written before it had a form of its own: the fields of its table) */
+static bool jsIsTableText(JsNode* o) {
+    JsNode* k = jsNodeGet(o, "keys");
+    JsNode* b = jsNodeGet(o, "buckets");
+    JsNode* h = jsNodeGet(o, "hashes");
+    return k && b && h && k->kind == JN_ARRAY && b->kind == JN_ARRAY && h->kind == JN_ARRAY && jsNodeGet(o, "used") && jsNodeGet(o, "live");
+}
 static Value jsBuildInstance(JsReader* r, JsNode* o, const char* type, OwnList* owner, const char* path, bool hasId, int64_t id) {
     JsCtx* J = r->J;
     JsStrs args = {NULL, 0, 0};
@@ -1196,11 +1573,12 @@ static Value jsBuildInstance(JsReader* r, JsNode* o, const char* type, OwnList* 
     if (cls < 0) {
         const char* excluded = jsExcludedFor(J, type);
         if (excluded) { jsFail(J, jsCat5(J, path, ": the class '", excluded, "' cannot be read from JSON: ", JSON_NOT_SERIALIZABLE), "ArgumentException"); return Undef(); }
-        return jsReadFail(r, jsCat5(J, path, ": unknown class '", type, "'.", ""));
+        return jsReadFail(r, jsCat5(J, path, ": unknown class '", jsShown(J, type), "'.", ""));
     }
     c = jsonClassAt((uint32_t)cls);
     if (c->flags & JSON_FLAG_ACTOR) return jsReadFail(r, jsCat5(J, path, ": an actor ('", c->name, "') cannot be read from JSON.", ""));
     if (c->flags & JSON_FLAG_EXCLUDED) { jsFail(J, jsCat5(J, path, ": the class '", c->name, "' cannot be read from JSON: ", JSON_NOT_SERIALIZABLE), "ArgumentException"); return Undef(); }
+    if (jsIsDictionary(c) && !jsIsTableText(o)) return jsBuildDictionary(r, o, type, &args, c, (uint32_t)cls, owner, path, hasId, id);
     obj = newObjectR((uint32_t)cls, c->nfields, c->nraw, owner);
     o2 = objAt(obj);
     if (args.n > 0) objSetTArgs(o2, jsTypeArgsFor(J, args.p, args.n));
@@ -1237,13 +1615,14 @@ static Value jsBuildInstance(JsReader* r, JsNode* o, const char* type, OwnList* 
         if (!field) continue;   /* (a member the class does not have: left out) */
         s.container = obj; s.index = field->slot; s.has = true;
         v = jsBuild(r, member->node, jsSubstitute(J, field->type, o2, c), objOwned(o2), jsCat3(J, path, ".", key), field->unit, s);
-        /* (`defined int a[]`: 0x40 beside the element type - its elements are never undefined, ArrayElem.DefinedFlag) */
+        /* (`defined int a[]`: 0x40 beside the element type - its elements are never undefined) */
         if (field->arr && !J->failed && v.kind == K_Array) {
             uint32_t ac = field->arrClass && field->arrMap ? field->arrMap[field->arrClass] : field->arrClass;
-            typeArray(v, (uint8_t)(field->arr & 0x3F), field->arr >> 8, ac, (uint8_t)(((field->arr & 0x40) ? TU_DEFINED : 0) | (ac ? TU_CLASS : 0)), Undef(), 1);
+            if (ac || (field->arr & 0x3F) == 13) typeArray(v, (uint8_t)(field->arr & 0x3F), field->arr >> 8, ac, (uint8_t)(((field->arr & 0x40) ? TU_DEFINED : 0) | ((field->arr & 0x80) ? TU_FROZEN : 0) | (ac ? TU_CLASS : 0)), Undef(), 1);
+            else jsTypeNumbers(v, field);
         }
         if ((field->defined & 0x40) && !J->failed && v.kind == K_Undefined) {   /* (`defined Dog d`: null is no object) */
-            jsFail(J, jsCat5(J, jsCat3(J, path, ".", key), " is ", strchr("AEIOUaeiou", field->type[0]) ? "an " : "a ", field->type, " and never undefined."), "ArgumentException");
+            jsFail(J, jsCat3(J, jsCat3(J, path, ".", key), " is ", jsCat3(J, fire_typeArticle(field->type), " ", jsCat3(J, field->type, " and never undefined.", ""))), "ArgumentException");
             break;
         }
         if (field->defined && !J->failed && v.kind == K_Undefined) {
@@ -1255,11 +1634,25 @@ static Value jsBuildInstance(JsReader* r, JsNode* o, const char* type, OwnList* 
         if (field->raw) jsRawStore(o2, field->raw, field->rawOff, v);
         else jsFieldStore(obj, field->slot, field->half, v);
     }
+    /* (a field `T v` the text does not give, with a `defined` type argument: its first value; a class has none here - as `defined Dog d`) */
+    for (m = 0; !J->failed && objTArgs(o2) && c->fields && c->fields[m].name; m++) {
+        const JsonFieldInfo* tf = &c->fields[m];
+        const char* text;
+        Value first;
+        if ((tf->type[0] != '$' && tf->type[0] != '!') || tf->raw || jsFieldGet(o2, tf->slot, tf->half).kind != K_Undefined) continue;
+        text = jsSubstitute(J, tf->type, o2, c);
+        if (text[0] != '!') continue;
+        if (!jsFirstValue(J, text + 1, objOwned(o2), &first)) {
+            jsFail(J, jsCat3(J, jsCat3(J, path, ".", tf->name), " is ", jsCat3(J, fire_typeArticle(text + 1), " ", jsCat3(J, jsShown(J, text + 1), " and never undefined.", ""))), "ArgumentException");
+            break;
+        }
+        jsFieldStore(obj, tf->slot, tf->half, first);
+    }
     /* `defined Dog d` (SPEC 8.10b): a field the text does not give is no object - an ArgumentException like a `null` */
     for (m = 0; !J->failed && c->fields && c->fields[m].name; m++) {
         const JsonFieldInfo* df = &c->fields[m];
         if ((df->defined & 0x40) && !df->raw && jsFieldGet(o2, df->slot, df->half).kind == K_Undefined) {
-            jsFail(J, jsCat5(J, jsCat3(J, path, ".", df->name), " is ", strchr("AEIOUaeiou", df->type[0]) ? "an " : "a ", df->type, " and never undefined."), "ArgumentException");
+            jsFail(J, jsCat3(J, jsCat3(J, path, ".", df->name), " is ", jsCat3(J, fire_typeArticle(df->type), " ", jsCat3(J, df->type, " and never undefined.", ""))), "ArgumentException");
             break;
         }
     }
@@ -1277,7 +1670,7 @@ static Value jsBuildJsonObject(JsReader* r, JsNode* o, OwnList* owner, const cha
     Value obj, keys, values;
     JsMember** members;
     size_t n = 0, i;
-    uint32_t size;
+    FireLen size;
     OwnList* own;
     if (sp->objCls < 0) return jsReadFail(r, jsCat(J, path, ": an object without '$type' needs a class to read into (or the class JsonObject of `#import \"json\"`)."));
     c = jsonClassAt((uint32_t)sp->objCls);
@@ -1285,18 +1678,18 @@ static Value jsBuildJsonObject(JsReader* r, JsNode* o, OwnList* owner, const cha
     if (hasId) jsIdSet(r, id, obj);
     members = (JsMember**)jsAlloc(J, (o->nmembers ? o->nmembers : 1) * sizeof(JsMember*));
     for (i = 0; i < o->nmembers; i++) if (r->plain || o->members[i].klen == 0 || o->members[i].key[0] != '$') members[n++] = &o->members[i];
-    size = (uint32_t)(n > 4 ? n : 4);
+    size = (FireLen)(n > 4 ? n : 4);
     own = objOwned(objAt(obj));
     keys = ArrV(allocArr(size, own));
     values = ArrV(allocArr(size, own));
     for (i = 0; i < n && !J->failed; i++) {
         JsSlot s;
         Value v;
-        jsStore(keys, (uint32_t)i, jsNewString(r, members[i]->key, members[i]->klen));
-        s.container = values; s.index = (uint32_t)i; s.has = true;
+        jsStore(keys, (FireLen)i, jsNewString(r, members[i]->key, members[i]->klen));
+        s.container = values; s.index = (FireLen)i; s.has = true;
         /* (the values belong to the JsonObject, as Set gives them - not to its array, which Set replaces when it grows) */
         v = jsBuild(r, members[i]->node, "", own, jsCat3(J, path, ".", jsUtf8(J, members[i]->key, members[i]->klen)), 0, s);
-        jsStore(values, (uint32_t)i, v);
+        jsStore(values, (FireLen)i, v);
     }
     jsStore(obj, (uint32_t)sp->objKeys, keys);
     jsStore(obj, (uint32_t)sp->objValues, values);
@@ -1304,6 +1697,29 @@ static Value jsBuildJsonObject(JsReader* r, JsNode* o, OwnList* owner, const cha
     return obj;
 }
 
+/* Does a value read from JSON fit the type it is read for (TYPING 2, P3)? 1 yes, 0 no, -1 the program cannot tell (native: no TArg of that text). The VM
+ * defines FIRE_JSON_FITS (its type texts); a native program asks the TArg of the text (the generator registers the declared types JSON reads into). */
+#ifndef FIRE_JSON_FITS
+static int jsFits(Value v, const char* type) { const TArg* t = jsonTArgFor(type); if (!t) return -1; return fitsTArg(&v, t) ? 1 : 0; }
+#define FIRE_JSON_FITS jsFits
+#endif
+/* A type that no JSON object is read into without a `$type` (a number, a string, a bool, a char, a word, a buffer, an array, a List, an enum). */
+static bool jsNoObjectType(JsCtx* J, const char* type) {
+    static const char* const values[] = {"int", "byte", "long", "short", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float", "double",
+        "float32", "float64", "bool", "char", "string", "word", "buffer", "lambda"};
+    size_t k;
+    TNum num;
+    if (targNumParse(type, strlen(type), &num)) return true;   /* ("int:cm") */
+    for (k = 0; k < sizeof values / sizeof values[0]; k++) if (jsEq(type, values[k])) return true;
+    return jsEndsWith(type, "[]") || jsEq(jsPlain(J, type), "List") || jsEnumIndex(type) != 0;
+}
+/* A typed slot read from an object with `$type` (or a List from `$values`): the class it names must fit the declared type - `$type` "Cat" is no `Dog`, "List<string>"
+ * no `List<int>` (TYPING 8 phase 4): "$.d: expected 'Dog', found 'Cat'." */
+static Value jsCheckDeclared(JsReader* r, Value v, const char* type, const char* named, const char* path) {
+    if (r->J->failed || v.kind == K_Undefined || type[0] == 0 || jsEq(type, "any") || jsEq(type, "class") || jsEq(type, named)) return v;
+    if (FIRE_JSON_FITS(v, type) == 0) return jsMismatch(r, path, type, jsCat3(r->J, "'", jsShown(r->J, named), "'"));
+    return v;
+}
 static Value jsBuildObject(JsReader* r, JsNode* o, const char* type, OwnList* owner, const char* path, uint32_t unit, JsSlot slot) {
     JsCtx* J = r->J;
     JsNode *refNode, *idNode, *numberNode, *ch, *b64, *t, *values;
@@ -1327,7 +1743,7 @@ static Value jsBuildObject(JsReader* r, JsNode* o, const char* type, OwnList* ow
     }
     if ((idNode = jsNodeGet(o, "$id")) != NULL) { if (!jsIdOfNode(r, idNode, path, &id)) return Undef(); hasId = true; }
     if ((numberNode = jsNodeGet(o, "$value")) != NULL) {
-        uint32_t withUnit = unit;
+        uint32_t withUnit = JS_NO_UNIT;
         JsNode* u = jsNodeGet(o, "$unit");
         if (u && u->kind == JN_STRING) {
             const char* name = jsUtf8(J, u->str, u->slen);
@@ -1338,7 +1754,7 @@ static Value jsBuildObject(JsReader* r, JsNode* o, const char* type, OwnList* ow
             if (!found) return jsReadFail(r, jsCat5(J, path, ": unknown unit '", name, "'.", ""));
         }
         if (numberNode->kind != JN_NUMBER) return jsReadFail(r, jsCat(J, path, ": '$value' is no number."));
-        return jsReadNumber(r, numberNode->num, numberNode->isInt, type, withUnit, path);
+        return jsReadNumber(r, numberNode->num, numberNode->isInt, type, unit, withUnit, path);
     }
     ch = jsNodeGet(o, "$char");
     if (ch && ch->kind == JN_STRING) {
@@ -1352,24 +1768,40 @@ static Value jsBuildObject(JsReader* r, JsNode* o, const char* type, OwnList* ow
         return v;
     }
     t = jsNodeGet(o, "$type");
-    declared = t && t->kind == JN_STRING ? jsUtf8(J, t->str, t->slen) : type;
+    declared = t && t->kind == JN_STRING ? jsMarked(J, jsUtf8(J, t->str, t->slen)) : type;
     values = jsNodeGet(o, "$values");
-    if (values && values->kind == JN_ARRAY)
-        return jsBuildArray(r, values, declared[0] && jsEq(jsPlain(J, declared), "List") ? declared : type, owner, path, hasId, id);
-    if (declared[0] == 0 || jsEq(declared, "any") || jsEq(declared, "class") || jsEq(declared, "JsonObject")) return jsBuildJsonObject(r, o, owner, path, hasId, id);
-    return jsBuildInstance(r, o, declared, owner, path, hasId, id);
+    if (values && values->kind == JN_ARRAY) {
+        const char* as = declared[0] && jsEq(jsPlain(J, declared), "List") ? declared : type;
+        Value v = jsBuildArray(r, values, as, owner, path, hasId, id);
+        return as == declared && declared != type ? jsCheckDeclared(r, v, type, declared, path) : v;
+    }
+    if (declared[0] == 0 || jsEq(declared, "any") || jsEq(declared, "class") || jsEq(declared, "JsonObject")) {
+        /* (an object without `$type` where a number, a string, an array or a List is declared is none of them - not an empty List) */
+        if (declared == type || !type[0] || jsEq(type, "any") || jsEq(type, "class") || jsEq(type, "JsonObject")) {
+            if (type[0] && jsNoObjectType(J, type)) return jsMismatch(r, path, type, "an object");
+            return jsBuildJsonObject(r, o, owner, path, hasId, id);
+        }
+        return jsMismatch(r, path, type, jsCat3(J, "'", jsShown(J, declared), "'"));
+    }
+    if (declared == type && jsNoObjectType(J, type)) return jsMismatch(r, path, type, "an object");
+    if (declared != type && type[0] && jsNoObjectType(J, type) && !jsEq(jsPlain(J, type), "List")) return jsMismatch(r, path, type, jsCat3(J, "'", jsShown(J, declared), "'"));
+    return declared == type ? jsBuildInstance(r, o, declared, owner, path, hasId, id) : jsCheckDeclared(r, jsBuildInstance(r, o, declared, owner, path, hasId, id), type, declared, path);
 }
 
 static Value jsBuild(JsReader* r, JsNode* node, const char* type, OwnList* owner, const char* path, uint32_t unit, JsSlot slot) {
     const char* bare;
     if (r->J->failed) return Undef();
     bare = type[0] == '#' ? type + 1 : type;
+    if (bare[0] == '!') {   /* (an element of a `List<defined int>`, a field `T v` of a `Box<defined int>`: never undefined) */
+        if (node->kind == JN_NULL) return jsMismatch(r, path, bare, "null");
+        bare++;
+    }
     switch (node->kind) {
         case JN_NULL: return Undef();
         case JN_BOOL:
             if (bare[0] == 0 || jsEq(bare, "bool") || jsEq(bare, "any")) return Bool(node->b);
             return jsMismatch(r, path, bare, "true/false");
-        case JN_NUMBER: return jsReadNumber(r, node->num, node->isInt, bare, unit, path);
+        case JN_NUMBER: return jsReadNumber(r, node->num, node->isInt, bare, unit, JS_NO_UNIT, path);
         case JN_STRING: return jsFromString(r, node->str, node->slen, bare, owner, path, unit);
         case JN_ARRAY: return jsBuildArray(r, node, bare, owner, path, false, 0);
         case JN_OBJECT: return jsBuildObject(r, node, bare, owner, path, unit, slot);
@@ -1412,7 +1844,7 @@ Value fire_jsonCall(int argc, Value op, Value a1, Value a2, const char* callType
         writer.typeNames = (flags & 2) == 0;
         jsDiscover(&writer, a1);
         jsWriteValue(&writer, a1, "", NULL, K_Undefined, true, 0);
-        if (!ctx.failed) result = newStrFrom(writer.out.p, (uint32_t)writer.out.n, list);
+        if (!ctx.failed) result = newStrFrom(writer.out.p, (FireLen)writer.out.n, list);
     } else if ((id == 2 || id == 3) && a1.kind == K_String) {
         const Str* s = strOf(a1);
         JsParser parser;
@@ -1424,7 +1856,7 @@ Value fire_jsonCall(int argc, Value op, Value a1, Value a2, const char* callType
             JsReader reader;
             Value value;
             if (id == 2) {
-                if (argc > 2 && a2.kind == K_String) type = jsUtf8(&ctx, strOf(a2)->data, strOf(a2)->length);
+                if (argc > 2 && a2.kind == K_String) type = jsMarked(&ctx, jsUtf8(&ctx, strOf(a2)->data, strOf(a2)->length));
                 else if (callType) type = callType;
             }
             memset(&reader, 0, sizeof reader);
@@ -1434,13 +1866,16 @@ Value fire_jsonCall(int argc, Value op, Value a1, Value a2, const char* callType
             if (!ctx.failed) {
                 if (id == 3) result = value;
                 else {
-                    Arr* pair = allocArr(2, list);
-                    Arr* hooks = allocArr((uint32_t)reader.nhooks, list);
+                    Arr* pair = allocArr(3, list);
+                    Arr* fills = allocArr((FireLen)reader.nfills, list);
+                    Arr* hooks = allocArr((FireLen)reader.nhooks, list);
                     size_t i;
                     arrItems(pair)[0] = value;
                     retain(value);
                     for (i = 0; i < reader.nhooks; i++) arrItems(hooks)[i] = reader.hooks[i];
                     arrItems(pair)[1] = ArrV(hooks);
+                    for (i = 0; i < reader.nfills; i++) { arrItems(fills)[i] = reader.fills[i]; if (i % 3) retain(reader.fills[i]); }
+                    arrItems(pair)[2] = ArrV(fills);
                     result = ArrV(pair);
                 }
             }

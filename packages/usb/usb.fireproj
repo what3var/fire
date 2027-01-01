@@ -14,6 +14,7 @@
     "description": "The standard library 'usb' of fire: USB devices through libusb (Linux, macOS) and WinUSB (Windows) - control, bulk and interrupt transfers, bulk endpoints as streams, and a simulated device."
   },
   "native": {
+    "capability": "device",
     "sources": [
       "native/fire_bridge_usb.h"
     ],
@@ -131,6 +132,9 @@
         "native/fire_usb_none.h"
       ],
       "esp32": [
+        "native/fire_usb_none.h"
+      ],
+      "esp8266": [
         "native/fire_usb_none.h"
       ],
       "freertos": [

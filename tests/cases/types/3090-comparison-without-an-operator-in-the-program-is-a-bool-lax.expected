@@ -1,0 +1,15 @@
+1 s != undefined
+2 else
+3 none == undefined
+4 undefined == none
+5 r != undefined
+6 else
+7 else
+8 p != undefined
+9 else
+10 else
+11 a == s
+12 a != p
+True
+True
+False

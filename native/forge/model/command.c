@@ -1,29 +1,31 @@
-/* native/forge/model/command.c - where forge uses the model converter (Phase D 4, commit 6c1b0f0e): a resource "x.gltf" / "x.glb" / "x.fblocks" /
- * "x.fmesh" becomes fire's model file when it is added to the program (ResourceTable.Add of src/fire.Compiler/Preprocessor.cs - the program carries
- * what scene3d reads), and `forge model <file> [-o <file.f3d>] [--fps n]` (src/fire.Compiler/Program.cs). The converted bytes hang on the context
+/* native/forge/model/command.c - where forge uses the model converter: a resource "x.gltf" / "x.glb" / "x.fblocks" /
+ * "x.fmesh" becomes fire's model file when it is added to the program (fcResourceAdded - the program carries
+ * what scene3d reads), and `forge model <file> [-o <file.f3d>] [--fps n]`. The converted bytes hang on the context
  * (`modelResources`) until the linker takes the resources (fcResourceRead). */
 
 typedef struct MdResource { const char* path; const uint8_t* data; size_t n; struct MdResource* next; } MdResource;
 
-/* ResourceTable.Add for a new resource: a model is converted now - an exception the table catches is the PreprocessorException of the line */
+/* A new resource: a model is converted now - an error of its content is the error of the line */
 void fcResourceAdded(FcCtx* c, const char* fullPath, const char* name) {
-    const char *type, *message;
+    const char* message;
     size_t n = 0;
     const uint8_t* data;
     MdResource* r;
-    if (!mdIsModelSource(fullPath)) return;
-    data = mdConvertFile(c, fullPath, MD_FPS, &n, &type, &message);
-    if (!data) {
-        if (mdCaught(type)) fcPreError(c, fcFmt(c, "The model '%s' cannot be converted: %s", name, message));
-        /* (one it does not catch: what FrontendDump prints for an exception that is no compile error, `internal: <type>: <message>`) */
-        fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unhandled: %s: %s", strrchr(type, '.') ? strrchr(type, '.') + 1 : type, message));
-    }
+    if (!mdIsModelSource(fullPath)) { gxConvertResource(c, fullPath, name); return; }   /* (a converter of a package: tools/generate.c) */
+    data = mdConvertFile(c, fullPath, MD_FPS, &n, &message);
+    if (!data) fcPreError(c, fcFmt(c, "The model '%s' cannot be converted: %s", name, message));
     r = (MdResource*)fcAlloc(c, sizeof *r);
     r->path = fullPath;
     r->data = data;
     r->n = n;
     r->next = (MdResource*)c->modelResources;
     c->modelResources = r;
+}
+
+bool fcResourceIsConverted(FcCtx* c, const char* fullPath) {
+    const MdResource* r;
+    for (r = (const MdResource*)c->modelResources; r; r = r->next) if (strcmp(r->path, fullPath) == 0) return true;
+    return false;
 }
 
 /* the bytes of a resource (malloc'd; NULL when it cannot be read): the model file of a model, else the file */
@@ -66,28 +68,23 @@ static const char* mdChangeExtension(FcCtx* c, const char* path) {
 /* `model <file.gltf|file.glb|file.fblocks|file.fmesh> [-o <file.f3d>] [--fps n]` (args: argv[1] is "model") */
 static int mdModelCommand(int argc, char** argv) {
     FcCtx ctx;
-    int o = -1, f = -1, i, fps = MD_FPS, n, result = 0;
-    const char *type, *message, *output;
+    int o = -1, f = -1, i, fps = MD_FPS, n;
+    const char *message, *output;
     size_t size = 0;
     const uint8_t* data;
     fcCtxInit(&ctx);
     for (i = argc - 1; i >= 1; i--) { if (strcmp(argv[i], "-o") == 0) o = i - 1; if (strcmp(argv[i], "--fps") == 0) f = i - 1; }
     /* (the indices into args, which starts at "model") */
     if (f >= 0 && f + 1 < argc - 1 && mdTryParseInt(argv[f + 2], &n) && n > 0 && n <= 240) fps = n;
-    data = mdConvertFile(&ctx, argv[2], fps, &size, &type, &message);
-    if (!data) {
-        if (mdCaught(type)) { fprintf(stderr, "%s: %s\n", argv[2], message); result = 1; }
-        else { fprintf(stderr, "Unhandled exception. %s: %s\n", type, message); result = 134; }
-        fcCtxFree(&ctx);
-        return result;
-    }
+    data = mdConvertFile(&ctx, argv[2], fps, &size, &message);
+    if (!data) { fprintf(stderr, "%s: %s\n", argv[2], message); fcCtxFree(&ctx); return 1; }
     output = o >= 0 && o + 1 < argc - 1 ? argv[o + 2] : mdChangeExtension(&ctx, argv[2]);
     {
         FILE* w = fopen(output, "wb");
         if (!w || fwrite(data, 1, size, w) != size) {
             const char* full = fcFullPath(&ctx, ".", output);
             if (w) fclose(w);
-            fprintf(stderr, "%s: Could not find a part of the path '%s'.\n", argv[2], full);
+            fprintf(stderr, "%s: '%s' could not be written.\n", argv[2], full);
             fcCtxFree(&ctx);
             return 1;
         }

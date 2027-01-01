@@ -1,0 +1,25 @@
+{"$type":"Cfg","xs":[4],"m":{"a":"b"},"ds":[{"name":"rex"}],"pl":[null]}
+1
+b
+rex
+True
+True
+null in: $.xs[1]: expected 'defined int', found null.
+null in obj: $.ds[0]: expected 'defined Dog', found null.
+2
+top ok
+top null: $[1]: expected 'defined int', found null.
+dict null: $.a: expected 'defined string', found null.
+3
+0
+undefined
+{"$type":"Box<defined int>","v":3,"w":null,"a":[1,null],"b":0}
+box ok
+box null: $.v: expected 'defined int', found null.
+box dog: $.b is of type Dog and never undefined.
+True
+False
+[]
+round ok
+wrong: $.xs: expected 'List<defined int>', found 'List<int>'.
+{"$type":"List<defined int>","$values":[4]}

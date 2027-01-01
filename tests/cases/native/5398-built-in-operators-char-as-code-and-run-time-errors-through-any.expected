@@ -1,0 +1,11 @@
+98 194 145.5 102 0 1 194 9409 True True
+-1 1 b xa1
+99 True False 147 1x xb
+-: Type String is not numeric.
+<: Type String is not numeric.
+*: Type Bool is not numeric.
+&: '&' expects int, not Bool.
+& float: '&' expects int, not Float.
+array: Type Array is not numeric.
+o: Field 'o' is of type One, not Int.
+True

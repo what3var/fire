@@ -1,4 +1,4 @@
-class W { static undefined Go() { int k = 3
+class W { public static undefined Go() { int k = 3
  fire { print(k) } } }
 W.Go()
 //# types: strict

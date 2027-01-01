@@ -1,0 +1,281 @@
+// Rename with a scope and move (forge serve `rename`/`move`) and the application of the plan (67_refactor.fire).
+#import "testing"
+#import "filesystem"
+
+class RefactorTests {
+    static string Dir(string tag) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-services-refactor-" + tag + "-" + Spark.Services.Clock.Ticks())
+        IO.Directory.CreateDirectory(dir)
+        return dir
+    }
+
+    static Spark.Services.ServeClient Project(string a, string b, string aText, string bText) {
+        var s = ServeTests.Started()
+        var w = new Spark.Services.JsonWriter()
+        w.BeginObject().Name("key").String("k").Name("files").Strings([a, b]).EndObject()
+        s.Project("k", w.ToString())
+        s.Open(a, aText, undefined, "k")
+        return s
+    }
+
+    static List<string> Two(string a, string b) {
+        var l = new List<string>()
+        l.Add(a)
+        l.Add(b)
+        return l
+    }
+
+    [Test "rename with scope: enum member, namespace, hints in strings and comments, conflict; the plan applied to the texts"]
+    undefined RenameScoped() {
+        var dir = RefactorTests.Dir("rename")
+        var a = IO.Path.Combine(dir, "a.fire")
+        var b = IO.Path.Combine(dir, "b.fire")
+        var aText = "namespace Geo {\n    enum Mode { Fast, Slow }\n    class Shape { }\n}\n"
+        var bText = "#using Geo\nvar s = new Shape()\nvar m = Mode.Slow\nprint(\"Shape\")\n"
+        IO.File.WriteAllText(a, aText)
+        IO.File.WriteAllText(b, bText)
+        var s = RefactorTests.Project(a, b, aText, bText)
+        Testing.Assert.IsTrue(s.Has("refactor"))
+        Spark.Services.RenamePlan plan = s.Answer(s.RenameScoped(a, aText.IndexOf("Shape") + 1, "Form", "solution", ""))
+        Testing.Assert.IsTrue(plan.Found)
+        Testing.Assert.AreEqual("solution", plan.Scope)
+        Testing.Assert.AreEqual(2, plan.Edits.Count)
+        Testing.Assert.AreEqual(1, plan.HintCount)
+        Testing.Assert.AreEqual("string", plan.Hints[0].Kind)
+        Testing.Assert.IsTrue(Spark.Services.Refactor.Fits(bText, Spark.Services.Refactor.In(plan.Edits, b), "Shape"))
+        var changed = Spark.Services.Refactor.Apply(bText, Spark.Services.Refactor.In(plan.Edits, b), "Form")
+        Testing.Assert.AreEqual("#using Geo\nvar s = new Form()\nvar m = Mode.Slow\nprint(\"Shape\")\n", changed)
+        Testing.Assert.IsFalse(Spark.Services.Refactor.Fits("x", Spark.Services.Refactor.In(plan.Edits, b), "Shape"))
+        Spark.Services.RenamePlan member = s.Answer(s.RenameScoped(a, aText.IndexOf("Slow") + 1, "Calm", "solution", ""))
+        Testing.Assert.AreEqual(2, member.Edits.Count)
+        Spark.Services.RenamePlan ns = s.Answer(s.RenameScoped(a, aText.IndexOf("Geo") + 1, "World", "solution", ""))
+        Testing.Assert.AreEqual(2, ns.Edits.Count)
+        Spark.Services.RenamePlan clash = s.Answer(s.RenameScoped(a, aText.IndexOf("Fast") + 1, "Slow", "solution", ""))
+        Testing.Assert.IsTrue(clash.Conflict != "")
+        Testing.Assert.AreEqual(0, clash.Edits.Count)
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "move to a namespace: the declaration is cut out and the uses are qualified; a conflict is reported"]
+    undefined MoveToNamespace() {
+        var dir = RefactorTests.Dir("move")
+        var a = IO.Path.Combine(dir, "a.fire")
+        var b = IO.Path.Combine(dir, "b.fire")
+        var aText = "namespace Geo {\n    class Shape {\n        int Size\n    }\n}\n"
+        var bText = "#using Geo\nvar s = new Shape()\n"
+        IO.File.WriteAllText(a, aText)
+        IO.File.WriteAllText(b, bText)
+        var s = RefactorTests.Project(a, b, aText, bText)
+        Spark.Services.RenamePlan plan = s.Answer(s.Move(a, aText.IndexOf("Shape") + 1, "Shapes", "solution", ""))
+        Testing.Assert.IsTrue(plan.Found)
+        Testing.Assert.AreEqual("Geo", plan.From)
+        Testing.Assert.AreEqual("Shapes.Shape", plan.NewKey)
+        var moved = Spark.Services.Refactor.Apply(bText, Spark.Services.Refactor.In(plan.Edits, b), "")
+        Testing.Assert.AreEqual("#using Geo\nvar s = new Shapes.Shape()\n", moved)
+        var decl = Spark.Services.Refactor.Apply(aText, Spark.Services.Refactor.In(plan.Edits, a), "")
+        Testing.Assert.IsTrue(decl.Contains("namespace Shapes"))
+        Spark.Services.RenamePlan same = s.Answer(s.Move(a, aText.IndexOf("Shape") + 1, "Geo", "solution", ""))
+        Testing.Assert.IsTrue(same.Refused != "")
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "writing several files all or none: a file that cannot be written puts the others back"]
+    undefined WriteAllOrNone() {
+        var dir = RefactorTests.Dir("write")
+        var a = IO.Path.Combine(dir, "a.txt")
+        var b = IO.Path.Combine(dir, "b.txt")
+        IO.File.WriteAllText(a, "one")
+        IO.File.WriteAllText(b, "two")
+        Testing.Assert.AreEqual("", Spark.Services.Refactor.WriteAll(RefactorTests.Two(a, b), RefactorTests.Two("1", "2")))
+        Testing.Assert.AreEqual("1", IO.File.ReadAllText(a))
+        // a file that does not exist: nothing is written
+        var missing = IO.Path.Combine(dir, "none.txt")
+        Testing.Assert.IsTrue(Spark.Services.Refactor.WriteAll(RefactorTests.Two(a, missing), RefactorTests.Two("x", "y")) != "")
+        Testing.Assert.AreEqual("1", IO.File.ReadAllText(a))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "snippet and file names"]
+    undefined Snippets() {
+        Testing.Assert.AreEqual("b c", Spark.Services.Refactor.Snippet("a\n   b c  \nd", 2))
+        Testing.Assert.IsTrue(Spark.Services.Refactor.NamedLike("/x/Shape.fire", "Shape"))
+        Testing.Assert.IsFalse(Spark.Services.Refactor.NamedLike("/x/Shapes.fire", "Shape"))
+    }
+
+    [Test "folder and namespace: the folder of a namespace below the default namespace and back; file targets, sibling names, excluded folders, #include"]
+    undefined FoldersAndNamespaces() {
+        Testing.Assert.AreEqual("", Spark.Services.Refactor.FolderOf("App", "App"))
+        Testing.Assert.AreEqual("Models/Data", Spark.Services.Refactor.FolderOf("App", "App.Models.Data"))
+        Testing.Assert.AreEqual(undefined, Spark.Services.Refactor.FolderOf("App", "Other.Models"))
+        Testing.Assert.AreEqual(undefined, Spark.Services.Refactor.FolderOf("App", "AppX"))
+        Testing.Assert.AreEqual("Geo", Spark.Services.Refactor.FolderOf("", "Geo"))
+        Testing.Assert.AreEqual("App.Models.Data", Spark.Services.Refactor.NamespaceOf("App", "Models/Data/"))
+        Testing.Assert.AreEqual("App", Spark.Services.Refactor.NamespaceOf("App", ""))
+        Testing.Assert.AreEqual(undefined, Spark.Services.Refactor.NamespaceOf("App", "my-folder"))
+        Testing.Assert.AreEqual("/p/Models/Shape.fire", Spark.Services.Refactor.FileTarget("/p", "App", "App.Models", "/p/Shape.fire"))
+        Testing.Assert.AreEqual("/p/Shape.fire", Spark.Services.Refactor.FileTarget("/p", "App", "App", "/p/Models/Shape.fire"))
+        Testing.Assert.AreEqual(undefined, Spark.Services.Refactor.FileTarget("/p", "App", "Other", "/p/Shape.fire"))
+        Testing.Assert.AreEqual("/x/Form.script", Spark.Services.Refactor.Sibling("/x/Shape.script", "Form"))
+        Testing.Assert.AreEqual("/x/Form.fire", Spark.Services.Refactor.Sibling("/x/Shape.fire", "Form.fire"))
+        Testing.Assert.IsTrue(Spark.Services.Refactor.NamedLike("/x/Shape.script", "Shape"))
+        var ex = new List<string>()
+        ex.Add("Models/Old")
+        Testing.Assert.IsTrue(Spark.Services.Refactor.InExcluded(ex, "Models/Old"))
+        Testing.Assert.IsTrue(Spark.Services.Refactor.InExcluded(ex, "Models/Old/Deep"))
+        Testing.Assert.IsFalse(Spark.Services.Refactor.InExcluded(ex, "Models/Older"))
+        Testing.Assert.IsTrue(Spark.Services.Refactor.HasInclude("#using A\n#include \"x.fire\"\n"))
+        Testing.Assert.IsFalse(Spark.Services.Refactor.HasInclude("#include \"x.fire\"\n", "y.fire"))
+        Testing.Assert.IsTrue(Spark.Services.Refactor.HasInclude("#include \"x.fire\"\n", "x.fire"))
+    }
+
+    [Test "the class of a file and the offsets of its name and of a namespace segment (what the explorer entries open the dialog on)"]
+    undefined PrimaryAndOffsets() {
+        var s = ServeTests.Started()
+        var text = "// head\nnamespace App.Models {\n    [Note]\n    class Shape { }\n}\n"
+        s.Open("/p/Shape.fire", Spark.Services.ClassSplitter.Body(text))
+        var scan = Spark.Services.ClassSplitter.Scan(s, "/p/Shape.fire")
+        var d = Spark.Services.Refactor.Primary(scan, "/p/Shape.fire")
+        Testing.Assert.AreEqual("Shape", d.Name)
+        Testing.Assert.AreEqual(text.IndexOf("Shape { }"), Spark.Services.Refactor.NameOffset(text, d))
+        Testing.Assert.AreEqual(text.IndexOf("Models"), Spark.Services.Refactor.NamespaceSegmentOffset(text, scan, "App.Models"))
+        Testing.Assert.AreEqual(-1, Spark.Services.Refactor.NamespaceSegmentOffset(text, scan, "App.Other"))
+        // two classes: the one named like the file, none otherwise
+        var two = "class A { }\nclass B { }\n"
+        s.Open("/p/B.fire", Spark.Services.ClassSplitter.Body(two))
+        var sc2 = Spark.Services.ClassSplitter.Scan(s, "/p/B.fire")
+        Testing.Assert.AreEqual("B", Spark.Services.Refactor.Primary(sc2, "/p/B.fire").Name)
+        Testing.Assert.AreEqual(undefined, Spark.Services.Refactor.Primary(sc2, "/p/C.fire"))
+        s.Shutdown()
+    }
+
+    [Test "move: a comment above the declaration goes along, a header after an empty line stays; two namespaces with the type are a conflict, nothing is edited"]
+    undefined MoveChecks() {
+        var dir = RefactorTests.Dir("checks")
+        var a = IO.Path.Combine(dir, "a.fire")
+        var b = IO.Path.Combine(dir, "b.fire")
+        var aText = "// header\n\n// the shape\nclass Shape { }\n"
+        var bText = "var s = new Shape()\n"
+        IO.File.WriteAllText(a, aText)
+        IO.File.WriteAllText(b, bText)
+        var s = RefactorTests.Project(a, b, aText, bText)
+        Spark.Services.RenamePlan plan = s.Answer(s.Move(a, aText.IndexOf("Shape") + 1, "Geo", "solution", ""))
+        Testing.Assert.IsTrue(plan.Found, plan.Refused + plan.Conflict)
+        var moved = Spark.Services.Refactor.Apply(aText, Spark.Services.Refactor.In(plan.Edits, a), "")
+        Testing.Assert.IsTrue(moved.StartsWith("// header\n"))
+        Testing.Assert.IsTrue(moved.IndexOf("namespace Geo") > moved.IndexOf("// header"))
+        Testing.Assert.IsTrue(moved.IndexOf("// the shape") > moved.IndexOf("namespace Geo"), moved)
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "rename inside an interpolated string: the name in {} is edited, one in {{ }} is a hint"]
+    undefined RenameInterpolated() {
+        var dir = RefactorTests.Dir("interp")
+        var a = IO.Path.Combine(dir, "a.fire")
+        var b = IO.Path.Combine(dir, "b.fire")
+        var aText = "class Pet {\n    public string Name\n    public string Show() { return $\"{Name} {{Name}}\" }\n}\n"
+        var bText = "var x = 1\n"
+        IO.File.WriteAllText(a, aText)
+        IO.File.WriteAllText(b, bText)
+        var s = RefactorTests.Project(a, b, aText, bText)
+        Spark.Services.RenamePlan plan = s.Answer(s.RenameScoped(a, aText.IndexOf("Name") + 1, "Title", "solution", ""))
+        Testing.Assert.IsTrue(plan.Found)
+        var changed = Spark.Services.Refactor.Apply(aText, Spark.Services.Refactor.In(plan.Edits, a), "Title")
+        Testing.Assert.IsTrue(changed.IndexOf("{Title} {{Name}}") >= 0, changed)
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the pair of a markup and its code-behind: the root of a markup (Class, Base, namespace; comments before it), the classes of a code text (not in comments or strings), the base of a class, the places of a word, a class renamed by typing"]
+    undefined MarkupPairText() {
+        var r = Spark.Services.MarkupPair.Root("<?xml version=\"1.0\"?>\n<!-- <Window Class=\"No\"> -->\n<Window Title=\"a > b\" Class=\"Greeter\" namespace=\"App\">\n  <Label Class=\"x\"/>\n</Window>\n")
+        Testing.Assert.IsTrue(r.Found)
+        Testing.Assert.AreEqual("Greeter", r.Class)
+        Testing.Assert.AreEqual("App", r.Namespace)
+        Testing.Assert.IsFalse(r.HasBase)
+        Testing.Assert.AreEqual("GreeterBase", r.Generated)
+        var b = Spark.Services.MarkupPair.Root("<View Class='Panel' Base='Shell'/>")
+        Testing.Assert.AreEqual("Shell", b.Generated)
+        Testing.Assert.AreEqual(13, b.ClassStart)
+        Testing.Assert.IsFalse(Spark.Services.MarkupPair.Root("just text").Found)
+        var e = Spark.Services.MarkupPair.ClassEdit("G.fxml", "<View\n  Class=\"Panel\"/>")
+        Testing.Assert.AreEqual(15, e.Offset)
+        Testing.Assert.AreEqual(5, e.Length)
+        Testing.Assert.AreEqual(2, e.Line)
+        Testing.Assert.AreEqual(10, e.Column)
+        Testing.Assert.IsFalse(e.HasNewText)
+        Testing.Assert.AreEqual("G.fxml", Spark.Services.MarkupPair.MarkupOf("G.fxml.fire"))
+        Testing.Assert.AreEqual("", Spark.Services.MarkupPair.MarkupOf("G.fire"))
+        Testing.Assert.AreEqual("G.fxml.fire", Spark.Services.MarkupPair.CodeBehindOf("G.fxml"))
+        var code = "// class Old : OldBase\nnamespace App {\n    [Markup]\n    class Greeter : App.GreeterBase {\n        string s = \"GreeterBase\"\n    }\n    class Helper { }\n}\nGreeterBase g = new Greeter()\n"
+        Testing.Assert.AreEqual("Greeter, Helper", ", ".Join(Spark.Services.MarkupPair.Classes(code)))
+        Testing.Assert.AreEqual(code.IndexOf("Greeter :"), Spark.Services.MarkupPair.ClassAt(code, "Greeter"))
+        Testing.Assert.AreEqual(-1, Spark.Services.MarkupPair.ClassAt(code, "Old"))
+        Testing.Assert.AreEqual("GreeterBase", Spark.Services.MarkupPair.BaseOf(code, "Greeter"))
+        Testing.Assert.AreEqual("", Spark.Services.MarkupPair.BaseOf(code, "Helper"))
+        var words = Spark.Services.MarkupPair.WordEdits("c.fire", code, "GreeterBase", "HelloBase")
+        Testing.Assert.AreEqual(2, words.Count)
+        Testing.Assert.AreEqual("HelloBase", words[0].NewText)
+        Testing.Assert.AreEqual("    class Greeter : App.HelloBase {", Spark.Services.Refactor.Apply(code, words, "").Split("\n")[3])
+        Testing.Assert.IsTrue(Spark.Services.MarkupPair.IsName("Hello_2"))
+        Testing.Assert.IsFalse(Spark.Services.MarkupPair.IsName("2x"))
+        Testing.Assert.IsFalse(Spark.Services.MarkupPair.IsName("a.b"))
+        // typed: the class line of the code-behind says another name
+        var before = "class Greeter : GreeterBase { }\nclass Helper { }\n"
+        Testing.Assert.AreEqual("Hello", Spark.Services.MarkupPair.RenamedClass(before, "class Hello : GreeterBase { }\nclass Helper { }\n", "Greeter", "GreeterBase"))
+        Testing.Assert.AreEqual("", Spark.Services.MarkupPair.RenamedClass(before, before, "Greeter", "GreeterBase"))
+        Testing.Assert.AreEqual("Hello", Spark.Services.MarkupPair.RenamedClass(before, "class Hello : GreeterBase { }\nclass Other { }\n", "Greeter", "GreeterBase"))
+    }
+
+    [Test "rename of the class of a code-behind through serve: the Class of the markup and the generated <Class>Base follow, in the code-behind and in a third file; from the third file the same; with Base= only the Class; a code-behind whose markup already says the new name gets the base only"]
+    undefined MarkupPairRename() {
+        var dir = RefactorTests.Dir("pair")
+        var fx = IO.Path.Combine(dir, "Greeter.fxml")
+        var cb = IO.Path.Combine(dir, "Greeter.fxml.fire")
+        var main = IO.Path.Combine(dir, "main.fire")
+        var fxText = "<Window Class=\"Greeter\" Title=\"G\" Width=\"100\" Height=\"80\">\n  <Button Name=\"ok\" Text=\"OK\" OnClick=\"Ok\"/>\n</Window>\n"
+        var cbText = "[Markup]\nclass Greeter : GreeterBase {\n    public override undefined Ok(any sender) { }\n}\n"
+        var mainText = "var w = new Greeter()\nGreeterBase b = w\n"
+        IO.File.WriteAllText(fx, fxText)
+        IO.File.WriteAllText(cb, cbText)
+        IO.File.WriteAllText(main, mainText)
+        var s = ServeTests.Started()
+        var w = new Spark.Services.JsonWriter()
+        // (the project file: its folder is where serve looks for the markup files)
+        var proj = IO.Path.Combine(dir, "p.fireproj")
+        IO.File.WriteAllText(proj, "{\"format\":1,\"name\":\"p\",\"type\":\"exe\",\"entry\":\"main.fire\"}")
+        w.BeginObject().Name("key").String("k").Name("files").Strings([fx, cb, main]).Name("projectFile").String(proj).EndObject()
+        s.Project("k", w.ToString())
+        s.Open(cb, cbText, undefined, "k")
+        s.Open(main, mainText, undefined, "k")
+        Spark.Services.RenamePlan plan = s.Answer(s.RenameScoped(cb, cbText.IndexOf("Greeter :"), "Hello", "project", ""))
+        Testing.Assert.IsTrue(plan.Found)
+        Testing.Assert.AreEqual("", plan.Conflict)
+        Testing.Assert.AreEqual(5, plan.Edits.Count)
+        Testing.Assert.IsTrue(Spark.Services.Refactor.Fits(fxText, Spark.Services.Refactor.In(plan.Edits, fx), "Greeter"))
+        Testing.Assert.AreEqual("<Window Class=\"Hello\" Title=\"G\"", Spark.Services.Refactor.Apply(fxText, Spark.Services.Refactor.In(plan.Edits, fx), "Hello").Substring(0, 31))
+        Testing.Assert.AreEqual("[Markup]\nclass Hello : HelloBase {\n    public override undefined Ok(any sender) { }\n}\n", Spark.Services.Refactor.Apply(cbText, Spark.Services.Refactor.In(plan.Edits, cb), "Hello"))
+        Testing.Assert.AreEqual("var w = new Hello()\nHelloBase b = w\n", Spark.Services.Refactor.Apply(mainText, Spark.Services.Refactor.In(plan.Edits, main), "Hello"))
+        // asked from the third file: the same places
+        Spark.Services.RenamePlan third = s.Answer(s.RenameScoped(main, mainText.IndexOf("Greeter"), "Hello", "project", ""))
+        Testing.Assert.AreEqual(5, third.Edits.Count)
+        // the markup says the new name already (it was changed first): the class and its base, the markup is left
+        var fxNew = fxText.Replace("Class=\"Greeter\"", "Class=\"Hello\"")
+        IO.File.WriteAllText(fx, fxNew)
+        Spark.Services.RenamePlan after = s.Answer(s.RenameScoped(cb, cbText.IndexOf("Greeter :"), "Hello", "project", ""))
+        Testing.Assert.AreEqual(4, after.Edits.Count)
+        Testing.Assert.AreEqual(0, Spark.Services.Refactor.In(after.Edits, fx).Count)
+        // Base= names the generated class: only Class follows
+        IO.File.WriteAllText(fx, fxText.Replace("Class=\"Greeter\"", "Class=\"Greeter\" Base=\"Shell\""))
+        var shellText = "[Markup]\nclass Greeter : Shell { }\n"
+        s.Change(cb, shellText)
+        s.Change(main, "var w = new Greeter()\n")
+        Spark.Services.RenamePlan shell = s.Answer(s.RenameScoped(cb, shellText.IndexOf("Greeter"), "Hello", "project", ""))
+        Testing.Assert.AreEqual(3, shell.Edits.Count)
+        foreach (x in shell.Edits) { Testing.Assert.IsFalse(x.HasNewText) }
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+}

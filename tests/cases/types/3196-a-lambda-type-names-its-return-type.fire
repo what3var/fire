@@ -1,0 +1,19 @@
+// DECISIONS Nachtrag 21.12.2026 (6), the owner: "Pflicht machen" - a lambda type in a declaration names its return type ('undefined' when it gives
+// nothing): a variable, a field, a parameter, a return type, a type argument, a parameter type of another lambda type - TC054, an error in lax mode
+// too. The cast 'x!lambda<int>' and the test 'x is of lambda<int>' themselves take it from elsewhere; a selector and an expression tree have none.
+#import "reflection"
+class Box {
+    public lambda<int> f
+    public undefined lambda onClick
+    construct(lambda g) { }
+    public lambda<string> Make() { return s => s }
+    public undefined Watch(lambda member<Box> m) { }
+}
+lambda<int> a = x => x
+var l = new List<lambda<string>>()
+undefined lambda<lambda<int>> b = g => { }
+any lambda<int> ok = x => x
+any raw = ok
+if (raw is of lambda<int> t) { print(t(1)) }
+//# modes: Release
+//# name: types: a lambda type in a declaration names its return type - TC054, lax mode too (DECISIONS 21.12.2026 (6))

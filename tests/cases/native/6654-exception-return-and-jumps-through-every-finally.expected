@@ -1,0 +1,37 @@
+finally
+1
+x
+y
+finally
+1
+in the catch
+finally
+3
+  ~catch
+outer finally
+4
+in the catch
+finally
+5
+  ~inner
+first
+second
+  ~finally
+outer
+continue 0
+finally 0
+continue 1
+finally 1
+nobody here takes it
+own finally
+nor this one
+  ~try
+  ~inner catch
+  ~catch
+finally
+  ~try
+  ~inner catch
+  ~catch
+finally
+nor this
+  ~outer

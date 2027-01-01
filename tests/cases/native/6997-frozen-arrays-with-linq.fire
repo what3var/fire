@@ -1,0 +1,20 @@
+#import "linq"
+frozen int p[] = [3, 1, 2]
+print(p.Where(x => x > 1).Count())
+int a[] = p.Select(x => x * 2).ToArray()
+print(a[0])
+var l = new List<frozen int[]>()
+l.Add([1, 2])
+l.Add([3])
+print(l.Where(r => r.Length > 1).Count())
+print(l.Select(r => r[0]).Sum())
+var big = l.Where(r => r[0] == 3).ToList()
+print(big[0][0])
+var fr = l.Select(r => copy r).ToList()
+any af = fr
+print(af is of List<frozen int[]>)
+print(p.Max())
+print(p.OrderBy(x => x).First())
+foreach (x in p.Reverse()) { print(x) }
+//# types: strict
+//# name: linq over a frozen array and over a List<frozen int[]>

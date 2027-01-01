@@ -1,0 +1,1 @@
+3124-a-cut-of-a-class-is-an-error.fire(3): error E3179: '$' cuts a number: its target is int, a bit width (int[8], byte), word, char or float - not 'Dog' (a class or a text has nothing to cut; 'x!Dog' is the cast that checks)

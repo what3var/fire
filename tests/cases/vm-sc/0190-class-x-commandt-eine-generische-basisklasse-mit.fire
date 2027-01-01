@@ -1,5 +1,5 @@
 class Twice : Command<int> {
-    override Execute(int context) { return context * 2 }
+    public override Execute(int context) { return context * 2 }
 }
 class Plus : Command<int> {
     construct(int n) { this.Command = x => x + n }

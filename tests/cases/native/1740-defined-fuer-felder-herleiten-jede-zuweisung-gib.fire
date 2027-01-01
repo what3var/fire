@@ -1,24 +1,24 @@
 class Counter {
-    int count
-    int step = 2
-    float total
+    public int count
+    public int step = 2
+    public float total
     int lazy
-    int maybe = 1
-    int never
-    int late
+    public int maybe = 1
+    public int never
+    public int late
     construct() { this.count = 0; total = 0.0; Counter.Twice(1); late = 1 }
-    undefined Add(int x) {
+    public undefined Add(int x) {
         count++
         late++
         this.total = this.total + x * 0.5
         step = step + Counter.Twice(x)
     }
-    static int Twice(int v) { return v * 2 }
-    int Lazy() {
+    public static int Twice(int v) { return v * 2 }
+    public int Lazy() {
         if (lazy == undefined) { lazy = 42 }
         return lazy
     }
-    undefined Forget(any v) { maybe = v }
+    public undefined Forget(any v) { maybe = v }
 }
 var c = new Counter()
 c.Add(3)

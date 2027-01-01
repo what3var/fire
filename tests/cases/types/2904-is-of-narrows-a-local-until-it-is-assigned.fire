@@ -1,0 +1,45 @@
+#strict
+// `x is of T` narrows a local variable or a parameter (SPEC 5.1): where the test succeeded - the 'then' of an 'if', the body of a 'while',
+// the rest of an `&&`, the 'else' of a negated test, the code after an 'if' whose test fails into a 'return' (or 'break', 'continue',
+// 'throw') - its static type is T: a downcast needs no cast there. An assignment to it ends that, from the statement on (in a loop: the whole
+// loop). Fields and calls are not narrowed (`this.s is of Circle` proves nothing for a later read), nor a lambda's or a method's view of the
+// variables around it. The variable of a pattern (`x is of T y`) is bound only where the test succeeded: TC042 elsewhere.
+interface IShape { float Area() }
+class Shape { }
+class Circle : Shape, IShape { public float radius = 2.0; public float Area() { return 3.0 } }
+class Rock : Shape { }
+class K {
+    public IShape field
+    public undefined A(IShape s, IShape other) {
+        if (s is of Circle) {
+            Circle c = s
+            s = other
+            Circle d = s
+        }
+        Circle e = s
+        if (s is of Circle) {
+            while (true) {
+                Circle f = s
+                s = other
+                break
+            }
+        }
+        if (!(s is of Circle)) { return }
+        Circle g = s
+        if (this.field is of Circle) { Circle h = this.field }
+        if (s is of Circle && other is of Circle) { Circle i = other }
+        if (s is of Circle || other is of Circle) { Circle j = other }
+        var lam = () => { Circle k = s }
+    }
+    public static undefined B(any a, Shape sh) {
+        if (!(a is of Circle c)) {
+            Circle x = c
+        } else {
+            Circle y = c
+        }
+        while (sh is of Circle round) { Circle w = round; break }
+        if (sh is of Rock) { Rock r = sh } else { Rock q = sh }
+    }
+}
+//# modes: Release
+//# name: types: 'is of' narrows a local until it is assigned; the variable of a pattern is bound where the test succeeded (TC042)

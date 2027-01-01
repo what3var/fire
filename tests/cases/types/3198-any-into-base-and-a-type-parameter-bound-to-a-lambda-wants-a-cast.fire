@@ -1,0 +1,43 @@
+// DECISIONS Nachtrag 21.12.2026 (6), points 3, 6 and 7: a value of type 'any' passed to 'base(...)' or 'base.M(...)' wants a cast as the arguments of every other call do
+// (TC002, a warning in lax mode), and so does one passed to a parameter typed by a type parameter bound to a lambda type ('List<any lambda<int>>.Add',
+// a 'T' of a generic class, 'lambda<T>' of a generic method whose type argument is found from the other arguments). With the cast, nothing is reported.
+class Button {
+    public undefined lambda<string> onClick
+    construct(string text, undefined lambda<string> onClick) { this.onClick = onClick }
+    public undefined Set(undefined lambda<string> onClick) { this.onClick = onClick }
+}
+class LinkButton : Button {
+    construct(string text, any onClick) : base(text, onClick) { }
+}
+class CastButton : Button {
+    construct(string text, any onClick) : base(text, onClick!lambda) { }
+    public undefined Reset(any raw) {
+        base.Set(raw)
+        base.Set(raw!lambda)
+    }
+}
+class Holder<T> {
+    public T item
+    construct(T item) { this.item = item }
+}
+class Tools {
+    public static any Apply<T>(any lambda<T> f, T v) { return f(v) }
+}
+any raw = (string s) => { print("clicked " + s) }
+var b = new LinkButton("a", raw)
+b.onClick("a")
+var c = new CastButton("c", raw)
+c.onClick("c")
+c.Reset(raw)
+c.onClick("reset")
+var l = new List<undefined lambda<string>>()
+l.Add(raw)
+l.Add(raw!lambda)
+l[0]("l")
+var h = new Holder<undefined lambda<string>>(raw)
+h.item("h")
+any twice = (int x) => x * 2
+print(Tools.Apply(twice, 21))
+print(Tools.Apply(twice!lambda<int>, 21))
+//# modes: Release
+//# name: types: any into base(...) and a type parameter bound to a lambda type wants a cast (DECISIONS 21.12.2026 (6))

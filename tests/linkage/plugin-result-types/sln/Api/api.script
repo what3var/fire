@@ -1,0 +1,10 @@
+namespace Api {
+    class Part {
+        construct() { }
+        public undefined Done() { }
+        public undefined Told(string by) { }
+        public int Size() { return 1 }
+        public bool Ready() { return false }
+        public any Label() { return 1 }
+    }
+}

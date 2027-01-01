@@ -1,0 +1,20 @@
+An element of an array of int[] must be an int[] (or undefined), not an array with other elements.
+An element of an array of int[] must be an int[] (or undefined), not String.
+An element of an array of int[] must be an int[] (or undefined), not string[].
+8
+True
+True
+An element of an array of int[] must be an int[] (or undefined), not an array with other elements.
+stored b
+An element of an array of Dog[] must be of type Dog[] (or undefined), not an array with other elements.
+stored
+An element of an array of int[][] must be an int[][] (or undefined), not an array with other elements.
+An element of an array of int[][] must be an int[][] (or undefined), not an array with other elements.
+stored
+An element of an array of byte[] must be a byte[] (or undefined), not an array with other elements.
+True
+An element of an array of List<int> must be of type List<int> (or undefined), not List.
+stored
+TrueFalse
+FalseFalse
+Cannot convert an array of int[] to 'string[][]'.

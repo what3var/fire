@@ -1,0 +1,23 @@
+// lists the payload and unpacks it into the folder of the first argument
+#import "io"
+#import "filesystem"
+#import "platform"
+if (Resource.Find("payload") == undefined) {
+    print("no payload")
+    terminate(3)
+}
+var args = Environment.Args
+var payload = Platform.ArchivePayload.FromResource("payload")
+foreach (file in payload.Files()) {
+    print(file.Path + " " + (file.Size / 1B) + (file.Executable ? " x " : " - ") + file.Sha256)
+    if (args.length > 0) {
+        var target = IO.Path.Combine(args[0], file.Path)
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(target))
+        var input = payload.Open(file)
+        var output = IO.File.Create(target)
+        input.CopyTo(output, 65536)
+        output.Close()
+        input.Close()
+        if (file.Executable) { IO.File.SetMode(target, 493) }
+    }
+}

@@ -1,10 +1,10 @@
 class D {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("~" + this.n) }
-}class Exception { string message; construct(string message = "") { this.message = message } }
+}class Exception { public string message; construct(string message = "") { this.message = message } }
 class T {
-    static F() {
+    public static F() {
         var a = new D("a")
         try {
             var b = new D("b")
@@ -15,7 +15,7 @@ class T {
         } finally { print("fin") }
         return 0
     }
-    static G() {
+    public static G() {
         var a = new D("ga")
         try {
             var b = new D("gb")

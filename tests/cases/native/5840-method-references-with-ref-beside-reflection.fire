@@ -1,0 +1,20 @@
+#import "reflection"
+class Q {
+    public undefined Set(int x) { print("int " + x) }
+    public undefined Set(any x) { print("any " + x) }
+    public undefined Call(ref int x, int y) { x = 1; print("int") }
+    public undefined Call(ref int x, any y) { x = 2; print("any") }
+}
+class R { public int radius = 3 }
+Q q = new Q()
+undefined lambda<any> say = q.Set
+say(1)
+undefined lambda<ref int, any> mix = q.Call
+int j = 0
+mix(j, 5)
+print(j)
+R r = new R()
+Reflect.Set(r, "radius", 5)
+print(Reflect.Get(r, "radius"))
+Reflect.Call(q, "Set", [7])
+//# name: method references whose name reflection also has call their overload, with ref

@@ -5,5 +5,5 @@ for (var i = 0; i < 5; i = i + 1) {
     print(i)
 }
 print("for done")
-//# note: what the test program said to expect (for a reader, it was not checked): 0 / 1 / 3 / 4 / for done
+//# note: what to expect, for a reader (not checked): 0 / 1 / 3 / 4 / for done
 //# name: Bytecode-Test: continue in for (Increment muss trotzdem laufen)

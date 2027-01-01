@@ -1,0 +1,948 @@
+// The placement of the designer (docs/tools/spark.md "The markup designer"): where in the design view an element that is dragged (from the Toolbox, or an
+// element of the picture moved) would go - the container under the pointer (the hit test with the edge rule) and the place in it (a strategy per kind of
+// container: a stack, a dock panel, a grid, an absolute container). Only geometry and the model: no text is changed here (edits.fire), nothing is drawn.
+namespace SparkMarkup {
+    // An element of the markup where the design view drew it: its index in the model, the box (in pixels of the picture), how it lays out its children
+    // (Box.Layout: "" no container, "stack" "wrap" "flow" "dock" "grid" "canvas" "single"), its depth in the tree (the root 0), whether it can take one more child
+    // and its ZIndex (the order it is drawn in among its siblings: by Z, equal ones in the order of the markup - the order of the boxes).
+    class Box {
+        public defined int Element = -1
+        public defined int Parent = -1
+        public defined int X = 0
+        public defined int Y = 0
+        public defined int W = 0
+        public defined int H = 0
+        public string Layout = ""
+        public defined int Depth = 0
+        public bool Horizontal = false
+        public bool Full = false
+        public defined int Z = 0
+        // does the element fill the width (height) of an absolute container (Model.Fills)? It is not moved or sized on that axis
+        public bool FillW = false
+        public bool FillH = false
+        construct(defined int element = -1, defined int x = 0, defined int y = 0, defined int w = 0, defined int h = 0, string layout = "") {
+            this.Element = element
+            this.X = x
+            this.Y = y
+            this.W = w
+            this.H = h
+            this.Layout = layout
+        }
+
+        public bool Contains(defined int x, defined int y) { return x >= this.X && y >= this.Y && x < this.X + this.W && y < this.Y + this.H }
+        public bool IsAbsolute() { return this.Layout == "canvas" }
+        public bool IsContainer() { return this.Layout != "" && this.Layout != "parts" }
+    }
+
+    // What a drop does: the container (the index of its element), the place among its children (before the child with this position; the count of them: at
+    // the end), the attributes the element gets there (pairs name, value - DockPanel.Dock, Grid.Row, Left ...; "" as the value takes one away) and what the
+    // design view shows: the outline of the container and a line (Kind "line") or a rectangle ("rect") where the element goes.
+    class Insertion {
+        public defined int Container = -1
+        public defined int Index = 0
+        public List<string> Attributes
+        public string Kind = "line"
+        public defined int X = 0
+        public defined int Y = 0
+        public defined int W = 0
+        public defined int H = 0
+        // the moved element stays where it is among the children (a move inside an absolute container: only Left/Top change)
+        public bool InPlace = false
+        // the guide lines (snaplines) an absolute container shows for the place: x0 y0 x1 y1 each (Snaplines.Lines)
+        public List<int> Lines
+        construct() {
+            this.Attributes = new List<string>()
+            this.Lines = new List<int>()
+        }
+
+        public undefined Set(string name, string value) {
+            this.Attributes.Add(name)
+            this.Attributes.Add(value)
+        }
+
+        public string Get(string name) {
+            for (var i = 0; i + 1 < this.Attributes.Count; i = i + 2) {
+                if (this.Attributes[i] == name) { return this.Attributes[i + 1] }
+            }
+            return undefined
+        }
+
+        public undefined Mark(string kind, defined int x, defined int y, defined int w, defined int h) {
+            this.Kind = kind
+            this.X = x
+            this.Y = y
+            this.W = w
+            this.H = h
+        }
+
+        // "container index kind x y w h attributes" (for the tests)
+        public string Text() {
+            var t = "" + this.Container + " " + this.Index + " " + this.Kind + " " + this.X + " " + this.Y + " " + this.W + " " + this.H
+            for (var i = 0; i + 1 < this.Attributes.Count; i = i + 2) { t = t + " " + this.Attributes[i] + "=" + this.Attributes[i + 1] }
+            return t
+        }
+    }
+
+    // The boxes of the picture and the hit test of the drop.
+    class Layout {
+        // The width of the band at the inner edge of a container that does not take a drop: there the container around it takes it - next to a child that
+        // fills a container, the element still goes into the container's parent (at its outermost edge).
+        public static defined int Edge() { return 2 }
+
+        // The container that takes a drop at (x, y) - the edge rule: the topmost container whose box holds the point takes it (Above: the deepest, of
+        // overlapping siblings the one drawn last), but in the band of `edge`
+        // pixels at its inner edge it does not: there its parent takes it (the container around it that can). So an element still goes into a container
+        // that a child fills completely: at the outermost edge of the child. The root (depth 0) takes what no other takes. `skip` (an element index, -1
+        // none) and the elements inside it are no targets (an element is not moved into itself), nor is a container that is full. -1: none (no root among
+        // the boxes, or the point is outside the root).
+        public static defined int Target(List<SparkMarkup.Box> boxes, defined int x, defined int y, defined int skip = -1, defined int edge = 2) {
+            var best = -1
+            for (var i = 0; i < boxes.Count; i = i + 1) {
+                var b = boxes[i]
+                if (!SparkMarkup.Layout.Takes(boxes, b, skip) || !b.Contains(x, y)) { continue }
+                if (best < 0 || SparkMarkup.Layout.Above(boxes, i, best)) { best = i }
+            }
+            if (best < 0) { return -1 }
+            var d = boxes[best]
+            var inBand = x < d.X + edge || y < d.Y + edge || x >= d.X + d.W - edge || y >= d.Y + d.H - edge
+            if (d.Depth == 0 || !inBand) { return d.Element }
+            // (the band: the nearest container around it that takes drops)
+            var up = d.Parent
+            var guard = 0
+            while (up >= 0 && guard < 1000) {
+                var pb = SparkMarkup.Layout.BoxOf(boxes, up)
+                if (pb == undefined) { return -1 }
+                if (SparkMarkup.Layout.Takes(boxes, pb, skip)) { return pb.Element }
+                up = pb.Parent
+                guard = guard + 1
+            }
+            return -1
+        }
+
+        // Can the box take a drop: a container that is not full, not the moved element nor inside it.
+        public static bool Takes(List<SparkMarkup.Box> boxes, SparkMarkup.Box b, defined int skip) {
+            if (!b.IsContainer() || b.Full) { return false }
+            return skip < 0 || !SparkMarkup.Layout.Within(boxes, b.Element, skip)
+        }
+
+        // Is the element `e` the element `outer` or inside it (by the parents of the boxes)?
+        public static bool Within(List<SparkMarkup.Box> boxes, defined int e, defined int outer) {
+            var at = e
+            var guard = 0
+            while (at >= 0 && guard < 1000) {
+                if (at == outer) { return true }
+                var b = SparkMarkup.Layout.BoxOf(boxes, at)
+                if (b == undefined) { return false }
+                at = b.Parent
+                guard = guard + 1
+            }
+            return false
+        }
+
+        // Is the box number `a` drawn over the box number `b` (positions in `boxes`)? An element is over the elements around it; of two others the branches
+        // below their nearest common container decide - by ZIndex, equal ones by the order of the markup (the later one on top), as UI.Panel.ZOrder draws them.
+        public static bool Above(List<SparkMarkup.Box> boxes, defined int a, defined int b) {
+            if (a == b) { return false }
+            var up = SparkMarkup.Layout.Chain(boxes, a)
+            var other = SparkMarkup.Layout.Chain(boxes, b)
+            if (up.IndexOf(b) >= 0) { return true }
+            if (other.IndexOf(a) >= 0) { return false }
+            // (the children of the nearest common container on both chains)
+            for (var i = 0; i < up.Count; i = i + 1) {
+                var at = other.IndexOf(up[i])
+                if (at > 0 && i > 0) {
+                    var ca = boxes[up[i - 1]]
+                    var cb = boxes[other[at - 1]]
+                    if (ca.Z != cb.Z) { return ca.Z > cb.Z }
+                    return up[i - 1] > other[at - 1]
+                }
+            }
+            // (no common container: the later one)
+            return a > b
+        }
+
+        // The positions in `boxes` of a box and of the boxes around it, the box first.
+        static List<int> Chain(List<SparkMarkup.Box> boxes, defined int at) {
+            var out = new List<int>()
+            var i = at
+            var guard = 0
+            while (i >= 0 && guard < 1000) {
+                out.Add(i)
+                var parent = boxes[i].Parent
+                if (parent < 0) { break }
+                i = SparkMarkup.Layout.PositionOf(boxes, parent)
+                guard = guard + 1
+            }
+            return out
+        }
+
+        static defined int PositionOf(List<SparkMarkup.Box> boxes, defined int element) {
+            for (var i = 0; i < boxes.Count; i = i + 1) {
+                if (boxes[i].Element == element) { return i }
+            }
+            return -1
+        }
+
+        // The element under a point: the topmost box that holds it (Above - what the picture shows there and a click of the program would hit); -1 none.
+        public static defined int TopAt(List<SparkMarkup.Box> boxes, defined int x, defined int y) {
+            var best = -1
+            for (var i = 0; i < boxes.Count; i = i + 1) {
+                if (!boxes[i].Contains(x, y)) { continue }
+                if (best < 0 || SparkMarkup.Layout.Above(boxes, i, best)) { best = i }
+            }
+            return best < 0 ? -1 : boxes[best].Element
+        }
+
+        // A value on the grid of `grid` pixels (the nearest multiple; grid 0 or 1: the value itself).
+        public static defined int Snap(defined int value, defined int grid) {
+            if (grid <= 1) { return value }
+            if (value < 0) { return 0 - SparkMarkup.Layout.Snap(0 - value, grid) }
+            return (value + grid / 2) / grid * grid
+        }
+
+        public static SparkMarkup.Box BoxOf(List<SparkMarkup.Box> boxes, defined int element) {
+            foreach (b in boxes) {
+                if (b.Element == element) { return b }
+            }
+            return undefined
+        }
+
+        // The children of a container that the picture has, in the order of the markup (the boxes are in that order).
+        public static List<SparkMarkup.Box> ChildrenOf(List<SparkMarkup.Box> boxes, defined int container, defined int skip = -1) {
+            var out = new List<SparkMarkup.Box>()
+            foreach (b in boxes) {
+                if (b.Parent == container && b.Element != skip) { out.Add(b) }
+            }
+            return out
+        }
+
+        // Where a drop at (x, y) goes: the container (Target) and the place the strategy of its layout finds there. `children` are the element indexes of the
+        // children of each container in the order of the markup (Layout.Order), `values` what the strategy needs of the container and its children (Grid.Row, the
+        // Rows of a grid ...: `attribute(element, name)`); (w, h) the size of what is dropped (the rectangle of an absolute container); (grabX, grabY) where the
+        // pointer holds it (from its corner: an absolute container puts the corner at the pointer less these), `grid` the snapping of Left/Top (0: none).
+        // undefined: nowhere.
+        // `reach`: the guide lines of an absolute container snap an edge (or the middle) of the element within so many pixels and are shown (0: none); `also`:
+        // elements that move with it (a selection of several) - no guides of theirs.
+        public static SparkMarkup.Insertion Find(List<SparkMarkup.Box> boxes, defined int x, defined int y, defined int skip, defined int w, defined int h, string lambda<int, string> attribute, List<int> order, defined int grabX = 0, defined int grabY = 0, defined int grid = 0, defined int reach = 0, List<int> also = undefined) {
+            var target = SparkMarkup.Layout.Target(boxes, x, y, skip, SparkMarkup.Layout.Edge())
+            if (target < 0) { return undefined }
+            var box = SparkMarkup.Layout.BoxOf(boxes, target)
+            var placement = SparkMarkup.Placement.For(box.Layout)
+            placement.GrabX = grabX
+            placement.GrabY = grabY
+            placement.Grid = grid
+            if (skip >= 0) { placement.Moved = SparkMarkup.Layout.BoxOf(boxes, skip) }
+            if (reach > 0 && box.IsAbsolute()) {
+                placement.Reach = reach
+                placement.Guides = SparkMarkup.Snaplines.Of(box, SparkMarkup.Layout.Others(boxes, target, skip, also))
+            }
+            var ins = placement.Place(box, SparkMarkup.Layout.ChildrenOf(boxes, target, skip), x, y, w, h, attribute)
+            ins.Container = target
+            // (the place among the children of the markup: the children without a picture, and the element itself when it is moved, count too; a move in
+            // place: its own)
+            if (ins.InPlace && order.IndexOf(skip) >= 0) { ins.Index = order.IndexOf(skip) }
+            else { ins.Index = SparkMarkup.Layout.MarkupIndex(order, ins.Index, boxes, target, skip) }
+            return ins
+        }
+
+        // The children of a container but the element `skip` and those in `also` (undefined: none).
+        public static List<SparkMarkup.Box> Others(List<SparkMarkup.Box> boxes, defined int container, defined int skip, List<int> also = undefined) {
+            var out = new List<SparkMarkup.Box>()
+            foreach (b in boxes) {
+                if (b.Parent == container && b.Element != skip && (also == undefined || also.IndexOf(b.Element) < 0)) { out.Add(b) }
+            }
+            return out
+        }
+
+        // The children of a container whose boxes a rectangle (two corners in any order: the rubber band) touches, in the order of the markup.
+        public static List<int> InRect(List<SparkMarkup.Box> boxes, defined int container, defined int x0, defined int y0, defined int x1, defined int y1) {
+            var left = UI.M.Min(x0, x1)
+            var right = UI.M.Max(x0, x1)
+            var top = UI.M.Min(y0, y1)
+            var bottom = UI.M.Max(y0, y1)
+            var out = new List<int>()
+            foreach (b in boxes) {
+                if (b.Parent != container || b.Element == container) { continue }
+                if (b.X <= right && b.X + b.W >= left && b.Y <= bottom && b.Y + b.H >= top) { out.Add(b.Element) }
+            }
+            return out
+        }
+
+        // The place among the children the strategy saw (the boxes of the picture, without the moved element) as the place among the children of the markup
+        // (`order`: the element indexes of the children of the container in the markup, the moved one included).
+        public static defined int MarkupIndex(List<int> order, defined int seen, List<SparkMarkup.Box> boxes, defined int container, defined int skip) {
+            var kids = SparkMarkup.Layout.ChildrenOf(boxes, container, skip)
+            if (seen < kids.Count) {
+                var at = order.IndexOf(kids[seen].Element)
+                if (at >= 0) { return at }
+            }
+            return order.Count
+        }
+    }
+
+    // How a kind of container places a child: the base places at the end and marks the inside of the container. The strategies: StackPlacement (also
+    // wrap and flow), DockPlacement, GridPlacement, CanvasPlacement (an absolute container: Left/Top, snapped to the grid). What they may use besides the
+    // point: where the pointer holds what is dropped (GrabX/GrabY from its corner), the grid (Grid px, 0: none) and the box of the moved element (Moved; undefined:
+    // a new one).
+    class Placement {
+        public defined int GrabX = 0
+        public defined int GrabY = 0
+        public defined int Grid = 0
+        public SparkMarkup.Box Moved
+        // the guide lines of an absolute container (undefined: none) and how near an edge snaps to one (Reach px)
+        public SparkMarkup.Snaplines Guides
+        public defined int Reach = 0
+        construct() { }
+
+        public static SparkMarkup.Placement For(string layout) {
+            if (layout == "stack" || layout == "wrap" || layout == "flow") { return new SparkMarkup.StackPlacement() }
+            if (layout == "dock") { return new SparkMarkup.DockPlacement() }
+            if (layout == "grid") { return new SparkMarkup.GridPlacement() }
+            if (layout == "canvas") { return new SparkMarkup.CanvasPlacement() }
+            return new SparkMarkup.Placement()
+        }
+
+        // The attributes of a child that belong to this kind of container: a child moved into another kind loses those of the others (Placement.Foreign).
+        public List<string> Owned() { return new List<string>() }
+
+        // The attributes of the strategies other than this one: what a child moved here no longer needs.
+        public List<string> Foreign() {
+            var mine = this.Owned()
+            var out = new List<string>()
+            foreach (n in ["DockPanel.Dock", "Grid.Row", "Grid.Column", "Grid.RowSpan", "Grid.ColumnSpan", "Left", "Top", "Anchor"]) {
+                if (mine.IndexOf(n) < 0) { out.Add(n) }
+            }
+            return out
+        }
+
+        // The place of a drop at (x, y) among the children (their boxes, in order): Index is a position in `children`.
+        public SparkMarkup.Insertion Place(SparkMarkup.Box box, List<SparkMarkup.Box> children, defined int x, defined int y, defined int w, defined int h, string lambda<int, string> attribute) {
+            var ins = new SparkMarkup.Insertion()
+            ins.Index = children.Count
+            ins.Mark("rect", box.X + 2, box.Y + 2, UI.M.Max(1, box.W - 4), UI.M.Max(1, box.H - 4))
+            return ins
+        }
+    }
+
+    // A stack (and a wrap or flow panel): before the first child whose middle lies after the point in the running direction; a line between the children.
+    class StackPlacement : SparkMarkup.Placement {
+        construct() : base() { }
+
+        public override SparkMarkup.Insertion Place(SparkMarkup.Box box, List<SparkMarkup.Box> children, defined int x, defined int y, defined int w, defined int h, string lambda<int, string> attribute) {
+            var ins = new SparkMarkup.Insertion()
+            var flowing = box.Layout == "wrap" || box.Layout == "flow"
+            var horizontal = box.Horizontal || flowing
+            var n = children.Count
+            var at = n
+            for (var i = 0; i < n; i = i + 1) {
+                var c = children[i]
+                bool before = false
+                if (flowing) {
+                    // (the rows of a wrap panel: a child of a lower row, or of this row with its middle right of the point)
+                    before = y < c.Y || (y < c.Y + c.H && x < c.X + c.W / 2)
+                } else if (horizontal) {
+                    before = x < c.X + c.W / 2
+                } else {
+                    before = y < c.Y + c.H / 2
+                }
+                if (before) {
+                    at = i
+                    break
+                }
+            }
+            ins.Index = at
+            if (horizontal) {
+                // a vertical line: between the child before and the one after (the edge of the container when there is none)
+                defined int lx = 0
+                defined int top = box.Y + 2
+                defined int high = UI.M.Max(1, box.H - 4)
+                if (n == 0) { lx = box.X + 2 }
+                else if (at == 0) { lx = children[0].X - 1 }
+                else if (at == n) { lx = children[n - 1].X + children[n - 1].W + 1 }
+                else { lx = (children[at - 1].X + children[at - 1].W + children[at].X) / 2 }
+                if (flowing && n > 0) {
+                    var row = at < n ? children[at] : children[n - 1]
+                    top = row.Y
+                    high = UI.M.Max(1, row.H)
+                }
+                ins.Mark("line", lx, top, 2, high)
+            } else {
+                defined int ly = 0
+                if (n == 0) { ly = box.Y + 2 }
+                else if (at == 0) { ly = children[0].Y - 1 }
+                else if (at == n) { ly = children[n - 1].Y + children[n - 1].H + 1 }
+                else { ly = (children[at - 1].Y + children[at - 1].H + children[at].Y) / 2 }
+                ins.Mark("line", box.X + 2, ly, UI.M.Max(1, box.W - 4), 2)
+            }
+            return ins
+        }
+    }
+
+    // A dock panel: the side the point is nearest to (in the outer quarter of the container) docks the element there - it goes before the last child, which
+    // keeps filling the rest; in the middle the element goes at the end without DockPanel.Dock (the last child fills). A rectangle along the side.
+    class DockPlacement : SparkMarkup.Placement {
+        construct() : base() { }
+
+        public override List<string> Owned() { return new List<string>(["DockPanel.Dock"]) }
+
+        // The side of a point in a box: "Left" "Top" "Right" "Bottom", "" the middle.
+        public static string Side(SparkMarkup.Box box, defined int x, defined int y) {
+            var w = UI.M.Max(1, box.W)
+            var h = UI.M.Max(1, box.H)
+            // (the distance to each side as a part of the size across it, in thousandths)
+            var left = (x - box.X) * 1000 / w
+            var right = (box.X + box.W - x) * 1000 / w
+            var top = (y - box.Y) * 1000 / h
+            var bottom = (box.Y + box.H - y) * 1000 / h
+            var least = UI.M.Min(UI.M.Min(left, right), UI.M.Min(top, bottom))
+            if (least >= 250) { return "" }
+            if (least == left) { return "Left" }
+            if (least == right) { return "Right" }
+            if (least == top) { return "Top" }
+            return "Bottom"
+        }
+
+        public override SparkMarkup.Insertion Place(SparkMarkup.Box box, List<SparkMarkup.Box> children, defined int x, defined int y, defined int w, defined int h, string lambda<int, string> attribute) {
+            var ins = new SparkMarkup.Insertion()
+            var side = SparkMarkup.DockPlacement.Side(box, x, y)
+            var n = children.Count
+            var thick = UI.M.Max(4, UI.M.Min(24, UI.M.Min(box.W, box.H) / 4))
+            if (side == "") {
+                ins.Index = n
+                ins.Set("DockPanel.Dock", "")
+                ins.Mark("rect", box.X + box.W / 4, box.Y + box.H / 4, UI.M.Max(1, box.W / 2), UI.M.Max(1, box.H / 2))
+                return ins
+            }
+            ins.Index = n > 0 ? n - 1 : 0
+            ins.Set("DockPanel.Dock", side)
+            if (side == "Left") { ins.Mark("rect", box.X + 2, box.Y + 2, thick, UI.M.Max(1, box.H - 4)) }
+            else if (side == "Right") { ins.Mark("rect", box.X + box.W - 2 - thick, box.Y + 2, thick, UI.M.Max(1, box.H - 4)) }
+            else if (side == "Top") { ins.Mark("rect", box.X + 2, box.Y + 2, UI.M.Max(1, box.W - 4), thick) }
+            else { ins.Mark("rect", box.X + 2, box.Y + box.H - 2 - thick, UI.M.Max(1, box.W - 4), thick) }
+            return ins
+        }
+    }
+
+    // A grid: the cell under the point (the tracks of Rows/Columns - fixed sizes, `auto` as big as its children, `*` shares of the rest), Grid.Row and
+    // Grid.Column (0 is left out), at the end of the children; the cell as a rectangle.
+    class GridPlacement : SparkMarkup.Placement {
+        construct() : base() { }
+
+        public override List<string> Owned() { return new List<string>(["Grid.Row", "Grid.Column", "Grid.RowSpan", "Grid.ColumnSpan"]) }
+
+        // The sizes of the tracks of a spec ("auto, *, 100, 2*") in `total` pixels; `auto` takes the size in `autos` (by the index of the track, 0 if none).
+        public static List<int> Tracks(string spec, defined int total, List<int> autos) {
+            var out = new List<int>()
+            var kinds = new List<int>()
+            var parts = (spec == undefined || spec.Trim() == "") ? new List<string>(["*"]) : SparkMarkup.GridPlacement.Split(spec)
+            var used = 0
+            var stars = 0
+            for (var i = 0; i < parts.Count; i = i + 1) {
+                var p = parts[i].Trim().ToLower()
+                if (p == "auto") {
+                    var a = i < autos.Count ? autos[i] : 0
+                    out.Add(a)
+                    kinds.Add(0)
+                    used = used + a
+                } else if (p.EndsWith("*")) {
+                    int weight = 1
+                    if (p != "*") { weight = p.Substring(0, p.Length - 1).Trim().TryToInt() }
+                    if (weight == undefined || weight < 1) { weight = 1 }
+                    out.Add(0)
+                    kinds.Add(weight)
+                    stars = stars + weight
+                } else {
+                    int px = p.TryToInt()
+                    if (px == undefined || px < 0) { px = 0 }
+                    out.Add(px)
+                    kinds.Add(0)
+                    used = used + px
+                }
+            }
+            var rest = UI.M.Max(0, total - used)
+            if (stars > 0) {
+                for (var i = 0; i < out.Count; i = i + 1) {
+                    if (kinds[i] > 0) { out[i] = rest * kinds[i] / stars }
+                }
+            }
+            return out
+        }
+
+        static List<string> Split(string spec) {
+            var out = new List<string>()
+            var parts = spec.Split(",")
+            for (var i = 0; i < parts.length; i = i + 1) { out.Add(parts[i]) }
+            return out
+        }
+
+        // The index of the track that holds `at` (pixels from the start of the grid); the last one past the end.
+        public static defined int TrackAt(List<int> sizes, defined int at) {
+            var start = 0
+            for (var i = 0; i < sizes.Count; i = i + 1) {
+                if (at < start + sizes[i]) { return i }
+                start = start + sizes[i]
+            }
+            return UI.M.Max(0, sizes.Count - 1)
+        }
+
+        public static defined int StartOf(List<int> sizes, defined int index) {
+            var start = 0
+            for (var i = 0; i < index && i < sizes.Count; i = i + 1) { start = start + sizes[i] }
+            return start
+        }
+
+        static defined int Number(string value) {
+            if (value == undefined) { return 0 }
+            var v = value.Trim().TryToInt()
+            return v == undefined || v < 0 ? 0 : v
+        }
+
+        public override SparkMarkup.Insertion Place(SparkMarkup.Box box, List<SparkMarkup.Box> children, defined int x, defined int y, defined int w, defined int h, string lambda<int, string> attribute) {
+            var ins = new SparkMarkup.Insertion()
+            // the sizes of the `auto` tracks: the largest child of one track in it
+            var rowAutos = new List<int>()
+            var columnAutos = new List<int>()
+            for (var i = 0; i < 64; i = i + 1) {
+                rowAutos.Add(0)
+                columnAutos.Add(0)
+            }
+            foreach (c in children) {
+                var r = SparkMarkup.GridPlacement.Number(attribute(c.Element, "Grid.Row"))
+                var k = SparkMarkup.GridPlacement.Number(attribute(c.Element, "Grid.Column"))
+                if (r < 64 && SparkMarkup.GridPlacement.Number(attribute(c.Element, "Grid.RowSpan")) <= 1) { rowAutos[r] = UI.M.Max(rowAutos[r] ?? 0, c.H) }
+                if (k < 64 && SparkMarkup.GridPlacement.Number(attribute(c.Element, "Grid.ColumnSpan")) <= 1) { columnAutos[k] = UI.M.Max(columnAutos[k] ?? 0, c.W) }
+            }
+            var rows = SparkMarkup.GridPlacement.Tracks(attribute(box.Element, "Rows"), box.H, rowAutos)
+            var columns = SparkMarkup.GridPlacement.Tracks(attribute(box.Element, "Columns"), box.W, columnAutos)
+            var row = SparkMarkup.GridPlacement.TrackAt(rows, y - box.Y)
+            var column = SparkMarkup.GridPlacement.TrackAt(columns, x - box.X)
+            ins.Index = children.Count
+            ins.Set("Grid.Row", row == 0 ? "" : "" + row)
+            ins.Set("Grid.Column", column == 0 ? "" : "" + column)
+            ins.Mark("rect", box.X + SparkMarkup.GridPlacement.StartOf(columns, column), box.Y + SparkMarkup.GridPlacement.StartOf(rows, row), UI.M.Max(4, columns[column] ?? 0), UI.M.Max(4, rows[row] ?? 0))
+            return ins
+        }
+    }
+
+    // An absolute container (Canvas, Panel, the root of a window - a UI.Panel that does not arrange its children itself): the element goes where it is
+    // dropped - its corner where the pointer holds it (GrabX/GrabY), Left and Top from the corner of the container snapped to the grid; its rectangle there, of
+    // its size; at the end of the children (drawn on top, unless a ZIndex says otherwise). Moved inside the same container it stays where it is in the markup
+    // (InPlace): Left/Top change by the distance it was moved. It keeps Anchor and ZIndex there; Anchor is its own (Owned). On an axis it fills (Box.FillW,
+    // FillH) it does not move: no Left (Top) is written, and the rectangle is as wide (high) as the container.
+    class CanvasPlacement : SparkMarkup.Placement {
+        construct() : base() { }
+
+        public override List<string> Owned() { return new List<string>(["Left", "Top", "Anchor"]) }
+
+        static defined int Number(string value) {
+            if (value == undefined) { return 0 }
+            var v = value.Trim().TryToInt()
+            return v == undefined ? 0 : v
+        }
+
+        public override SparkMarkup.Insertion Place(SparkMarkup.Box box, List<SparkMarkup.Box> children, defined int x, defined int y, defined int w, defined int h, string lambda<int, string> attribute) {
+            var ins = new SparkMarkup.Insertion()
+            ins.Index = children.Count
+            var cornerX = x - this.GrabX
+            var cornerY = y - this.GrabY
+            var moved = this.Moved
+            defined int left = 0
+            defined int top = 0
+            // (where Left/Top 0 is in the picture)
+            defined int originX = box.X
+            defined int originY = box.Y
+            if (moved != undefined && moved.Parent == box.Element) {
+                ins.InPlace = true
+                originX = moved.X - SparkMarkup.CanvasPlacement.Number(attribute(moved.Element, "Left"))
+                originY = moved.Y - SparkMarkup.CanvasPlacement.Number(attribute(moved.Element, "Top"))
+            }
+            // (a guide within reach wins over the grid: an edge or the middle of the element on an edge or the middle of a sibling or of the container)
+            var guides = this.Reach > 0 ? this.Guides : undefined
+            var none = SparkMarkup.Snaplines.None()
+            var fillW = moved != undefined && (moved.FillW ?? false)
+            var fillH = moved != undefined && (moved.FillH ?? false)
+            var sx = guides == undefined || fillW ? none : guides.Nearest(true, new List<int>([cornerX, cornerX + w / 2, cornerX + w]), this.Reach)
+            var sy = guides == undefined || fillH ? none : guides.Nearest(false, new List<int>([cornerY, cornerY + h / 2, cornerY + h]), this.Reach)
+            left = UI.M.Max(0, sx != none ? cornerX - originX + sx : SparkMarkup.Layout.Snap(cornerX - originX, this.Grid))
+            top = UI.M.Max(0, sy != none ? cornerY - originY + sy : SparkMarkup.Layout.Snap(cornerY - originY, this.Grid))
+            if (!fillW) { ins.Set("Left", left == 0 ? "" : "" + left) }
+            if (!fillH) { ins.Set("Top", top == 0 ? "" : "" + top) }
+            var inPlace = ins.InPlace ?? false
+            var rx = !fillW ? originX + left : inPlace ? moved.X : box.X
+            var ry = !fillH ? originY + top : inPlace ? moved.Y : box.Y
+            var rw = fillW && !inPlace ? box.W : w
+            var rh = fillH && !inPlace ? box.H : h
+            ins.Mark("rect", rx, ry, UI.M.Max(8, rw), UI.M.Max(8, rh))
+            // (the guides of the axes it moves on: 1 + 2 + 4 its edges and middle across, 8 + 16 + 32 down)
+            if (guides != undefined) { replace ins.Lines = guides.Lines(rx, ry, rw, rh, (fillW ? 0 : 7) + (fillH ? 0 : 56)) }
+            return ins
+        }
+    }
+
+    // The resizing of an element of an absolute container by one of the 8 handles of its outline (0 the top left corner, then clockwise: 1 top, 2 top right,
+    // 3 right, 4 bottom right, 5 bottom, 6 bottom left, 7 left): its Left/Top/Width/Height (in the container) for the pointer moved by (dx, dy) - the edges the
+    // handle moves snapped to the grid, at least `least` pixels wide and high. "L T W H".
+    class Resize {
+        public static bool MovesLeft(defined int handle) { return handle == 0 || handle == 6 || handle == 7 }
+        public static bool MovesRight(defined int handle) { return handle == 2 || handle == 3 || handle == 4 }
+        public static bool MovesTop(defined int handle) { return handle == 0 || handle == 1 || handle == 2 }
+        public static bool MovesBottom(defined int handle) { return handle == 4 || handle == 5 || handle == 6 }
+
+        // With `guides` (and `reach` > 0) a moved edge within reach of a guide line snaps to it instead of the grid; (originX, originY): where Left/Top 0 is in
+        // the picture (the guides are in pixels of the picture).
+        public static List<int> Bounds(defined int handle, defined int left, defined int top, defined int w, defined int h, defined int dx, defined int dy, defined int grid, defined int least = 4, SparkMarkup.Snaplines guides = undefined, defined int reach = 0, defined int originX = 0, defined int originY = 0) {
+            var l = left
+            var t = top
+            var r = left + w
+            var b = top + h
+            if (SparkMarkup.Resize.MovesLeft(handle)) { l = UI.M.Min(r - least, SparkMarkup.Resize.Edge(l + dx, grid, guides, reach, true, originX)) }
+            if (SparkMarkup.Resize.MovesRight(handle)) { r = UI.M.Max(l + least, SparkMarkup.Resize.Edge(r + dx, grid, guides, reach, true, originX)) }
+            if (SparkMarkup.Resize.MovesTop(handle)) { t = UI.M.Min(b - least, SparkMarkup.Resize.Edge(t + dy, grid, guides, reach, false, originY)) }
+            if (SparkMarkup.Resize.MovesBottom(handle)) { b = UI.M.Max(t + least, SparkMarkup.Resize.Edge(b + dy, grid, guides, reach, false, originY)) }
+            return new List<int>([l, t, r - l, b - t])
+        }
+
+        // An edge moved to `value` (in the container): on a guide within reach, else on the grid.
+        static defined int Edge(defined int value, defined int grid, SparkMarkup.Snaplines guides, defined int reach, bool vertical, defined int origin) {
+            if (guides != undefined && reach > 0) {
+                var s = guides.Nearest(vertical, new List<int>([origin + value]), reach, true)
+                if (s != SparkMarkup.Snaplines.None()) { return value + s }
+            }
+            return SparkMarkup.Layout.Snap(value, grid)
+        }
+
+        // The edges a handle moves as a mask of Snaplines (1 left, 4 right, 8 top, 32 bottom).
+        public static defined int Mask(defined int handle) {
+            var m = 0
+            if (SparkMarkup.Resize.MovesLeft(handle)) { m = m + 1 }
+            if (SparkMarkup.Resize.MovesRight(handle)) { m = m + 4 }
+            if (SparkMarkup.Resize.MovesTop(handle)) { m = m + 8 }
+            if (SparkMarkup.Resize.MovesBottom(handle)) { m = m + 32 }
+            return m
+        }
+    }
+
+    // The order the children of a panel are drawn in (UI.Panel.ZOrder) as their ZIndex values, and the values Bring to Front, Send to Back, Bring Forward and
+    // Send Backward give them (UI.Panel.MoveInZOrder: the moved child the value that puts it there, the others keep theirs where equal values in the order of the
+    // children would not give the new order). `z`: the ZIndex of each child in the order of the children.
+    class ZOrder {
+        // The positions of the children from the bottom to the top.
+        public static List<int> Of(List<int> z) {
+            var order = new List<int>()
+            for (var i = 0; i < z.Count; i = i + 1) {
+                var k = order.Count
+                while (k > 0 && z[order[k - 1]] > z[i]) { k = k - 1 }
+                order.Insert(k, i)
+            }
+            return order
+        }
+
+        // The new values that bring the children `picked` (their order from the bottom to the top) over all others (`front`), or under all: only theirs change, by as
+        // little as does it - the value of the outermost other child when the order of the markup does the rest, else one more (one less); 0 when that is
+        // enough. They keep their order among each other; one that is far enough already keeps its value.
+        public static List<int> Outermost(List<int> z, List<int> picked, bool front) {
+            var out = new List<int>()
+            foreach (v in z) { out.Add(v) }
+            var order = SparkMarkup.ZOrder.Of(z)
+            // (the outermost of the others)
+            var edge = -1
+            foreach (k in order) {
+                if (picked.IndexOf(k) < 0 && (front || edge < 0)) { edge = k ?? 0 }
+            }
+            for (var i = 0; i < picked.Count && edge >= 0; i = i + 1) {
+                var k = (front ? picked[i] : picked[picked.Count - 1 - i]) ?? 0
+                var need = out[edge]
+                if (front && k < edge) { need = need + 1 }
+                if (!front && k > edge) { need = need - 1 }
+                if (front ? z[k] < need : z[k] > need) { out[k] = (front ? need <= 0 : need >= 0) ? 0 : need }
+                edge = k
+            }
+            return out
+        }
+
+        // The new values for the child at `child` moved by `how` (2 to the front, -2 to the back, 1 one up, -1 one down); `z` itself when nothing changes.
+        public static List<int> Move(List<int> z, defined int child, defined int how) {
+            var out = new List<int>()
+            foreach (v in z) { out.Add(v) }
+            var order = SparkMarkup.ZOrder.Of(z)
+            var at = order.IndexOf(child)
+            if (at < 0) { return out }
+            var to = at
+            if (how >= 2) { to = order.Count - 1 }
+            else if (how <= -2) { to = 0 }
+            else { to = UI.M.Max(0, UI.M.Min(order.Count - 1, at + how)) }
+            if (to == at) { return out }
+            order.RemoveAt(at)
+            order.Insert(to, child)
+            if (to > at) {
+                for (var i = 1; i < order.Count; i = i + 1) {
+                    var low = out[order[i - 1]]
+                    if (order[i] < order[i - 1]) { low = low + 1 }
+                    if (order[i] == child || out[order[i]] < low) { out[order[i]] = low }
+                }
+            } else {
+                var i = order.Count - 2
+                while (i >= 0) {
+                    var high = out[order[i + 1]]
+                    if (order[i] > order[i + 1]) { high = high - 1 }
+                    if (order[i] == child || out[order[i]] > high) { out[order[i]] = high }
+                    i = i - 1
+                }
+            }
+            return out
+        }
+    }
+
+    // A change of the designer that took or gave the method of an event (MarkupEditor.TellHandlers).
+    class EventStep {
+        public string Before = ""
+        public string After = ""
+        public bool Done = true
+        construct() { }
+
+        // The event attributes of a text as they stand in it (`OnClick="Ok"`), one after the other: equal, when nothing was taken or given.
+        public static string Names(string text) {
+            var out = new List<string>()
+            text = text.Replace("\n", " ").Replace("\t", " ").Replace("'", "\"")
+            var i = text.IndexOf(" On")
+            while (i >= 0) {
+                var from = text.IndexOf("\"", i)
+                var end = from < 0 ? -1 : text.IndexOf("\"", from + 1)
+                if (end < 0) { break }
+                var one = text.Substring(from, end - from)
+                if (!out.Contains(one)) { out.Add(one) }
+                i = text.IndexOf(" On", i + 3)
+            }
+            return "\n".Join(out)
+        }
+    }
+
+    // An event of an element (forge serve, markupAttributes): its name and what its method looks like; and the name a new method gets.
+    class EventInfo {
+        public string Name = ""
+        // one every element has (its own events come first)
+        public bool Common = false
+        public string Parameters = "any sender"
+        public string Returns = "undefined"
+        public string Result = ""
+        construct() { }
+
+        public static SparkMarkup.EventInfo In(List<SparkMarkup.EventInfo> list, string name) {
+            foreach (e in list) { if (e.Name == name) { return e } }
+            return undefined
+        }
+
+        // Can `value` be the name of a method (no empty attribute, no binding)?
+        public static bool IsMethod(string value) {
+            for (var i = 0; i < value.Length; i = i + 1) {
+                var c = value[i]
+                var letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c.ToInt() > 127
+                if (!letter && (i == 0 || c < '0' || c > '9')) { return false }
+            }
+            return value != ""
+        }
+
+        // The ways to name the method of an event: the Name of the element (else its tag), as it is or with a capital, `_` or nothing, the event with or
+        // without its `On`.
+        static string Named(defined int way, string element, string event) {
+            var who = way % 2 == 1 ? element.Substring(0, 1).ToUpper() + element.Substring(1) : element
+            var what = way / 4 == 1 && event.StartsWith("On") && event.Length > 2 ? event.Substring(2) : event
+            return who + (way / 2 % 2 == 1 ? "" : "_") + what
+        }
+
+        static string Who(SparkMarkup.Model model, defined int element) {
+            var name = model.AttributeOf(element, "Name")
+            if (name != undefined && SparkMarkup.EventInfo.IsMethod(name)) { return name }
+            var tag = model.Elements[element].Tag
+            return tag.Substring(tag.IndexOf(":") + 1)
+        }
+
+        // The name for the method of `event` of an element: the way most methods of the markup are named already, `ok_OnClick` or `Button_OnClick` when none is.
+        public static string NameFor(SparkMarkup.Model model, defined int element, string event) {
+            var best = 0
+            var most = 0
+            for (var way = 0; way < 8; way = way + 1) {
+                var n = 0
+                for (var i = 0; i < model.Elements.Count; i = i + 1) {
+                    foreach (a in model.Elements[i].Attributes) {
+                        if (a.Name.StartsWith("On") && a.Value == SparkMarkup.EventInfo.Named(way, SparkMarkup.EventInfo.Who(model, i), a.Name)) { n = n + 1 }
+                    }
+                }
+                if (n > most) {
+                    most = n
+                    best = way
+                }
+            }
+            return SparkMarkup.EventInfo.Named(best, SparkMarkup.EventInfo.Who(model, element), event)
+        }
+    }
+
+    // The guide lines (snaplines) of an absolute container while an element is moved or resized in it, as in the designers of WinForms: the edges and the
+    // middles of the other children and of the container itself, in pixels of the picture. An edge of the element snaps to an edge (left and right alike: two
+    // elements side by side, or aligned), its middle to a middle, when it is within the reach (Nearest - that wins over the grid); the lines show where the
+    // element lies on one (Lines).
+    class Snaplines {
+        // the vertical guides: their x, whether a middle (1) or an edge (0), and the span (y from, y to) of the box they belong to; the horizontal ones the same
+        public List<int> X
+        public List<int> XKind
+        public List<int> XFrom
+        public List<int> XTo
+        public List<int> Y
+        public List<int> YKind
+        public List<int> YFrom
+        public List<int> YTo
+        construct() {
+            this.X = new List<int>()
+            this.XKind = new List<int>()
+            this.XFrom = new List<int>()
+            this.XTo = new List<int>()
+            this.Y = new List<int>()
+            this.YKind = new List<int>()
+            this.YFrom = new List<int>()
+            this.YTo = new List<int>()
+        }
+
+        // (no guide within reach)
+        public static defined int None() { return 1000000000 }
+        // the mask of all edges and middles: 1 left, 2 the middle across, 4 right, 8 top, 16 the middle down, 32 bottom
+        public static defined int All() { return 63 }
+
+        // The guides of a container (its edges and middles) and of its other children.
+        public static SparkMarkup.Snaplines Of(SparkMarkup.Box container, List<SparkMarkup.Box> others) {
+            var s = new SparkMarkup.Snaplines()
+            s.Add(container.X, container.Y, container.W, container.H)
+            foreach (b in others) { s.Add(b.X, b.Y, b.W, b.H) }
+            return s
+        }
+
+        public undefined Add(defined int x, defined int y, defined int w, defined int h) {
+            for (var k = 0; k < 3; k = k + 1) {
+                this.X.Add(x + w * k / 2)
+                this.XKind.Add(k == 1 ? 1 : 0)
+                this.XFrom.Add(y)
+                this.XTo.Add(y + h)
+                this.Y.Add(y + h * k / 2)
+                this.YKind.Add(k == 1 ? 1 : 0)
+                this.YFrom.Add(x)
+                this.YTo.Add(x + w)
+            }
+        }
+
+        // The shift that puts one of `values` (the left edge, the middle, the right edge of the element - or its top, middle, bottom: `vertical` false) on a
+        // guide of its kind, the nearest within `reach` (None: none). `edges`: all values are edges (a resize moves edges only).
+        public defined int Nearest(bool vertical, List<int> values, defined int reach, bool edges = false) {
+            var at = vertical ? this.X : this.Y
+            var kinds = vertical ? this.XKind : this.YKind
+            var best = SparkMarkup.Snaplines.None()
+            for (var i = 0; i < values.Count; i = i + 1) {
+                var kind = !edges && i == 1 ? 1 : 0
+                for (var g = 0; g < at.Count; g = g + 1) {
+                    if (kinds[g] != kind) { continue }
+                    var d = at[g] - values[i]
+                    if (UI.M.Abs(d) <= reach && UI.M.Abs(d) < UI.M.Abs(best)) { best = d }
+                }
+            }
+            return best
+        }
+
+        // The lines for an element at (x, y, w, h): where its edges and middle (those of `mask`) lie on a guide of their kind - from the element to what the
+        // guide belongs to; x0 y0 x1 y1 each, one line per place.
+        public List<int> Lines(defined int x, defined int y, defined int w, defined int h, defined int mask) {
+            var across = new List<int>()
+            var down = new List<int>()
+            var xs = new List<int>([x, x + w / 2, x + w])
+            var ys = new List<int>([y, y + h / 2, y + h])
+            for (var i = 0; i < 3; i = i + 1) {
+                if ((mask & (1 << i)) != 0) {
+                    for (var g = 0; g < this.X.Count; g = g + 1) {
+                        if (this.X[g] == xs[i] && this.XKind[g] == (i == 1 ? 1 : 0)) { SparkMarkup.Snaplines.Line(down, xs[i] ?? 0, UI.M.Min(y, this.XFrom[g] ?? 0), UI.M.Max(y + h, this.XTo[g] ?? 0)) }
+                    }
+                }
+                if ((mask & (8 << i)) != 0) {
+                    for (var g = 0; g < this.Y.Count; g = g + 1) {
+                        if (this.Y[g] == ys[i] && this.YKind[g] == (i == 1 ? 1 : 0)) { SparkMarkup.Snaplines.Line(across, ys[i] ?? 0, UI.M.Min(x, this.YFrom[g] ?? 0), UI.M.Max(x + w, this.YTo[g] ?? 0)) }
+                    }
+                }
+            }
+            var out = new List<int>()
+            for (var i = 0; i + 2 < down.Count; i = i + 3) { foreach (v in [down[i], down[i + 1], down[i], down[i + 2]]) { out.Add(v) } }
+            for (var i = 0; i + 2 < across.Count; i = i + 3) { foreach (v in [across[i + 1], across[i], across[i + 2], across[i]]) { out.Add(v) } }
+            return out
+        }
+
+        // A line at `at` from `from` to `to` (at, from, to); one at the same place grows to cover both.
+        static undefined Line(List<int> lines, defined int at, defined int from, defined int to) {
+            for (var i = 0; i + 2 < lines.Count; i = i + 3) {
+                if (lines[i] == at) {
+                    lines[i + 1] = UI.M.Min(lines[i + 1] ?? 0, from)
+                    lines[i + 2] = UI.M.Max(lines[i + 2] ?? 0, to)
+                    return
+                }
+            }
+            lines.Add(at)
+            lines.Add(from)
+            lines.Add(to)
+        }
+    }
+
+    // The commands of a selection of several elements of an absolute container: align them on the edges or the middle of the primary one (the one selected
+    // last - the reference, as in Visual Studio), give them its width or height, or spread them with equal gaps between them. `rects`: Left, Top, Width,
+    // Height of each (in the container); the new ones in the same order.
+    class Arrangement {
+        public static List<int> Apply(string how, List<int> rects, defined int primary) {
+            var out = new List<int>()
+            foreach (v in rects) { out.Add(v) }
+            var n = rects.Count / 4
+            if (n < 2 || primary < 0 || primary >= n) { return out }
+            var pl = rects[primary * 4]
+            var pt = rects[primary * 4 + 1]
+            var pw = rects[primary * 4 + 2]
+            var ph = rects[primary * 4 + 3]
+            if (how == "hspace" || how == "vspace") {
+                SparkMarkup.Arrangement.Spread(out, how == "hspace" ? 0 : 1)
+                return out
+            }
+            for (var i = 0; i < n; i = i + 1) {
+                var w = rects[i * 4 + 2]
+                var h = rects[i * 4 + 3]
+                if (how == "left") { out[i * 4] = pl }
+                else if (how == "right") { out[i * 4] = pl + pw - w }
+                else if (how == "center") { out[i * 4] = pl + pw / 2 - w / 2 }
+                else if (how == "top") { out[i * 4 + 1] = pt }
+                else if (how == "bottom") { out[i * 4 + 1] = pt + ph - h }
+                else if (how == "middle") { out[i * 4 + 1] = pt + ph / 2 - h / 2 }
+                if (how == "width" || how == "size") { out[i * 4 + 2] = pw }
+                if (how == "height" || how == "size") { out[i * 4 + 3] = ph }
+                out[i * 4] = UI.M.Max(0, out[i * 4] ?? 0)
+                out[i * 4 + 1] = UI.M.Max(0, out[i * 4 + 1] ?? 0)
+            }
+            return out
+        }
+
+        // Equal gaps along an axis (0 across, 1 down): the first and the last (by their place) stay, the others between them in their order.
+        static undefined Spread(List<int> out, defined int axis) {
+            var n = out.Count / 4
+            if (n < 3) { return }
+            var order = new List<int>()
+            for (var i = 0; i < n; i = i + 1) {
+                var k = order.Count
+                while (k > 0 && out[order[k - 1] * 4 + axis] > out[i * 4 + axis]) { k = k - 1 }
+                order.Insert(k, i)
+            }
+            var first = order[0]
+            var last = order[n - 1]
+            var start = out[first * 4 + axis]
+            var end = out[last * 4 + axis] + out[last * 4 + 2 + axis]
+            var sizes = 0
+            foreach (i in order) { sizes = sizes + out[i * 4 + 2 + axis] }
+            var gaps = end - start - sizes
+            var at = start
+            for (var k = 0; k < n; k = k + 1) {
+                var i = order[k]
+                // (the gaps share what is left; the first ones take the remainder)
+                if (k > 0 && k < n - 1) { out[i * 4 + axis] = at }
+                at = at + out[i * 4 + 2 + axis] + gaps / (n - 1) + (k < gaps % (n - 1) ? 1 : 0)
+            }
+        }
+    }
+}

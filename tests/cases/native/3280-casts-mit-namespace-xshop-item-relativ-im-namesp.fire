@@ -1,10 +1,10 @@
 namespace Shop {
     class Item {
-        string n
+        public string n
         construct(string n) { this.n = n }
     }
     class Box {
-        static Shop.Item Take(any x) {
+        public static Shop.Item Take(any x) {
             Shop.Item i = x!Shop.Item
             return i
         }
@@ -16,8 +16,8 @@ print(b.n)
 print(Shop.Box.Take(a).n)
 print((a!Shop.Item).n)
 class Dog {
-    string name = "rex"
-    string Bark() { return "wuff " + this.name }
+    public string name = "rex"
+    public string Bark() { return "wuff " + this.name }
 }
 any d = new Dog()
 print(d!Dog.Bark())
@@ -26,11 +26,11 @@ try { var bad = a!Dog } catch (Exception e) { print("cast failed") }
 namespace Shop {
     namespace Deep {
         class Thing {
-            int n = 7
+            public int n = 7
         }
     }
     class User {
-        static int Get(any x) { return (x!Deep.Thing).n }
+        public static int Get(any x) { return (x!Deep.Thing).n }
     }
 }
 any th = new Shop.Deep.Thing()

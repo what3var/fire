@@ -1,25 +1,28 @@
-/* native/forge/tools/dist.c - `forge-c package-dist` (docs/ROADMAP_C_PORT.md, Phase D step 6): the forge/VM part of a distribution of fire without .NET -
- * what the publish of fire.Compiler (forge.exe, FireVm.targets, StandardSources.targets) puts next to spark, made with a C compiler and forge-c only.
+/* native/forge/tools/dist.c - `forge-c package-dist` (docs/BUILDING.md): the forge/VM part of a distribution of fire -
+ * what stands next to spark, made with a C compiler and forge-c only.
  *
  *   forge-c package-dist <folder> [--dry-run] [--name <program>] [--packages <folder>] [--no-vm] [--no-prebuilt] [--no-embed]
  *
- * The layout (flat, as setup.iss installs the publish folder into {app}; spark starts forge from its own folder):
+ * The layout (flat, as setup-fire.iss installs the publish folder into {app}; spark starts forge from its own folder):
  *   <folder>/forge[.exe]          this forge-c (--name: another name; default forge, so that spark finds it)
  *   <folder>/fire[.exe], fire-i32, fire-i16, fire-f32, fire-i32-f32, fire-i16-f32 (+ .key)   the VM in C and its variants (`build-vm --all`)
- *   <folder>/native/              what forge-c reads at run time: tables/ (the prelude, the .def), runtime/, abi/, platform/, forge/ (the sources of libforge, M3) (the C runtime of native
+ *   <folder>/native/              what forge-c reads at run time: tables/ (the prelude, the .def), runtime/, abi/, platform/, forge/ (the sources of libforge) (the C runtime of native
  *                                 builds), vm/ and base/ (the sources of the VM, built on a machine without one next to forge)
- *   <folder>/Source/              the standard packages as projects (packages/ of the repository: StandardSources.EnsureInstalled installs them)
+ *   <folder>/Source/              the standard packages as projects (packages/ of the repository: forge installs them when it starts)
+ *   <folder>/Templates/           the templates that ship with fire (templates/ of the repository: `forge templates`, File > New of spark)
+ *   <folder>/Samples/             the sample projects (Help > Samples; samples/ of the repository: a folder with a project file is a sample, one
+ *                                 without is a category, `sample.json` gives title, description and the files to open - docs/tools/templates.md)
  *   <folder>/Prebuilt/<package>/<rid>/   the libraries of their natives for this machine (`prebuild-standard`)
- *   <folder>/libfireforge.so, libfirevm.so (+ .key; fireforge.dll, firevm.dll)   libforge and libfirevm (`build-embed`, Phase D 8): the package script loads
- *                                 libfirevm, a C host may link both. Built here from the sources of this forge-c (native/forge is not in the folder) and
+ *   <folder>/libfireforge.so, libfirevm.so (+ .key; fireforge.dll, firevm.dll)   libforge and libfirevm (`build-embed`): the package script loads
+ *                                 libfirevm, a C host may link both. Built here from the sources of this forge-c and
  *                                 stamped with the key the forge of the folder computes, so that it takes them as they are.
- * Packages/ (the store) and Toolchain/ are made by forge at run time. The VM and Prebuilt/ are built by the forge of the folder itself (it finds its
+ * Packages/ (the store) and Toolchains/ are made by forge at run time. The VM and Prebuilt/ are built by the forge of the folder itself (it finds its
  * tables in native/tables next to it - forge.c), which checks the layout on the way. They are built for this machine: a distribution for Windows is made on
  * Windows (forge-c.exe from MinGW/w64devkit or cl), one for Linux on Linux. */
 
 static int pdCopyTree(FcCtx* c, const char* from, const char* to, const char* const* exts, bool recursive, bool dry, long long* bytes);
 static bool pdSkipFolder(const char* name) {
-    return streq0(name, "bin") || streq0(name, "obj") || streq0(name, ".vs") || streq0(name, ".git") || streq0(name, "node_modules");
+    return streq0(name, "bin") || streq0(name, "obj") || streq0(name, "out") || streq0(name, "pub") || streq0(name, ".vs") || streq0(name, ".git") || streq0(name, "node_modules");
 }
 static bool pdHasExt(const char* name, const char* const* exts) {
     size_t n = strlen(name);
@@ -28,7 +31,7 @@ static bool pdHasExt(const char* name, const char* const* exts) {
     for (i = 0; exts[i]; i++) { size_t e = strlen(exts[i]); if (n > e && strcmp(name + n - e, exts[i]) == 0) return true; }
     return false;
 }
-/* the files below `from` (with these extensions; recursive: with the folders below it, but no bin/obj) copied to `to`; the count */
+/* the files below `from` (with these extensions; recursive: with the folders below it, but no folder of a build) copied to `to`; the count */
 static int pdCopyTree(FcCtx* c, const char* from, const char* to, const char* const* exts, bool recursive, bool dry, long long* bytes) {
     DIR* d = opendir(from);
     struct dirent* e;
@@ -70,7 +73,7 @@ static void pdMakeExecutable(const char* path) {
 }
 static void pdUnsetenv(const char* name) {
 #ifdef _WIN32
-    _putenv_s(name, "");
+    fwSetVariable(name, NULL);
 #else
     unsetenv(name);
 #endif
@@ -88,7 +91,7 @@ static int pdRunForge(const char* forge, char* const* argv) {
 
 static const char* const pdUsage =
     "usage: forge-c package-dist <folder> [--dry-run] [--name <program>] [--packages <folder>] [--no-vm] [--no-prebuilt] [--no-embed]\n"
-    "Puts the forge/VM part of fire into <folder> without .NET: this forge-c (as forge), the VM in C with its variants, native/ (tables, runtime, VM\n"
+    "Puts the forge/VM part of fire into <folder>: this forge-c (as forge), the VM in C with its variants, native/ (tables, runtime, VM\n"
     "sources), Source/ (the standard packages) and Prebuilt/ (the libraries of their natives for this machine) - the files setup.iss installs next to\n"
     "spark, and libforge/libfirevm (build-embed; --no-embed: not). --dry-run lists the layout and builds nothing. --packages: the standard packages (default: packages/ of the repository of native/, else\n"
     "Source/ next to forge-c).\n";
@@ -183,6 +186,30 @@ static int pdPackageDistMain(int argc, char** argv) {
         if (n < 0) { fcCtxFree(c); return 1; }
         printf("  %-34s %4d files, %6lld KB (from %s)\n", "Source/", n, (b + 1023) / 1024, packages);
         total += n; bytes += b;
+    }
+    /* Templates/: the templates that ship with fire (templates/ of the repository, next to native/ - `forge templates`) */
+    {
+        long long b = 0;
+        const char* from = nbCombine(c, fcDirectoryName(c, nbNativeRoot), "templates");
+        if (!nbDirExists(from) && nbBaseDirectory) from = nbCombine(c, nbBaseDirectory, "Templates");
+        if (nbDirExists(from)) {
+            int n = pdCopyTree(c, from, nbCombine(c, folder, "Templates"), NULL, true, dry, &b);
+            if (n < 0) { fcCtxFree(c); return 1; }
+            printf("  %-34s %4d files, %6lld KB (from %s)\n", "Templates/", n, (b + 1023) / 1024, from);
+            total += n; bytes += b;
+        }
+    }
+    /* Samples/: the sample projects of Help > Samples (samples/ of the repository, next to native/) */
+    {
+        long long b = 0;
+        const char* from = nbCombine(c, fcDirectoryName(c, nbNativeRoot), "samples");
+        if (!nbDirExists(from) && nbBaseDirectory) from = nbCombine(c, nbBaseDirectory, "Samples");
+        if (nbDirExists(from)) {
+            int n = pdCopyTree(c, from, nbCombine(c, folder, "Samples"), NULL, true, dry, &b);
+            if (n < 0) { fcCtxFree(c); return 1; }
+            printf("  %-34s %4d files, %6lld KB (from %s)\n", "Samples/", n, (b + 1023) / 1024, from);
+            total += n; bytes += b;
+        }
     }
     printf("  %d files, %lld KB copied%s\n", total, (bytes + 1023) / 1024, dry ? " (dry run: nothing written)" : "");
     /* the VM and Prebuilt/, built by the forge of the folder (its own tables, store and Source/ - nothing of the environment of this one) */

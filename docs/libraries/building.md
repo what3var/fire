@@ -2,7 +2,7 @@
 
 ## A library project step by step
 
-**1. Make it.** In spark: *File > New > Project... > Library* (inside a solution: *Add > New Project*). It makes the project file, a source file with
+**1. Make it.** In spark: *File > New > Project... > Library* (inside a solution: *Add > New Project...* in its context menu). It makes the project file, a source file with
 a namespace and a folder `testing/` with a test class. By hand:
 
 `Shapes/Shapes.fireproj`
@@ -25,13 +25,13 @@ namespace Shapes {
     class Circle : IShape {
         float r
         construct(float r) { this.r = r }
-        float Area() { return Math.PI * this.r * this.r }
+        public float Area() { return Math.PI * this.r * this.r }
     }
 
     class Square : IShape {
         float side
         construct(float side) { this.side = side }
-        float Area() { return this.side * this.side }
+        public float Area() { return this.side * this.side }
     }
 }
 ```
@@ -46,7 +46,7 @@ namespace Shapes {
 
 `App/main.fire`
 
-```fire
+```fire fragment
 #import "Shapes"
 
 var shapes = new List<Shapes.IShape>()
@@ -63,7 +63,7 @@ forge run App/App.fireproj
 
 `Shapes/testing/shapes_tests.fire`
 
-```fire
+```fire fragment
 #import "testing"
 #import "Shapes"
 
@@ -79,7 +79,7 @@ class ShapeTests {
 forge test Shapes/Shapes.fireproj
 ```
 
-**4. Share it:** `forge build Shapes/Shapes.fireproj` writes `Shapes/bin/Shapes-1.0.0.fpk`, a package ([building a package](../packages/building.md)).
+**4. Share it:** `forge build Shapes/Shapes.fireproj` writes `Shapes/out/Shapes-1.0.0.fpk`, a package ([building a package](../packages/building.md)).
 
 A solution file (`.firesln`) keeps the projects together; spark makes one for every new project ([projects and solutions](../tools/projects.md)).
 
@@ -109,19 +109,19 @@ Host/  Host.fireproj   references Api, "settings": { "linkage": "shared" }
 
 `Kit/kit.fire`
 
-```fire
+```fire fragment
 #import "Api"
 
 namespace Kit {
     class MyDriver : Api.IDriver {
-        string Name() { return "my driver" }
+        public string Name() { return "my driver" }
     }
 }
 ```
 
 `Host/main.fire`
 
-```fire
+```fire fragment
 #import "Api"
 #import "reflection"
 
@@ -135,7 +135,7 @@ print(d.Name())                            // my driver
 
 ```bash
 forge build Kit/Kit.fireproj --engine native
-forge run Host/Host.fireproj -- ../Kit/bin/linux-rel/Kit.fireplugin
+forge run Host/Host.fireproj -- ../Kit/out/linux-x64/Kit.fireplugin
 ```
 
 The plugin is built with `--engine native` even for the VM: that build writes both files, `Kit.so` and `Kit.fireplugin` (a C compiler is needed).
@@ -145,11 +145,11 @@ With the engine `vm` the project is built as an ordinary program.
 
 ```bash
 forge build Host/Host.fireproj --engine native
-forge build Kit/Kit.fireproj --engine native --host Host/bin/linux-rel/Host
-Host/bin/linux-rel/Host Kit/bin/linux-rel/Kit.so
+forge build Kit/Kit.fireproj --engine native --host Host/out/linux-x64/Host
+Host/out/linux-x64/Host Kit/out/linux-x64/Kit.so
 ```
 
-`Host/bin/linux-rel/` holds the program, its shared libraries (`libfire_mcore_....so`, ...) and `Host.firehost` (what a plugin needs to know about it).
+`Host/out/linux-x64/` holds the program, its shared libraries (`libfire_mcore_....so`, ...) and `Host.firehost` (what a plugin needs to know about it).
 A plugin built without `--host` is refused: "it was built for another configuration of the runtime ... - build it for this program (--host)".
 
 The program decides what a plugin may be: usually it looks for classes that implement its interface (`kit.Classes()`, `Type.Of`, reflection,

@@ -1,0 +1,3 @@
+error TC001: Cannot assign a value of type 'List<int>' to 'a' of type 'List<generic Dictionary>': its type argument 'int' is no 'generic Dictionary' - the type arguments of 'List' are invariant (line 2)
+error TC001: Cannot assign a value of type 'List<generic List>' to 'b' of type 'List<int>': its type argument 'generic List' is no 'int' - the type arguments of 'List' are invariant (line 3)
+error TC003: Cannot assign a value of type 'Dictionary<string, int>' to the return value of type 'Dictionary<string, generic List>': its type argument 'int' is no 'generic List' - the type arguments of 'Dictionary' are invariant (line 4)

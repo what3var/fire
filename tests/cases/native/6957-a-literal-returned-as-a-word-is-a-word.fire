@@ -1,0 +1,10 @@
+class T { public static word G() { return 7 }
+    public static int[8] B() { return 100 }
+    public static word lambda<int> L = k => 7
+    public word P { get { return 7 } }
+    public static undefined Take(word w) { any a = w; print("p " + (a is of word)) }
+    public static undefined Go() {
+        any a = T.G(); print(a is of word); print(T.B()); any l = T.L(1); print("l " + (l is of word)); any p = new T().P; print("P " + (p is of word)); T.Take(7)
+        word lambda<int> f = k => { return 7 }; any q = f(1); print("f " + (q is of word)); } }
+T.Go()
+//# name: `word F() { return 7 }`: what a method, a property and a lambda with the result word give for a literal is a word (it was an int)

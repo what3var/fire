@@ -1,0 +1,10 @@
+<Window Class="Win" DataType="UI.Label" Binding="strict" Title="x" Width="200" Height="200">
+  <Resources>
+    <DataTemplate Key="Row" DataType="Button"><Label Text="{Binding Textt}"/></DataTemplate>
+  </Resources>
+  <Stack>
+    <Label Text="{Binding Text}"/>
+    <Label Text="{Binding Texxt}"/>
+    <Label Text="{Binding Font.Name}"/>
+  </Stack>
+</Window>

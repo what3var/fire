@@ -1,4 +1,4 @@
-class A { int v
+class A { public int v
     construct(int v) { this.v = v }
     bool operator==(any o) { return this.v == o.v }
     A operator+(A o) { return new A(this.v + o.v) }

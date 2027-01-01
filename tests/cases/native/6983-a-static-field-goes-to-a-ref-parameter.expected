@@ -1,0 +1,15 @@
+11 12
+7 11
+text!
+3.5m
+overflow, still 100
+loose
+17 17
+23
+37 37
+1
+True
+21 21
+Parameter 'x' is declared 'ref int': a variable declared 'string' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+1021
+1011 1012

@@ -1,9 +1,7 @@
-/* native/forge/build/pkglib.c - the natives of a package for the virtual machine (Phase D 2, commit de45e7e4): src/fire.Compiler/PackageLibrary.cs
- * (Rid, HostPlatformKeys, FileNameFor, Prebuilt, BuiltDirectories, NewestSource, RuntimeKey, Locate, Ensure with its remembered failures, GenerateCWrapper,
- * GenerateWrapper, the library of graphics and windows - EnsureGraphics, GenerateGraphicsWrapper), NativeRuntimeFiles.Fingerprint (src/fire.Native) and
- * StandardSources.NativeHashOf (src/fire.Compiler: the C of a package, the key of a library under Prebuilt/). OptimizingToolchain is in toolchain.c.
- * The libraries are the ones the VM in C and the C# VM load (native/abi/fire_pkg_abi.h); `forge-c pkglib` builds them, `forge-c pkglibplan` is the measure
- * (FrontendDump.DumpPackageLibraryPlan of the C# forge). A PackageException is an error text in the result (NlResult.error), not a throw. */
+/* native/forge/build/pkglib.c - the natives of a package for the virtual machine: a shared library with the C interface native/abi/fire_pkg_abi.h around the
+ * C or C++ of the package, and the same for graphics and windows - the generated wrappers, the key of a library (the hash of what it is built from), where it is
+ * found (Prebuilt/, the build folders), the build with a compiler of this machine (failures are remembered). nbOptimizingToolchain is in toolchain.c.
+ * `forge pkglib` builds them, `forge pkglibplan` prints what the build would do. An error is a text in the result (NlResult.error), not a throw. */
 
 /* RuntimeInformation: the runtime identifier of this machine (linux-x64, osx-arm64, ...) */
 static const char* nlRid(void) {
@@ -52,7 +50,7 @@ static const char* nlSafe(FcCtx* c, const char* text) {
     return r;
 }
 static const char* nlFileNameFor(FcCtx* c, const FgInstImport* imp) { return fcFmt(c, NL_PREFIX "fire_pkg_%s_%s" NL_EXTENSION, nlSafe(c, imp->pkgName), nlSafe(c, imp->name)); }
-/* InstalledImport.FullPath: Path.GetFullPath(Path.Combine(the package's folder, relative)) */
+/* the full path of a file of the package (relative to its folder, or rooted) */
 static const char* nlFullPath(FcCtx* c, const FgInstImport* imp, const char* relative) { return fcFullPath(c, ".", nbCombine(c, imp->dir, relative)); }
 
 /* What the manifest says besides what the generator reads (gen/packages.c): `reset` and the prebuilt `libraries` of the import (rid -> path). */
@@ -91,10 +89,10 @@ static const char* nlPrebuilt(FcCtx* c, const FgInstImport* imp) {
         if (fcAsciiIEq((const char*)m.libraryRids->items[i], nlRid()) && nbFileExists(nlFullPath(c, imp, (const char*)m.libraryPaths->items[i]))) return nlFullPath(c, imp, (const char*)m.libraryPaths->items[i]);
     return NULL;
 }
-/* BuiltDirectories: <BuildDirectory>/<rid> (the natives of a project: obj/native), else lib/<rid>/ in the folder of the package, then a folder in the temporary files */
+/* BuiltDirectories: <BuildDirectory> (the natives of a project: out/natives-<tag>), else lib/<rid>/ in the folder of the package, then a folder in the temporary files */
 static FcList* nlBuiltDirectories(FcCtx* c, const FgInstImport* imp) {
     FcList* r = fcListNew(c);
-    if (imp->buildDirectory) fcListAdd(c, r, (void*)nbCombine(c, imp->buildDirectory, nlRid()));
+    if (imp->buildDirectory) fcListAdd(c, r, (void*)imp->buildDirectory);
     else fcListAdd(c, r, (void*)nbCombine(c, nbCombine(c, imp->dir, "lib"), nlRid()));
     fcListAdd(c, r, (void*)nbCombine(c, nbCombine(c, nbCombine(c, nbTempPath(c), "fire-packages"), fcFmt(c, "%s-%s", nlSafe(c, imp->pkgName), nlSafe(c, imp->pkgVersion))), nlRid()));
     return r;
@@ -117,8 +115,7 @@ static long long nlNewestSource(FcCtx* c, const FgInstImport* imp) {
     return newest == LLONG_MIN ? 0 : newest;   /* (DefaultIfEmpty(DateTime.MinValue)) */
 }
 
-/* ---- the keys: NativeRuntimeFiles.Fingerprint, RuntimeKey, NativeHashOf ---- */
-static void nlUpperHex(const uint8_t* d, int n, char* out) { int i; for (i = 0; i < n; i++) { out[i * 2] = "0123456789ABCDEF"[d[i] >> 4]; out[i * 2 + 1] = "0123456789ABCDEF"[d[i] & 15]; } out[n * 2] = 0; }
+/* ---- the keys: nlFingerprint, RuntimeKey, NativeHashOf ---- */
 static const char* nlShaUpper(FcCtx* c, FcSha256* h) {
     const char* lower = fcShaHex(c, h);
     char* r = (char*)fcStr(c, lower);
@@ -126,7 +123,7 @@ static const char* nlShaUpper(FcCtx* c, FcSha256* h) {
     for (p = r; *p; p++) *p = (char)toupper((unsigned char)*p);
     return r;
 }
-/* the fc8 text as the UTF-8 bytes .NET hashes (Encoding.UTF8.GetBytes) */
+/* the fc8 text hashed as UTF-8 */
 static void nlHashFc8(FcSha256* h, const char* fc8) {
     FcBuf u = {0};
     fcBufStr(&u, "");
@@ -218,7 +215,69 @@ static const char* nlFunctionsJson(FcCtx* c, const FgPkgNativeM* n) {
     fcBufChar(&b, ']');
     return fcBufDone(c, &b);
 }
-/* StandardSources.NativeHashOf: the C of an import for this machine (its sources, name and text) and its functions */
+/* The headers the build of an import reads besides its sources: ReadNativeSources points an `#include` of a declared header ("headers" of the import and of
+ * the imports whose natives it uses) at the store (`pkg/<import>/<name>`) instead of putting it in, and such a header includes others by itself - so a
+ * change of one of them is not in the sources' text. Every file a source or one of these headers includes with quotes is followed, transitively: a declared
+ * header by its name, any other by its name in a folder of the sources or headers of these imports (fire_display_select.h -> fire_display_desktop.h ->
+ * fire_display_headless.h of windows). Hashed by name and text, in the ordinal order of the names. */
+static void nlHashIncludedHeaders(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp, FcList* keys, FcList* sources, FcSha256* h) {
+    FcList* withSelf = fcListNew(c);
+    FcList* used;
+    FcDict* declared = fcDictNew(c, FC_KEY_STR);   /* file name -> path */
+    FcList* folders = fcListNew(c);
+    FcDict* found = fcDictNew(c, FC_KEY_STR);      /* file name -> text */
+    FcList* queue = fcListNew(c);
+    FcList* names = fcListNew(c);
+    int i, k, m;
+    if (!imp->native) return;
+    fcListAdd(c, withSelf, (void*)imp);
+    used = fgUsedImports(c, cache, store, imp, keys);
+    for (i = 0; i < used->count; i++) fcListAdd(c, withSelf, used->items[i]);
+    for (i = 0; i < withSelf->count; i++) {
+        const FgInstImport* x = (const FgInstImport*)withSelf->items[i];
+        FcList* files = fgSourcesFor(c, x->native, keys, x != imp);
+        int nh = x->native->headers->count;
+        for (k = 0; k < nh + files->count; k++) {
+            const char* path = fgPkgFile(c, x->dir, (const char*)(k < nh ? x->native->headers->items[k] : files->items[k - nh]));
+            const char* slash = strrchr(path, '/');
+            bool have = false;
+            if (k < nh && !fcDictHas(declared, fgFileNameOf(c, path))) fcDictPut(declared, fgFileNameOf(c, path), (void*)path);
+            if (!slash) continue;
+            path = fcStrN(c, path, (size_t)(slash - path));
+            for (m = 0; m < folders->count && !have; m++) have = streq0((const char*)folders->items[m], path);
+            if (!have) fcListAdd(c, folders, (void*)path);
+        }
+    }
+    for (i = 0; i < sources->count; i++) fcListAdd(c, queue, (void*)((FgNamedText*)sources->items[i])->text);
+    for (i = 0; i < queue->count; i++) {
+        FcList* lines = fgLinesOf(c, (const char*)queue->items[i]);
+        for (k = 0; k < lines->count; k++) {
+            const char* line = (const char*)lines->items[k];
+            const char* name;
+            const char* after;
+            const char* fileName;
+            const char* path;
+            const char* text = NULL;
+            int nameLen;
+            if (!fgIncludeAt(line, line + strlen(line), true, &name, &nameLen, &after)) continue;
+            fileName = fgFileNameOf(c, fcStrN(c, name, (size_t)nameLen));
+            if (fcDictHas(found, fileName)) continue;
+            if ((path = (const char*)fcDictGet(declared, fileName)) != NULL) text = fgReadText(c, path);
+            for (m = 0; !text && m < folders->count; m++) text = fgReadText(c, fcFmt(c, "%s/%s", (const char*)folders->items[m], fileName));
+            if (!text) continue;   /* (the runtime's, a system header: the runtime key covers those) */
+            fcDictPut(found, fileName, (void*)text);
+            fcListAdd(c, names, (void*)fileName);
+            fcListAdd(c, queue, (void*)text);
+        }
+    }
+    if (names->count > 1) qsort(names->items, (size_t)names->count, sizeof(void*), fcCmpOrdinal);
+    for (i = 0; i < names->count; i++) {
+        nlHashFc8(h, fcFmt(c, "header %s\n", (const char*)names->items[i]));
+        nlHashFc8(h, (const char*)fcDictGet(found, (const char*)names->items[i]));
+        fcShaUpdate(h, (const uint8_t*)"\n", 1);
+    }
+}
+/* nlNativeHashOf: the C of an import for this machine (its sources, name and text, and the headers they include) and its functions */
 static const char* nlNativeHashOf(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp) {
     FcList* sources = fgReadNativeSources(c, cache, store, imp, nlHostPlatformKeys(c));
     FcSha256 h;
@@ -231,6 +290,7 @@ static const char* nlNativeHashOf(FcCtx* c, FcDict* cache, FcStore* store, const
         nlHashFc8(&h, t->text);
         fcShaUpdate(&h, (const uint8_t*)"\n", 1);
     }
+    nlHashIncludedHeaders(c, cache, store, imp, nlHostPlatformKeys(c), sources, &h);
     nlHashFc8(&h, nlFunctionsJson(c, imp->native));
     /* (the units of the import, `native.units` - forge-c, D8: their bytes; nothing for an import without) */
     for (i = 0; imp->native->units && i < imp->native->units->count; i++) {
@@ -287,7 +347,7 @@ static const char* nlGenerateCWrapper(FcCtx* c, FcDict* cache, FcStore* store, c
     const char* reset = nlManifestOf(c, imp).reset;
     int i, k;
     fcBufStr(&sb, "");
-    fcBufFmt(&sb, "/* Generated by fire.Compiler: the C ABI (native/abi/fire_pkg_abi.h) around the natives in C of the package %s %s, import \"%s\". */\n", imp->pkgName, imp->pkgVersion, imp->name);
+    fcBufFmt(&sb, "/* Generated by forge: the C ABI (native/abi/fire_pkg_abi.h) around the natives in C of the package %s %s, import \"%s\". */\n", imp->pkgName, imp->pkgVersion, imp->name);
     for (i = 0; i < libs->count; i++) fcBufFmt(&sb, "// fire-link: %s\n", (const char*)libs->items[i]);
     nlDefines(c, &sb, target, false);
     fcBufStr(&sb, "#define FIRE_RT_IMPLEMENTATION 1   /* the library has a runtime of its own (its state lives here) */\n");
@@ -318,6 +378,13 @@ static const char* nlGenerateCWrapper(FcCtx* c, FcDict* cache, FcStore* store, c
     fcBufStr(&sb, "FIRE_PKG_EXPORT void fire_pkg_set_host(const fire_host* host) { g_libraryHost = host; }\n");
     if (nlBlank(reset)) fcBufStr(&sb, "FIRE_PKG_EXPORT void fire_pkg_reset(void) { }\n");
     else fcBufFmt(&sb, "FIRE_PKG_EXPORT void fire_pkg_reset(void) { fire_pkgLock(); %s(); fire_pkgUnlock(); }\n", reset);
+    /* a package with services of its own (a thread that asks the program for its turn: hostAddService, the file watcher of filesystem): the VM runs
+     * them at its safe points (only such libraries export it - the others cost the VM nothing there) */
+    for (i = 0; i < sources->count; i++)
+        if (strstr(((FgNamedText*)sources->items[i])->text, "hostAddService(") != NULL) {
+            fcBufStr(&sb, "FIRE_PKG_EXPORT void fire_pkg_service(void) { fire_pkgService(); }\n");
+            break;
+        }
     nlEntryPoints(c, &sb, "NULL", "fire_pkgCallEntry");
     return fcBufDone(c, &sb);
 }
@@ -332,7 +399,7 @@ static const char* nlGenerateWrapper(FcCtx* c, FcDict* cache, FcStore* store, co
     const char* reset = nlManifestOf(c, imp).reset;
     int i, k;
     fcBufStr(&sb, "");
-    fcBufFmt(&sb, "// Generated by fire.Compiler: the C ABI (native/abi/fire_pkg_abi.h) around the natives of the package %s %s, import \"%s\".\n", imp->pkgName, imp->pkgVersion, imp->name);
+    fcBufFmt(&sb, "// Generated by forge: the C ABI (native/abi/fire_pkg_abi.h) around the natives of the package %s %s, import \"%s\".\n", imp->pkgName, imp->pkgVersion, imp->name);
     for (i = 0; i < libs->count; i++) fcBufFmt(&sb, "// fire-link: %s\n", (const char*)libs->items[i]);   /* (`linkLibraries` of the package: the build links them) */
     nlDefines(c, &sb, target, true);
     fcBufStr(&sb, "#define FIRE_RT_IMPLEMENTATION 1   // the library has a runtime of its own (its state lives here)\n");
@@ -361,7 +428,7 @@ static const char* nlGenerateWrapper(FcCtx* c, FcDict* cache, FcStore* store, co
 static const char* nlWrapperOf(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp) {
     return imp->native->isC ? nlGenerateCWrapper(c, cache, store, imp) : nlGenerateWrapper(c, cache, store, imp);
 }
-/* CppGenerator.DisplayLibraries: what fire's own display links on a target */
+/* nlDisplayLibraries: what fire's own display links on a target */
 static FcList* nlDisplayLibraries(FcCtx* c, const FgTarget* target) {
     if (streq0(target->platform, "windows")) return nbStrings(c, 2, "user32", "gdi32");
     if (streq0(target->name, "macos")) return nbStrings(c, 3, "framework:Cocoa", "framework:QuartzCore", "framework:GameController");
@@ -380,7 +447,7 @@ static const char* nlGenerateGraphicsWrapper(FcCtx* c, FcDict* cache, FcStore* s
     int i, k, m;
     both[0] = graphics; both[1] = windows;
     fcBufStr(&sb, "");
-    fcBufStr(&sb, "/* Generated by fire.Compiler: the C ABI (native/abi/fire_pkg_abi.h) around the natives of graphics and windows, for the virtual machine. */\n");
+    fcBufStr(&sb, "/* Generated by forge: the C ABI (native/abi/fire_pkg_abi.h) around the natives of graphics and windows, for the virtual machine. */\n");
     for (i = 0; i < libs->count; i++) fcBufFmt(&sb, "// fire-link: %s\n", (const char*)libs->items[i]);
     nlDefines(c, &sb, target, false);
     fcBufStr(&sb, "#define FIRE_RT_IMPLEMENTATION 1   /* the library has a runtime of its own (its state lives here) */\n");
@@ -423,7 +490,14 @@ static const char* nlKeyFile(FcCtx* c, const char* library) { return fcFmt(c, "%
 /* the trimmed text of a file (File.ReadAllText(...).Trim()), NULL: not there */
 static const char* nlReadTrimmed(FcCtx* c, const char* path) { const char* t = nbFileExists(path) ? fgReadText(c, path) : NULL; return t ? fgTrim(c, t) : NULL; }
 static bool nlSameRuntime(FcCtx* c, const char* library, const char* key) { const char* t = nlReadTrimmed(c, nlKeyFile(c, library)); return t && streq0(t, key); }
-/* Prebuilt/ next to forge-c (StandardSources.DefaultPrebuiltFolder) */
+/* The folder in the temporary files (nlBuiltDirectories, the last one) serves every store of the machine whose package has this name and version: a library there also
+ * names the C it was built from (`.hash`) - the times of the files say nothing between two stores. In the folder of the package it lies next to its sources. */
+static const char* nlHashFile(FcCtx* c, const char* library) { return fcFmt(c, "%s.hash", library); }
+static bool nlSameC(FcCtx* c, const char* library, const char* hash) { const char* t = nlReadTrimmed(c, nlHashFile(c, library)); return t && streq0(t, hash); }
+/* `<library>.unfit` next to where the library of a package would be in the store: the keys (`.hash`, `.runtime`) of the library in Prebuilt/ that does not belong to the
+ * installed package. The VM looks for a library by its file name; it leaves that one alone (native/vm/vm_pkg.c vmPkgUnfit) instead of running other C than the package's. */
+static const char* nlUnfitFile(FcCtx* c, const char* library) { return fcFmt(c, "%s.unfit", library); }
+/* Prebuilt/ next to forge-c (filled by `prebuild-standard`) */
 static const char* nlPrebuiltFolder(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Prebuilt"); }
 /* Locate: the library of an import on this machine if there is one (prebuilt, built earlier and not older than the sources, or under Prebuilt/); NULL otherwise */
 static const char* nlLocate(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp) {
@@ -442,7 +516,7 @@ static const char* nlLocate(FcCtx* c, FcDict* cache, FcStore* store, const FgIns
         const char* path = nbCombine(c, (const char*)dirs->items[i], nlFileNameFor(c, imp));
         if (nbFileExists(path) && nlWriteTicks(path) >= newest) {
             if (!key) key = nlRuntimeKeyOf(c, nlWrapperOf(c, cache, store, imp));
-            if (nlSameRuntime(c, path, key)) return path;
+            if (nlSameRuntime(c, path, key) && (i == 0 || nlSameC(c, path, nlNativeHashOf(c, cache, store, imp)))) return path;
         }
     }
     /* the library built with the programs (Prebuilt/ next to them): taken where it is, when it belongs to the package's C and to this runtime */
@@ -490,10 +564,10 @@ static void nlRememberFailure(FcCtx* c, const FgInstImport* imp, const char* mes
 }
 typedef struct NlResult { const char* path; const char* error; } NlResult;   /* error: the message of the PackageException (path NULL) */
 static NbToolchain* nbToolchainRequire(FcCtx* c, NbToolchain* wanted, const char* reason);   /* (provider.c) */
-/* The library in work as dest, whole: copied next to it first and then renamed (Locate takes any file there), with its runtime key. */
-static bool nlStore(FcCtx* c, const char* outFile, const char* dest, const char* key) {
+/* The library in work as dest, whole: copied next to it first and then renamed (Locate takes any file there), with its runtime key and the hash of its C. */
+static bool nlStore(FcCtx* c, const char* outFile, const char* dest, const char* key, const char* hash) {
     const char* partial = fcFmt(c, "%s.%s.partial", dest, nbGuid(c));
-    bool ok = nbCopyFile(c, outFile, partial) && rename(partial, dest) == 0 && nbWriteText(c, nlKeyFile(c, dest), key);
+    bool ok = nbCopyFile(c, outFile, partial) && rename(partial, dest) == 0 && nbWriteText(c, nlKeyFile(c, dest), key) && nbWriteText(c, nlHashFile(c, dest), hash);
     if (nbFileExists(partial)) remove(partial);
     return ok;
 }
@@ -503,7 +577,7 @@ static void nlEndWork(FcCtx* c, const char* work, const char* what, FcBuf* log) 
     if (keep && *keep) { if (log) fcBufFmt(log, "The build of %s stays in %s\n", what, work); }
     else nbDeleteTree(c, work);
 }
-/* Ensure: the library of an import - located, or built now with a compiler of this machine. log gets the lines of the log (the C# `log`). */
+/* The library of an import - located, or built now with a compiler of this machine. log gets the lines of the log. */
 static NlResult nlEnsure(FcCtx* c, FcDict* cache, FcStore* store, const FgInstImport* imp, FcBuf* log) {
     NlResult r = { NULL, NULL };
     const char* done;
@@ -569,6 +643,7 @@ static NlResult nlEnsure(FcCtx* c, FcDict* cache, FcStore* store, const FgInstIm
             fcListAdd(c, ut->args, (void*)(streq0(nbKind(ut), "msvc") ? "/w" : "-w"));   /* (the package's code: without its warnings) */
             if (!streq0(nbKind(ut), "msvc")) fcListAdd(c, ut->args, (void*)"-fPIC");
             if (!streq0(nbKind(ut), "msvc") && !streq0(nbKind(ut), "tcc")) fcListAdd(c, ut->args, (void*)"-fvisibility=hidden");
+            nbUnitWrapv(c, ut);
             objects = fcListNew(c);
             for (i = 0; i < units->count; i++) {
                 const NbPkgUnit* u = (const NbPkgUnit*)units->items[i];
@@ -615,7 +690,7 @@ static NlResult nlEnsure(FcCtx* c, FcDict* cache, FcStore* store, const FgInstIm
     dirs = nlBuiltDirectories(c, imp);
     for (i = 0; i < dirs->count && !r.path; i++) {
         const char* dest = nbCombine(c, (const char*)dirs->items[i], nlFileNameFor(c, imp));
-        if (!nbMkdirs(c, (const char*)dirs->items[i]) || !nlStore(c, outFile, dest, key)) continue;   /* not writable: the next place */
+        if (!nbMkdirs(c, (const char*)dirs->items[i]) || !nlStore(c, outFile, dest, key, nlNativeHashOf(c, cache, store, imp))) continue;   /* not writable: the next place */
         remove(nlFailureFile(c, imp, (const char*)dirs->items[i]));
         r.path = dest;
     }
@@ -659,7 +734,8 @@ static NlResult nlEnsureGraphicsWork(FcCtx* c, FcDict* cache, FcStore* store, co
     if (w > newest) newest = w;
     for (i = 0; i < dirs->count; i++) {
         const char* path = nbCombine(c, (const char*)dirs->items[i], NL_GRAPHICS_FILE);
-        if (nbFileExists(path) && nlWriteTicks(path) >= newest && nlSameRuntime(c, path, NL_GKEY())) { r.path = path; return r; }
+        if (nbFileExists(path) && nlWriteTicks(path) >= newest && nlSameRuntime(c, path, NL_GKEY())
+            && (i == 0 || nlSameC(c, path, nlGraphicsSourceHash(c, cache, store, graphics, windows)))) { r.path = path; return r; }
     }
     /* (built with the programs - Prebuilt/fire-gfx/: when it belongs to the C of the two packages and to this runtime) */
     prebuilt = nbCombine(c, nbCombine(c, nbCombine(c, nlPrebuiltFolder(c), "fire-gfx"), nlRid()), NL_GRAPHICS_FILE);
@@ -688,7 +764,8 @@ static NlResult nlEnsureGraphicsWork(FcCtx* c, FcDict* cache, FcStore* store, co
     free(run.text);
     for (i = 0; i < dirs->count && !r.path; i++) {
         const char* dest = nbCombine(c, (const char*)dirs->items[i], NL_GRAPHICS_FILE);
-        if (!nbMkdirs(c, (const char*)dirs->items[i]) || !nbCopyFile(c, outFile, dest) || !nbWriteText(c, nlKeyFile(c, dest), NL_GKEY())) continue;   /* not writable: the next place */
+        if (!nbMkdirs(c, (const char*)dirs->items[i]) || !nbCopyFile(c, outFile, dest) || !nbWriteText(c, nlKeyFile(c, dest), NL_GKEY())
+            || !nbWriteText(c, nlHashFile(c, dest), nlGraphicsSourceHash(c, cache, store, graphics, windows))) continue;   /* not writable: the next place */
         r.path = dest;
     }
     if (!r.path) r.error = "The built library of graphics and windows could not be stored.";
@@ -698,13 +775,13 @@ static NlResult nlEnsureGraphicsWork(FcCtx* c, FcDict* cache, FcStore* store, co
 }
 
 /* ---- the commands ---- */
-/* The import of the store by its name (PackageStore.FindImport), as an InstalledImport */
+/* The import of the store by its name (nlFindImport) */
 static FgInstImport* nlFindImport(FcCtx* c, FcDict* cache, FcStore* store, const char* name) {
     FcPkgImport* pi = fcStoreFindImport(c, store, name);
     return pi ? fgInstalledImport(c, cache, pi) : NULL;
 }
-/* `pkglibplan <import>` (`graphics+windows`: the library of both): what PackageLibrary would build - the file, the keys, the wrapper, the toolchain, the command
- * with the folder of the build as <build>, the files of that folder with their SHA-256 (FrontendDump.DumpPackageLibraryPlan of the C# forge) */
+/* `pkglibplan <import>` (`graphics+windows`: the library of both): what nlEnsure would build - the file, the keys, the wrapper, the toolchain, the command
+ * with the folder of the build as <build>, the files of that folder with their SHA-256 */
 static void nlDumpPlan(FcCtx* c, const char* name, const char* storeRoot, FcBuf* out) {
     FcStore store;
     FcDict* cache = fcDictNew(c, FC_KEY_PTR);
@@ -758,7 +835,7 @@ static void nlDumpPlan(FcCtx* c, const char* name, const char* storeRoot, FcBuf*
     nbDeleteTree(c, work);
 }
 /* `forge-c pkglib <import>... | --all | graphics+windows`: the libraries of the imports for the VM (Ensure: located, or built now), one path per line; a failure is
- * `error: <message>` on the error output. --all: every import of the store whose natives have functions for the library. */
+ * `error: <message>` on the error output. --all: every import of the store whose natives have functions for the library, and the library of graphics and windows. */
 static int nlMain(int argc, char** argv, const char* storeRoot) {
     FcCtx ctx;
     FcCtx* c = &ctx;
@@ -783,6 +860,7 @@ static int nlMain(int argc, char** argv, const char* storeRoot) {
                 for (f = 0; f < x->native->functions->count; f++) if (!((FgPkgFn*)x->native->functions->items[f])->host) lib = true;
                 if (lib && !fcListHasStr(names, x->name)) fcListAdd(c, names, (void*)x->name);
             }
+            if (nlFindImport(c, cache, &store, "graphics") && nlFindImport(c, cache, &store, "windows")) fcListAdd(c, names, (void*)"graphics+windows");
         } else fcListAdd(c, names, argv[i]);
     }
     for (i = 0; i < names->count; i++) {

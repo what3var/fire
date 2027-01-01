@@ -1,0 +1,212 @@
+// Auto hide: a docked pane hidden to its edge (the strip with the titles of its windows), slid out by pointing or a click, slid back when the pointer or
+// the focus leaves it, docked again with its pin button.
+#import "testing"
+
+class AutoHideTests {
+    static UI.Docking.DockManager Manager(UI.Root root) {
+        var dm = new UI.Docking.DockManager()
+        dm.LeftSize = 120
+        dm.BottomSize = 70
+        dm.SlideSteps = 0
+        dm.Add(new UI.Docking.ToolWindow("Explorer", new UI.TextBox("files")), UI.Dock.Left)
+        var out = dm.Add(new UI.Docking.ToolWindow("Output", new UI.TextBox("out")), UI.Dock.Bottom)
+        dm.AddTabbed(new UI.Docking.ToolWindow("Errors", new UI.Label("none")), out)
+        dm.Documents().OpenNew("main.fire", new UI.TextBox("main"), "/src/main.fire")
+        root.Add(dm)
+        root.Draw()
+        return dm
+    }
+
+    static string Titles(List<UI.Docking.ToolWindow> list) {
+        var names = new List<string>()
+        foreach (w in list) { names.Add(w.Title) }
+        return ",".Join(names)
+    }
+
+    static undefined Cycles(UI.Root root, defined int n) {
+        for (var i = 0; i < n; i = i + 1) { root.Update() }
+    }
+
+    [Test]
+    undefined PaneToTheEdgeAndBack() {
+        var root = DockShots.Root(640, 400)
+        var dm = AutoHideTests.Manager(root)
+        var out = dm.FindToolWindow("Output")
+        var errors = dm.FindToolWindow("Errors")
+        var docs = dm.Documents()
+        var before = docs.ActualHeight
+        out.SetAutoHide(true)
+        root.Draw()
+        Testing.Assert.IsTrue(out.IsAutoHidden)
+        Testing.Assert.IsTrue(errors.IsAutoHidden, "the whole pane")
+        Testing.Assert.IsFalse(out.IsHidden)
+        Testing.Assert.IsFalse(out.IsDocked)
+        Testing.Assert.AreEqual(UI.Dock.Bottom, out.Side)
+        Testing.Assert.AreEqual(2, dm.AutoHidden(UI.Dock.Bottom).Count)
+        Testing.Assert.AreEqual(0, dm.ToolWindows().Count - 3)
+        // the documents have the room of the pane but the strip
+        Testing.Assert.IsTrue(docs.ActualHeight > before + 40, "" + docs.ActualHeight + " " + before)
+        Testing.Assert.IsTrue(dm.AutoTabRect(errors)[0] > dm.AutoTabRect(out)[0])
+        // pinned again: one pane at the bottom with both, Errors visible
+        errors.SetAutoHide(false)
+        root.Draw()
+        Testing.Assert.IsTrue(out.IsDocked)
+        Testing.Assert.IsTrue(out.Pane() == errors.Pane())
+        Testing.Assert.IsTrue(errors.Pane().ActiveWindow() == errors)
+        Testing.Assert.AreEqual(0, dm.AutoHidden(UI.Dock.Bottom).Count)
+    }
+
+    [Test]
+    undefined PinButtonOfTheCaption() {
+        var root = DockShots.Root(640, 400)
+        var dm = AutoHideTests.Manager(root)
+        var explorer = dm.FindToolWindow("Explorer")
+        var pane = explorer.Pane()
+        var x = pane.PinLeft(root) + 4
+        var y = pane.Ay + 6
+        Testing.Assert.AreEqual(5, pane.PartAt(root, x, y))
+        root.Dispatch([9, x, y])
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+        root.Draw()
+        Testing.Assert.IsTrue(explorer.IsAutoHidden)
+        Testing.Assert.AreEqual(UI.Dock.Left, explorer.Side)
+        // a click on its tab slides it out with the focus; its pin button docks it again
+        var r = dm.AutoTabRect(explorer)
+        root.Dispatch([9, r[0] + 4, r[1] + 10])
+        root.Dispatch([8, 1, r[0] + 4, r[1] + 10])
+        root.Dispatch([11, 1, r[0] + 4, r[1] + 10])
+        root.Draw()
+        Testing.Assert.IsTrue(explorer.IsSlidOut)
+        Testing.Assert.IsTrue(dm.SlidOut == explorer)
+        Testing.Assert.IsTrue(dm.SlidePane.ActualWidth == 120, "" + dm.SlidePane.ActualWidth)
+        // (over the documents, at the inner edge of the strip)
+        Testing.Assert.IsTrue(dm.SlidePane.Ax >= r[0] + r[2])
+        var sp = dm.SlidePane
+        var px = sp.PinLeft(root) + 4
+        var py = sp.Ay + 6
+        root.Dispatch([9, px, py])
+        root.Dispatch([8, 1, px, py])
+        root.Dispatch([11, 1, px, py])
+        root.Draw()
+        Testing.Assert.IsTrue(explorer.IsDocked)
+        Testing.Assert.AreEqual(UI.Dock.Left, explorer.Side)
+        Testing.Assert.IsTrue(dm.SlidOut == undefined)
+    }
+
+    [Test]
+    undefined PointingSlidesOutLeavingSlidesBack() {
+        var root = DockShots.Root(640, 400)
+        var dm = AutoHideTests.Manager(root)
+        dm.HoverCycles = 3
+        dm.LeaveCycles = 4
+        var out = dm.FindToolWindow("Output")
+        out.SetAutoHide(true)
+        root.Draw()
+        var r = dm.AutoTabRect(out)
+        root.Dispatch([9, r[0] + 10, r[1] + 4])
+        AutoHideTests.Cycles(root, 5)
+        Testing.Assert.IsTrue(out.IsSlidOut, "pointing at the tab")
+        // over the pane it stays; away from it it goes
+        var sp = dm.SlidePane
+        root.Dispatch([9, sp.Ax + 30, sp.Ay + 30])
+        AutoHideTests.Cycles(root, 8)
+        Testing.Assert.IsTrue(out.IsSlidOut, "over the pane")
+        var main = dm.Documents().ActiveDocument.Content
+        root.Dispatch([9, main.Ax + 20, main.Ay + 10])
+        AutoHideTests.Cycles(root, 8)
+        Testing.Assert.IsFalse(out.IsSlidOut, "pointer left")
+        Testing.Assert.IsTrue(out.IsAutoHidden)
+    }
+
+    [Test]
+    undefined FocusElsewhereSlidesBack() {
+        var root = DockShots.Root(640, 400)
+        var dm = AutoHideTests.Manager(root)
+        var out = dm.FindToolWindow("Output")
+        out.SetAutoHide(true)
+        root.Draw()
+        // Activate (View > Output): out with the focus, it stays while the pointer is elsewhere
+        out.Activate()
+        AutoHideTests.Cycles(root, 60)
+        Testing.Assert.IsTrue(out.IsSlidOut)
+        Testing.Assert.IsTrue(root.FocusedElement != undefined && root.Holds(root.FocusedElement, out))
+        // a click into the document: the focus goes there, the window slides back
+        var main = dm.Documents().ActiveDocument.Content
+        root.Dispatch([9, main.Ax + 20, main.Ay + 10])
+        root.Dispatch([8, 1, main.Ax + 20, main.Ay + 10])
+        root.Dispatch([11, 1, main.Ax + 20, main.Ay + 10])
+        AutoHideTests.Cycles(root, 2)
+        Testing.Assert.IsFalse(out.IsSlidOut)
+        // Show of an auto-hidden window slides it out too; closed from there, Show brings it back to the strip
+        out.Show()
+        root.Update()
+        Testing.Assert.IsTrue(out.IsSlidOut)
+        out.Close()
+        root.Update()
+        Testing.Assert.IsTrue(out.IsHidden)
+        Testing.Assert.IsFalse(out.IsAutoHidden)
+        out.Show()
+        root.Update()
+        Testing.Assert.IsTrue(out.IsAutoHidden)
+        Testing.Assert.IsFalse(out.IsSlidOut)
+        Testing.Assert.AreEqual("Errors,Output", AutoHideTests.Titles(dm.AutoHidden(UI.Dock.Bottom)))
+        out.Activate()
+        root.Update()
+        Testing.Assert.IsTrue(out.IsSlidOut)
+        // docked somewhere else: no longer hidden to the edge
+        out.DockTo(UI.Dock.Right)
+        root.Update()
+        Testing.Assert.IsFalse(out.IsAutoHidden)
+        Testing.Assert.AreEqual(UI.Dock.Right, out.Side)
+        Testing.Assert.AreEqual(1, dm.AutoHidden(UI.Dock.Bottom).Count)
+        dm.PinAll()
+        Testing.Assert.AreEqual(0, dm.AutoHidden(UI.Dock.Bottom).Count)
+    }
+
+    [Test]
+    undefined CaptionMenuOffersAutoHide() {
+        I18n.Culture = "en"
+        var root = DockShots.Root(640, 400)
+        var dm = AutoHideTests.Manager(root)
+        var pane = dm.FindToolWindow("Explorer").Pane()
+        root.Dispatch([8, 3, pane.Ax + 10, pane.Ay + 4])
+        root.Dispatch([11, 3, pane.Ax + 10, pane.Ay + 4])
+        any popup = root.Popups[root.Popups.Count - 1]
+        Testing.Assert.AreEqual("Float|Auto hide|Close", DockTextTests.Headers(popup.Entries))
+        popup.Entries[1].Activate()
+        root.CloseAllPopups()
+        Testing.Assert.IsTrue(dm.FindToolWindow("Explorer").IsAutoHidden)
+    }
+
+    [Test]
+    undefined MarkupStartsHidden() {
+        var dm = new UI.Docking.DockManager()
+        var a = new UI.Docking.ToolWindow("A", new UI.Panel())
+        a.DockSide = UI.Dock.Right
+        a.Group = "g"
+        a.AutoHide = true
+        var b = new UI.Docking.ToolWindow("B", new UI.Panel())
+        b.DockSide = UI.Dock.Right
+        b.Group = "g"
+        b.AutoHide = true
+        dm.Place(a)
+        dm.Place(b)
+        Testing.Assert.AreEqual(2, dm.AutoHidden(UI.Dock.Right).Count)
+        Testing.Assert.AreEqual(a.AutoGroup, b.AutoGroup)
+        b.SetAutoHide(false)
+        Testing.Assert.IsTrue(a.Pane() == b.Pane())
+        Testing.Assert.AreEqual(UI.Dock.Right, a.Side)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = DockShots.Root(500, 300)
+        var dm = AutoHideTests.Manager(root)
+        dm.FindToolWindow("Output").SetAutoHide(true)
+        dm.FindToolWindow("Explorer").SetAutoHide(true)
+        dm.FindToolWindow("Explorer").Activate()
+        root.Draw()
+        DockShots.Check(root, "auto-hide")
+    }
+}

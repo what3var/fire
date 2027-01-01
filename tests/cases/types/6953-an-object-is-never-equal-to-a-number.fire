@@ -1,0 +1,16 @@
+#import "time"
+// (an object whose operator== takes only its own kind)
+var a = DateTime.UtcNow
+var b = a.Add(TimeSpan.FromSeconds(1))
+bool one = b - a == 1s
+bool two = 1s == b - a
+bool three = b - a != 1s
+bool four = b - a == TimeSpan.FromSeconds(1)
+bool five = b - a == undefined
+// (one whose operator== takes everything)
+class Any {
+    construct() { }
+    bool operator==(any o) { return true }
+    bool operator!=(any o) { return false }
+}
+bool six = new Any() == 5

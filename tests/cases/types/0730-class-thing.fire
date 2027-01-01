@@ -1,6 +1,6 @@
 class Thing { }
-class H { class o
-    any a }
+class H { public class o
+    public any a }
 var h = new H()
 h.a = 5
 h.a = "s"

@@ -1,13 +1,33 @@
-/* fire VM in C: the loader of the program file (.fbc, docs/spec/BYTECODE.md section 48) - ProgramFile.Read of src/fire/Bytecode/ProgramFile.cs, in its
- * order. The whole format is read and checked (magic, version, references in range, "bytes behind its end", a file that ends too early); what the
+/* fire VM in C: the loader of the program file (.fbc, docs/spec/BYTECODE.md section 48), in the
+ * order in which forge/programfile.c writes it. The whole format is read and checked (magic, version, references in range, "bytes behind its end", a file that ends too early); what the
  * interpreter uses is kept in the arena of the program (native/base): the names (interned - a name compares by its pointer), the units (given to the
  * runtime's unit table when the program starts), the enums (the runtime's g_enums), the classes with their fields, field infos, statics, methods,
  * constructors (by arity and the extra ones of overloading by type) and destructor, the chunks (code, constants, units, functions, handlers, line tables)
  * and the functions (parameters, defaults, access, masks, overload descriptors, specializations). Parsed and skipped: custom units (their units are in the
- * unit table), externs, the meta data of the classes (reflection, phase B step 5), receiverTypeArgs. The names of locals and the sources are kept for the debugger (vm_debug.c),
- * the interfaces of the library modules (flag 8) for the fire plugins (vm_plugin.c). */
+ * unit table), externs, the meta data of the classes (reflection), receiverTypeArgs. The names of locals and the sources are kept for the debugger (vm_debug.c),
+ * the interfaces of the library modules (flag 8) for the fire plugins (vm_plugin.c). The header says the feature level the program needs: a higher one than this
+ * VM runs, or a flag bit it does not know, is refused before anything else (features.def). */
 
 static void vmOom(void) { fputs("fire vm: out of memory\n", stderr); exit(3); }
+
+/* The format version of the program file this VM reads, and the feature levels (native/tables/features.def): the highest this VM runs (the last level of the
+ * table) and the flag bits it knows - a file that needs more is refused at once, with what to do (docs/spec/BYTECODE.md "Formatversion und Feature-Stufe"). */
+#define VM_PROGRAM_FORMAT 2
+static const uint16_t g_vmFeatureLevels[] = {
+#define FIRE_FEATURE(name, level, text) level,
+#include "../tables/features.def"
+#undef FIRE_FEATURE
+};
+static const uint32_t g_vmFileFlags = 0
+#define FIRE_FEATURE_FLAG(bit, name, feature) | (1u << (bit))
+#include "../tables/features.def"
+#undef FIRE_FEATURE_FLAG
+    ;
+static uint32_t vmFeatureMax(void) {
+    uint32_t m = 1, i;
+    for (i = 0; i < sizeof g_vmFeatureLevels / sizeof g_vmFeatureLevels[0]; i++) if (g_vmFeatureLevels[i] > m) m = g_vmFeatureLevels[i];
+    return m;
+}
 #define vmAlloc(a, n) fbAlloc((a), (n))
 
 typedef struct VmReader {
@@ -105,7 +125,7 @@ static const char* vmName(VmProgram* p, const char* s) { return fbIntern(&p->int
 
 /* An immortal string of the program (a constant): the runtime never counts it (IMMORTAL), the program frees it when it is unloaded. */
 static Value vmConstStr(VmProgram* p, const fire_char16* d, uint32_t n) {
-    Str* s = (Str*)malloc(sizeof(Str) + (n + 1) * sizeof(fire_char16));
+    Str* s = (Str*)fire_malloc(sizeof(Str) + (n + 1) * sizeof(fire_char16));
     fire_char16* chars;
     if (!s) vmOom();
     s->h.rc = IMMORTAL;
@@ -117,20 +137,26 @@ static Value vmConstStr(VmProgram* p, const fire_char16* d, uint32_t n) {
     s->data = chars;
     if (p->nstrs == p->capStrs) {
         p->capStrs = p->capStrs ? p->capStrs * 2 : 256;
-        p->strs = (Str**)realloc(p->strs, p->capStrs * sizeof(Str*));
+        p->strs = (Str**)fire_realloc(p->strs, p->capStrs * sizeof(Str*));
         if (!p->strs) vmOom();
     }
     p->strs[p->nstrs++] = s;
     return StrV(s);
 }
+/* A constant string of a text the VM names at run time ("(no unit)", the display of a unit or class): made once per text and program - it is called for every
+ * `new int[n]` and every typed field array, and each call used to add another immortal Str to the program (a leak of ~140 bytes per array until it ended). */
 static Value vmConstStrUtf8(VmProgram* p, const char* s) {
     fire_char16 small[256];
     uint32_t n = (uint32_t)strlen(s);
-    fire_char16* d = n + 2 < 256 ? small : (fire_char16*)malloc((n + 2) * sizeof(fire_char16));
+    fire_char16* d;
     Value v;
-    n = utf8ToUtf16(s, d, n + 2);
+    Str* known = (Str*)fbMapGet(&p->constStrs, s);
+    if (known) return StrV(known);
+    d = n + 2 < 256 ? small : (fire_char16*)fire_malloc((n + 2) * sizeof(fire_char16));
+    n = (uint32_t)utf8ToUtf16(s, d, n + 2);
     v = vmConstStr(p, d, n);
     if (d != small) free(d);
+    fbMapPut(&p->constStrs, vmName(p, s), p->strs[p->nstrs - 1]);
     return v;
 }
 
@@ -167,8 +193,9 @@ static Value rdConstant(VmReader* r, const char** name) {
             Value v;
             if (n > 0x3FFFFFFF) rdFail(r, "a string is too long");
             b = rdNeed(r, (size_t)n * 2);
-            if (n > 256) d = (fire_char16*)malloc(n * sizeof(fire_char16));
+            if (n > 256) d = (fire_char16*)fire_malloc(n * sizeof(fire_char16));
             for (i = 0; i < n; i++) d[i] = (fire_char16)(b[2 * i] | (b[2 * i + 1] << 8));
+            if (n == 0) small[0] = 0;   /* (no text is read from it: it only has a value) */
             v = vmConstStr(r->p, d, n);
             if (d != small) free(d);
             /* the same text as a name (a field, a method, a class): interned */
@@ -191,7 +218,7 @@ static VmProto* rdProto(VmReader* r) {
     f = (VmProto*)vmAlloc(a, sizeof(VmProto));
     if (r->nprotos == r->capProtos) {
         r->capProtos = r->capProtos ? r->capProtos * 2 : 1024;
-        r->protos = (VmProto**)realloc(r->protos, r->capProtos * sizeof(VmProto*));
+        r->protos = (VmProto**)fire_realloc(r->protos, r->capProtos * sizeof(VmProto*));
         if (!r->protos) vmOom();
     }
     r->protos[r->nprotos++] = f;   /* (its number is taken where it begins, as the writer counted) */
@@ -208,6 +235,40 @@ static VmProto* rdProto(VmReader* r) {
     f->refMask = rdUInt(r); f->captureCopyMask = rdUInt(r); f->captureMovedMask = rdUInt(r);
     f->selectorPath = rdOptStrList(r, &f->nselectorPath);   /* (reflection: a lambda that is a member chain on its parameter) */
     f->paramTypes = rdOptStrList(r, &f->nparamTypes);
+    {   /* (the full type behind a kind: "<kind>\x07<signature>[\x08<test>]" - FullTypeOverloads) */
+        uint32_t k;
+        for (k = 0; k < f->nparamTypes; k++) {
+            const char* d = f->paramTypes[k];
+            const char* cut = d ? strchr(d, '\x07') : NULL;
+            const char* op;
+            char* kind;
+            char* sig;
+            size_t n;
+            if (!cut) continue;
+            if (!f->paramSigs) {
+                f->paramSigs = (const char**)vmAlloc(a, (f->nparamTypes + 1) * sizeof(char*));
+                f->paramOps = (const char**)vmAlloc(a, (f->nparamTypes + 1) * sizeof(char*));
+                memset((void*)f->paramSigs, 0, (f->nparamTypes + 1) * sizeof(char*));
+                memset((void*)f->paramOps, 0, (f->nparamTypes + 1) * sizeof(char*));
+            }
+            kind = (char*)vmAlloc(a, (size_t)(cut - d) + 1);
+            memcpy(kind, d, (size_t)(cut - d));
+            kind[cut - d] = 0;
+            op = strchr(cut + 1, '\x08');
+            n = op ? (size_t)(op - cut - 1) : strlen(cut + 1);
+            sig = (char*)vmAlloc(a, n + 1);
+            memcpy(sig, cut + 1, n);
+            sig[n] = 0;
+            f->paramTypes[k] = kind;
+            f->paramSigs[k] = sig;
+            f->paramOps[k] = op && op[1] ? op + 1 : NULL;
+        }
+    }
+    /* (a lambda with its full signature: one entry more than it has parameters, its result - Lam.psigs) */
+    if (f->paramTypes && f->nparamTypes == (uint32_t)f->nparams + 1 && !f->paramSigs) {
+        f->paramSigs = (const char**)vmAlloc(a, (f->nparamTypes + 1) * sizeof(char*));
+        memset((void*)f->paramSigs, 0, (f->nparamTypes + 1) * sizeof(char*));
+    }
     f->fieldGetterOf = rdStr(r);
     f->paramNames = rdOptStrList(r, &f->nparamNames);
     f->typeParamCount = (int32_t)rdInt(r);
@@ -218,6 +279,7 @@ static VmProto* rdProto(VmReader* r) {
         f->specs = (VmProto**)vmAlloc(a, (n + 1) * sizeof(VmProto*));
         for (i = 0; i < n; i++) if (!(f->specs[i] = rdProto(r))) rdFail(r, "a specialization is missing");
     }
+    f->aside = (uint8_t)((f->nspecs != 0 ? 1 : 0) | (f->chunk->ncode > 5 && f->chunk->code[0] == OP_RawAdd && f->nparams == 1 && f->typeParamCount == 0 && !f->isStatic ? 2 : 0));
     f->specOwner = rdStr(r);
     f->specArgs = rdOptStrList(r, &f->nspecArgs);
     f->specDefinedMask = rdInt(r);
@@ -235,7 +297,7 @@ static VmChunk* rdChunk(VmReader* r) {
     c = (VmChunk*)vmAlloc(a, sizeof(VmChunk));
     if (r->nchunks == r->capChunks) {
         r->capChunks = r->capChunks ? r->capChunks * 2 : 1024;
-        r->chunks = (VmChunk**)realloc(r->chunks, r->capChunks * sizeof(VmChunk*));
+        r->chunks = (VmChunk**)fire_realloc(r->chunks, r->capChunks * sizeof(VmChunk*));
         if (!r->chunks) vmOom();
     }
     r->chunks[r->nchunks++] = c;
@@ -285,8 +347,8 @@ static VmChunk* rdChunk(VmReader* r) {
     }
     n = rdCount(r);                             /* DebugLocalNames (the debugger, vm_debug.c): depth -1 = the DeclareLocal at the offset, depth 0 = a parameter */
     if (n) {
-        int64_t* e = (int64_t*)malloc(2 * (size_t)n * sizeof(int64_t));
-        const char** names = (const char**)malloc((size_t)n * sizeof(char*));
+        int64_t* e = (int64_t*)fire_malloc(2 * (size_t)n * sizeof(int64_t));
+        const char** names = (const char**)fire_malloc((size_t)n * sizeof(char*));
         uint32_t k, maxDecl = 0, maxLocal = 0;
         if (!e || !names) vmOom();
         for (k = 0; k < n; k++) {
@@ -360,6 +422,13 @@ static VmClass* rdClass(VmReader* r) {
         c->meta = m;
     }
     c->interfaces = rdStrList(r, &c->ninterfaces);
+    for (i = 0; i < c->ninterfaces; i++) {   /* (an interface with its type arguments: "IEnumerable\x05$0", programfile.c) */
+        const char* mark = c->interfaces[i] ? strchr(c->interfaces[i], '\x05') : NULL;
+        if (!mark) continue;
+        if (!c->ifaceTArgs) c->ifaceTArgs = (const char**)vmAlloc(a, (c->ninterfaces + 1) * sizeof(char*));
+        c->ifaceTArgs[i] = mark + 1;
+        c->interfaces[i] = vmIntern(r->p, c->interfaces[i], (size_t)(mark - c->interfaces[i]));
+    }
     c->baseTypeArgs = rdOptStrList(r, &c->nbaseTypeArgs);
     rdOptStrList(r, NULL);   /* keptMembers (stripping of the native backend) */
     n = rdCount(r);
@@ -374,6 +443,7 @@ static VmClass* rdClass(VmReader* r) {
         fi->name = rdName(r); fi->requiredUnit = rdStr(r); fi->unitId = 0xFFFFFFFFu; fi->requiredKind = (uint8_t)rdU8(r); fi->requiredType = rdStr(r);
         fi->requiredArray = (uint32_t)rdUInt(r); fi->requiredArrayType = rdStr(r); fi->arrayOfParam = rdStr(r);
         fi->flags = (uint8_t)rdU8(r); fi->access = (uint8_t)rdU8(r); fi->typeText = rdName(r);
+        fi->width = (uint16_t)storeWidthOfText(fi->typeText);
         if (rdU8(r)) fi->attrs = rdAttributes(r, &fi->nattrs);
     }
     {
@@ -414,7 +484,7 @@ static VmClass* rdClass(VmReader* r) {
     c->xctors = (VmProto**)vmAlloc(a, (n + 1) * sizeof(VmProto*));
     for (i = 0; i < n; i++) { if (!(c->xctors[i] = rdProto(r))) rdFail(r, "a constructor is missing"); c->xctors[i]->declaring = c; }
     c->dtor = rdProto(r);
-    n = rdCount(r);   /* thisReads: per getter and method the members of `this` it reads (a probe on a computed property, RuntimeClass.ComputedSources) */
+    n = rdCount(r);   /* thisReads: per getter and method the members of `this` it reads (a probe on a computed property) */
     if (n) {
         n--;
         c->nthisReads = n;
@@ -459,7 +529,7 @@ static void rdUnits(VmReader* r) {
             u->scale = rdF64(r);
             u->display = rdStr(r);
             u->offset = rdF64(r);
-            {   /* the conversion functions (the static To/From of a hidden class): their index in the VM's trampolines (vm_core.c, VM_SPIKE point 1) */
+            {   /* the conversion functions (the static To/From of a hidden class): their index in the VM's trampolines (vm_core.c, vmUnitConv) */
                 const char* cv = rdStr(r);
                 const char* ucv = rdStr(r);
                 const char* names[2];
@@ -504,8 +574,8 @@ static void rdEnums(VmReader* r, FireEnum** out, uint32_t* count) {
  * names of the program that loads it (they are interned there: a name compares by its pointer); NULL: a program of its own. */
 static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, char* error, size_t errorCap) {
     VmReader r;
-    VmProgram* volatile p = (VmProgram*)calloc(1, sizeof(VmProgram));
-    uint32_t n, i, flags;
+    VmProgram* volatile p = (VmProgram*)fire_calloc(1, sizeof(VmProgram));
+    uint32_t n, i, flags, level;
     if (!p) vmOom();
     memset(&r, 0, sizeof r);
     if (host) p->interns = host->interns;   /* (given back below: the table grows) */
@@ -518,6 +588,7 @@ static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, cha
         free(r.protos); free(r.chunks);
         for (i = 0; i < q->nstrs; i++) free(q->strs[i]);
         free(q->strs);
+        fbMapFree(&q->constStrs);
         fbMapFree(&q->classByName);
         fbArenaFree(&q->arena);
         free(q);
@@ -525,8 +596,18 @@ static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, cha
     }
     if (len < 6 || in[0] != 'F' || in[1] != 'B' || in[2] != 'C' || in[3] != 0x1A) { snprintf(r.error, sizeof r.error, "Not a fire program file (.fbc)."); longjmp(r.fail, 1); }
     r.at = 4;
-    if (rdU8(&r) != 1) { snprintf(r.error, sizeof r.error, "The program file has another version of the format; this VM reads version 1."); longjmp(r.fail, 1); }
+    if (rdU8(&r) != VM_PROGRAM_FORMAT) { snprintf(r.error, sizeof r.error, "The program file has another version of the format; this VM reads version %d.", VM_PROGRAM_FORMAT); longjmp(r.fail, 1); }
     flags = rdU8(&r);
+    level = rdU8(&r);
+    level |= rdU8(&r) << 8;
+    if (level > vmFeatureMax()) {
+        snprintf(r.error, sizeof r.error, "This program needs fire feature level %u; this VM supports up to %u - please update fire.", (unsigned)level, (unsigned)vmFeatureMax());
+        longjmp(r.fail, 1);
+    }
+    if (flags & ~g_vmFileFlags) {
+        snprintf(r.error, sizeof r.error, "The program file uses something this VM does not know (flag bits 0x%02X) - please update fire.", (unsigned)(flags & ~g_vmFileFlags));
+        longjmp(r.fail, 1);
+    }
     r.lines = (flags & 1) != 0;
     n = rdCount(&r);
     p->nnames = n;
@@ -535,11 +616,13 @@ static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, cha
     rdUnits(&r);
     rdEnums(&r, &p->enums, &p->nenums);
     p->mode = (uint8_t)rdU8(&r); p->floatWidth = (uint8_t)rdU8(&r); p->intWidth = (uint8_t)rdU8(&r); p->wordWidth = (uint8_t)rdU8(&r);
+    if (flags & 64) p->arrayWide = (uint8_t)rdU8(&r);
     p->firstUserSource = (int32_t)rdInt(&r);
     p->nativeImports = rdStrList(&r, &p->nnativeImports);
     p->packageNatives = rdOptStrList(&r, &p->npackageNatives);
     p->packageLibraries = rdOptStrList(&r, &p->npackageLibraries);
     rdOptStrList(&r, NULL);                  /* graphicsNatives (a packed program: the VM has their order, native/tables/bridges.def) */
+    if (flags & 16) p->packageNativeCaps = rdOptStrList(&r, &p->npackageNativeCaps);   /* the categories of the sandbox, by the order of packageNatives */
     n = rdCount(&r);                         /* customUnits: the units a text may name besides those of fire */
     p->ncustomUnits = n;
     p->customUnits = (struct VmCustomUnit*)vmAlloc(&p->arena, (n + 1) * sizeof(struct VmCustomUnit));
@@ -615,13 +698,20 @@ static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, cha
         p->traceFiles = (const char**)vmAlloc(&p->arena, (n + 1) * sizeof(char*));
         for (i = 0; i < n; i++) p->traceFiles[i] = rdStr(&r);
     }
-    if (flags & 8) {                         /* the interfaces of its library modules (ModuleInterface.Text): what a fire plugin is checked against (vm_plugin.c) */
+    if (flags & 8) {                         /* the interfaces of its library modules: what a fire plugin is checked against (vm_plugin.c) */
         n = rdCount(&r);
         p->hasModules = true;
         p->nmodules = n;
         p->moduleNames = (const char**)vmAlloc(&p->arena, (n + 1) * sizeof(char*));
         p->moduleAbis = (const char**)vmAlloc(&p->arena, (n + 1) * sizeof(char*));
         for (i = 0; i < n; i++) { p->moduleNames[i] = rdName(&r); p->moduleAbis[i] = rdName(&r); }
+    }
+    if (flags & 32) {                        /* the declared variance of its interfaces (TYPING 3.2): '=' none, '+' `out T`, '-' `in T` per type parameter */
+        n = rdCount(&r);
+        p->nvariances = n;
+        p->varianceNames = (const char**)vmAlloc(&p->arena, (n + 1) * sizeof(char*));
+        p->varianceTexts = (const char**)vmAlloc(&p->arena, (n + 1) * sizeof(char*));
+        for (i = 0; i < n; i++) { p->varianceNames[i] = rdName(&r); p->varianceTexts[i] = rdName(&r); }
     }
     if (r.at != r.len) rdFail(&r, "bytes behind its end");
     free(r.protos);
@@ -634,6 +724,7 @@ static VmProgram* vmLoadWith(const uint8_t* in, size_t len, VmProgram* host, cha
     p->extClass[K_Float] = (VmClass*)fbMapGet(&p->classByName, "$float");
     p->extClass[K_Bool] = (VmClass*)fbMapGet(&p->classByName, "$bool");
     p->extClass[K_Array] = (VmClass*)fbMapGet(&p->classByName, "$array");
+    p->extClass[K_Buffer] = p->extClass[K_Array];   /* (`class extends T[]` is the extension of buffers too: `T` is `byte` or `word`) */
     if (host) host->interns = p->interns;   /* (a plugin's program interns nothing after this: vm_plugin.c uses the program's names) */
     return p;
 }
@@ -646,6 +737,7 @@ static void vmUnload(VmProgram* p) {
     free(p->chunks);
     for (i = 0; i < p->nstrs; i++) free(p->strs[i]);
     free(p->strs);
+    fbMapFree(&p->constStrs);
     fbMapFree(&p->classByName);
     fbArenaFree(&p->arena);
     free(p);

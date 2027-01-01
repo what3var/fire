@@ -11,6 +11,7 @@
     "description": "The standard library 'wifi' of fire: prelude and C sources."
   },
   "native": {
+    "capability": "network",
     "sources": [
       "native/fire_bridge_wifi.h"
     ],
@@ -221,6 +222,9 @@
       "esp32": [
         "native/fire_wifi_esp32.h"
       ],
+      "esp8266": [
+        "native/fire_wifi_esp8266.h"
+      ],
       "freertos": [
         "native/fire_wifi_none.h"
       ],
@@ -231,6 +235,7 @@
     "headers": [
       "native/fire_wifi_c.h",
       "native/fire_wifi_esp32.h",
+      "native/fire_wifi_esp8266.h",
       "native/fire_wifi_none.h"
     ]
   }

@@ -1,0 +1,788 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+#import "json"
+
+namespace SparkApp {
+    // An additional target of the first start (the page "Additional targets" of the setup wizard, Tools > Install Additional Targets): what it is, how big
+    // the download is, whether it is there already (the same lookups that forge and spark use later) and where it would go.
+    class TargetKind {
+        // "old" (Open Watcom: DOS, Windows 3.1, Windows 9x, BIOS), "esp32" (ESP-IDF with its tools: the common chips), "esp32more" (the further chips of the
+        // same ESP-IDF: esp32c2, esp32h2, esp32p4 ... - their tools are the RISC-V compiler that esp32c3 and esp32c6 bring along), "esp8266" (ESP8266_RTOS_SDK
+        // with its tools)
+        public string Id = ""
+        // the lane of the preparation it runs in: "old", "esp" (the two SDKs one after the other - they share git, python and the network)
+        public string Lane = ""
+        public defined int SizeMb = 0
+        // where it is (the compiler / the SDK folder; "" it is not there)
+        public string Found = ""
+        // why it cannot be installed on this machine ("" it can)
+        public string Unavailable = ""
+        // ESP-IDF: the version that is chosen ("" it is not known yet - the list of EIM is being read) and its chips, "(fallback)" when the list is not reachable
+        public string Version = ""
+        public string Chips = ""
+        public bool VersionIsFallback = false
+        // esp32more: the further chips ("" the list is not read yet) and how the card stands - "with" (no ESP-IDF here: ticked alone, the step of ESP32 installs
+        // it with all chips), "add" (an ESP-IDF is here, its RISC-V tools are not: EIM adds them), "have" (they are there)
+        public string More = ""
+        public string Mode = ""
+        // esp32: the card of the further chips is ticked and ESP-IDF is installed along (the chips of the step: all of them)
+        public bool WithMore = false
+
+        construct(string id, string lane, defined int sizeMb) {
+            this.Id = id
+            this.Lane = lane
+            this.SizeMb = sizeMb
+        }
+
+        public bool Installed { get { return this.Found != "" } }
+        public bool CanInstall { get { return this.Unavailable == "" } }
+        public string Name { get { return I18n.Text("spark", "targets." + this.Id + ".name") } }
+        // the size as the card says it: "about 3 GB", "no extra download" (the further chips next to ESP32)
+        public string SizeLabel { get { return this.SizeMb == 0 ? I18n.Text("spark", "targets.sizeNone") : TargetSetup.SizeText(this.SizeMb) } }
+        // the short name (the step, the summary); ESP-IDF with its version once it is known
+        public string Short {
+            get {
+                if (this.Id == "esp32") {
+                    var more = this.WithMore ? "More" : ""
+                    if (this.Version != "") { return I18n.Format("spark", "targets.esp32.shortVersion" + more, "version", this.Version) }
+                    return I18n.Text("spark", "targets.esp32.short" + more)
+                }
+                return I18n.Text("spark", "targets." + this.Id + ".short")
+            }
+        }
+        public string Detail {
+            get {
+                if (this.Id == "esp32more") { return this.MoreDetail() }
+                if (this.Id != "esp32") { return I18n.Text("spark", "targets." + this.Id + ".detail") }
+                var v = this.Version == "" ? I18n.Text("spark", "targets.version.pending") : (this.VersionIsFallback ? I18n.Format("spark", "targets.version.fallback", "version", this.Version) : this.Version)
+                return I18n.Format("spark", "targets.esp32.detail", "version", v, "chips", TargetSetup.ChipNames(this.Chips == "" ? TargetSetup.IdfFallbackChips : this.Chips))
+            }
+        }
+
+        // The further chips: which ones, and what installing them means in the state the machine is in (the mode).
+        string MoreDetail() {
+            // (the list of EIM is not read yet - or not asked for, when the card is installed: the chips of the minimum are the ones named)
+            var chips = TargetSetup.ChipNames(this.More == "" ? TargetSetup.IdfFallbackMore : this.More)
+            var key = this.Mode == "" ? "with" : this.Mode
+            return I18n.Format("spark", "targets.esp32more.detail." + key, "chips", chips, "size", TargetSetup.SizeText(key == "add" ? TargetSetup.RiscvSize() : TargetSetup.EspSizeMb))
+        }
+    }
+
+    // The ESP-IDF that is installed: the newest stable release of Espressif's installer EIM and the chips of it that fire builds for - read from EIM's list
+    // idf_versions.json by the installation script (`target-install.fire latest`, a background job: the page shows "looking up" until it is through) and
+    // not pinned here. Without the list (offline, a mirror without it) the minimum TargetSetup.IdfFallbackVersion is the choice, and the card says so. The
+    // step hands over the version that was read, so the card shows what is installed (when the job is not through by then, the script asks again itself).
+    class IdfChoice {
+        // "" the list was not read yet
+        public string Version = ""
+        // the common chips (the card ESP32) and the further ones (the card "Further ESP32 chips"; "" the release has none)
+        public string Chips = ""
+        public string More = ""
+        // "eim" (the list was read), "fallback" (it could not be), "" (not known yet)
+        public string Source = ""
+        // the address it was asked for (another mirror: asked again)
+        string asked = ""
+        Spark.Services.Job job
+
+        public bool Known { get { return this.Source != "" } }
+        public bool Running { get { return this.job != undefined } }
+
+        // The job that reads the list (once for an address); nothing when it is known or runs.
+        public undefined Start(Workbench bench) {
+            var address = TargetSetup.EimAddress()
+            if (this.asked == address && (this.Known || this.Running)) { return }
+            this.Stop()
+            this.Version = ""
+            this.Chips = ""
+            this.More = ""
+            this.Source = ""
+            this.asked = address
+            var program = bench.Services.ForgePath
+            if (program == undefined) {
+                this.Fallback()
+                return
+            }
+            var script = TargetSetup.WriteScript()
+            var j = new Spark.Services.Job(program, ["run", script, "--", "latest", address, TargetSetup.WorkFolder()])
+            j.KeepOutput = false
+            j.MergeError = true
+            j.OnOutput = func (string line) on this => { this.Line(line) }
+            if (!j.Start()) {
+                this.Fallback()
+                return
+            }
+            this.job = take j
+        }
+
+        undefined Line(string line) {
+            var t = line.Trim()
+            if (t.StartsWith("idf-version=")) { this.Version = t.Substring(12) }
+            else if (t.StartsWith("idf-chips=")) { this.Chips = t.Substring(10) }
+            else if (t.StartsWith("idf-more=")) { this.More = t.Substring(9) }
+            else if (t.StartsWith("idf-source=")) { this.Source = t.Substring(11) }
+        }
+
+        undefined Fallback() {
+            this.Version = TargetSetup.IdfFallbackVersion
+            this.Chips = TargetSetup.IdfFallbackChips
+            this.More = TargetSetup.IdfFallbackMore
+            this.Source = "fallback"
+        }
+
+        // Pumps the job; true when the choice became known just now.
+        public bool Pump() {
+            if (this.job == undefined) { return false }
+            this.job.Pump()
+            if (!this.job.Finished) { return false }
+            this.job = undefined
+            if (this.Source == "" || this.Version == "") { this.Fallback() }
+            return true
+        }
+
+        public undefined Stop() {
+            if (this.job != undefined) {
+                try { this.job.Kill() } catch (Exception e) { }
+                this.job = undefined
+            }
+        }
+    }
+
+    // Where a target goes: the folder, and whether it is the per-user folder because the shared one cannot be written.
+    class TargetPlace {
+        public string Folder = ""
+        public bool Fallback = false
+        // the line the step says first when it is the per-user folder, or when the ESP SDKs go elsewhere than the folder Toolchains ("")
+        public string Note = ""
+        // the ESP SDKs: no folder without a space or a parenthesis that can be written - the user is asked for one (Note says why; Folder is "")
+        public bool NeedsFolder = false
+    }
+
+    // The additional targets: the catalog (what exists, how it is found), the places (the folder Toolchains next to forge - shared by the users of the machine,
+    // writable for everyone after the installation of fire -; when that cannot be written the folders of the user), the choice that is kept in the settings
+    // and the steps of the preparation that install them - each one a lane of its own, so they run side by side with the standard packages.
+    // The ESP SDKs (ESP-IDF, ESP8266_RTOS_SDK) are the exception to that: ESP8266_RTOS_SDK v3.4 and ESP-IDF before 5.0 do not run from a path with a space or a
+    // parenthesis (Espressif's guide for Windows asks for no spaces or parentheses and at most 90 characters for v5.x as well), so they go into Toolchains/esp only when
+    // that path is clean and can be written, else into C:\Espressif (Windows) or ~/esp - and when neither can be used the page asks for a folder (EspPlaceFor).
+    // For tests and mirrors: FIRE_TARGETS_MIRROR (the base address of the files fire downloads itself: Open Watcom's zip, EIM's release list and program),
+    // FIRE_TARGETS_ESP8266_REPO (the git repository), FIRE_TARGETS_ROOT (the folder Toolchains), FIRE_TARGETS_USER_ROOT (the per-user Toolchains),
+    // FIRE_TARGETS_USER_ESP (the folder of the ESP SDKs that has no space: C:\Espressif on Windows, ~/esp elsewhere), FIRE_TARGETS_WORK (downloads), FIRE_TARGETS_GIT / FIRE_TARGETS_PYTHON (the programs),
+    // FIRE_TARGETS_PYTHON_INSTALLER (a file of the mirror that is run as the installer of Python on any system - the fake of a test; Python is installed by
+    // fire on Windows only).
+    class TargetSetup {
+        // the versions and addresses (the one place to change them)
+        // ESP-IDF: the newest stable release EIM offers is installed (IdfChoice); this is the minimum when its list cannot be read
+        public static string IdfFallbackVersion = "v6.1.1"
+        public static string IdfFallbackChips = "esp32,esp32s2,esp32s3,esp32c3,esp32c6"
+        // the further chips of the minimum (v6.1.1 supports them; the common chips above are the card ESP32, these the card "Further ESP32 chips")
+        public static string IdfFallbackMore = "esp32c2,esp32h2,esp32p4"
+        // ESP-IDF with its tools for the common chips (the download of the card ESP32, MB)
+        public static defined int EspSizeMb = 3000
+        // what the RISC-V compiler adds where an ESP-IDF has none (the further chips need only it; the compiler and its debugger, tools.json of v6.1.1: Linux x64
+        // 394 + 43 MB, macOS 398 + 55 MB, Windows 964 + 45 MB - the Windows archive is not compressed as well)
+        public static defined int RiscvSize() { return Environment.Platform == "windows" ? 1000 : 450 }
+        // the tool the further chips need beyond the SDK: Espressif's RISC-V compiler (also the one of esp32c3 and esp32c6, and of the ULP of s2 and s3)
+        public static string RiscvTool = "riscv32-esp-elf"
+        public static IdfChoice Choice = new IdfChoice()
+        // the Python 3.11 of python.org (the installer of this release: Windows only; the SDK of ESP8266 needs 3.8 - 3.11, target-install.txt "Python")
+        public static string PythonBase = "https://www.python.org/ftp/python/3.11.9"
+        public static string PythonName = "Python 3.11"
+        public static string Esp8266Tag = "v3.4"
+        public static string Esp8266Repository = "https://github.com/espressif/ESP8266_RTOS_SDK.git"
+        public static string WatcomUrl = "https://openwatcom.org/ftp/source/ow_portable_v2_stable.zip"
+        public static string EimBase = "https://dl.espressif.com"
+
+        // The ids in the order of the page.
+        public static List<string> Ids() { return new List<string>(["old", "esp32", "esp32more", "esp8266"]) }
+
+        static string Env(string name) {
+            var v = Environment.Get(name)
+            return v == undefined ? "" : v
+        }
+
+        // The base address of the downloads of the mirror ("": the original servers), without a trailing slash.
+        public static string Mirror() {
+            var m = TargetSetup.Env("FIRE_TARGETS_MIRROR")
+            while (m.EndsWith("/")) { m = m.Substring(0, m.Length - 1) }
+            return m
+        }
+
+        public static string WatcomAddress() {
+            var m = TargetSetup.Mirror()
+            return m == "" ? TargetSetup.WatcomUrl : m + "/ow_portable_v2_stable.zip"
+        }
+
+        public static string EimAddress() {
+            var m = TargetSetup.Mirror()
+            return m == "" ? TargetSetup.EimBase : m
+        }
+
+        public static string PythonAddress() {
+            var m = TargetSetup.Mirror()
+            return m == "" ? TargetSetup.PythonBase : m
+        }
+
+        // Whether fire installs Python itself on this machine (Windows; elsewhere the package manager does - the step says which packages).
+        public static bool PythonInstallable() {
+            return Environment.Platform == "windows" || TargetSetup.Env("FIRE_TARGETS_PYTHON_INSTALLER") != ""
+        }
+
+        public static undefined ResetChoice() {
+            TargetSetup.Choice.Stop()
+            TargetSetup.Choice = new IdfChoice()
+        }
+
+        public static string RepositoryAddress() {
+            var r = TargetSetup.Env("FIRE_TARGETS_ESP8266_REPO")
+            return r == "" ? TargetSetup.Esp8266Repository : r
+        }
+
+        // ---- the machine ----
+
+        static bool X64() { return ToolchainScan.IsX64() }
+
+        // Why a target cannot be installed on this machine ("" it can).
+        public static string UnavailableFor(string id) {
+            var os = Environment.Platform
+            if (id == "old") {
+                if (!TargetSetup.X64() || (os != "windows" && os != "linux")) { return I18n.Text("spark", "targets.unavailable.old") }
+            }
+            if (id == "esp32" || id == "esp32more") {
+                if (os != "windows" && os != "linux" && os != "macos") { return I18n.Text("spark", "targets.unavailable.esp") }
+            }
+            return ""
+        }
+
+        // ---- the places ----
+
+        // The folder Toolchains next to forge (shared by the users of the machine); undefined without forge.
+        public static string SharedRoot(Workbench bench) {
+            var own = TargetSetup.Env("FIRE_TARGETS_ROOT")
+            if (own != "") { return own }
+            return ToolchainScan.Root(bench)
+        }
+
+        // The per-user folder of the portable toolchains (the fallback when Toolchains cannot be written): %LOCALAPPDATA%\fire\Toolchains on Windows, else
+        // $XDG_DATA_HOME/fire/Toolchains or ~/.local/share/fire/Toolchains - forge looks there as well (build/toolchain.c, nbToolchainRootUser).
+        public static string UserRoot() {
+            var own = TargetSetup.Env("FIRE_TARGETS_USER_ROOT")
+            if (own != "") { return own }
+            var local = TargetSetup.Env("LOCALAPPDATA")
+            if (Environment.Platform == "windows" && local != "") { return IO.Path.Combine(IO.Path.Combine(local, "fire"), "Toolchains") }
+            var xdg = TargetSetup.Env("XDG_DATA_HOME")
+            if (xdg == "") { xdg = IO.Path.Combine(TargetSetup.Home(), ".local/share") }
+            return IO.Path.Combine(IO.Path.Combine(xdg, "fire"), "Toolchains")
+        }
+
+        // The folder of the ESP SDKs when Toolchains cannot hold them: C:\Espressif on Windows (where Espressif's installer EIM keeps its tools), ~/esp elsewhere
+        // (Espressif's convention; the usual place of the lookups of ESP-IDF and ESP8266_RTOS_SDK) - Spark.Services.EspIdf.SafeRoot. May be unusable itself (a home
+        // with a space, not writable): EspPlaceFor checks it.
+        public static string UserEsp() {
+            var own = TargetSetup.Env("FIRE_TARGETS_USER_ESP")
+            if (own != "") { return own }
+            return Spark.Services.EspIdf.SafeRoot(Environment.Platform, TargetSetup.Home())
+        }
+
+        static string Home() {
+            var h = TargetSetup.Env(Environment.Platform == "windows" ? "USERPROFILE" : "HOME")
+            if (h == "") { h = TargetSetup.Env("HOME") }
+            if (h == "") {
+                try { h = IO.Directory.GetHomeDirectory() } catch (Exception e) { }
+            }
+            return h
+        }
+
+        // The downloads of the steps (the archives; what is unpacked on the way): the folder of forge's downloads - %LOCALAPPDATA%\fire\downloads, else
+        // ~/.cache/fire/downloads.
+        public static string WorkFolder() {
+            var own = TargetSetup.Env("FIRE_TARGETS_WORK")
+            if (own != "") { return own }
+            var local = TargetSetup.Env("LOCALAPPDATA")
+            if (Environment.Platform == "windows" && local != "") { return IO.Path.Combine(IO.Path.Combine(local, "fire"), "downloads") }
+            var xdg = TargetSetup.Env("XDG_CACHE_HOME")
+            if (xdg == "") { xdg = IO.Path.Combine(TargetSetup.Home(), ".cache") }
+            return IO.Path.Combine(IO.Path.Combine(xdg, "fire"), "downloads")
+        }
+
+        // Whether files can be made in a folder - or in the folder above it that exists, where the folder would be made: a file is written there and taken
+        // away again (a real try - the rights of one installation may differ from what they should be); nothing is left behind.
+        public static bool Writable(string dir) {
+            if (dir == undefined || dir == "") { return false }
+            try {
+                var at = dir
+                while (!IO.Directory.Exists(at)) {
+                    if (IO.File.Exists(at)) { return false }
+                    var up = IO.Path.GetDirectoryName(at)
+                    if (up == undefined || up == "" || up == at) { return false }
+                    at = up
+                }
+                var probe = IO.Path.Combine(at, ".spark-write-test")
+                IO.File.WriteAllText(probe, "")
+                IO.File.Delete(probe)
+                return true
+            } catch (Exception e) { return false }
+        }
+
+        // The place of a target: the shared folder when it can be written, else the folder of the user (with the note the step says first). The ESP SDKs: EspPlaceFor.
+        public static TargetPlace PlaceOf(Workbench bench, string id) {
+            var shared = TargetSetup.SharedRoot(bench)
+            var wanted = shared == undefined ? "" : shared
+            if (id == "esp32" || id == "esp32more" || id == "esp8266") {
+                var os = Environment.Platform
+                var inShared = wanted == "" ? "" : IO.Path.Combine(wanted, "esp")
+                var safe = TargetSetup.UserEsp()
+                var chosen = TargetSetup.EspChosen(bench)
+                var writable = new List<string>()
+                foreach (c in [inShared, safe, chosen]) {
+                    string folder = c
+                    if (folder != "" && !writable.Contains(folder) && TargetSetup.Writable(folder)) { writable.Add(folder) }
+                }
+                return TargetSetup.EspPlaceFor(os, id, wanted, safe, chosen, writable)
+            }
+            var p = new TargetPlace()
+            if (wanted != "" && TargetSetup.Writable(wanted)) {
+                p.Folder = wanted
+                return p
+            }
+            p.Fallback = true
+            p.Folder = TargetSetup.UserRoot()
+            p.Note = I18n.Format("spark", "targets.fallback", "wanted", wanted == "" ? I18n.Text("spark", "targets.noFolder") : wanted, "folder", p.Folder)
+            return p
+        }
+
+        // The folder of the ESP SDKs (pure: the platform and what can be written are parameters). The rule, in this order:
+        //  1. Toolchains/esp (`shared` is Toolchains) when the SDK path in it has no space, no parenthesis (and on Windows at most 90 characters) and it can be written;
+        //  2. `safe` - C:\Espressif on Windows, ~/esp elsewhere - when the SDK path in it is clean as well and it can be written;
+        //  3. `chosen`, the folder the user typed on the page (spark.targetFolderEspRoot) when it was needed, if it is clean and can be written;
+        //  4. none: NeedsFolder - the page says why and asks for a folder without spaces (the step stops with the same note when it still has none).
+        // `writable` holds the place folders (<Toolchains>/esp, safe, chosen) that can be written. A folder of Toolchains that is only not writable is the old fallback
+        // (the note of targets.fallback); one that is unusable for its path says that (targets.espPath).
+        public static TargetPlace EspPlaceFor(string os, string id, string toolchains, string safe, string chosen, List<string> writable) {
+            var p = new TargetPlace()
+            var inShared = toolchains == "" ? "" : Spark.Services.EspIdf.Join(os, [toolchains, "esp"])
+            var why = ""
+            if (inShared != "") {
+                var problem = Spark.Services.EspIdf.PathKind(os, TargetSetup.TargetFolderFor(os, id, inShared))
+                if (problem == "" && writable.Contains(inShared)) {
+                    p.Folder = inShared
+                    return p
+                }
+                why = problem
+            }
+            var wanted = toolchains == "" ? I18n.Text("spark", "targets.noFolder") : toolchains
+            var tried = new List<string>()
+            foreach (c in [safe, chosen]) {
+                string folder = c
+                if (folder == undefined || folder == "") { continue }
+                var problem = Spark.Services.EspIdf.PathKind(os, TargetSetup.TargetFolderFor(os, id, folder))
+                if (problem == "" && writable.Contains(folder)) {
+                    p.Folder = folder
+                    p.Fallback = true
+                    p.Note = why == "" ? I18n.Format("spark", "targets.fallback", "wanted", wanted, "folder", folder)
+                        : I18n.Format("spark", "targets.espPath", "wanted", wanted, "problem", TargetSetup.ProblemText(why), "folder", folder)
+                    return p
+                }
+                tried.Add(problem == "" ? folder + " (" + I18n.Text("spark", "targets.espNotWritable") + ")" : folder + " (" + TargetSetup.ProblemText(problem) + ")")
+            }
+            p.NeedsFolder = true
+            p.Fallback = true
+            p.Note = I18n.Format("spark", "targets.espNoFolder", "tried", tried.Count == 0 ? wanted : "; ".Join(tried))
+            return p
+        }
+
+        // What is wrong with a folder as the page says it: a space, a parenthesis or a length (Spark.Services.EspIdf.PathKind: "space", "parenthesis", "length").
+        public static string ProblemText(string kind) {
+            return I18n.Format("spark", "targets.problem." + kind, "length", Spark.Services.EspIdf.MaxPathLength)
+        }
+
+        // The check of a folder the user typed for the ESP SDKs: "" it is usable, else what is wrong (no folder, a relative one, a space or a parenthesis in the path, too
+        // long, it cannot be written). `os` and `writable` as in EspPlaceFor; the SDK folders are the longest ones (an ESP-IDF in <folder>/<version>/esp-idf).
+        public static string CheckEspFolder(string os, string folder, bool writable) {
+            var f = folder.Trim()
+            if (f == "") { return I18n.Text("spark", "targets.espFolder.empty") }
+            var absolute = os == "windows" ? (f.Length > 2 && f.Substring(1, 1) == ":") || f.StartsWith("\\\\") : f.StartsWith("/")
+            if (!absolute) { return I18n.Text("spark", "targets.espFolder.relative") }
+            var kind = Spark.Services.EspIdf.PathKind(os, TargetSetup.TargetFolderFor(os, "esp8266", f))
+            if (kind != "") { return I18n.Format("spark", "targets.espFolder.problem", "problem", TargetSetup.ProblemText(kind)) }
+            if (!writable) { return I18n.Format("spark", "targets.espFolder.notWritable", "folder", f) }
+            return ""
+        }
+
+        // The folder the SDKs of ESP go into ("": none was needed so far) - what the user typed on the page when no folder without spaces could be used.
+        public static string EspChosen(Workbench bench) { return bench.Settings.Get("spark", "targetFolderEspRoot", "")!string }
+
+        public static undefined RememberEspRoot(Workbench bench, string folder) { bench.Settings.Set("spark", "targetFolderEspRoot", folder.Trim()) }
+
+        // The folder a target goes into inside the place: Open Watcom <place>/watcom, Python <place>/python, ESP-IDF <place>/<version>/esp-idf, ESP8266_RTOS_SDK
+        // <place>/<tag>/ESP8266_RTOS_SDK (both found by the lookup of spark by the pattern `esp/*/...`, on Windows also C:\Espressif\*\...).
+        public static string TargetFolder(string id, string place) { return TargetSetup.TargetFolderFor(Environment.Platform, id, place) }
+
+        public static string TargetFolderFor(string os, string id, string place) {
+            if (id == "old") { return Spark.Services.EspIdf.Join(os, [place, "watcom"]) }
+            if (id == "python") { return Spark.Services.EspIdf.Join(os, [place, "python"]) }
+            if (id == "esp32" || id == "esp32more") {
+                var version = TargetSetup.Choice.Known ? TargetSetup.Choice.Version : TargetSetup.IdfFallbackVersion
+                return Spark.Services.EspIdf.Join(os, [place, version, "esp-idf"])
+            }
+            return Spark.Services.EspIdf.Join(os, [place, TargetSetup.Esp8266Tag, "ESP8266_RTOS_SDK"])
+        }
+
+        // ---- what is there ----
+
+        // The lookup of the ESP SDK of a target as spark does it later (the settings of spark, IDF_PATH, EIM, the usual folders and the Toolchains folders).
+        public static Spark.Services.EspIdfLookup Lookup(Workbench bench, string target) {
+            var idf = bench.Settings.Get("spark", "idfPath", "")
+            var idf8266 = bench.Settings.Get("spark", "idf8266Path", "")
+            var l = Spark.Services.EspIdfLookup.ForMachine(idf!string, bench.Services.ForgePath, target, idf8266!string)
+            var own = TargetSetup.Env("FIRE_TARGETS_ROOT")
+            if (own != "") {
+                l.ProgramFolders.Clear()
+                l.ProgramFolders.Add(IO.Path.GetDirectoryName(own))
+                // (the Toolchains of the user as well: forge's lookup - and a copy of a Toolchains folder - looks there too)
+                var user = TargetSetup.Env("FIRE_TARGETS_USER_ROOT")
+                if (user != "") { l.ProgramFolders.Add(IO.Path.GetDirectoryName(user)) }
+            }
+            // (the folder the user named for the ESP SDKs - TargetSetup.EspPlaceFor: <folder>/<version>/esp-idf, <folder>/<tag>/ESP8266_RTOS_SDK)
+            var chosen = TargetSetup.EspChosen(bench)
+            if (chosen != "") {
+                var patterns = l.PatternsOf()
+                patterns.Add(Spark.Services.EspIdf.Join(l.Os, [chosen, "*", l.Wanted() == Spark.Services.EspIdf.Rtos ? "ESP8266_RTOS_SDK" : "esp-idf"]))
+                l.Patterns = take patterns
+            }
+            return l
+        }
+
+        // Where a target is already ("": it is not): Open Watcom's owcc as forge finds it; ESP-IDF / ESP8266_RTOS_SDK as the lookup finds it.
+        public static string FoundOf(Workbench bench, string id) {
+            if (id == "old") {
+                var f = ToolchainScan.Find("watcom", ToolchainScan.Roots(bench))
+                // (the compiler is <root>/<binl64 ...>/owcc: the folder of the toolchain is shown)
+                return f == undefined ? "" : IO.Path.GetDirectoryName(IO.Path.GetDirectoryName(f))
+            }
+            // (the further chips: the ESP-IDF that has the RISC-V tools they need)
+            if (id == "esp32more") { return TargetSetup.MoreFound(bench) }
+            var install = TargetSetup.Lookup(bench, id).Find()
+            return install == undefined ? "" : install.Root
+        }
+
+        // ---- the further chips ----
+
+        // The ESP-IDF whose tools hold what esp32c2, esp32h2, esp32p4 ... need ("": there is no ESP-IDF, or its RISC-V compiler is not there).
+        public static string MoreFound(Workbench bench) {
+            var install = TargetSetup.Lookup(bench, "esp32").Find()
+            if (install == undefined) { return "" }
+            return TargetSetup.RiscvThere(install) ? install.Root : ""
+        }
+
+        // The version of Espressif's RISC-V compiler this ESP-IDF wants (the recommended one of its tools/tools.json; "" when that cannot be read).
+        public static string RiscvVersion(string root) {
+            try {
+                var file = IO.Path.Combine(IO.Path.Combine(root, "tools"), "tools.json")
+                if (!IO.File.Exists(file)) { return "" }
+                any o = Json.Parse(IO.File.ReadAllText(file))
+                foreach (t in Spark.Services.J.Arr(o, "tools")) {
+                    if (Spark.Services.J.Str(t, "name", "") != TargetSetup.RiscvTool) { continue }
+                    foreach (v in Spark.Services.J.Arr(t, "versions")) {
+                        if (Spark.Services.J.Str(v, "status", "") == "recommended") { return Spark.Services.J.Str(v, "name", "") }
+                    }
+                }
+            } catch (Exception e) { }
+            return ""
+        }
+
+        // The folders Espressif's tools of an ESP-IDF are in: <folder>/<tool>/<version> (EIM 0.23.4 checks exactly that - `eim list-tools` - in the idfToolsPath of
+        // its record eim_idf.json; idf_tools.py keeps them in <IDF_TOOLS_PATH>/tools). A tools folder next to the SDK, IDF_TOOLS_PATH and Espressif's usual place.
+        public static List<string> ToolFolders(Spark.Services.EspIdfInstall install) {
+            var r = new List<string>()
+            var home = TargetSetup.Home()
+            var candidates = new List<string>([install.EimTools])
+            if (install.ToolsPath != "") { candidates.Add(IO.Path.Combine(install.ToolsPath, "tools")) }
+            var env = TargetSetup.Env("IDF_TOOLS_PATH")
+            if (env != "") { candidates.Add(IO.Path.Combine(env, "tools")) }
+            if (home != "") { candidates.Add(IO.Path.Combine(IO.Path.Combine(home, ".espressif"), "tools")) }
+            if (Environment.Platform == "windows") { candidates.Add("C:\\Espressif\\tools") }
+            foreach (c in candidates) {
+                if (c != "" && !r.Contains(c)) { r.Add(c) }
+            }
+            return r
+        }
+
+        // Whether the RISC-V compiler of this ESP-IDF is installed (the version its tools.json recommends; any version when that is not known).
+        public static bool RiscvThere(Spark.Services.EspIdfInstall install) {
+            var want = TargetSetup.RiscvVersion(install.Root)
+            foreach (folder in TargetSetup.ToolFolders(install)) {
+                var tool = IO.Path.Combine(folder, TargetSetup.RiscvTool)
+                if (!IO.Directory.Exists(tool)) { continue }
+                if (want != "") {
+                    if (IO.Directory.Exists(IO.Path.Combine(tool, want))) { return true }
+                } else if (IO.Directory.GetDirectories(tool).Count > 0) { return true }
+            }
+            return false
+        }
+
+        // "v6.1.1": a v and numbers separated by dots (the folder EIM makes for a release)
+        public static bool IsVersionName(string name) {
+            if (!name.StartsWith("v") || name.Length < 2) { return false }
+            var digits = "0123456789."
+            for (var i = 1; i < name.Length; i++) { if (!digits.Contains(name.Substring(i, 1))) { return false } }
+            return !name.EndsWith(".") && name.IndexOf("..") < 0
+        }
+
+        // The layout EIM makes and can go on with: <base>/<version>/esp-idf -> [base, version]; an ESP-IDF anywhere else -> an empty list.
+        public static List<string> EimLayout(string root) {
+            var r = new List<string>()
+            var trimmed = root
+            while (trimmed.Length > 1 && (trimmed.EndsWith("/") || trimmed.EndsWith("\\"))) { trimmed = trimmed.Substring(0, trimmed.Length - 1) }
+            if (IO.Path.GetFileName(trimmed) != "esp-idf") { return r }
+            var versionFolder = IO.Path.GetDirectoryName(trimmed)
+            if (versionFolder == undefined || versionFolder == "") { return r }
+            var version = IO.Path.GetFileName(versionFolder)
+            var folder = IO.Path.GetDirectoryName(versionFolder)
+            if (!TargetSetup.IsVersionName(version) || folder == undefined || folder == "") { return r }
+            r.Add(folder)
+            r.Add(version)
+            return r
+        }
+
+        // The targets of the page with what is there on this machine.
+        public static List<TargetKind> Kinds(Workbench bench) {
+            var r = new List<TargetKind>(Owns.Values)
+            var old = new TargetKind("old", "old", 90)
+            // (ESP-IDF with its tools: the compilers of the two kinds of chips, OpenOCD, the Python environment and the sources - about 3 GB, a long run)
+            var e32 = new TargetKind("esp32", "esp", TargetSetup.EspSizeMb)
+            // (the further chips: nothing of its own to download - see TargetSetup.MoreMode)
+            var more = new TargetKind("esp32more", "esp", 0)
+            var e8266 = new TargetKind("esp8266", "esp", 700)
+            foreach (k in [old, e32, more, e8266]) {
+                k.Unavailable = TargetSetup.UnavailableFor(k.Id)
+                k.Found = TargetSetup.FoundOf(bench, k.Id)
+            }
+            TargetSetup.MoreMode(bench, e32, more)
+            TargetSetup.ShowChoice(e32)
+            TargetSetup.ShowChoice(more)
+            r.Add(old)
+            r.Add(e32)
+            r.Add(more)
+            r.Add(e8266)
+            return r
+        }
+
+        // How the card of the further chips stands next to the card of ESP32 (the machine decides, the card says it):
+        //  "have": an ESP-IDF is here and so is its RISC-V compiler - the chips are installed (installing ESP32 with spark gives that: esp32c3 and esp32c6 are in it).
+        //  "add":  an ESP-IDF is here without the compiler (an installation made for esp32 and esp32s3 only): EIM goes on with that installation and adds it
+        //          (about RiscvSize(): 450 MB, Windows 1 GB); it can do that only for the layout it makes itself, <folder>/<version>/esp-idf (else the card says what to do by hand).
+        //  "with": no ESP-IDF is here: nothing of its own - ticked alone, the step of ESP32 installs ESP-IDF for all the chips (the SDK is needed anyway).
+        public static undefined MoreMode(Workbench bench, TargetKind e32, TargetKind more) {
+            if (e32.Found == "") {
+                more.Mode = "with"
+                more.SizeMb = 0
+                return
+            }
+            if (more.Found != "") {
+                more.Mode = "have"
+                return
+            }
+            more.Mode = "add"
+            more.SizeMb = TargetSetup.RiscvSize()
+            if (more.Unavailable == "" && TargetSetup.EimLayout(e32.Found).Count == 0) {
+                more.Unavailable = I18n.Format("spark", "targets.unavailable.espmore", "folder", e32.Found)
+            }
+        }
+
+        // The version and chips of the choice into the kind (what is found already shows its own version).
+        public static undefined ShowChoice(TargetKind k) {
+            var c = TargetSetup.Choice
+            k.Version = c.Known ? c.Version : ""
+            k.Chips = c.Known ? c.Chips : ""
+            k.More = c.Known ? c.More : ""
+            k.VersionIsFallback = c.Source == "fallback"
+        }
+
+        // ---- the choice (the settings: spark.targetsChosen "old,esp32,esp32more"; the folders spark.targetFolder<Id>) ----
+
+        public static List<string> Chosen(Workbench bench) {
+            var r = new List<string>()
+            var text = bench.Settings.Get("spark", "targetsChosen", "")!string
+            foreach (part in text.Split(",")) {
+                var t = part.Trim()
+                if (t != "" && TargetSetup.Ids().Contains(t) && !r.Contains(t)) { r.Add(t) }
+            }
+            return r
+        }
+
+        public static undefined SaveChosen(Workbench bench, List<string> ids) {
+            bench.Settings.Set("spark", "targetsChosen", ",".Join(ids))
+        }
+
+        static string FolderKey(string id) { return "targetFolder" + (id == "old" ? "Old" : (id == "esp32" ? "Esp32" : (id == "esp32more" ? "Esp32more" : (id == "python" ? "Python" : "Esp8266")))) }
+
+        // The folder an installation put the target into (the settings; "": not installed by spark).
+        public static string FolderOf(Workbench bench, string id) { return bench.Settings.Get("spark", TargetSetup.FolderKey(id), "")!string }
+
+        public static undefined RememberFolder(Workbench bench, string id, string folder) { bench.Settings.Set("spark", TargetSetup.FolderKey(id), folder) }
+
+        // ---- the steps ----
+
+        public static string ScriptFile() { return IO.Path.Combine(McpService.Folder(), "target-install.fire") }
+
+        // The script of the installation, written where forge can run it (a file next to the other scripts of spark).
+        public static string WriteScript() {
+            var script = TargetSetup.ScriptFile()
+            var dir = IO.Path.GetDirectoryName(script)
+            if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+            IO.File.WriteAllText(script, new Resource("Assets/target-install.txt").Text())
+            return script
+        }
+
+        // The folders of the toolchains the script looks in for the Python of fire (Toolchains/python): the shared one, the one of the user.
+        public static string PythonRoots(Workbench bench) {
+            var r = new List<string>()
+            var shared = TargetSetup.SharedRoot(bench)
+            if (shared != undefined && shared != "") { r.Add(shared) }
+            var user = TargetSetup.UserRoot()
+            if (user != "" && !r.Contains(user)) { r.Add(user) }
+            return "|".Join(r)
+        }
+
+        // The step that installs Python 3.11 for ESP8266_RTOS_SDK (the lane of the SDKs, before them): fire does it on Windows when no Python 3.8 - 3.11 is
+        // there (the script sees that; else it does nothing); elsewhere undefined - the step of the SDK says which packages to install.
+        public static SetupStep PythonStep(Workbench bench) {
+            if (!TargetSetup.PythonInstallable()) { return undefined }
+            var s = new SetupStep("target:python", I18n.Format("spark", "prepare.step.target", "name", I18n.Text("spark", "targets.python.short"), "size", TargetSetup.SizeText(30)))
+            s.Lane = "esp"
+            s.Hooks = new TargetHooks(bench, "python")
+            s.Variables["FIRE_STDOUT_LINES"] = "1"
+            return s
+        }
+
+        // The step that installs a target; its title says what and how much. `withMore` (ESP32 only): the further chips are installed with it.
+        public static SetupStep Step(Workbench bench, TargetKind k, bool withMore = false) {
+            if (k.Id == "esp32" || k.Id == "esp32more") { TargetSetup.ShowChoice(k) }
+            k.WithMore = k.Id == "esp32" && withMore
+            var s = new SetupStep("target:" + k.Id, I18n.Format("spark", "prepare.step.target", "name", k.Short, "size", TargetSetup.SizeText(k.SizeMb == 0 ? TargetSetup.EspSizeMb : k.SizeMb)))
+            s.Lane = k.Lane
+            s.Hooks = new TargetHooks(bench, k.Id, withMore)
+            // (the VM writes its lines one by one into the pipe: the progress as it comes)
+            s.Variables["FIRE_STDOUT_LINES"] = "1"
+            return s
+        }
+
+        // "esp32,esp32s3,esp32c6" as "ESP32, S3, C6" (the families after the first one are named by their letters)
+        public static string ChipNames(string chips) {
+            var r = new List<string>()
+            foreach (c in chips.Split(",")) {
+                var t = c.Trim()
+                if (t == "") { continue }
+                r.Add(t == "esp32" ? "ESP32" : (t.StartsWith("esp32") ? t.Substring(5).ToUpper() : t.ToUpper()))
+            }
+            return ", ".Join(r)
+        }
+
+        // "about 90 MB", "about 2.6 GB", "about 3 GB"
+        public static string SizeText(defined int mb) {
+            if (mb >= 1000) {
+                defined int tenths = (mb + 50) / 100
+                if (tenths % 10 == 0) { return I18n.Format("spark", "targets.sizeGb", "size", "" + (tenths / 10)) }
+                return I18n.Format("spark", "targets.sizeGb", "size", (tenths / 10) + I18n.Text("spark", "targets.point") + (tenths % 10))
+            }
+            return I18n.Format("spark", "targets.sizeMb", "size", mb)
+        }
+    }
+
+    // What a target step does around its program (the script Assets/target-install.txt run by forge): where it goes and the arguments before, the check by the
+    // lookups that find it later and the folder kept in the settings after. The id "python" is the step of Python 3.11 before the SDK of ESP8266.
+    class TargetHooks : ISetupHooks {
+        Workbench bench
+        string id = ""
+        string folder = ""
+        // ESP32: the further chips go with it
+        bool withMore = false
+        // the SDK goes into the folder the user named (TargetSetup.EspChosen): the lookups of a build do not know it - see After
+        bool custom = false
+
+        construct(Workbench bench, string id, bool withMore = false) {
+            this.bench = bench
+            this.id = id
+            this.withMore = withMore
+        }
+
+        public string Before(SetupStep s) {
+            // (found by the time it is its turn - e.g. the lane's step before installed it too: nothing to do)
+            if (this.id != "python" && TargetSetup.FoundOf(this.bench, this.id) != "") { return "done" }
+            var script = TargetSetup.WriteScript()
+            var place = TargetSetup.PlaceOf(this.bench, this.id)
+            // (the ESP SDKs: no folder without a space that can be written, and none was entered on the page)
+            if (place.NeedsFolder) { return place.Note }
+            var chosen = TargetSetup.EspChosen(this.bench)
+            this.custom = chosen != "" && place.Folder == chosen && (this.id == "esp32" || this.id == "esp32more" || this.id == "esp8266")
+            this.folder = TargetSetup.TargetFolder(this.id, place.Folder)
+            var work = TargetSetup.WorkFolder()
+            var args = new List<string>(["run", script, "--"])
+            if (this.id == "old") {
+                foreach (a in ["watcom", TargetSetup.WatcomAddress(), place.Folder, work, place.Note]) { args.Add(a) }
+            } else if (this.id == "esp32") {
+                // (the version the page showed - read from EIM's list -, else the script reads the list itself)
+                var c = TargetSetup.Choice
+                var exact = c.Known && c.Source == "eim"
+                var chips = exact ? c.Chips : "auto"
+                if (this.withMore) { chips = exact ? (c.More == "" ? c.Chips : c.Chips + "," + c.More) : "auto+more" }
+                foreach (a in ["eim", TargetSetup.EimAddress(), place.Folder, work, exact ? c.Version : "latest", chips, place.Note]) { args.Add(a) }
+                // (a test hands over the program of EIM it has instead of the download)
+                var eim = Environment.Get("FIRE_TARGETS_EIM")
+                if (eim != undefined && eim != "") { args.Add(eim) }
+                // (the version folder is not known before the list was read: the place is shown then)
+                if (!exact) { this.folder = place.Folder }
+            } else if (this.id == "esp32more") {
+                // (an ESP-IDF that is there without the RISC-V tools: EIM goes on with <folder>/<version>/esp-idf and adds them - the same command as the installation,
+                // the version and the folder those of the installation found; the chips: the common ones and the further ones)
+                var sdk = TargetSetup.Lookup(this.bench, "esp32").Find()
+                if (sdk == undefined) { return I18n.Text("spark", "targets.esp32more.noSdk") }
+                var layout = TargetSetup.EimLayout(sdk.Root)
+                if (layout.Count == 0) { return I18n.Format("spark", "targets.unavailable.espmore", "folder", sdk.Root) }
+                this.folder = sdk.Root
+                var c = TargetSetup.Choice
+                foreach (a in ["eim", TargetSetup.EimAddress(), layout[0], work, layout[1], c.Known && c.Source == "eim" ? (c.More == "" ? c.Chips : c.Chips + "," + c.More) : "auto+more", ""]) { args.Add(a) }
+                var eim = Environment.Get("FIRE_TARGETS_EIM")
+                if (eim != undefined && eim != "") { args.Add(eim) }
+                s.Detail = I18n.Format("spark", "targets.esp32more.addsTo", "folder", sdk.Root)
+                s.Arguments.Clear()
+                foreach (a in args) { s.Arguments.Add("" + a) }
+                return "run"
+            } else if (this.id == "python") {
+                // (the original server: the signature of the installer is checked - a mirror's files are the mirror's own)
+                foreach (a in ["python", TargetSetup.PythonAddress(), this.folder, work, place.Note, TargetSetup.Mirror() == "" ? "1" : "0", TargetSetup.PythonRoots(this.bench)]) { args.Add(a) }
+            } else {
+                foreach (a in ["esp8266", TargetSetup.RepositoryAddress(), TargetSetup.Esp8266Tag, this.folder, place.Note, TargetSetup.PythonRoots(this.bench)]) { args.Add(a) }
+            }
+            if (place.Fallback) { s.Detail = I18n.Format("spark", "targets.installedForUser", "folder", this.folder) }
+            else { s.Detail = this.folder }
+            s.Arguments.Clear()
+            foreach (a in args) { s.Arguments.Add("" + a) }
+            return "run"
+        }
+
+        public string After(SetupStep s, defined int code) {
+            if (code != 0) { return s.Last != "" ? s.Last : I18n.Format("spark", "prepare.exitCode", "code", code) }
+            // Python: the script checked that its program answers
+            if (this.id == "python") {
+                TargetSetup.RememberFolder(this.bench, this.id, this.folder)
+                return ""
+            }
+            // (ESP8266_RTOS_SDK in a folder that the user named: no list of installations like EIM's tells the builds where it is - the folder of the settings does, when
+            // the user has set none; an ESP-IDF is found through the record of EIM)
+            if (this.custom && this.id == "esp8266" && ("" + this.bench.Settings.Get("spark", "idf8266Path", "")).Trim() == "") { this.bench.Settings.Set("spark", "idf8266Path", this.folder) }
+            // (what spark finds later must find it: the same lookup as the page's "already installed")
+            var found = TargetSetup.FoundOf(this.bench, this.id)
+            if (found == "") { return I18n.Format("spark", "targets.notFound", "folder", this.folder) }
+            // (ESP-IDF: the folder of the version the installer took)
+            TargetSetup.RememberFolder(this.bench, this.id, this.id == "esp32" || this.id == "esp32more" ? found : this.folder)
+            // (installed with the further chips: they are there when their tools are - what the card of the chips then says)
+            if (this.id == "esp32" && this.withMore) {
+                var tools = TargetSetup.FoundOf(this.bench, "esp32more")
+                if (tools != "") { TargetSetup.RememberFolder(this.bench, "esp32more", tools) }
+            }
+            return ""
+        }
+    }
+}

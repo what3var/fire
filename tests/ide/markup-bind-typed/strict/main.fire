@@ -1,0 +1,7 @@
+#strict
+#include "win.fxml"
+class Model { public string Title = "T" }
+class Win : WinBase { }
+var w = new Win()
+w.SetDataContext(new Model())
+print("strict")

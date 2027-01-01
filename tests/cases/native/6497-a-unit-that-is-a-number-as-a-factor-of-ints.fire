@@ -1,0 +1,21 @@
+unit Decibel: dB {
+    coerce to unitless => 10 ^ (value / 20)
+    coerce from unitless => 20 * Math.Log10(value)
+}
+var a = 3dB * 1
+print(a)
+float b = 3dB * 1
+print(b)
+print(1 * 3dB)
+print(3dB * 1.0)
+int:dB i = 3dB
+print(i * 2)
+class H { public static float Of(int:dB x, float y) { return x * y }
+    public static float In(float:dB x) { return 10 / x } }
+print(H.Of(20dB, 3.0))
+print(H.In(20dB))
+print(6dB + 3dB)
+print(20dB / 2)
+int:m k = 3m
+print(k * 2)
+//# name: A unit that is a plain number as a factor (dB): a number times or by a value in it is calculated with that factor, ints too, VM and native

@@ -1,0 +1,30 @@
+namespace Circuits {
+    /// <summary>An optocoupler as Falstad's: an LED from Anode to Cathode, its current drives the base of an NPN transistor (Collector, Emitter); the
+    /// collector current is about `ctr` times the LED current.</summary>
+    class Optocoupler : Circuit {
+        construct(defined float ctr = 1.0) : base("opto") {
+            var anode = this.AddPort("anode")
+            var cathode = this.AddPort("cathode")
+            var collector = this.AddPort("collector")
+            var emitter = this.AddPort("emitter")
+            if (!Circuits.Models.Has("opto-led")) { Circuits.Models.Put(new Circuits.Model("opto-led", "D", 0.0000001714, 4.077)) }
+            if (!Circuits.Models.Has("opto-npn")) { Circuits.Models.Put(new Circuits.Model("opto-npn", "NPN", 0.00000000000001, 700.0, 1.0)) }
+            var led = this.Add(new Circuits.Diode("opto-led"))!Circuits.Diode
+            var sense = this.Add(new Circuits.CCCS(ctr / 700.0))!Circuits.CCCS
+            var q = this.Add(new Circuits.Transistor("opto-npn"))!Circuits.Transistor
+            anode.Connect(led.A)
+            led.B.Connect(sense.InPlus)
+            sense.InMinus.Connect(cathode)
+            // the photo current: out of the collector into the base
+            sense.A.Connect(collector)
+            sense.B.Connect(q.B)
+            q.C.Connect(collector)
+            q.E.Connect(emitter)
+        }
+
+        public Port Anode { get { return this.ports[0] } }
+        public Port Cathode { get { return this.ports[1] } }
+        public Port Collector { get { return this.ports[2] } }
+        public Port Emitter { get { return this.ports[3] } }
+    }
+}

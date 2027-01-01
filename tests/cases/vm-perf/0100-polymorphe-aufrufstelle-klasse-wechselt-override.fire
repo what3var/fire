@@ -1,6 +1,6 @@
-class A { int v; construct() { this.v = 1 } Who() { return "A" + this.v } }
-class B : A { construct() : base() { this.v = 2 } override Who() { return "B" + this.v } }
-class C { int v; construct() { this.v = 3 } Who() { return "C" + this.v } }
+class A { public int v; construct() { this.v = 1 } public Who() { return "A" + this.v } }
+class B : A { construct() : base() { this.v = 2 } public override Who() { return "B" + this.v } }
+class C { public int v; construct() { this.v = 3 } public Who() { return "C" + this.v } }
 var items = [new A(), new B(), new C(), new A(), new C(), new B()]
 var text = ""
 foreach (o in items) { text = text + o.Who() + "," + o.v + ";" }

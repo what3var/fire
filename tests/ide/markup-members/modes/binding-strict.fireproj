@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "name": "bindingstrict",
+  "type": "exe",
+  "entry": "main.fire",
+  "settings": { "markupBinding": "strict" }
+}

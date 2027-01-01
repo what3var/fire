@@ -1,0 +1,7 @@
+// extracts an archive of the first argument into the folder of the second
+#import "compression"
+var args = Environment.Args
+try {
+    if (args[0].EndsWith(".zip")) { Zip.Archive.ExtractToDirectory(args[0], args[1], true) } else { Tar.Archive.ExtractToDirectory(args[0], args[1], true) }
+    print("extracted")
+} catch (Exception e) { print(e.Message) }

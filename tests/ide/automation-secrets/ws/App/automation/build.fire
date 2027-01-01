@@ -1,0 +1,20 @@
+// `mode` says what it tries
+#import "automation"
+#import "filesystem"
+
+var project = Automation.Script.Project
+var mode = IO.File.Exists("mode") ? IO.File.ReadAllText("mode").Trim() : "secret"
+if (mode == "secret") {
+    var secret = Automation.Script.Secret("signing")
+    print("got " + secret.Length + " " + secret)
+} else if (mode == "optional") {
+    print(Automation.Script.Secret("signing", false) == undefined ? "none" : "some")
+} else {
+    // the folder of the user's trust: with `read` and `write` for all above it
+    foreach (file in ["trust.json", "secrets.json"]) {
+        try { print("read " + IO.File.ReadAllText(mode + "/" + file).Length) } catch (Exception e) { print("no: " + e.Message) }
+        try { IO.File.WriteAllText(mode + "/" + file, "{}"); print("written") } catch (Exception e) { print("no: " + e.Message) }
+        try { project.Copy(mode + "/" + file, "copied"); print("copied") } catch (Exception e) { print("no: " + e.Message) }
+    }
+    try { IO.Directory.Delete(mode, true); print("deleted") } catch (Exception e) { print("no: " + e.Message) }
+}

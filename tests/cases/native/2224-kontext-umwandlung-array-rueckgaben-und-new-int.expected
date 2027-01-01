@@ -1,9 +1,9 @@
 An array of Dog cannot be stored where an array of Cat is declared.
-2
+An array of Dog cannot be stored where an array of Animal is declared.
 2
 An array of int is declared here, not String.
 An element of an array of int must be an int (or undefined), not Float.
-1
+An element of an array of string must be a string (or undefined), not Int - element 0 of the array; 'copy!string[] x' converts the elements to their text.
 1
 2
 0.01m
@@ -12,14 +12,15 @@ undefined
 An array of int is declared here, not String.
 An array of int cannot be stored where an array of Cat is declared.
 An array of float cannot be stored where an array of int is declared.
-True
-44
-0.05m
+An array of int cannot be stored where an array of float is declared.
+An array of int cannot be stored where an array of int[8] is declared.
+An array of float cannot be stored where an array of float:m is declared.
 An array of int cannot be stored where an array of string is declared.
 An array of bool cannot be stored where an array of int is declared.
 An array of int cannot be stored where an array of bool is declared.
 x
+An array of int cannot be stored where an array of float is declared.
 An array of int cannot be stored where an array of Cat is declared.
 7
-3
+An array of int cannot be stored where a byte buffer is declared - no conversion inside a container: 'copy!byte[] x' converts it (checked).
 44 0.05m 1 4

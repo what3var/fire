@@ -1,7 +1,6 @@
-/* native/forge/datamodelgenerator.c - port of src/fire.UI.Markup/DataModelGenerator.cs (commit 7a594769): a data model (`.fdata`: JSON, json.c)
- * as fire - the classes of its entities with the attributes of the mapping of the package `data`, its enums and records, `Model` and `Context`.
- * (DataModelDocument.cs is the designer's model in spark; the generator does not use it - not ported.) Where C# would end with an exception of
- * System.Text.Json (TryGetInt32 or GetString on a value of another kind), forge-c reports an internal error. */
+/* native/forge/datamodelgenerator.c - the generator of data models: a data model (`.fdata`: JSON, json.c)
+ * as fire - the classes of its entities with the attributes of the mapping of the package `data`, its enums and frozen objects, `Model` and `Context`.
+ * A value of another kind than the field wants (a text for a number) is reported as an internal error. */
 
 #define FM_DATA_CURRENT_FORMAT 1
 
@@ -9,7 +8,7 @@ static const char* const fmDataKeywords[] = {
     "class", "var", "int", "float", "bool", "string", "char", "any", "undefined", "true", "false", "if", "else", "while", "for", "foreach", "in", "of", "from", "is",
     "return", "new", "delete", "namespace", "using", "func", "on", "off", "copy", "take", "replace", "try", "catch", "finally", "throw", "break", "continue", "switch", "case",
     "default", "static", "construct", "destruct", "fire", "sync", "unit", "enum", "interface", "extern", "native", "byte", "word", "do", "readonly", "flat", "override",
-    "record", "actor", "this", "base", "where", "to", "lambda", "await", "process", "taking", "handover", "defined", "trust", "terminate", "leave", "print",
+    "frozen", "actor", "this", "base", "where", "to", "lambda", "await", "process", "taking", "handover", "defined", "trust", "terminate", "leave", "print",
     NULL
 };
 static const char* const fmDataScalars[] = { "int", "float", "bool", "string", "char", "bytes", "DateTime", NULL };
@@ -18,7 +17,7 @@ typedef struct FmField {
     const char* name; const char* type; const char* column; bool key, generated, required; int length; bool unique, index, version, json;
     const char* comment; int line; const char* check; const char* dbType;
 } FmField;
-typedef struct FmEntity { const char* name; const char* table; bool record; const char* set; const char* comment; FcList* fields; int line; const char* view; FcList* checks; } FmEntity;
+typedef struct FmEntity { const char* name; const char* table; bool frozen; const char* set; const char* comment; FcList* fields; int line; const char* view; FcList* checks; } FmEntity;
 typedef struct FmTypeDecl { const char* name; FcList* fields; const char* comment; int line; } FmTypeDecl;
 typedef struct FmEnumDecl { const char* name; FcList* values; const char* comment; int line; } FmEnumDecl;
 typedef struct FmRelation {
@@ -76,14 +75,11 @@ static const char* fmDataLit(FcCtx* c, const char* text) {
 }
 static bool fmDataBool(const FjValue* e, const char* name) { const FjValue* v = fjProp(e, name); return v && v->kind == FJK_TRUE; }
 
-/* (a TryGetInt32 or GetString of System.Text.Json on a value of another kind: an InvalidOperationException in C#) */
-static _Noreturn void fmDataKindError(FcCtx* c, const char* wanted, const FjValue* v) {
-    static const char* const kinds[] = { "Object", "Array", "String", "Number", "True", "False", "Null" };
-    fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "Unhandled exception. System.InvalidOperationException: The requested operation requires an element of type '%s', but the target element has type '%s'.", wanted, kinds[v->kind]));
-}
-/* f.TryGetInt32(out v) on a property that is there */
-static bool fmDataTryInt(FcCtx* c, const FjValue* v, int* out) {
-    if (v->kind != FJK_NUMBER) fmDataKindError(c, "Number", v);
+/* a value of the wrong kind: "'format' must be a number, not a string." */
+static _Noreturn void fmDataKindError(FcCtx* c, const FjValue* v, const char* expected, const char* path, int line) { fmThrow1(c, line, fjExpected(c, v, expected, path)); }
+/* a whole number; false: a number with a fraction or out of the range */
+static bool fmDataTryInt(FcCtx* c, const FjValue* v, const char* path, int line, int* out) {
+    if (v->kind != FJK_NUMBER) fmDataKindError(c, v, "a number", path, line);
     return fjTryGetInt32(v, out);
 }
 
@@ -179,7 +175,7 @@ static FcList* fmDataReadFields(FcCtx* c, const FjValue* owner, const FmLineInde
         int lv;
         f->name = fmJsonStr(fd, "name"); if (!f->name) f->name = "";
         f->type = fmJsonStr(fd, "type"); if (!f->type) f->type = "string";
-        f->length = l && fmDataTryInt(c, l, &lv) ? lv : 0;
+        f->length = l && fmDataTryInt(c, l, fcFmt(c, "%s.length", it->path), it->line, &lv) ? lv : 0;
         f->key = fmDataBool(fd, "key");
         f->generated = !g || g->kind != FJK_FALSE;
         f->check = fmJsonStr(fd, "check");
@@ -229,8 +225,9 @@ static const char* fmDataFieldLine(FcCtx* c, const FmField* fd, const char* colu
     if (fd->json) fcBufStr(&sb, "[Json] ");
     if (isEntity && fd->check) fcBufFmt(&sb, "[Check %s] ", fmDataLit(c, fd->check));
     if (isEntity && fd->dbType) fcBufFmt(&sb, "[DbType %s] ", fmDataLit(c, fd->dbType));
-    if (strcmp(fd->type, "bytes") == 0) fcBufFmt(&sb, "byte %s[]", fd->name);
-    else fcBufFmt(&sb, "%s %s", fd->type, fd->name);
+    /* (the fields are public: the program reads and writes them - SPEC 5.1.1 "Access") */
+    if (strcmp(fd->type, "bytes") == 0) fcBufFmt(&sb, "public byte %s[]", fd->name);
+    else fcBufFmt(&sb, "public %s %s", fd->type, fd->name);
     return fcBufDone(c, &sb);
 }
 
@@ -337,7 +334,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
     if (!root) fjThrowInvalid(c, &jerr);
     if (root->kind != FJK_OBJECT) fmThrow1(c, 1, "A .fdata file is a JSON object.");
     lines = fmLineIndex(c, text, tokens);
-    if ((f = fjProp(root, "format")) != NULL) { int fv; if (fmDataTryInt(c, f, &fv)) format = fv; }
+    if ((f = fjProp(root, "format")) != NULL) { int fv; if (fmDataTryInt(c, f, "format", 1, &fv)) format = fv; }
     if (format > FM_DATA_CURRENT_FORMAT) fcListAdd(c, g->errors, fmDiag(c, 1, fcFmt(c, "The format %d is newer than this forge knows (%d).", format, FM_DATA_CURRENT_FORMAT)));
     ns = fmJsonStr(root, "namespace");
     if (!ns) ns = fmFileNameWithoutExtension(c, path);
@@ -362,7 +359,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
         if (vs && vs->kind == FJK_ARRAY)
             for (k = 0; k < vs->items->count; k++) {
                 const FjValue* v = (const FjValue*)vs->items->items[k];
-                if (v->kind != FJK_STRING && v->kind != FJK_NULL) fmDataKindError(c, "String", v);
+                if (v->kind != FJK_STRING && v->kind != FJK_NULL) fmDataKindError(c, v, "a string", fcFmt(c, "%s.values[%d]", it->path, k), it->line);
                 fcListAdd(c, values, (void*)(v->kind == FJK_STRING ? v->text : ""));
             }
         if (!fmDataIsName(name)) fcListAdd(c, g->errors, fmDiag(c, it->line, fcFmt(c, "The enum '%s' needs a name that fire allows.", name)));
@@ -402,7 +399,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
             }
         en->view = fmJsonStr(e, "view");
         if (en->view && fmTrim(c, en->view)[0] == 0) en->view = NULL;
-        en->record = fmDataBool(e, "record");
+        en->frozen = fmDataBool(e, "frozen") || fmDataBool(e, "record");   /* ("record": its name until 1.1.2027) */
         en->set = fmJsonStr(e, "set");
         en->comment = fmJsonStr(e, "comment");
         en->fields = fmDataReadFields(c, e, lines, it->path);
@@ -490,18 +487,18 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
             to = fmDataEntity(g->entities, r->to);
             if (!fmDataHasField(to, fk)) {
                 const char* column = strcmp(columnNaming, "snake") == 0 && strcmp(fmDataSnake(c, fk), fk) != 0 ? fcFmt(c, "[Column \"%s\"] ", fmDataSnake(c, fk)) : "";
-                fmDataAdd(g, r->to, fk, fcFmt(c, "%s%s %s %s", column, one ? "[Unique]" : "[Index]", fmDataKeyType(g, r->from), fk), r->line);
+                fmDataAdd(g, r->to, fk, fcFmt(c, "%s%s public %s %s", column, one ? "[Unique]" : "[Index]", fmDataKeyType(g, r->from), fk), r->line);
             }
-            if (r->navigation) fmDataAdd(g, r->from, r->navigation, one ? fcFmt(c, "[HasOne \"%s\"] %s %s", fk, r->to, r->navigation) : fcFmt(c, "[HasMany \"%s\"] List<%s> %s", fk, r->to, r->navigation), r->line);
-            if (r->inverse) fmDataAdd(g, r->to, r->inverse, fcFmt(c, "[BelongsTo \"%s\"] %s %s", fk, r->from, r->inverse), r->line);
+            if (r->navigation) fmDataAdd(g, r->from, r->navigation, one ? fcFmt(c, "[HasOne \"%s\"] public %s %s", fk, r->to, r->navigation) : fcFmt(c, "[HasMany \"%s\"] public List<%s> %s", fk, r->to, r->navigation), r->line);
+            if (r->inverse) fmDataAdd(g, r->to, r->inverse, fcFmt(c, "[BelongsTo \"%s\"] public %s %s", fk, r->from, r->inverse), r->line);
             if (!r->navigation && !r->inverse) fcListAdd(c, g->errors, fmDiag(c, r->line, fcFmt(c, "The relation of '%s' and '%s' needs a navigation field on one side at least (\"navigation\" or \"inverse\").", r->from, r->to)));
         } else if (strcmp(r->kind, "many-to-many") == 0) {
             const char* join = r->joinTable ? r->joinTable : fcFmt(c, "%s_%s", fmDataLower(c, r->from), fmDataLower(c, r->to));
             const char* a = r->fromColumn ? r->fromColumn : fcFmt(c, "%sId", fmDataLower(c, r->from));
             const char* b = r->toColumn ? r->toColumn : fcFmt(c, "%sId", fmDataLower(c, r->to));
             if (!r->navigation) { fcListAdd(c, g->errors, fmDiag(c, r->line, fcFmt(c, "The many-to-many relation of '%s' and '%s' needs \"navigation\" (the list in '%s').", r->from, r->to, r->from))); continue; }
-            fmDataAdd(g, r->from, r->navigation, fcFmt(c, "[ManyToMany \"%s\", \"%s\", \"%s\"] List<%s> %s", join, a, b, r->to, r->navigation), r->line);
-            if (r->inverse) fmDataAdd(g, r->to, r->inverse, fcFmt(c, "[ManyToMany \"%s\", \"%s\", \"%s\"] List<%s> %s", join, b, a, r->from, r->inverse), r->line);
+            fmDataAdd(g, r->from, r->navigation, fcFmt(c, "[ManyToMany \"%s\", \"%s\", \"%s\"] public List<%s> %s", join, a, b, r->to, r->navigation), r->line);
+            if (r->inverse) fmDataAdd(g, r->to, r->inverse, fcFmt(c, "[ManyToMany \"%s\", \"%s\", \"%s\"] public List<%s> %s", join, b, a, r->from, r->inverse), r->line);
         } else fcListAdd(c, g->errors, fmDiag(c, r->line, fcFmt(c, "The kind of a relation is one-to-one, one-to-many or many-to-many, not '%s'.", r->kind)));
     }
     if (g->errors->count > 0) fmThrow(c, g->errors);
@@ -521,9 +518,9 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
     for (i = 0; i < types->count; i++) {
         FmTypeDecl* t = (FmTypeDecl*)types->items[i];
         fmDataComment(c, &sb, t->comment, "    ");
-        fcBufFmt(&sb, "    record %s {\n", t->name);
+        fcBufFmt(&sb, "    frozen %s {\n", t->name);
         for (k = 0; k < t->fields->count; k++) fcBufFmt(&sb, "        %s\n", fmDataFieldLine(c, (FmField*)t->fields->items[k], columnNaming, false));
-        /* (a record is written in its constructor: one parameter per field) */
+        /* (a frozen object is written in its constructor: one parameter per field) */
         fcBufStr(&sb, "        construct(");
         for (k = 0; k < t->fields->count; k++) {
             FmField* fd = (FmField*)t->fields->items[k];
@@ -552,7 +549,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
             fcBufFmt(&sb, "    [Check %s]\n", fmDataLit(c, check));
         }
         /* (a class writes itself: p.Save(db), p.Delete(db), p.Reload(db) - Data.Entity) */
-        fcBufFmt(&sb, "%s%s%s", e->record ? "    record " : "    class ", e->name, e->record ? " {\n" : " : Data.Entity {\n");
+        fcBufFmt(&sb, "%s%s%s", e->frozen ? "    frozen " : "    class ", e->name, e->frozen ? " {\n" : " : Data.Entity {\n");
         for (k = 0; k < e->fields->count; k++) {
             FmField* fd = (FmField*)e->fields->items[k];
             if (fd->comment) fcBufFmt(&sb, "        // %s\n", fmReplace(c, fd->comment, "\n", " "));
@@ -568,17 +565,17 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
     ordered = fcListNew(c);
     for (i = 0; i < g->entities->count; i++) if (!((FmEntity*)g->entities->items[i])->view) fcListAdd(c, ordered, g->entities->items[i]);
     for (i = 0; i < g->entities->count; i++) if (((FmEntity*)g->entities->items[i])->view) fcListAdd(c, ordered, g->entities->items[i]);
-    fcBufStr(&sb, "        static any Types() { return [");
+    fcBufStr(&sb, "        public static any Types() { return [");
     for (i = 0; i < ordered->count; i++) { if (i) fcBufStr(&sb, ", "); fcBufFmt(&sb, "\"%s.%s\"", ns, ((FmEntity*)ordered->items[i])->name); }
     fcBufStr(&sb, "] }\n");
-    fcBufStr(&sb, "        static any Tables() { return [");
+    fcBufStr(&sb, "        public static any Tables() { return [");
     for (i = 0; i < ordered->count; i++) { if (i) fcBufStr(&sb, ", "); fcBufFmt(&sb, "\"%s\"", ((FmEntity*)ordered->items[i])->table); }
     fcBufStr(&sb, "] }\n");
     fcBufStr(&sb, "    }\n\n");
     /* Context: the database through the model */
     fcBufFmt(&sb, "    /// <summary>A database through the model %s: a query per entity, sessions, the schema.</summary>\n", ns);
     fcBufStr(&sb, "    class Context {\n        Data.Connection db\n        construct(Data.Connection db) { this.db = db }\n");
-    fcBufStr(&sb, "        Data.Connection Connection { get { return this.db } }\n");
+    fcBufStr(&sb, "        public Data.Connection Connection { get { return this.db } }\n");
     sets = fcListNew(c);
     fcListAdd(c, sets, (void*)"Connection"); fcListAdd(c, sets, (void*)"Session"); fcListAdd(c, sets, (void*)"Ensure");
     fcListAdd(c, sets, (void*)"Migrate"); fcListAdd(c, sets, (void*)"Script"); fcListAdd(c, sets, (void*)"db");
@@ -590,15 +587,15 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
             fmThrow1(c, e->line, fcFmt(c, "The query of '%s' in the Context would be '%s': give the entity another \"set\".", e->name, set));
         }
         fcListAdd(c, sets, (void*)set);
-        fcBufFmt(&sb, "        Data.Query<%s> %s { get { return this.db.From<%s>() } }\n", e->name, set, e->name);
+        fcBufFmt(&sb, "        public Data.Query<%s> %s { get { return this.db.From<%s>() } }\n", e->name, set, e->name);
     }
-    fcBufStr(&sb, "        Data.Session Session() { return this.db.Session() }\n");
+    fcBufStr(&sb, "        public Data.Session Session() { return this.db.Session() }\n");
     fcBufStr(&sb, "        // (the tables of the model: made when they are not there, missing columns and indexes added - never dropped)\n");
-    fcBufStr(&sb, "        undefined Ensure() {\n");
+    fcBufStr(&sb, "        public undefined Ensure() {\n");
     for (i = 0; i < ordered->count; i++) fcBufFmt(&sb, "            this.db.Ensure(\"%s.%s\")\n", ns, ((FmEntity*)ordered->items[i])->name);
     fcBufStr(&sb, "        }\n");
-    fcBufStr(&sb, "        int Migrate() { return this.db.Migrate() }\n");
+    fcBufStr(&sb, "        public int Migrate() { return this.db.Migrate() }\n");
     fcBufStr(&sb, "        // (the SQL that makes the tables of the model in an empty database, in the dialect of the connection)\n");
-    fcBufFmt(&sb, "        string Script() { return this.db.CreateScriptOf(%s.Model.Types()) }\n    }\n}\n", ns);
+    fcBufFmt(&sb, "        public string Script() { return this.db.CreateScriptOf(%s.Model.Types()) }\n    }\n}\n", ns);
     return fcBufDone(c, &sb);
 }

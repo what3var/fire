@@ -1,6 +1,6 @@
-/* native/forge/tools/conformance.c - `forge-c conformance` (docs/ROADMAP_C_PORT.md, Phase D step 6; docs/tools/testing.md "Without the test program"):
- * the data-driven core of fire.Testing without .NET - the cases of tests/cases run by the VM in C and, for the group native, as native programs, by the rules
- * of tests/run-cases.sh / tests/run-cases-vm.sh (the VM: TestCasesVm.cs; native: the cases "native == VM" of Program.cs, NatVerdict).
+/* native/forge/tools/conformance.c - `forge-c conformance` (docs/tools/testing.md):
+ * the cases of tests/cases run by the VM in C and, for the group native, as native programs, by the rules
+ * of tests/run-cases.sh / tests/run-cases-vm.sh.
  *
  *   forge-c conformance [<group>|<group>/<case>...] [--filter <text>] [-j <jobs>] [--engine vm|native|all] [--fire <fire>] [--cases <dir>]
  *                       [--toolchain <name>] [--cache <dir>] [--list] [--no-retry] [--keep]
@@ -11,7 +11,7 @@
  * because the machine was busy - run-cases.sh), unless --no-retry.
  *
  * The VM: --fire, else FIRE_VM_EXE, else the six variants next to forge-c when they are current (a distribution), else the VM of this forge-c's sources in
- * the user's cache (the folder `forge-c run` uses, CVm.CacheFolder) - all six variants (`fire-i32`, `fire-f32`, ...: a program of other widths runs in the
+ * the user's cache (the folder `forge-c run` uses) - all six variants (`fire-i32`, `fire-f32`, ...: a program of other widths runs in the
  * variant next to fire), built with `forge-c build-vm` when they are missing.
  * The libraries of the packages' natives: FIRE_PKG_PATH, then next to this forge-c (its Packages/ and Prebuilt/) - as run-cases-vm.sh. */
 
@@ -35,6 +35,12 @@ typedef struct CfCase {
     char* unhandled;         /* `.unhandled`, the same */
     const char* needs;       /* `//# needs: ...`: what the machine must have (cfUnmet; NULL: nothing) */
     const char* windows;     /* `//# windows: <why>`: the output differs on Windows by the nature of the system (--wine counts it apart) */
+    char* build[8];          /* `//# build: <options>`: what the native build gets after its own options (`--stack-guard off`), split at the spaces */
+    int buildCount;
+    const char* sandbox;     /* `//# sandbox: <spec>`: the VM runs it under that policy (fire --sandbox=<spec>, docs/spec/SANDBOX.md); the native build has no sandbox, so no native run (NULL: none) */
+    char* env[2];            /* `//# env: NAME=VALUE`: set for the compiler of the case (FIRE_TEST_PROGRAM_LEVEL=max); env[0] NULL: none */
+    bool nativeOnly;         /* `//# engine: native`: a case of the native build only (the VM does not run it - a property of the native code) */
+    bool vmOnly;             /* `//# engine: vm`: a case of the VM only (what holds with the GIL) */
     char* cgen;              /* `.cgen-contains`: patterns the generated C must (and with ! must not) contain (NULL: none) */
     char* steps;             /* a case of a suite (tests/<suite>/<case>/steps, conformance-steps.c): its steps (NULL: a case of tests/cases) */
 } CfCase;
@@ -55,8 +61,11 @@ typedef struct CfJob {
 typedef struct CfRunner {
     const char* self;        /* this forge-c */
     const char* fire;        /* the VM */
+    const char* spark;       /* --spark: a native spark the step `spark` runs instead of its bytecode in the VM (NULL: the VM) */
     const char* cache;       /* the program files and native programs */
     const char* toolchain;   /* --toolchain of the native builds (NULL: the one forge chooses) */
+    const char* defines[8];  /* -D name: conditional-compilation symbols for every case (`forge bytecode|build -D name`), e.g. the prelude's `listgeneric` */
+    int defineCount;
     const char* config;      /* --sanitize, --werror, --wine: the fire.native.json of the native builds (its toolchain "conformance"), NULL: none */
     const char* sanitize;    /* --sanitize address|thread (NULL: none) */
     bool werror;             /* --werror: the generated C with -Wall -Wextra -Werror */
@@ -71,7 +80,7 @@ typedef struct CfRunner {
     pthread_mutex_t wineLock;
     bool keepCache, keep;
     int vmTimeout, compileTimeout, buildTimeout, runTimeout;
-    long long selfTime;
+    long long selfTime;      /* the program files are newer than this: than forge-c and the last installation of a standard package */
     CfJob** jobs;
     int jobCount;
     int next, done;
@@ -122,6 +131,15 @@ static void cfDropLines(const char* text, size_t n, const char* const* prefixes,
         if (!drop) { fcBufPut(out, text + i, e - i); fcBufChar(out, '\n'); }
         i = e + 1;
     }
+}
+/* The report of a crash (the last-resort handler, `.unhandled` "Fatal error: ..."): without the line "   ... N more frames ..." of a long trace (the VM
+ * and a native build count the frames left out differently) and the line ends at its end. */
+static bool cfIsCrash(const char* unhandled) { return unhandled && strncmp(unhandled, "Fatal error:", 12) == 0; }
+static void cfCrashText(const char* text, size_t n, FcBuf* out) {
+    static const char* const skipped[] = { "   ... ", NULL };
+    cfDropLines(text, n, skipped, NULL, out);
+    while (out->len > 0 && (out->p[out->len - 1] == '\n' || out->p[out->len - 1] == '\r')) out->len--;
+    out->p[out->len] = 0;
 }
 static bool cfSame(const char* a, size_t an, const char* b, size_t bn) { return an == bn && (an == 0 || memcmp(a, b, an) == 0); }
 /* TestCases.Difference: the first line where two texts differ */
@@ -234,6 +252,7 @@ static void cfSpawnEx(const char* exe, char* const* argv, const char* cwd, int t
         pid = fork();
         if (pid == 0) {
             setpgid(0, 0);
+            signal(SIGPIPE, SIG_DFL);   /* (forge ignores SIGPIPE: the child gets the default) */
             if (inPipe[0] >= 0) dup2(inPipe[0], 0);
             else if (devnull >= 0) dup2(devnull, 0);
             dup2(outPipe[1], 1);
@@ -346,6 +365,21 @@ static CfCase* cfLoadCase(const char* group, const char* dir, const char* name) 
         else if (strncmp(line, "//# types: ", 11) == 0) k->types = cfDup(line + 11);
         else if (strncmp(line, "//# needs: ", 11) == 0) k->needs = cfDup(line + 11);
         else if (strncmp(line, "//# windows: ", 13) == 0) k->windows = cfDup(line + 13);
+        else if (strncmp(line, "//# sandbox: ", 13) == 0) k->sandbox = cfDup(line + 13);
+        else if (strcmp(line, "//# engine: native") == 0) k->nativeOnly = true;
+        else if (strcmp(line, "//# engine: vm") == 0) k->vmOnly = true;
+        else if (strncmp(line, "//# env: ", 9) == 0 && strchr(line + 9, '=') != NULL) { k->env[0] = cfDup(line + 9); k->env[1] = NULL; }
+        else if (strncmp(line, "//# build: ", 11) == 0) {
+            char* p = line + 11;
+            while (*p && k->buildCount < 8) {
+                char* w;
+                while (*p == ' ') p++;
+                if (!*p) break;
+                w = p;
+                while (*p && *p != ' ') p++;
+                k->build[k->buildCount++] = cfPrintf("%.*s", (int)(p - w), w);
+            }
+        }
         else if (strncmp(line, "//# modes: ", 11) == 0) {
             char* p = line + 11;
             while (*p && k->modeCount < 4) {
@@ -366,7 +400,7 @@ static CfCase* cfLoadCase(const char* group, const char* dir, const char* name) 
     }
     free(text);
     if (!k->title) k->title = k->id;
-    if (k->modeCount == 0 && strcmp(group, "native") == 0) k->modes[k->modeCount++] = "RELEASE";   /* (the test program runs these in release) */
+    if (k->modeCount == 0 && strcmp(group, "native") == 0) k->modes[k->modeCount++] = "RELEASE";   /* (the cases of this group are written for release) */
     path = cfSibling(dir, k->id, ".expected"); k->expected = cfReadText(path, &k->expectedLen); k->hasExpected = k->expected != NULL; free(path);
     if (!k->expected) { k->expected = cfDup(""); k->expectedLen = 0; }
     path = cfSibling(dir, k->id, ".diagnostics"); k->diagnostics = cfReadText(path, &k->diagnosticsLen); k->hasDiagnostics = k->diagnostics != NULL; free(path);
@@ -446,18 +480,26 @@ static void cfSpawnWine(CfRunner* R, char* const* argv, const char* cwd, int tim
     cfUnCr(&r->err);
 }
 /* the VM with a program file: `fire x.fbc`, or under Wine `fire.exe Z:\...\x.fbc` */
-static void cfRunVm(CfRunner* R, const char* fbc, const char* cwd, CfRun* run) {
+static void cfRunVm(CfRunner* R, const char* fbc, const char* cwd, const char* sandbox, CfRun* run) {
+    char* option = sandbox ? cfPrintf("--sandbox=%s", sandbox) : NULL;
     if (R->wine) {
         char* w = cfWinPath(fbc);
-        char* argv[3];
-        argv[0] = (char*)R->winFire; argv[1] = w; argv[2] = NULL;
+        char* argv[4];
+        int a = 0;
+        argv[a++] = (char*)R->winFire;
+        if (option) argv[a++] = option;
+        argv[a++] = w; argv[a] = NULL;
         cfSpawnWine(R, argv, cwd, R->vmTimeout, NULL, NULL, run);
         free(w);
     } else {
-        char* argv[3];
-        argv[0] = (char*)R->fire; argv[1] = (char*)fbc; argv[2] = NULL;
+        char* argv[4];
+        int a = 0;
+        argv[a++] = (char*)R->fire;
+        if (option) argv[a++] = option;
+        argv[a++] = (char*)fbc; argv[a] = NULL;
         cfSpawn(R->fire, argv, cwd, R->vmTimeout, run);
     }
+    free(option);
 }
 
 /* ---- the VM (run-cases-vm.sh `one`) ---- */
@@ -484,16 +526,17 @@ static void cfVmCase(CfRunner* R, CfJob* j) {
         size_t outLen;
         /* the program file: written again only when the case or this forge-c is newer than it (--cache) */
         if (codeTime < 0 || cfMtime(k->file) > codeTime || R->selfTime > codeTime) {
-            char* argv[10];
-            int a = 0;
+            char* argv[24];
+            int a = 0, d;
             CfRun compile;
             FILE* f;
             remove(fbc);
             argv[a++] = (char*)R->self; argv[a++] = "bytecode"; argv[a++] = name; argv[a++] = "-o"; argv[a++] = fbc;
             if (strcmp(mode, "default") != 0) { argv[a++] = "-m"; argv[a++] = (char*)mode; }
             if (k->types) { argv[a++] = "--types"; argv[a++] = (char*)k->types; }
+            for (d = 0; d < R->defineCount; d++) { argv[a++] = "-D"; argv[a++] = (char*)R->defines[d]; }
             argv[a] = NULL;
-            cfSpawn(R->self, argv, k->dir, R->compileTimeout, &compile);
+            cfSpawnEx(R->self, argv, k->dir, R->compileTimeout, k->env[0] ? k->env : NULL, NULL, &compile);
             if ((f = fopen(cerrPath, "wb")) != NULL) { fwrite(compile.err.p, 1, compile.err.len, f); fclose(f); }
             if ((f = fopen(codePath, "wb")) != NULL) { fprintf(f, "%d\n", compile.code); fclose(f); }
             cfRunFree(&compile);
@@ -504,7 +547,7 @@ static void cfVmCase(CfRunner* R, CfJob* j) {
         ccode = codeText ? atoi(codeText) : 1;
         free(codeText);
         if (ccode == 0 && nbFileExists(fbc)) {
-            cfRunVm(R, fbc, k->dir, &run);
+            cfRunVm(R, fbc, k->dir, k->sandbox, &run);
             code = run.code;
         } else {
             cfBufInit(&run.out); cfBufInit(&run.err);
@@ -543,7 +586,15 @@ static void cfVmCase(CfRunner* R, CfJob* j) {
             fcBufPut(&actual, out, outLen);
             if (code != 0 && errBuf.len > 0) {
                 if (strcmp(k->group, "native") == 0) {
-                    if (!(k->unhandled && strcmp(errBuf.p, k->unhandled) == 0)) {
+                    /* (a crash - `.unhandled` "Fatal error: ...": the last-resort handler's exit code 70, docs/spec/STACKTRACE.md) */
+                    if (cfIsCrash(k->unhandled)) {
+                        FcBuf crash;
+                        cfBufInit(&crash);
+                        cfCrashText(errBuf.p, errBuf.len, &crash);
+                        if (code != 70) { cfAddBad(j, mode, "(exit code)"); fcBufFmt(&j->detail, "    %s: a crash ends with exit code 70, the program ended with %d\n", mode, code); }
+                        else if (strcmp(crash.p, k->unhandled) != 0) { cfAddBad(j, mode, "(end)"); cfDifference(&j->detail, "the crash (.unhandled)", k->unhandled, strlen(k->unhandled), crash.p, crash.len); }
+                        fcBufFree(&crash);
+                    } else if (!(k->unhandled && strcmp(errBuf.p, k->unhandled) == 0)) {
                         cfAddBad(j, mode, "(end)");
                         cfDifference(&j->detail, "the end (.unhandled)", k->unhandled ? k->unhandled : "", k->unhandled ? strlen(k->unhandled) : 0, errBuf.p, errBuf.len);
                     }
@@ -624,7 +675,8 @@ static bool cfProbe(const char* cache, const char* flags, int* state) {
  *   mingw                             x86_64-w64-mingw32-gcc and -g++ (the toolchain of Windows on Linux)
  *   wine                              wine (with mingw: programs for Windows run here)
  *   asan, tsan                        gcc builds and runs a program with AddressSanitizer / ThreadSanitizer
- *   watcom                            Open Watcom (owcc), found as a build finds it: the PATH, WATCOM, the folder Toolchain/watcom, /opt/watcom (C:\WATCOM)
+ *   nosanitize                        the run has no --sanitize (a crash, a limit of the memory: a sanitizer takes the signals and the allocator itself)
+ *   watcom                            Open Watcom (owcc), found as a build finds it: the PATH, WATCOM, the folder Toolchains/watcom (or the old Toolchain/watcom), /opt/watcom (C:\WATCOM)
  *   env:NAME                          the environment variable NAME is set (not empty) - a server of the machine, a folder
  *   file:PATH                         the file or folder exists
  *   <program>                         any other word: a program on the PATH (gcc, tcc, clang, Xvfb, qemu-system-i386, ...) */
@@ -640,6 +692,11 @@ static bool cfHasWatcom(void) {
     found = nbWatcomLocate(&ctx, &t) != NULL;
     fcCtxFree(&ctx);
     return found;
+}
+/* `memory:N`: N GB can be used now without swapping, on a system with 64 bits (where nobody says how much is free: no); such cases run one after the other */
+static pthread_mutex_t cfMemoryLock = PTHREAD_MUTEX_INITIALIZER;
+static bool cfHasMemory(int gb) {
+    return gb > 0 && sizeof(void*) >= 8 && nbFreeMemoryMb() / 1024 >= gb;
 }
 static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
     const char* p = needs;
@@ -668,13 +725,17 @@ static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
         else if (streq0(word, "watcom")) met = cfHasWatcom();
         else if (streq0(word, "asan")) met = cfProbe(R->cache, "-fsanitize=address,undefined", &cfProbeAsan);
         else if (streq0(word, "tsan")) met = cfProbe(R->cache, "-fsanitize=thread", &cfProbeTsan);
+        else if (streq0(word, "nosanitize")) met = R->sanitize == NULL;
         else if (strncmp(word, "env:", 4) == 0) { const char* v = getenv(word + 4); met = v && *v; }
         else if (strncmp(word, "file:", 5) == 0) { struct stat st; met = stat(word + 5, &st) == 0; }
+        else if (strncmp(word, "memory:", 7) == 0) met = cfHasMemory(atoi(word + 7));
         else met = cfHasProgram(word);
         if (!met) {
             if (strncmp(word, "env:", 4) == 0) fcBufFmt(why, "needs %s (not set)", word + 4);
             else if (strncmp(word, "file:", 5) == 0) fcBufFmt(why, "needs %s (not there)", word + 5);
+            else if (strncmp(word, "memory:", 7) == 0) fcBufFmt(why, "needs %s GB of free memory and 64 bits", word + 7);
             else if (streq0(word, "asan") || streq0(word, "tsan")) fcBufFmt(why, "needs %s (gcc cannot build or run a program with it here)", word);
+            else if (streq0(word, "nosanitize")) fcBufFmt(why, "needs a run without --sanitize");
             else if (streq0(word, "linux") || streq0(word, "windows") || streq0(word, "macos") || streq0(word, "posix")) fcBufFmt(why, "needs %s (not this system)", word);
             else fcBufFmt(why, "needs %s (not on this machine)", streq0(word, "mingw") ? "MinGW (x86_64-w64-mingw32-gcc, -g++)"
                 : streq0(word, "watcom") ? "Open Watcom (owcc; tools/setup-retro.sh, or forge toolchain-setup watcom)" : word);
@@ -684,13 +745,15 @@ static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
     return false;
 }
 
-/* ---- the generated C of a case (`.cgen-contains`, the checks of the generator in Program.cs): what `forge-c native` writes for the case, one rule a line -
+/* ---- the generated C of a case (`.cgen-contains`, the checks of the generator): what `forge-c native` writes for the case, one rule a line -
  *   <pattern>        the C contains it (`*` is any text within a line; `\b` at the start: the match starts a word)
  *   !<pattern>       the C does not contain it
  *   =<n> <pattern>   the C contains it exactly n times
  *   @<pattern>       the rules that follow look at the definition that starts there only (a line that is a declaration - it ends with ';' - is passed
  *                    over), up to the end of that function (the next line `}`); `@` alone: at the whole C again
  *   /<text>          the rules that follow leave out the lines that contain the text (the rare paths a function keeps, a `Value m_ = divide(...)`)
+ *   %one piece       the rules that follow count for a program in one piece only, `%modules` for one made of modules only (FIRE_MODULES=1: there the
+ *                    generator knows less, what a pattern asks for is not there); `%` alone: for both again
  *   # ...            a comment ---- */
 /* the pattern matches exactly at a (* within the line); *me: where the match ends */
 static bool cfMatchAt(const char* a, const char* end, const char* pat, size_t pn, const char** me) {
@@ -737,6 +800,8 @@ static void cfCgenCase(CfRunner* R, CfJob* j) {
     size_t len = 0;
     FcBuf view;              /* what the rules look at: the C, or a part of it (@), without some lines (/) */
     bool part = false;
+    const char* modular = getenv("FIRE_MODULES");
+    bool modules = modular && !strcmp(modular, "1"), skip = false;
     const char* p = k->cgen;
     int line = 0;
     argv[0] = (char*)R->self; argv[1] = "native"; argv[2] = name; argv[3] = "-o"; argv[4] = out; argv[5] = NULL;
@@ -761,6 +826,14 @@ static void cfCgenCase(CfRunner* R, CfJob* j) {
         if (qn > 0 && q[qn - 1] == '\r') qn--;
         p += n + (p[n] == '\n');
         if (qn == 0 || q[0] == '#') continue;
+        if (q[0] == '%') {
+            if (qn == 1) skip = false;
+            else if (qn == 10 && !strncmp(q, "%one piece", 10)) skip = modules;
+            else if (qn == 8 && !strncmp(q, "%modules", 8)) skip = !modules;
+            else { cfAddBad(j, "cgen", ""); fcBufFmt(&j->detail, "    .cgen-contains, line %d: '%.*s' is not %%one piece, %%modules or %%\n", line, (int)qn, q); }
+            continue;
+        }
+        if (skip) continue;
         if (q[0] == '@') {
             const char* at;
             const char* e2 = NULL;
@@ -830,16 +903,16 @@ static void cfCgenCase(CfRunner* R, CfJob* j) {
     free(text); free(name); free(out);
 }
 
-/* ---- native (Program.cs: the cases "native == VM" - built in release, run, NatVerdict against the expected output of the case) ---- */
+/* ---- native (the cases "native == VM" - built in release, run, NatVerdict against the expected output of the case) ---- */
 static bool cfStderrHas(const char* err, const char* text) { return strstr(err, text) != NULL; }
 static void cfNativeCase(CfRunner* R, CfJob* j) {
     CfCase* k = j->kase;
     char* name = cfPrintf("%s.fire", k->id);
     char* exe = cfPrintf("%s/native-bin/%s%s", R->cache, k->id, R->wine ? ".exe" : NV_EXTENSION);
-    char* argv[20];
+    char* argv[48];
     CfRun build, run;
     FcBuf expected, actual;
-    int a = 0;
+    int a = 0, dd;
     argv[a++] = (char*)R->self; argv[a++] = "build"; argv[a++] = name; argv[a++] = "--engine"; argv[a++] = "native"; argv[a++] = "-m"; argv[a++] = "release";
     argv[a++] = "-o"; argv[a++] = exe;
     if (k->types) { argv[a++] = "--types"; argv[a++] = (char*)k->types; }
@@ -847,9 +920,25 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     if (R->config) { argv[a++] = "--config"; argv[a++] = (char*)R->config; argv[a++] = "--toolchain"; argv[a++] = "conformance"; }
     else if (R->toolchain) { argv[a++] = "--toolchain"; argv[a++] = (char*)R->toolchain; }
     if (R->wine) { argv[a++] = "-t"; argv[a++] = "windows"; }
+    for (dd = 0; dd < R->defineCount; dd++) { argv[a++] = "-D"; argv[a++] = (char*)R->defines[dd]; }
+    { int b; for (b = 0; b < k->buildCount; b++) argv[a++] = k->build[b]; }   /* (`//# build: ...`) */
     argv[a] = NULL;
     remove(exe);
-    cfSpawn(R->self, argv, k->dir, R->buildTimeout, &build);
+    cfSpawnEx(R->self, argv, k->dir, R->buildTimeout, k->env[0] ? k->env : NULL, NULL, &build);
+    /* a case with `.error`: the native build must refuse it with that message, as `bytecode` does for the VM */
+    if (k->error) {
+        if (build.code != 0 && ((build.out.p && strstr(build.out.p, k->error)) || (build.err.p && strstr(build.err.p, k->error)))) {
+            cfRunFree(&build);
+            free(name); free(exe);
+            return;
+        }
+        cfAddBad(j, "build", "");
+        fcBufFmt(&j->detail, "    native: expected an error with: %s\n    got (exit code %d):\n", k->error, build.code);
+        if (build.err.p) cfNote(&j->detail, build.err.p, build.err.len);
+        cfRunFree(&build);
+        free(name); free(exe);
+        return;
+    }
     if (build.code != 0 || !nbFileExists(exe)) {
         cfAddBad(j, "build", "");
         fcBufFmt(&j->detail, "    the native build ended with %d%s:\n", build.code, build.timedOut ? " (timeout)" : "");
@@ -899,11 +988,14 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     cfBufInit(&expected);
     cfBufInit(&actual);
     if (k->varies) {
-        /* (an output that differs from machine to machine: the native program against the VM, as the test program compares them) */
+        /* (an output that differs from machine to machine: the native program against the VM) */
         char* fbc = cfPrintf("%s/native-bin/%s.fbc", R->cache, k->id);
-        char* cargv[8];
+        char* cargv[24];
         CfRun compile, vm;
-        cargv[0] = (char*)R->self; cargv[1] = "bytecode"; cargv[2] = name; cargv[3] = "-o"; cargv[4] = fbc; cargv[5] = "-m"; cargv[6] = "release"; cargv[7] = NULL;
+        int cn = 7, cd;
+        cargv[0] = (char*)R->self; cargv[1] = "bytecode"; cargv[2] = name; cargv[3] = "-o"; cargv[4] = fbc; cargv[5] = "-m"; cargv[6] = "release";
+        for (cd = 0; cd < R->defineCount; cd++) { cargv[cn++] = "-D"; cargv[cn++] = (char*)R->defines[cd]; }
+        cargv[cn] = NULL;
         cfSpawn(R->self, cargv, k->dir, R->compileTimeout, &compile);
         cargv[0] = (char*)R->fire; cargv[1] = fbc; cargv[2] = NULL;
         if (compile.code == 0) { cfSpawn(R->fire, cargv, k->dir, R->vmTimeout, &vm); fcBufPut(&expected, vm.out.p, vm.out.len); cfRunFree(&vm); }
@@ -912,7 +1004,18 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
         remove(fbc);
         free(fbc);
     } else fcBufPut(&expected, k->expected, k->expectedLen);
-    if (strncmp(k->title, "Abbruch:", 8) == 0) {
+    if (cfIsCrash(k->unhandled)) {
+        /* a crash the last-resort handler reports: exit code 70 after the output so far, its message and the stack trace on stderr */
+        fcBufStr(&expected, "stderr: ");
+        fcBufStr(&expected, k->unhandled);
+        if (run.code == 70) {
+            FcBuf crash;
+            cfBufInit(&crash);
+            cfCrashText(run.err.p, run.err.len, &crash);
+            fcBufPut(&actual, run.out.p, run.out.len); fcBufStr(&actual, "stderr: "); fcBufPut(&actual, crash.p, crash.len);
+            fcBufFree(&crash);
+        } else { fcBufFmt(&actual, "Exitcode %d: ", run.code); fcBufPut(&actual, run.out.p, run.out.len); fcBufPut(&actual, run.err.p, run.err.len); }
+    } else if (strncmp(k->title, "Abbruch:", 8) == 0) {
         /* an exception nothing catches: exit code 1 after the output so far, the line of the command line runner (with its stack trace) on stderr */
         fcBufStr(&expected, "stderr: ");
         fcBufStr(&expected, k->unhandled ? k->unhandled : "(the VM did not stop with an exception)");
@@ -955,6 +1058,7 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
 
 static void cfStepsCase(CfRunner* R, CfJob* j);   /* (conformance-steps.c) */
 static void cfRunJob(CfRunner* R, CfJob* j) {
+    bool big = j->kase->needs && strstr(j->kase->needs, "memory:") != NULL;
     j->bad.len = 0; j->bad.p[0] = 0;
     j->detail.len = 0; j->detail.p[0] = 0;
     j->why.len = 0; j->why.p[0] = 0;
@@ -963,10 +1067,12 @@ static void cfRunJob(CfRunner* R, CfJob* j) {
     if (j->kase->needs && cfUnmet(R, j->kase->needs, &j->why)) { j->state = CF_SKIP; return; }
     /* (--wine: `//# windows: not run - <why>` - a case that cannot end on Windows is left out there) */
     if (R->wine && j->kase->windows && strncmp(j->kase->windows, "not run - ", 10) == 0) { fcBufFmt(&j->why, "not on Windows: %s", j->kase->windows + 10); j->state = CF_SKIP; return; }
+    if (big) pthread_mutex_lock(&cfMemoryLock);
     if (j->engine == CF_VM) cfVmCase(R, j);
     else if (j->engine == CF_NATIVE) cfNativeCase(R, j);
     else if (j->engine == CF_CGEN) cfCgenCase(R, j);
     else cfStepsCase(R, j);
+    if (big) pthread_mutex_unlock(&cfMemoryLock);
     j->state = j->bad.len ? CF_FAIL : CF_OK;
     /* (--wine: a case whose output differs on Windows by the nature of the system says so - counted apart, not wrong) */
     if (j->state == CF_FAIL && R->wine && j->kase->windows) j->other = true;
@@ -1016,7 +1122,7 @@ static void cfRunAll(CfRunner* R, int threads) {
 
 /* ---- the VM and its variants ---- */
 static const char* const cfVariants[6] = { "default", "i32", "i16", "f32", "i32-f32", "i16-f32" };
-/* the six variants next to forge-c, else in the folder `forge-c run` builds its VM into (CVm.CacheFolder/<key>), built with `forge-c build-vm` where one is
+/* the six variants next to forge-c, else in the folder `forge-c run` builds its VM into, built with `forge-c build-vm` where one is
  * missing or old */
 static const char* cfLocateVm(FcCtx* c, const char* self, const char* storeRoot) {
     const char* dir;
@@ -1059,7 +1165,7 @@ static const char* cfFindCases(FcCtx* c, const char* given) {
     if (given) return fcFullPath(c, ".", given);
     if ((d = getenv("FIRE_CASES")) != NULL && *d) return fcFullPath(c, ".", d);
 #ifdef _WIN32
-    if (_getcwd(here, sizeof here)) {
+    if (getcwd(here, sizeof here)) {
         fwSlashes(here);
 #else
     if (getcwd(here, sizeof here)) {
@@ -1083,17 +1189,22 @@ static const char* cfFindCases(FcCtx* c, const char* given) {
 static const char* const cfUsage =
     "usage: forge-c conformance [<group>|<group>/<case>|<suite>|<suite>/<case>...] [--filter <text>] [-j <jobs>] [--engine vm|native|all] [--fire <fire>]\n"
     "                           [--cases <dir>] [--toolchain <name>] [--sanitize address|thread] [--werror] [--wine] [--cache <dir>] [--list] [--no-retry] [--keep]\n"
+    "                           [--spark <program>]\n"
     "Runs the cases of tests/cases (docs/tools/testing.md): every case is compiled by this forge-c and run in the VM in C, its output compared with\n"
     "<case>.expected (.diagnostics, .error, .unhandled); --engine native builds the cases of the group native as native programs with the C compiler\n"
     "of this machine and runs them (all: both). The groups are the folders of tests/cases (default: all); <group>/<case>: the cases whose name starts so.\n"
     "A case with <case>.cgen-contains also has the C forge generates for it checked against the patterns there; `//# needs: ...` names what the machine\n"
-    "must have (else the case is not run, with the reason).\n"
+    "must have (else the case is not run, with the reason); `//# build: <options>` goes to its native build, `//# engine: native` runs it only there (`vm`: only in the VM), `//# env: NAME=VALUE` sets a variable for its compiler, `//# sandbox: <spec>` runs it in the VM\n"
+    "under that policy (fire --sandbox=<spec>).\n"
     "The suites are the folders next to tests/cases whose cases are folders with a file `steps` (tests/linkage, tests/wine, ...): projects, linkages, plugins,\n"
     "Windows under Wine - run only when named.\n"
     "--filter  only the cases whose title or name contains the text (several separated by |, case does not matter)\n"
     "-j        jobs at a time (default: half the cores, at most 4)\n"
     "--fire    the VM (its variants fire-i32, fire-f32, ... next to it; default: built from the sources of this forge-c into the user's cache);\n"
     "          with --wine: fire.exe (default: built with MinGW from the sources of this forge-c)\n"
+    "-D name   a conditional-compilation symbol for every case (`forge bytecode|build -D name`; several allowed; not for the steps of the suites). The prelude\n"
+    "          has one: `-D listgeneric` makes List's enumerator read every element through the list (the variant before the fast path of docs/BENCHMARKS.md\n"
+    "          \"Teil 2\"); run a group with and without it to test both. Do not mix with --cache (its program files do not know the symbols).\n"
     "--toolchain  the compiler of the native builds (gcc, clang, tcc, msvc, or one of fire.native.json; default: the one forge chooses)\n"
     "--sanitize address  the native builds with AddressSanitizer, UBSan and LeakSanitizer (gcc): a report is wrong; thread: the cases \"Threads:\" with\n"
     "          ThreadSanitizer, a data race is wrong (their output is not compared)\n"
@@ -1103,6 +1214,8 @@ static const char* const cfUsage =
     "--cache   keeps the program files between runs (written again when the case or forge-c is newer); default: a temporary folder\n"
     "--list    every case with its verdict (default: only those that are not right)\n"
     "--no-retry  a case that is wrong is not run again alone; --keep: the native programs stay in the cache (and the folders of the suites' cases)\n"
+    "--spark   a native spark (forge build tools/spark/app/spark.fireproj --engine native): the step `spark` of the suite tests/spark runs it instead of\n"
+    "          spark's bytecode in the VM\n"
     "Exit code: 0 when every case that ran is right, 1 when one is wrong, 2 on a wrong command line or when the VM cannot be built.\n";
 
 static int cfCmpJob(const void* a, const void* b) {
@@ -1184,6 +1297,10 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
         else if (streq0(a, "--cases") && i + 1 < argc) casesArg = argv[++i];
         else if (streq0(a, "--cache") && i + 1 < argc) cacheArg = argv[++i];
         else if (streq0(a, "--toolchain") && i + 1 < argc) R.toolchain = argv[++i];
+        else if ((streq0(a, "-D") || streq0(a, "--define")) && i + 1 < argc) {
+            if (R.defineCount == 8) { fprintf(stderr, "At most 8 -D symbols.\n"); fcCtxFree(c); return 2; }
+            R.defines[R.defineCount++] = argv[++i];
+        }
         else if (streq0(a, "--sanitize") && i + 1 < argc) {
             R.sanitize = argv[++i];
             if (!streq0(R.sanitize, "address") && !streq0(R.sanitize, "thread")) { fprintf(stderr, "'%s' is no sanitizer (address, thread).\n%s", R.sanitize, cfUsage); fcCtxFree(c); return 2; }
@@ -1200,6 +1317,7 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
         else if (streq0(a, "--list")) list = true;
         else if (streq0(a, "--no-retry")) retry = false;
         else if (streq0(a, "--keep")) R.keep = true;
+        else if (streq0(a, "--spark") && i + 1 < argc) R.spark = argv[++i];
         else if (streq0(a, "--help") || streq0(a, "-h")) { fputs(cfUsage, stdout); fcCtxFree(c); return 0; }
         else if (a[0] == '-') { fprintf(stderr, "Unknown option '%s'.\n%s", a, cfUsage); fcCtxFree(c); return 2; }
         else fcListAdd(c, wanted, (void*)a);
@@ -1231,15 +1349,19 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
     R.compileTimeout = 120;
     R.buildTimeout = 1200;
     R.runTimeout = 120;
-    /* (a program under Wine: its start costs a second or two, a busy machine more - the timeout of the test program, 120 s) */
+    /* (a program under Wine: its start costs a second or two, a busy machine more: 120 s) */
     if (wine && R.vmTimeout < 120) R.vmTimeout = 120;
     /* the processes of the cases run in the folders of the cases: the tables, the store and the native root of this forge-c as full paths */
     setenv("FIRE_TABLES", fcDirectoryName(c, fcFullPath(c, ".", prelude)), 1);
     setenv("FIRE_PACKAGES", fcFullPath(c, ".", storeRoot), 1);
     setenv("FIRE_NATIVE_ROOT", fcFullPath(c, ".", nbNativeRoot), 1);
-    /* the look of the desktop stays out (FIRE_SYSTEM_THEME=off, as the test program and the scripts); the libraries of the packages' natives next to forge-c */
+    /* the look of the desktop stays out (FIRE_SYSTEM_THEME=off, as the scripts tests/run-cases*.sh do); the libraries of the packages' natives next to forge-c */
     setenv("FIRE_SYSTEM_THEME", "off", 1);
-    /* the fonts of "the system" are the ones of the cases (tests/cases/native/resources/fonts: FireSans.ttf, as the test program had them), not the machine's */
+    /* (the suites read the commands of the builds in their logs; ide/build-status takes it away again) */
+    setenv("FIRE_BUILD_VERBOSE", "1", 0);
+    /* a program with a window that crashes shows no message here (docs/spec/STACKTRACE.md section 15): a suite's case sets FIRE_CRASH_DIALOG itself */
+    if (!getenv("FIRE_CRASH_DIALOG")) setenv("FIRE_CRASH_DIALOG", "0", 1);
+    /* the fonts of "the system" are the ones of the cases (tests/cases/native/resources/fonts: FireSans.ttf), not the machine's */
     if (!getenv("FIRE_FONT_DIRS") || !*getenv("FIRE_FONT_DIRS")) {
         const char* fonts = nbCombine(c, casesRoot, "native/resources/fonts");
         if (nbDirExists(fonts)) setenv("FIRE_FONT_DIRS", fonts, 1);
@@ -1260,6 +1382,10 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
     if (fireArg && !wine) R.fire = fcFullPath(c, ".", fireArg);
     else if (getenv("FIRE_VM_EXE") && *getenv("FIRE_VM_EXE")) R.fire = fcFullPath(c, ".", getenv("FIRE_VM_EXE"));
     else R.fire = cfLocateVm(c, R.self, storeRoot);
+    if (R.spark) {
+        R.spark = fcFullPath(c, ".", R.spark);
+        if (!nbFileExists(R.spark)) { fprintf(stderr, "The spark of --spark is not there: %s\n", R.spark); fcCtxFree(c); return 2; }
+    }
     if (!R.fire || !nbFileExists(R.fire)) { fprintf(stderr, "The VM in C is not there%s%s.\n", R.fire ? ": " : "", R.fire ? R.fire : ""); fcCtxFree(c); return 2; }
     if (wine && fireArg) R.winFire = fcFullPath(c, ".", fireArg);
     if (wine && getenv("WINEPREFIX") && *getenv("WINEPREFIX")) R.winePrefix = fcFullPath(c, ".", getenv("WINEPREFIX"));
@@ -1298,6 +1424,8 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
             cfRunFree(&inst);
         }
     }
+    /* (a program file holds the code of the packages it imports: an installation since makes it old, too - .source-stamps.json is written with each) */
+    { long long at = cfMtime(nbCombine(c, storeRoot, ".source-stamps.json")); if (at > R.selfTime) R.selfTime = at; }
     /* --wine: the prefix, fire.exe, the libraries for Windows - before the cases */
     if (wine) {
         FcBuf why;
@@ -1335,8 +1463,8 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
             if (!take || !(k = cfLoadCase(group, dir, files[f])) || !cfSelected(k, filter)) continue;
             /* (ThreadSanitizer: the cases of threads - "Threads:", "[NoCopy] Threads:" - only) */
             if (R.sanitize && streq0(R.sanitize, "thread") && !(strncmp(k->title, "Threads:", 8) == 0 || strncmp(k->title, "[NoCopy] Threads:", 17) == 0)) continue;
-            if (vm) fcListAdd(c, jobs, cfNewJob(k, CF_VM));
-            if (native && streq0(group, "native")) fcListAdd(c, jobs, cfNewJob(k, CF_NATIVE));
+            if (vm && !k->nativeOnly) fcListAdd(c, jobs, cfNewJob(k, CF_VM));
+            if (native && streq0(group, "native") && !k->sandbox && !k->vmOnly) fcListAdd(c, jobs, cfNewJob(k, CF_NATIVE));
             if (k->cgen && !R.sanitize && !R.werror && !wine) fcListAdd(c, jobs, cfNewJob(k, CF_CGEN));
         }
         for (f = 0; f < n; f++) free(files[f]);
@@ -1367,6 +1495,9 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
             if (dup || !(k = cfLoadSuiteCase(fcStr(c, suite), suiteDir, names[f])) || !cfSelected(k, filter)) continue;
             fcListAdd(c, jobs, cfNewJob(k, CF_STEPS));
         }
+        /* (every case has a native cache of its own; what the C compiler made of the same source is shared by the cases - build/builder.c. Set already: that
+         * folder, "" none; a case that is about the compiling itself says `unenv FIRE_OBJECT_STORE`) */
+        setenv("FIRE_OBJECT_STORE", nbCombine(c, R.cache, "objects"), 0);
         for (f = 0; f < n; f++) free(names[f]);
         free(names);
     }
@@ -1436,6 +1567,11 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
     fflush(stdout);
     cfWineEnd(&R);
     if (!R.keepCache) nbDeleteTree(c, R.cache);
+    /* (a store that stays: under its size) */
+    {
+        const char* store = getenv("FIRE_OBJECT_STORE");
+        if (store && store[0] == '/') nbObjectFolderTrim(c, store, "FIRE_OBJECT_STORE_MB", true);
+    }
     fcCtxFree(c);
     return fail == 0 ? 0 : 1;
 }

@@ -1,0 +1,19 @@
+[5] True 50 End 1 1 1
+5cm 2 High 0 raw
+3 2.5 [] False Auto
+typed False
+People: The binding 'People' gives '<object App.Dog>', but 'ListBox.ItemsSource' takes a value of type 'generic List'.
+People: The binding 'People' gives '<array>', but 'ListBox.ItemsSource' takes a value of type 'generic List'.
+Num: The binding 'Num' gives '2.6', but 'Label.Width' takes a value of type 'int'.
+Num: The binding 'Num' gives 'x', but 'Label.Width' takes a value of type 'int'.
+Num: The binding 'Num' gives '<object App.Dog>', but 'Label.Width' takes a value of type 'int'.
+Part: The binding 'Part' gives 'x', but 'ProgressBar.Value' takes a value of type 'float'.
+Align: The binding 'Align' gives '5', but 'Label.HorizontalAlign' takes a value of type 'UI.HAlign'.
+Align: The binding 'Align' gives 'Low', but 'Label.HorizontalAlign' takes a value of type 'UI.HAlign'.
+Flag: The binding 'Flag' gives '1', but 'Label.Visible' takes a value of type 'bool'.
+Back: The binding 'Back' gives 'red', but 'Label.Background' takes a value of type 'Brush'.
+Marg: The binding 'Marg' gives '<object App.Dog>', but 'Label.Margin' takes a value of type 'UI.Thickness'.
+Len: The binding 'Len' gives 'x', but 'App.Gauge.Length' takes a value of type 'float'.
+Marks: An array of int is declared here, not Int.
+Dogs: The binding 'Dogs' gives '<object List>', but 'App.Gauge.Dogs' takes a value of type 'List<App.Dog>'.
+Text: ok

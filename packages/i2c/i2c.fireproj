@@ -14,6 +14,7 @@
     "description": "The standard library 'i2c' of fire: prelude and C sources."
   },
   "native": {
+    "capability": "device",
     "sources": [
       "native/fire_bridge_i2c.h"
     ],
@@ -98,8 +99,14 @@
       {
         "name": "__I2cSimAdd",
         "returns": "bool",
-        "arguments": 1,
+        "arguments": 2,
         "c": "fire_i2c_SimAdd"
+      },
+      {
+        "name": "__I2cSimFetch",
+        "returns": "int",
+        "arguments": 3,
+        "c": "fire_i2c_SimFetch"
       },
       {
         "name": "__I2cSimRemove",
@@ -144,6 +151,9 @@
       "esp32": [
         "native/fire_i2c_esp32.h"
       ],
+      "esp8266": [
+        "native/fire_i2c_esp8266.h"
+      ],
       "freertos": [
         "native/fire_i2c_none.h"
       ],
@@ -155,6 +165,7 @@
       "native/fire_i2c_c.h",
       "native/fire_i2c_desktop.h",
       "native/fire_i2c_esp32.h",
+      "native/fire_i2c_esp8266.h",
       "native/fire_i2c_linux.h",
       "native/fire_i2c_none.h"
     ]

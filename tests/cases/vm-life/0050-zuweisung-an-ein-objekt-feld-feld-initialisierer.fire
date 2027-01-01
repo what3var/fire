@@ -1,11 +1,11 @@
 class Item {
-    int n
+    public int n
     construct(int n) { this.n = n }
     destruct() { print("~I" + this.n) }
 }
 class Box {
-    string name
-    Item item
+    public string name
+    public Item item
     Item extra
     construct(string name) { this.name = name }
     destruct() { print("~B" + this.name) }
@@ -16,8 +16,8 @@ class H {
     Item cp = copy template
     Item later
     Item bare
-    Setup() { bare = new Item(5) }
-    SetupCopy() { later = copy template }
+    public Setup() { bare = new Item(5) }
+    public SetupCopy() { later = copy template }
     destruct() { print("~H") }
 }
 {

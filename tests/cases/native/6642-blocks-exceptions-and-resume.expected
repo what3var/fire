@@ -1,0 +1,54 @@
+0 False
+~r0
+risk 1 0
+~c0
+risk 1 1
+~inside
+risk 1 0
+~c0
+risk 1 1
+~gone
+~inside
+10 True
+11 False
+~r2
+boom 0
+~c0
+boom 1
+~y
+~x1
+20 False
+~r2
+21 True
+~x2
+ok 2
+end of 0
+~o0
+~w1
+behind the while
+end of 1
+~o1
+~w2
+~o2
+~w3
+~o3
+~q0
+~q1
+finally
+~fin0
+~late0
+~q0
+~z
+~q1
+finally
+~fin1
+~late1
+found 1
+out
+~p
+~n1
+out
+~p
+~n2
+three
+end

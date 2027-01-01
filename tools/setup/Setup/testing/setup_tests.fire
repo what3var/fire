@@ -1,0 +1,40 @@
+// The installer of fire: what Product.fire says, shown by the pages in test mode. (The pages themselves are tested with the template, the files and the changes with tests/ide/setup-fire.)
+#import "testing"
+#import "ui"
+#import "i18n"
+#import "platform"
+
+namespace Installer {
+    class SetupTests {
+        SetupWindow Open(Platform.Scenario scenario) {
+            var product = Product.Describe()
+            Texts.Load(product)
+            I18n.Culture = "en"
+            var installation = new Platform.Installation(take product)
+            installation.TestDuration = 0ms
+            installation.Scenario = scenario
+            var window = new SetupWindow(new SetupState(take installation, new Resource("../license.txt").Text()))
+            window.UIRoot.Draw()
+            return window
+        }
+
+        [Test "Taking over from InnoSetup: the packages and the compilers stay, and the page says so"]
+        undefined TakeOver() {
+            var window = this.Open(Platform.Scenario.Predecessor)
+            window.NextClicked(window.next)
+            var page = window.Page!PredecessorPage
+            Testing.Assert.Contains("Packages, Toolchains", page.stays.Text)
+            var brought = window.State.Installation.Product.Predecessor.Brought
+            Testing.Assert.IsTrue(brought.Contains("Samples") && !brought.Contains("Toolchain") && !brought.Contains("Packages"))
+        }
+
+        [Test "New: the license comes first, the desktop and PATH are asked for, not taken"]
+        undefined New() {
+            var window = this.Open(Platform.Scenario.New)
+            window.NextClicked(window.next)
+            Testing.Assert.AreEqual("license.title", window.Page.Title())
+            Testing.Assert.IsTrue(!window.State.Installation.Has("desktop") && !window.State.Installation.Has("path"))
+            Testing.Assert.AreEqual(2, window.State.Installation.Product.Options.Count)
+        }
+    }
+}

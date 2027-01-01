@@ -1,0 +1,1 @@
+7001-frozen-has-no-length.fire(2): error E3225: A frozen array gets its elements when it is made, not its length: 'frozen int x[] = [...]', or fill an array without 'frozen' and copy it ('copy!frozen int[] x')

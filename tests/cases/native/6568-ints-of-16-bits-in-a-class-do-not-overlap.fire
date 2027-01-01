@@ -1,0 +1,15 @@
+#intwidth 16
+// a field that is always an int stands in the object as a C number, and an int of 16 bits is stored in 32 (FireInt): fields next to each other, written one by one
+class Count {
+    int n = 0
+    int step = 2
+    int last = 7
+    public undefined Inc() { this.n = this.n + this.step }
+    public string All() { return this.n + " " + this.step + " " + this.last }
+}
+var c = new Count()
+c.Inc(); c.Inc(); c.Inc()
+print(c.All())
+for (var i = 0; i < 16382; i = i + 1) { c.Inc() }
+print(c.All())
+//# name: int of 16 bits: the fields of an object do not overlap

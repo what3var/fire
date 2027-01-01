@@ -1,0 +1,36 @@
+#import "gpio"
+#import "i2c"
+#import "spi"
+
+namespace Circuits {
+    /// <summary>A shift register with outputs at the simulated SPI device (like a 74HC595): the last byte the program sent comes out of Q0..Q7 (Q7 the highest
+    /// bit) as 0 V or the supply.</summary>
+    class SpiShiftOut : Attached {
+        defined int seen = -1
+        defined int value = 0
+
+        construct(defined float supply : any = 5, defined float outputResistance : any = 25) : base("SR-OUT", supply, outputResistance) {
+            for (int i = 0; i < 8; i++) {
+                this.AddPin("q" + i)
+                this.DriveHigh(i, false)
+            }
+        }
+
+        public Port Q(defined int bit) { return this.ports[bit] }
+
+        /// <summary>The byte on the outputs.</summary>
+        public defined int Value { get { return this.value } }
+
+        public override undefined Update(float time) {
+            var total = Spi.Sim.TotalSent()
+            if (total == this.seen) { return }
+            this.seen = total
+            var last = Spi.Sim.LastSent()
+            if (last < 0) { return }
+            this.value = last
+            for (int i = 0; i < 8; i++) { this.DriveHigh(i, ((last >> i) & 1) == 1) }
+        }
+
+        public override undefined Reset() { this.seen = -1 }
+    }
+}

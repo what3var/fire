@@ -1,0 +1,17 @@
+<Window Class="Controls4850" Title="Controls" Width="400" Height="300">
+  <SplitPanel Name="split" Width="400" Height="300" Orientation="Vertical" MinFirst="50" MinSecond="60" Ratio="0.6" OnSplitterMoved="Moved">
+    <TabControl Name="tabs" OnClosing="Closing" OnClosed="Closed" OnSelect="Picked" MostRecentOrder="false">
+      <TabItem Header="One" CanClose="true" ToolTip="the first"><Label Text="first"/></TabItem>
+      <TabItem Header="Two" CanClose="true" IsDirty="true">
+        <StackPanel>
+          <ProgressBar Name="progress" Value="40" Maximum="80" ShowText="true"/>
+          <PropertyGrid Name="grid" NameWidth="90" OnChanged="Changed"/>
+        </StackPanel>
+      </TabItem>
+    </TabControl>
+    <DataGrid Name="table" RowHeight="20" OnCommit="Commit" OnCellEdited="Edited" OnSort="Sorted">
+      <DataGridColumn Header="Name" Member="Name" Width="120"/>
+      <DataGridColumn Header="Count" Member="Count" Width="60" Type="Integer" ReadOnly="false"/>
+    </DataGrid>
+  </SplitPanel>
+</Window>

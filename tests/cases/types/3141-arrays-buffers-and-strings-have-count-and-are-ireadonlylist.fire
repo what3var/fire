@@ -1,0 +1,24 @@
+// DECISIONS Nachtrag 21.12.2026 (TYPING 3.4): arrays, buffers and strings have Count (the same as Length) and are an IReadOnlyList<T> of their
+// element type - an int[] is an IReadOnlyList<int>, a buffer an IReadOnlyList<byte>, a string an IReadOnlyList<char>, a Dog[] an
+// IReadOnlyList<Animal> (out T); an int[8] array an IReadOnlyList<int> (the width is not compared); Count is an int
+class Animal { public string Name = "animal" }
+class Dog : Animal { }
+class R {
+    public static int Sum(IReadOnlyList<int> r) { int s = 0; for (int i = 0; i < r.Count; i++) { s = s + r[i] } return s }
+    public static string Chars(IReadOnlyList<char> r) { string s = ""; foreach (c in r) { s = s + c } return s + "/" + r.Count }
+    public static int Bytes(IReadOnlyList<byte> r) { return r.Count * 100 + r[r.Count - 1] }
+    public static string Names(IReadOnlyList<Animal> r) { return r.Count + " " + r[0].Name }
+}
+int a[] = [1, 2, 3]
+int[8] small[] = [4, 5]
+byte b[] = [7, 8, 9]
+Dog pack[] = [new Dog(), new Dog()]
+int n = a.Count
+int m = "abcd".Count + b.Count
+print(n + " " + m + " " + a.Length)
+print(R.Sum(a) + " " + R.Sum(small) + " " + R.Chars("xyz") + " " + R.Bytes(b) + " " + R.Names(pack))
+IReadOnlyList<int> view = a
+IEnumerable<int> e = view
+print(view.Count + " " + view[2])
+//# modes: Release
+//# name: types: arrays, buffers and strings have Count and are an IReadOnlyList of their element type (TYPING 3.4)

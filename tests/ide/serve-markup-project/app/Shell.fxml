@@ -1,0 +1,6 @@
+<Window Class="Shell" namespace="App" Width="200" Height="100">
+  <Stack>
+    <local:Title Name="t" Text="hello" Width="120" Margin="2"/>
+    <local:Title Text="two"/>
+  </Stack>
+</Window>

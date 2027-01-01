@@ -1,16 +1,15 @@
-/* native/forge/project/command.c - the commands of projects and solutions (Phase D 3, commit de45e7e4): `forge-c build <project|solution>` (CommandLine.cs:
- * RunProject, BuildPlanned, CopyContent, ChooseEngine, EffectiveModeName; CommandLine.Report.cs with the text reporter: ReportBuildAll, BuildProgram,
- * NativeOutcome, ReportCopyContent for `--all`), ProjectBuilder.Check and PackLibrary (ProjectBuilder.cs), `forge-c publish` (CommandLine.Publish and
- * ProjectPublisher.cs) and the measures: `forge-c projectplan <file>` (what FrontendDump.DumpProjectPlan of the C# forge prints: the workspace, the build
- * order, every project's files, folders, build actions and its BuildPlan) and `forge-c fpk <file.fpk>` (FrontendDump.DumpPackage: the manifest as
- * Fpk.ReadManifest reads it and every entry). The engine `vm` packs the program with the VM in C (build/cvm.c), `native` builds it with the builder. */
+/* native/forge/project/command.c - the commands of projects and solutions: `forge-c build <project|solution>` (one project or `--all`: which engine, the build
+ * of each in its order, the content copied next to the program, the packages of libraries), the check of a project (pjCheck) and what
+ * `forge-c projectplan <file>` prints: the workspace, the build
+ * order, every project's files, folders, build actions and its build plan; and `forge-c fpk <file.fpk>`: the manifest
+ * as pkReadManifest reads it and every entry. The engine `vm` packs the program with the VM in C (build/cvm.c), `native` builds it with the builder. */
 
 /* ---- the collector of the command line: the warnings printed when they come, each once ---- */
 typedef struct PjOut { FcCtx* c; FcList* seen; FcBuf* err; } PjOut;
 static bool pjSameDiag(const FcDiagnostic* o, const FcDiagnostic* d) {
     return o->line == d->line && o->severity == d->severity && o->column == d->column && fcSameText(o->message, d->message) && fcSameText(o->code, d->code) && fcSameText(o->file, d->file);
 }
-/* the warnings of a step (its context): those not reported yet into `err` - or to pjOnWarning (the collector of a build that reports, Phase D 4) */
+/* the warnings of a step (its context): those not reported yet into `err` - or to pjOnWarning (the collector of a build that reports) */
 static void (*pjOnWarning)(const FcDiagnostic* d);
 static void pjForwardWarnings(PjOut* out, FcCtx* step) {
     int i, k;
@@ -20,7 +19,14 @@ static void pjForwardWarnings(PjOut* out, FcCtx* step) {
         if (d->severity != FC_SEV_WARNING) continue;
         for (k = 0; k < out->seen->count; k++) if (pjSameDiag((const FcDiagnostic*)out->seen->items[k], d)) { seen = true; break; }
         if (seen) continue;
-        fcListAdd(out->c, out->seen, (void*)d);
+        {
+            /* (a copy in the caller's context: the step's memory may go before it - pjEffectiveModeName) */
+            FcDiagnostic* copy = (FcDiagnostic*)fcAlloc(out->c, sizeof *copy);
+            *copy = *d;
+            copy->message = fcStr(out->c, d->message); copy->code = fcStr(out->c, d->code); copy->file = fcStr(out->c, d->file);
+            fcListAdd(out->c, out->seen, copy);
+            d = copy;
+        }
         if (pjOnWarning) pjOnWarning(d);   /* (a build that reports: the report has it, tools/report.c) */
         else fcDiagLogLine(out->err, d);
     }
@@ -28,7 +34,7 @@ static void pjForwardWarnings(PjOut* out, FcCtx* step) {
 
 /* ---- the link of a plan in a step of its own ---- */
 static void pjStepInit(FcCtx* step) { fcCtxInit(step); step->collecting = true; }
-/* a NativeBuilder.Build of a plan: nbBuild links the plan (NbBuild.link) */
+/* the native build of a plan: nbBuild links the plan (NbBuild.link) */
 static FcLinked* pjNbLink(FcCtx* c, const NbBuild* b, const FgOptions* o, FcNatives** registry, const char* kind) {
     PjLinkIn in;
     FcLinked* linked;
@@ -42,6 +48,47 @@ static FcLinked* pjNbLink(FcCtx* c, const NbBuild* b, const FgOptions* o, FcNati
     linked = pjLink(c, &in, registry);
     return linked;
 }
+/* the Win32 resources of the build (the .rc and .res files with the build action build, build/builder.c nbResourcesFor): those of the project the program is - not
+ * of the libraries it references; NULL: no project (a file, the files of the command line) */
+static FcList* pjNbWin32Resources(FcCtx* c, const NbBuild* b) {
+    const PjPlan* plan = (const PjPlan*)b->project;
+    (void)c;
+    if (b->link != pjNbLink || !plan || plan->files || !plan->project) return NULL;
+    return plan->project->win32Resources;
+}
+/* what the log says of them: those linked without an entry in the project file, and those of the libraries, which are not */
+static void pjNbWin32Notes(FcCtx* c, const NbBuild* b, FcBuf* log) {
+    const PjPlan* plan = (const PjPlan*)b->project;
+    int i;
+    if (!pjNbWin32Resources(c, b)) return;
+    for (i = 0; i < plan->project->items->count; i++) {
+        const PjItem* it = (const PjItem*)plan->project->items->items[i];
+        if (!it->win32 || it->by == PJ_BY_ENTRY || it->by == PJ_BY_PATTERN) continue;
+        if (!it->includedBy) fcBufFmt(log, "Win32 resource '%s': linked into the program (\"ignore\" in buildActions leaves it out).\n", it->path);
+        else if (nbEndsWithI(it->path, ".res")) fcBufFmt(log, "Win32 resource '%s': not linked, '%s' is (an entry in buildActions links it as well).\n", it->path, it->includedBy);
+    }
+    for (i = 0; i < plan->libraries->count; i++) {
+        const PjLoaded* l = ((const PjLibrary*)plan->libraries->items[i])->project;
+        if (l->win32Resources->count > 0) fcBufFmt(log, "Win32 resources of the library '%s' (%d): not linked - put them into the program's project.\n", l->project->name, l->win32Resources->count);
+    }
+}
+/* the files of a project and its libraries that lie where they are not built (PjLoaded.notes) */
+static void pjFileNotes(FcCtx* c, const PjPlan* plan, FcBuf* out) {
+    int i, k;
+    (void)c;
+    if (!plan->project) return;
+    for (k = 0; k < plan->project->notes->count; k++) fcBufFmt(out, "%s: note: %s\n", plan->project->project->name, (const char*)plan->project->notes->items[k]);
+    for (i = 0; i < plan->libraries->count; i++) {
+        const PjLoaded* l = ((const PjLibrary*)plan->libraries->items[i])->project;
+        for (k = 0; k < l->notes->count; k++) fcBufFmt(out, "%s: note: %s\n", l->project->name, (const char*)l->notes->items[k]);
+    }
+}
+/* the project the program is (its desktop entry and file types, build/desktop.c); NULL: no project */
+static const PjProject* pjNbProject(const NbBuild* b) {
+    const PjPlan* plan = (const PjPlan*)b->project;
+    if (b->link != pjNbLink || !plan || plan->files || !plan->project) return NULL;
+    return plan->project->project;
+}
 /* the plan linked for the VM (a plugin's bytecode, build/plugin.c): with its store (the natives of its projects) */
 static FcLinked* pjNbVmLink(FcCtx* c, const NbBuild* b, FcNatives** registry, FcStore** store) {
     PjLinkIn in;
@@ -51,12 +98,21 @@ static FcLinked* pjNbVmLink(FcCtx* c, const NbBuild* b, FcNatives** registry, Fc
     in.storeRoot = b->storeRoot;
     in.modeOverride = b->mode;
     in.floatWidthOverride = b->floatWidth;
+    in.intWidthOverride = b->intWidth;
     in.storeOut = store;
     return pjLink(c, &in, registry);
 }
-/* (ProjectNativeOverlay.Register for the generator: the natives of the plan's projects in its store, before the installed packages) */
-static void pjNbOverlay(FcCtx* c, const NbBuild* b, FcStore* store) { pjOverlayRegister(c, store, (const PjPlan*)b->project); }
-/* ProjectBuilder.Check: the plan compiled (VM: no target; a native build: for the target) */
+/* (for the generator: the natives of the plan's projects in its store, before the installed packages) */
+static void pjNbOverlay(FcCtx* c, const NbBuild* b, FcStore* store) { pjOverlayRegister(c, store, (const PjPlan*)b->project, b->mode); }
+/* the folders of the native build `b` of a project (projectmodel.c, "the folders of a build") */
+static void pjBuildFolders(FcCtx* c, NbBuild* b, const PjPlan* plan, const char* tag, const char* mode, int quick) {
+    const char* dir = plan->project->project->directory;
+    const char* sources = nbCombine(c, pjNativesFolder(c, dir, tag), "c");
+    b->sourcesDir = sources;
+    b->objectsDir = pjObjectFolder(c, dir, tag, NULL, mode, quick);
+    if (streq0(tag, "debug")) b->debugDir = sources;
+}
+/* pjCheck: the plan compiled (VM: no target; a native build: for the target) */
 static void pjCheck(FcCtx* step, PjPlan* plan, const char* prelude, const char* storeRoot, const FgTarget* target) {
     PjLinkIn in;
     FgOptions o;
@@ -97,13 +153,14 @@ static const char* pjEffectiveModeName(PjOut* out, PjPlan* plan, const char* pre
         fcRethrow(out->c);
     } FC_END_TRY;
     pjForwardWarnings(out, &step);
+    fcCtxFree(&step);   /* (only its mode was wanted: the link goes - the build links again) */
     return name;
 }
 
 /* the log of the monitor of a build (BuildMonitor with a log: publish, --all) - NULL: none */
 static FcBuf* pjMonitorOut;
 
-/* ---- ProjectBuilder.PackLibrary ---- */
+/* ---- pjPackLibrary ---- */
 static bool pjInList(const FcList* l, const void* x) { int i; for (i = 0; i < l->count; i++) if (l->items[i] == x) return true; return false; }
 static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char* outputDirectory, const char* prelude, const char* storeRoot, bool log) {
     PjLoaded* project = plan->project;
@@ -139,16 +196,17 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
             fcRethrow(c);
         } FC_END_TRY;
         pjForwardWarnings(out, &step);
+        fcCtxFree(&step);   /* (the plan holds nothing of it; packing the standard packages kept the front end of every one: 3.8 GB) */
     }
-    { char stepText[512]; snprintf(stepText, sizeof stepText, "Packing %s as a package", project->project->name); fcMonitorStep(6, stepText, 0, 0); }   /* (BuildMonitor.Step, Phase D 4) */
+    { char stepText[512]; snprintf(stepText, sizeof stepText, "Packing %s as a package", project->project->name); fcMonitorStep(6, stepText, 0, 0); }   /* (for a build that reports) */
     import = pjImportName(c, project->project);
     version = pjPackageVersion(c, plan->settings->version);
-    outDir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, project->project->directory, "bin"), ".");
-    workDir = nbCombine(c, outDir, fcFmt(c, "obj-%s", project->project->name));
+    outDir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, project->project->directory, "out"), ".");
+    workDir = outputDirectory || plan->settings->output ? nbCombine(c, outDir, fcFmt(c, "obj-%s", project->project->name)) : nbCombine(c, nbCombine(c, project->project->directory, "obj"), "package");
     nbMkdirs(c, workDir);
     FC_TRY(c) {
         preludePath = nbCombine(c, workDir, fcFmt(c, "%s.fire", import));
-        nbWriteText(c, preludePath, pjFlatten(c, plan->sources, imports, resourceKeys, resourceValues, project->project->directory));
+        nbWriteText(c, preludePath, pjFlatten(c, plan->sources, imports, resourceKeys, resourceValues, project->project->directory, plan->settings));
         manifest = pkManifestNew(c);
         manifest->name = project->project->name;
         manifest->version = version;
@@ -172,7 +230,7 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
         for (i = 0; i < lib->count; i++) { fcListAdd(c, packageImport->requires, (void*)((PjLibrary*)lib->items[i])->importName); fcListAdd(c, manifest->dependencies, (void*)((PjLibrary*)lib->items[i])->project->project->name); }
         memset(&store, 0, sizeof store);
         store.root = storeRoot;
-        pjOverlayRegister(c, &store, plan);   /* (the store as the check left it: the overlay of the plan) */
+        pjOverlayRegister(c, &store, plan, -1);   /* (the store as the check left it: the overlay of the plan) */
         for (i = 0; i < imports->count; i++) {
             const char* name = (const char*)imports->items[i];
             const char* lower = pjLower(c, name);
@@ -201,6 +259,8 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
         for (i = 0; i < files->count; i++) if (pkIsDocumentName(c, (const char*)files->items[i])) fcListAdd(c, documents, (void*)nbCombine(c, project->project->directory, (const char*)files->items[i]));
         if (documents->count > 1) qsort(documents->items, (size_t)documents->count, sizeof(void*), pkCmpOrdinalQ);
         if (documents->count > 0) manifest->documents = documents;
+        manifest->generators = project->project->generators;   /* (project/generators.c: what the package adds to forge and spark) */
+        manifest->spark = project->project->spark;
         forge = nbCombine(c, workDir, "package.json");
         nbWriteText(c, forge, pkManifestToJson(c, manifest));
         result = pkForge(c, forge, outDir);
@@ -210,7 +270,7 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
         fcRethrow(c);
     } FC_END_TRY;
     nbDeleteTree(c, workDir);
-    if (log && pjMonitorOut) fcBufFmt(pjMonitorOut, "Packed %s\n", packagePath);   /* (BuildMonitor.LogLine: a publish's log) */
+    if (log && pjMonitorOut) fcBufFmt(pjMonitorOut, "Packed %s\n", packagePath);   /* (frLogLine: a publish's log) */
     return packagePath;
 }
 
@@ -263,13 +323,13 @@ typedef struct PjBuildArgs {
     int mode, floatWidth, stripping, optimize, quick, split;
     bool keepAll, keep, stats, all, check;
     FcList* defines;
-    /* (Phase D 4, tools/commands.c) -i, --debug-info (NativeLaunch.DebugToolchain); planHook: the overlays, -D and --types in each plan of the command */
+    /* (tools/commands.c) -i, --debug-info (pjDebugToolchain); planHook: the overlays, -D and --types in each plan of the command */
     int intWidth;
     bool debugInfo;
     void (*planHook)(FcCtx* c, const void* state, PjPlan* plan);
     const void* hookState;
 } PjBuildArgs;
-/* NativeLaunch.DebugToolchain: a copy (through JSON: without MachineChoice) without optimisation, with debug information, not stripped */
+/* pjDebugToolchain: a copy (through JSON: without MachineChoice) without optimisation, with debug information, not stripped */
 static NbToolchain* pjDebugToolchain(FcCtx* c, const NbToolchain* t) {
     NbToolchain* copy = (NbToolchain*)fcAlloc(c, sizeof *copy);
     *copy = *t;
@@ -293,7 +353,7 @@ static NbConfig* pjConfigFor(FcCtx* c, const PjBuildArgs* a, const char* project
     if (a->quick >= 0) config->quick = a->quick;
     return config;
 }
-/* the copies of the build action Copy next to the program (CopyContent / ReportCopyContent) */
+/* the copies of the build action asset next to the program (CopyContent / ReportCopyContent) */
 static void pjCopyContent(FcCtx* c, const PjPlan* plan, const char* folder, FcBuf* out, FcBuf* err, bool report) {
     FcList* items = pjContentItemsOf(c, plan);
     PjCopyResult r;
@@ -302,7 +362,7 @@ static void pjCopyContent(FcCtx* c, const PjPlan* plan, const char* folder, FcBu
     r = pjContentCopyTo(c, items, folder);
     if (report) {
         for (i = 0; i < r.problems->count; i++) fcBufFmt(out, "%s: warning: could not copy %s\n", plan->project->project->name, (const char*)r.problems->items[i]);
-        fcBufFmt(out, "%s: %d file%s (build action Copy) copied next to the program", plan->project->project->name, r.copied->count, r.copied->count == 1 ? "" : "s");
+        fcBufFmt(out, "%s: %d file%s (build action asset) copied next to the program", plan->project->project->name, r.copied->count, r.copied->count == 1 ? "" : "s");
         if (r.upToDate > 0) fcBufFmt(out, ", %d up to date", r.upToDate);
         fcBufStr(out, ".\n");
         return;
@@ -327,18 +387,17 @@ static void pjMonitorLine(const char* text, size_t n) {
 }
 
 /* BuildPlanned (and BuildProgram of the report) for the engine vm: the program linked with the plan and packed with the VM in C (build/cvm.c) into output,
- * else <project>/bin/vm-<mode>/<name>; the Copy files next to it, then `<full path> (<n> bytes)`. A compile error goes to the caller (DescribeErrors). */
+ * else <project>/out/<tag>/<name>; the Copy files next to it, then `<full path> (<n> bytes)`. A compile error goes to the caller (DescribeErrors). */
 static int pjBuildVmProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* plan, const char* prelude, const char* storeRoot, const char* const output, FcBuf* out, FcBuf* err, bool report) {
     const char* volatile program = output;
     const char* full;
     FcCtx step;
     PjLinkIn in;
-    nvRefuseDotnet(c);
     nvStoreRoot = storeRoot;
     if (!program) {
         const char* mode = a->mode >= 0 ? (a->mode == 0 ? "debug" : a->mode == 2 ? "performance" : "release")
             : pjEffectiveModeName(po, plan, prelude, storeRoot, NULL, a->mode, a->floatWidth);
-        program = pjProgramPath(c, plan->project->project->directory, plan->project->project->name, "vm", mode, NV_EXTENSION);   /* (ProgramPath(..., windows): .exe) */
+        program = pjProgramPath(c, plan->project->project->directory, plan->project->project->name, pjBuildTag(c, mode, NULL, NULL), NV_EXTENSION);   /* (ProgramPath(..., windows): .exe) */
     }
     full = pjFull(c, program, ".");
     nbMkdirs(c, fcDirectoryName(c, full));
@@ -374,12 +433,15 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
     bool files;
     const char* volatile output = report ? plan->settings->output : a->output ? a->output : plan->settings->output;
     const char* to;
+    const char* tag = NULL;     /* (NULL: into a folder of its own, `-o` or `output`) */
+    const char* tagMode = NULL;
     NbBuild b;
     NbResult r;
     FcCtx step;
     volatile int result = 0;
     int i;
     if (!engine) return 2;
+    pjFileNotes(c, plan, out);
     if (!streq0(engine, "native")) return pjBuildVmProgram(c, po, a, plan, prelude, storeRoot, output, out, err, report);
     target = nbResolveTarget(c, config, a->targetName ? a->targetName : plan->settings->target);
     toolchain = nbResolveToolchain(c, config, target, a->toolchainName ? a->toolchainName : plan->settings->toolchain, NB_PURPOSE_BUILD);
@@ -392,11 +454,12 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
     else {
         const char* mode = a->mode >= 0 ? (a->mode == 0 ? "debug" : a->mode == 2 ? "performance" : "release")
             : pjEffectiveModeName(po, plan, prelude, storeRoot, target, a->mode, a->floatWidth);
-        to = files ? pjOutputFolder(c, plan->project->project->directory, target->name, mode)
-                   : pjProgramPath(c, plan->project->project->directory, plan->project->project->name, target->name, mode, target->programExtension);
+        tagMode = mode;
+        tag = pjBuildTag(c, mode, target, toolchain);
+        to = files ? pjOutputFolder(c, plan->project->project->directory, tag)
+                   : pjProgramPath(c, plan->project->project->directory, plan->project->project->name, tag, target->programExtension);
     }
     nbMkdirs(c, files ? pjFull(c, to, ".") : fcDirectoryName(c, pjFull(c, to, ".")));
-    if (config->stats) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: --stats");
     memset(&b, 0, sizeof b);
     b.prelude = prelude; b.storeRoot = storeRoot; b.mode = a->mode; b.floatWidth = a->floatWidth; b.intWidth = a->intWidth; b.keepSources = a->keep;
     b.link = pjNbLink;
@@ -404,13 +467,14 @@ static int pjBuildProgram(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjPlan* pla
     b.vmLink = pjNbVmLink;
     b.project = plan;
     b.projectName = plan->project->project->name;
+    if (tag && !files) pjBuildFolders(c, &b, plan, tag, tagMode, config->quick);
     pjStepInit(&step);
     if (report) step.diags = fcListNew(&step);
     FC_TRY(&step) {
         r = nbBuild(&step, &b, config, target, toolchain, to);
     } FC_CATCH(&step) {
         if (!report) {
-            /* (NativeBuilder.Build: a compile error is an exception - DescribeErrors) */
+            /* (without a report the error of the compiler goes to the caller) */
             pjForwardWarnings(po, &step);
             c->err = step.err;
             fcRethrow(c);
@@ -521,6 +585,7 @@ static int pjBuildAll(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjWorkspace* w,
                         pjForwardWarnings(po, &step);
                         succeeded++;
                         fcBufFmt(out, "%s: compiled%s (a library: its code goes into the programs that import it).\n", project->project->name, target ? fcFmt(c, " for %s", target->name) : "");
+                        fcCtxFree(&step);
                     }
                 } else {
                     const char* error = NULL;
@@ -530,8 +595,8 @@ static int pjBuildAll(FcCtx* c, PjOut* po, const PjBuildArgs* a, PjWorkspace* w,
                 }
             } FC_CATCH(c) {
                 if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "native-config: ")) failure = c->err.message + 15;
-                /* (a part forge-c does not port yet: that project fails and says so, the others go on) */
-                else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) failure = fcFmt(c, "forge-c: %s", c->err.message);
+                /* (a file that cannot be read or written: that project fails and says so, the others go on) */
+                else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) failure = fcFmt(c, "forge-c: %s", c->err.message + 8);
                 else if (c->err.kind == FC_ERR_PACKAGE || c->err.kind == FC_ERR_PROJECT) failure = c->err.message;
                 else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "vm: ")) failure = c->err.message + 4;
                 else if (pjIsCompileErrorKind(c->err.kind) || c->err.kind == FC_ERR_NATIVE) {
@@ -611,9 +676,16 @@ static int pjBuildMain(PjBuildArgs* a, const char* prelude, const char* storeRoo
                     } FC_END_TRY;
                     pjForwardWarnings(&po, &step);
                     fcBufFmt(&out, "%s: compiled%s (a library: its code goes into the programs that import it).\n", plan->project->project->name, target ? fcFmt(c, " for %s", target->name) : "");
-                } else if (plan->project->project->type == PJ_LIBRARY) {
+                } else if (plan->project->project->type == PJ_LIBRARY && !fcAsciiIEq(a->linkage ? a->linkage : (plan->settings->linkage ? plan->settings->linkage : ""), "plugin")) {
+                    /* (a library with linkage "plugin" - `--linkage plugin` or its settings - is built as a plugin: its classes for a program to load, as spark
+                     * builds an extension from its sources; without it a library is packed) */
+                    const char* bumped = pjAutoVersion(c, plan);   /* (versionAutoIncrement: a pack takes the next number - written back once it is packed) */
                     const char* package = pjPackLibrary(c, &po, plan, a->output, prelude, storeRoot, false);
                     fcBufFmt(&out, "%s (package, import \"%s\")\n", package, pjImportName(c, plan->project->project));
+                    if (bumped) {
+                        if (pjWriteProjectVersion(c, plan->project->project->filePath, bumped)) fcBufFmt(&out, "%s: version %s (versionAutoIncrement)\n", plan->project->project->name, bumped);
+                        else fcBufFmt(&err, "warning: the version %s could not be written into %s\n", bumped, plan->project->project->filePath);
+                    }
                 } else {
                     const char* error = NULL;
                     result = pjBuildProgram(c, &po, a, plan, prelude, storeRoot, &out, &err, false, &error);
@@ -628,7 +700,7 @@ static int pjBuildMain(PjBuildArgs* a, const char* prelude, const char* storeRoo
             } FC_END_TRY;
         }
     } FC_CATCH(c) {
-        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message); result = 2; }
+        if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8); result = 2; }
         else { fcBufFmt(&err, "forge-c: internal: %s\n", c->err.message ? c->err.message : "?"); result = 2; }
     } FC_END_TRY;
     pjMonitorOut = NULL;

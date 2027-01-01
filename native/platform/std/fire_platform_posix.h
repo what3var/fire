@@ -54,6 +54,14 @@ static inline int64_t fire_plat_nowMs(void) {
     return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
+/* the same clock in microseconds */
+#define FIRE_PLAT_FINE_CLOCK 1
+static inline int64_t fire_plat_nowMicros(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
 static inline int64_t fire_plat_unixMicros(void) {
     struct timespec t;
     clock_gettime(CLOCK_REALTIME, &t);
@@ -66,6 +74,14 @@ static inline void fire_plat_sleepMs(int64_t ms) {
     if (ms < 0) ms = 0;
     t.tv_sec = (time_t)(ms / 1000);
     t.tv_nsec = (long)(ms % 1000) * 1000000L;
+    while (nanosleep(&t, &t) != 0) {}
+}
+/* (the end of a sleep: less than a millisecond) */
+#define FIRE_PLAT_FINE_SLEEP 1
+static inline void fire_plat_sleepMicros(int64_t us) {
+    struct timespec t;
+    t.tv_sec = 0;
+    t.tv_nsec = us > 0 && us < 1000000 ? (long)us * 1000L : 0;
     while (nanosleep(&t, &t) != 0) {}
 }
 #endif
@@ -137,7 +153,10 @@ static inline fire_thread* fire_thread_start(fire_thread_fn fn, void* arg, uint3
     box->arg = arg;
     pthread_attr_init(&attr);
     if (stackBytes) pthread_attr_setstacksize(&attr, stackBytes < 65536 ? 65536 : stackBytes);
-    if (pthread_create(&t->t, &attr, fire_thread_trampoline, box) != 0) { fputs("fire runtime error: could not start a thread.\n", stderr); fire_plat_exit(1); }
+    /* (glibc takes the static thread-local storage from the stack: a small stack fails with EINVAL once the TLS is larger - a split program has a cache per
+     * unit for every static inline function with one - so then the default size) */
+    if (pthread_create(&t->t, &attr, fire_thread_trampoline, box) != 0
+        && (!stackBytes || pthread_create(&t->t, NULL, fire_thread_trampoline, box) != 0)) { fputs("fire runtime error: could not start a thread.\n", stderr); fire_plat_exit(1); }
     pthread_attr_destroy(&attr);
     return t;
 }
@@ -146,7 +165,7 @@ static inline void fire_thread_detach(fire_thread* t) { pthread_detach(t->t); fr
 /* the cores of the machine (the workers of the scheduler of tasks) */
 #include <unistd.h>
 static inline int fire_plat_cores(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); return n > 0 ? (int)n : 1; }
-#if !defined(FIRE_GREEN_THREADS) && (!defined(__TINYC__) || defined(FIRE_TLS_EMULATED))   /* (TinyCC: only with the slots above) */
+#if !defined(FIRE_GREEN_THREADS) && (!defined(__TINYC__) || defined(FIRE_TLS_EMULATED) || defined(FIRE_VM))   /* (TinyCC: only with the slots above - or in the VM, where one thread uses them) */
 #include "fire_coro.h"   /* the coroutines of the tasks (fire_rt.h: FIRE_TASKS) */
 #define FIRE_PLAT_CORO 1
 #endif

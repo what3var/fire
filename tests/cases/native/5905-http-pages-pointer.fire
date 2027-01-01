@@ -1,0 +1,94 @@
+#import "http.pages"
+[Page "/ptr"]
+class PtrPage {
+    public UI.StackPanel View
+    public Http.Browser browser
+    UI.Label said
+    UI.ListBox list
+    UI.Button more
+    construct() {
+        this.View = new UI.StackPanel(0, 0, 300, -1)
+        var l = new UI.Label("-")                             // f1
+        this.said = l
+        this.View.Add(take l)
+        var b = new UI.Button("Listen")                       // f2
+        b.OnClick = func () on this => {
+            this.browser.OnPointer(this.said, func (Http.PointerEvent e) on this => { this.said.Text = "" + e.Kind + " " + e.X + "," + e.Y + " " + e.Button + " " + e.Delta + " shift " + UI.Keyboard.Shift(e.Modifiers) })
+        }
+        this.View.Add(take b)
+        // a button in every row of a list
+        var list = new UI.ListBox(0, 0, 200, 100)             // f3
+        list.ItemTemplate = new UI.DataTemplate(func (any item) on this => {
+            var row = new UI.StackPanel(0, 0, -1, -1, true)
+            var x = new UI.Button("Take")
+            x.OnClick = func () on this => { this.said.Text = "took " + this.list.SelectedItem }
+            row.Add(take x)
+            row.Add(new UI.Label("" + item))
+            return row
+        })
+        list.Add("a")
+        list.Add("b")
+        this.list = list
+        this.View.Add(take list)
+    }
+}
+// (one browser: the page over HTTP, its events over the WebSocket)
+class Talk {
+    public Http.WebSocket Ws
+    public string Html
+    public string Circuit
+    public string Cookie
+    int port
+    construct(int port, string path) {
+        this.port = port
+        var r = new Http.Client().Get("http://127.0.0.1:" + port + path)
+        this.Html = "" + r.Status + r.Text()
+        this.Cookie = ("" + r.Header("Set-Cookie")).Split(";")[0]
+        this.Circuit = this.Html.Substring(this.Html.IndexOf("data-circuit=\"") + 14, 32)
+        this.Connect(this.Cookie)
+    }
+    public undefined Connect(string cookie) {
+        var h = new Http.Headers()
+        h.Set("Cookie", cookie)
+        this.Ws = Http.WebSocket.Connect("ws://127.0.0.1:" + this.port + "/_fire/ws?c=" + this.Circuit, 5000, h)
+    }
+    // sends the event ' for " and gives back the answer (undefined after `wait` ms: none)
+    public string Ask(string event, defined int wait = 5000) {
+        this.Ws.Send(event.Replace("'", "\""))
+        return this.Ws.ReceiveText(wait)
+    }
+    // the part of the page from the id on, `length` characters
+    public string At(string id, int length) {
+        var at = this.Html.IndexOf("id=\"" + id + "\"")
+        return at < 0 ? "none" : this.Html.Substring(at, Math.Min(length, this.Html.Length - at))!string
+    }
+}
+var server = new Http.AppServer("127.0.0.1", 0)
+server.Settings.ShowErrors = true
+var pages = new Http.Pages("T")
+server.PushTo(new Http.Sessions()).PushTo(take pages)
+int port = server.Port
+int done = 0
+string log = ""
+fire taking port {
+    var out = ""
+    var t = new Talk(port, "/ptr")
+    t.Ws.Send("{\"e\": 1, \"k\": \"ptr\", \"t\": \"down\", \"x\": 1, \"y\": 2}")
+    out = out + "no handler " + (t.Ws.ReceiveText(300) == undefined) + "\n"
+    string a = t.Ask("{'e': 2, 'k': 'click'}")
+    out = out + "marked " + (a.IndexOf("data-pt") > 0) + "\n"
+    out = out + t.Ask("{'e': 1, 'k': 'ptr', 't': 'down', 'x': 5, 'y': 6, 'b': 1, 'mod': 1}") + "\n"
+    out = out + (t.Ask("{'e': 1, 'k': 'ptr', 't': 'wheel', 'x': 5, 'y': 6, 'd': -1}").IndexOf("Wheel 5,6 0 -1") > 0) + "\n"
+    // the script sends the row first, then the click of the button in it
+    int at = t.Html.LastIndexOf("data-k=\"click\"")
+    var id = t.Html.Substring(t.Html.IndexOf("id=\"f", at) + 5, 1)
+    t.Ask("{'e': 3, 'k': 'select', 'v': 1}")
+    a = t.Ask("{'e': " + id + ", 'k': 'click'}")
+    out = out + "a button of a row " + (a.IndexOf("took b") > 0) + "\n"
+    t.Ws.Close()
+    sync global { log = out; done = 1 }
+}
+while (done < 1) { server.AcceptOne(20ms); sync globals }
+print(log)
+server.Close()
+//# name: Http.Pages: browser.OnPointer (nur Elemente mit einem Handler melden den Zeiger) und ein Knopf in jeder Zeile einer Liste

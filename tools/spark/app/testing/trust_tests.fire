@@ -1,0 +1,257 @@
+// The question about the scripts and the publisher of a project in spark (Trust.fire): against the real forge, with a config folder of its own. As root scripts do
+// not run: forge is started in a user namespace then (where that is not possible the tests that need it are left out).
+#import "testing"
+#import "filesystem"
+#import "process"
+
+class TrustUiTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    // The window with a project App open that has a build script `script` and the given `needs`; undefined: scripts cannot run here.
+    static SparkApp.MainWindow Open(string name, string script, string needs) {
+        var forge = Spark.Services.Tools.Forge()
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-trust-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "automation"))
+        if (Environment.Platform != "windows" && Process.Run("id", ["-u"]).Output.Trim() == "0") {
+            if (Process.Which("unshare") == undefined || Process.Run("unshare", ["-U", "true"]).ExitCode != 0) {
+                print("left out: no user namespace here, and scripts do not run as root")
+                return undefined
+            }
+            var wrapper = IO.Path.Combine(dir, "forge.sh")
+            IO.File.WriteAllText(wrapper, "#!/bin/sh\nexec unshare -U '" + forge + "' \"$@\"\n")
+            Process.Run("chmod", ["+x", wrapper])
+            forge = wrapper
+        }
+        var file = IO.Path.Combine(dir, "App", "App.fireproj")
+        IO.File.WriteAllText(file, "{\n  \"format\": 1,\n  // the program\n  \"name\": \"App\",\n  \"type\": \"exe\",\n  \"entry\": \"main.fire\"" + (needs == "" ? "" : ",\n  \"automation\": { \"needs\": " + needs + " }") + "\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(\"hello of App\")\n")
+        if (script != "") { IO.File.WriteAllText(IO.Path.Combine(dir, "App", "automation", "build.fire"), script) }
+        var w = SparkShots.Make("trust-" + name)
+        w.Trust.Enabled = true
+        w.Services.ForgePath = forge
+        w.Services.Build.ForgePath = forge
+        w.Services.Run.ForgePath = forge
+        w.Services.Tests.ForgePath = forge
+        w.Begin(new string[0])
+        w.SetSmallMode(false)
+        Testing.Assert.IsTrue(w.Explorer.Open(file))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plans > 0 }, 60000), "the plan: " + w.Explorer.Problem)
+        return w
+    }
+
+    static string FileOf(SparkApp.MainWindow w, string name) { return IO.Path.Combine(IO.Path.GetDirectoryName(w.Explorer.Workspace), name) }
+
+    // Runs until the command is over and what it asks for is shown.
+    static undefined Until(SparkApp.MainWindow w, string what) {
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Runner.IsBusy && !this.Services.Tests.IsRunning }, 120000), what + ": " + w.Runner.State)
+        for (var i = 0; i < 3; i = i + 1) { w.Cycle() }
+    }
+
+    static SparkApp.TrustDialog Question(SparkApp.MainWindow w) {
+        Testing.Assert.IsTrue(w.OpenDialog != undefined && w.OpenDialog is of SparkApp.TrustDialog, "no question: " + w.buildLog.Text)
+        return w.OpenDialog!SparkApp.TrustDialog
+    }
+
+    [Test "a build asks what the scripts want; without scripts it builds once, allowed it goes on by itself; a changed script asks again, an own project never"]
+    undefined Build() {
+        var w = TrustUiTests.Open("build", "#import \"automation\"\nprint(\"from the script\")\n", "{ \"run\": [ { \"name\": \"sh\", \"why\": \"packs it\" } ], \"network\": [ \"a.b:1\" ] }")
+        if (w == undefined) { return }
+        w.Runner.BuildVirtual()
+        TrustUiTests.Until(w, "the build")
+        var d = TrustUiTests.Question(w)
+        Testing.Assert.AreEqual("May the scripts of App run?", d.View.Headline.Text)
+        Testing.Assert.AreEqual(2, d.View.Needs.Children.Count)
+        Testing.Assert.IsFalse(d.View.Known.Visible)
+        // Enter is no answer
+        d.PreviewKey(w.UIRoot, UI.Keys.Enter, UI.KeyMods.None)
+        Testing.Assert.IsTrue(w.OpenDialog == d)
+        // without the scripts, this one time
+        d.Press("without")
+        TrustUiTests.Until(w, "without the scripts")
+        Testing.Assert.IsTrue(w.Runner.LastArguments.Contains("--no-scripts"))
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.IsFalse(w.buildLog.Text.Contains("from the script"), w.buildLog.Text)
+        // allowed: it builds again, the lines of the script are indented below its name
+        w.Runner.BuildVirtual()
+        TrustUiTests.Until(w, "the second build")
+        d = TrustUiTests.Question(w)
+        d.Press("allow")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, d.View.Problem.Text)
+        TrustUiTests.Until(w, "allowed")
+        Testing.Assert.IsFalse(w.Runner.LastArguments.Contains("--no-scripts"))
+        Testing.Assert.IsTrue(w.buildLog.Text.Contains("Script build.fire of App\n"), w.buildLog.Text)
+        Testing.Assert.IsTrue(w.buildLog.Text.Contains("\n    from the script"), w.buildLog.Text)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        // the script changed, in the editor only: asked again; the answer saves it
+        var script = TrustUiTests.FileOf(w, "automation/build.fire")
+        Testing.Assert.IsTrue(w.OpenPath(script))
+        Fixture.Editor(w).Code.SetText("#import \"automation\"\nprint(\"new words\")\n")
+        Fixture.Editor(w).Edited()
+        w.Cycle()
+        w.Runner.BuildVirtual()
+        TrustUiTests.Until(w, "changed")
+        d = TrustUiTests.Question(w)
+        Testing.Assert.IsTrue(d.Consent.Changed)
+        d.View.Own.IsChecked = true
+        d.Press("allow")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, d.View.Problem.Text)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(script).Contains("new words"))
+        TrustUiTests.Until(w, "allowed again")
+        Testing.Assert.IsTrue(w.buildLog.Text.Contains("new words"), w.buildLog.Text)
+        // the user's own project: not asked any more
+        IO.File.WriteAllText(script, "#import \"automation\"\nprint(\"third words\")\n")
+        w.Cycle()
+        w.Runner.BuildVirtual()
+        TrustUiTests.Until(w, "own")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+    }
+
+    [Test "F5: the program of an unknown publisher is built, and starts when the user has said so - once; a cloned project names its address, and the publisher can be known"]
+    undefined FirstStart() {
+        var w = TrustUiTests.Open("start", "", "")
+        if (w == undefined) { return }
+        Testing.Assert.AreEqual("", w.Trust.Service().Cloned(IO.Path.GetDirectoryName(w.Explorer.Workspace), "https://github.com/jane/app.git"))
+        w.Runner.Start(true)
+        TrustUiTests.Until(w, "the start")
+        var d = TrustUiTests.Question(w)
+        Testing.Assert.IsFalse(d.Consent.Required)
+        Testing.Assert.IsFalse(w.output.Text.Contains("hello of App"), w.output.Text)
+        Testing.Assert.IsTrue(w.output.Text.Contains("its publisher is not known"), w.output.Text)
+        Testing.Assert.AreEqual("I know github.com/jane: no more warnings for its projects", d.View.Known.Text)
+        d.Press("cancel")
+        TrustUiTests.Until(w, "cancelled")
+        Testing.Assert.IsFalse(w.output.Text.Contains("hello of App"), w.output.Text)
+        w.Runner.Start(false)
+        TrustUiTests.Until(w, "without the debugger")
+        d = TrustUiTests.Question(w)
+        d.View.Known.IsChecked = true
+        d.Press("allow")
+        TrustUiTests.Until(w, "started")
+        Testing.Assert.IsTrue(w.output.Text.Contains("hello of App"), w.output.Text)
+        w.Runner.Start(true)
+        TrustUiTests.Until(w, "the next start")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.IsTrue(w.output.Text.Contains("hello of App"), w.output.Text)
+        // the options: the project, the folder, the publisher
+        w.ShowDialog(new SparkApp.SettingsDialog(w))
+        SparkApp.SettingsDialog s = w.OpenDialog!SparkApp.SettingsDialog
+        Testing.Assert.IsFalse(s.TrustPage.Loaded)
+        s.ShowPage(s.PageNamed("Trust"))
+        Testing.Assert.IsTrue(s.TrustPage.Loaded)
+        Testing.Assert.IsTrue(s.TrustPage.Publishers.Count == 1 && s.TrustPage.Publishers.Rows()[0] == "github.com/jane")
+        Testing.Assert.IsTrue(s.TrustPage.Projects.Count >= 2)
+        s.TrustPage.Publishers.SelectedIndex = 0
+        s.TrustPage.DropClicked(w)
+        Testing.Assert.AreEqual(0, s.TrustPage.Publishers.Count)
+        s.TrustPage.Publisher.SetText("codeberg.org/max")
+        s.TrustPage.AddClicked(w)
+        Testing.Assert.AreEqual("codeberg.org/max", s.TrustPage.Publishers.Rows()[0])
+        s.TrustPage.Publishers.SelectedIndex = 0
+        s.TrustPage.DropClicked(w)
+        s.Press("cancel")
+    }
+
+    [Test "a secret that is missing is asked for and kept, and never shown; what the frame refuses can go into \"needs\" of an own project"]
+    undefined SecretAndNeed() {
+        var w = TrustUiTests.Open("secret", "#import \"automation\"\n#import \"process\"\nprint(\"got \" + Automation.Script.Secret(\"signing\"))\nprint(Process.Run(\"true\", []).ExitCode)\n", "{ \"secrets\": [ \"signing\" ] }")
+        if (w == undefined) { return }
+        Testing.Assert.AreEqual("", w.Trust.Service().Own(w.Explorer.Workspace))
+        w.Runner.BuildVirtual()
+        TrustUiTests.Until(w, "the build")
+        Testing.Assert.IsTrue(w.OpenDialog != undefined && w.OpenDialog is of SparkApp.SecretDialog, w.buildLog.Text)
+        SparkApp.SecretDialog d = w.OpenDialog!SparkApp.SecretDialog
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == d, "nothing entered")
+        // (without a key ring the user reads it before; were there one that takes nothing, the first press says so)
+        d.View.Value.SetText("s3cret")
+        if (Environment.Platform == "linux" && (Environment.Get("DBUS_SESSION_BUS_ADDRESS") == undefined || Environment.Get("DBUS_SESSION_BUS_ADDRESS") == "")) { Testing.Assert.IsTrue(d.View.Plain.Visible) }
+        d.Press("ok")
+        if (w.OpenDialog == d) {
+            Testing.Assert.IsTrue(d.View.Plain.Visible)
+            d.Press("ok")
+        }
+        TrustUiTests.Until(w, "with the secret")
+        Testing.Assert.IsTrue(w.buildLog.Text.Contains("got ***"), w.buildLog.Text)
+        Testing.Assert.IsFalse(w.buildLog.Text.Contains("s3cret"), w.buildLog.Text)
+        Testing.Assert.IsTrue(w.OpenDialog != undefined && w.OpenDialog is of SparkApp.ConfirmDialog, w.buildLog.Text)
+        w.OpenDialog.Press("yes")
+        TrustUiTests.Until(w, "with the need")
+        var text = IO.File.ReadAllText(w.Explorer.Workspace)
+        Testing.Assert.IsTrue(text.Contains("\"run\"") && text.Contains("\"true\"") && text.Contains("// the program"), text)
+        Testing.Assert.IsTrue(w.buildLog.Text.Contains("\n    0"), w.buildLog.Text)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+    }
+
+    [Test "Debug Script: the breakpoint in automation/build.fire stops the build script, the build goes on after it; the menu has the entry on the script only"]
+    undefined Debug() {
+        var w = TrustUiTests.Open("debug", "#import \"automation\"\nvar words = \"one\"\nprint(words)\nprint(\"end\")\n", "")
+        if (w == undefined) { return }
+        Testing.Assert.AreEqual("", w.Trust.Service().Own(w.Explorer.Workspace))
+        var script = TrustUiTests.FileOf(w, "automation/build.fire")
+        Testing.Assert.AreEqual("build", w.Explorer.Menu.ContextOf("file:" + script).Script)
+        Testing.Assert.AreEqual("", w.Explorer.Menu.ContextOf("file:" + TrustUiTests.FileOf(w, "main.fire")).Script)
+        w.Debugger.SetBreakpoint(script, 3, "", 0, "eq", "", true)
+        w.Explorer.Menu.Do("debugScript", "", "file:" + script)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Debugger.IsPaused || !this.Runner.IsBusy }, 120000), "no stop")
+        Testing.Assert.IsTrue(w.Debugger.IsPaused, w.buildLog.Text)
+        Testing.Assert.AreEqual(3, w.Debugger.MarkLine)
+        w.Debugger.Continue()
+        TrustUiTests.Until(w, "the end")
+        Testing.Assert.IsFalse(w.Runner.DebuggingScript)
+        Testing.Assert.IsTrue(w.buildLog.Text.Contains("\n    end"), w.buildLog.Text)
+        Testing.Assert.IsFalse(w.Debugger.HasSession)
+    }
+
+    [Test "what forge says itself about a need - the toolchain it belongs to, why a program is worth a second look - stands there in the language of spark"]
+    undefined NeedTexts() {
+        var w = SparkShots.Make("trust-texts", "de")
+        var question = TrustUiTests.Example(true)
+        var text = ""
+        foreach (n in question.Needs) {
+            var row = new SparkApp.TrustNeedRow()
+            row.Fill(n, false)
+            text += row.Detail + "\n"
+        }
+        Testing.Assert.IsTrue(text.Contains("Toolchain own aus App/fire.native.json"), text)
+        Testing.Assert.IsTrue(text.Contains("Es ist eine Datei dieses Projekts"), text)
+        Testing.Assert.AreEqual("something new", SparkApp.TrustNeedRow.RiskOf("something new"))
+    }
+
+    static Spark.Services.Consent Example(bool required) {
+        var needs = "[{\"kind\":\"run\",\"name\":\"signtool\",\"project\":\"Setup/Setup.fireproj\",\"path\":\"/opt/kit/bin/signtool\",\"risk\":\"it is a file of this project\",\"why\":\"signs the installer\"},{\"kind\":\"write\",\"name\":\"../share\",\"project\":\"App/App.fireproj\",\"path\":\"/home/me/share\",\"why\":\"puts the packages there\"},{\"kind\":\"network\",\"name\":\"updates.example.com:443\",\"project\":\"App/App.fireproj\"},{\"kind\":\"arguments\",\"name\":\"-B tools\",\"project\":\"App/fire.native.json\",\"toolchain\":\"own\",\"why\":\"the toolchain own of App/fire.native.json\"}]"
+        return Spark.Services.Consent.Parse("{\"type\":\"consent\",\"required\":" + (required ? "true" : "false") + ",\"file\":\"/home/me/lander/Lander.firesln\",\"name\":\"Lander\",\"publisher\":\"unknown\",\"origin\":\"https://github.com/jane/lander.git\",\"from\":\"github.com/jane\",\"hash\":\"1\",\"changed\":false,\"scripts\":[],\"needs\":" + (required ? needs : "[]") + "}")
+    }
+
+    [Test "the pictures of the question, the warning, the secret and the page of the options, dark and light"]
+    undefined Pictures() {
+        foreach (look in ["dark", "light"]) {
+            var w = SparkShots.Make("trust-" + look, look == "dark" ? "en" : "de")
+            SparkShots.BeginFull(w)
+            w.SetTheme(look)
+            w.ShowDialog(new SparkApp.TrustDialog(w, TrustUiTests.Example(true)))
+            SparkShots.Check(w, "trust-question-" + look)
+            w.OpenDialog.Press("cancel")
+            w.ShowDialog(new SparkApp.TrustDialog(w, TrustUiTests.Example(false)))
+            SparkShots.Check(w, "trust-start-" + look)
+            w.OpenDialog.Press("cancel")
+            var ask = Spark.Services.SecretRequest.Parse("{\"type\":\"secret\",\"file\":\"/home/me/lander/Lander.firesln\",\"name\":\"signing\",\"variable\":\"FIRE_SECRET_SIGNING\",\"project\":\"Setup\",\"why\":\"the password of the certificate\",\"script\":\"Setup/automation/publish.fire\"}")
+            w.ShowDialog(new SparkApp.SecretDialog(w, ask))
+            SparkApp.SecretDialog d = w.OpenDialog!SparkApp.SecretDialog
+            d.View.Value.SetText("password")
+            SparkShots.Check(w, "trust-secret-" + look)
+            d.Press("cancel")
+            ask.Encrypted = false
+            w.ShowDialog(new SparkApp.SecretDialog(w, ask))
+            SparkShots.Check(w, "trust-secret-plain-" + look)
+            w.OpenDialog.Press("cancel")
+            w.ShowDialog(new SparkApp.SettingsDialog(w))
+            SparkApp.SettingsDialog s = w.OpenDialog!SparkApp.SettingsDialog
+            s.TrustPage.Show(Spark.Services.TrustList.Parse("{\"publishers\":[\"github.com/jane\",\"codeberg.org/max\"],\"clones\":[{\"folder\":\"/home/me/lander\",\"origin\":\"https://github.com/jane/lander.git\"}],\"projects\":[{\"file\":\"/home/me/lander/Lander.firesln\",\"level\":\"known\",\"origin\":\"https://github.com/jane/lander.git\",\"exists\":true,\"needs\":[{\"kind\":\"run\",\"name\":\"signtool\"},{\"kind\":\"write\",\"name\":\"../share\"}],\"secrets\":[\"signing\"]},{\"file\":\"/home/me/tools/Tools.fireproj\",\"level\":\"own\",\"exists\":true}]}"))
+            s.ShowPage(s.PageNamed(I18n.Text("spark", "trust.page.title")))
+            SparkShots.Check(w, "trust-options-" + look)
+            s.Press("cancel")
+        }
+    }
+}

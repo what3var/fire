@@ -1,0 +1,56 @@
+{
+  "title": "Mesh models",
+  "editor": "CAD Editor",
+  "tool": {
+    "add": "Add...",
+    "add.tip": "Add a box, a cylinder, a sphere or a plane beside the model",
+    "extrude": "Extrude",
+    "extrude.tip": "Pull the faces chosen out (walls join them to the model)",
+    "move": "Move",
+    "move.tip": "Move the faces chosen",
+    "scale": "Scale",
+    "scale.tip": "Scale the faces chosen around their middle",
+    "rotate": "Rotate",
+    "rotate.tip": "Turn the faces chosen around their middle",
+    "mirror": "Mirror",
+    "mirror.tip": "Copy the faces chosen to the other side of x = 0",
+    "flip": "Flip",
+    "flip.tip": "Turn the faces chosen round (the other side is seen)",
+    "delete": "Delete",
+    "delete.tip": "Delete the faces chosen"
+  },
+  "shape": {
+    "box": "Box",
+    "cylinder": "Cylinder",
+    "sphere": "Sphere",
+    "plane": "Plane"
+  },
+  "prompt": {
+    "extrude": "How far (meters; negative: inwards):",
+    "move": "By x y z (meters):",
+    "scale": "Factors x y z:",
+    "rotate": "Axis and degrees (like y 90):"
+  },
+  "wrong": {
+    "number": "A number, like 0.25.",
+    "three": "Three numbers, like 0 0.5 0.",
+    "rotate": "An axis (x, y or z) and the degrees, like y 90."
+  },
+  "palette": {
+    "title": "Palette (a click colours the faces chosen; double click: change a colour)"
+  },
+  "status": {
+    "nothing": "Choose faces first (a click in the view; Shift: one more).",
+    "position": "{faces} faces, {selected} chosen"
+  },
+  "props": {
+    "title": "Mesh model",
+    "model": "Model",
+    "corners": "Corners",
+    "faces": "Faces",
+    "triangles": "Triangles",
+    "selection": "Faces chosen",
+    "selected": "Chosen",
+    "center": "Middle"
+  }
+}

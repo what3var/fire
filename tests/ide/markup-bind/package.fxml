@@ -1,0 +1,6 @@
+<Window Class="P" namespace:dock="UI.Docking" namespace:code="UI.Code" Width="300" Height="200">
+  <dock:DockManager Name="dm">
+    <dock:ToolWindow Title="x" Side="Left"><Label Text="hi"/></dock:ToolWindow>
+    <dock:Documents/>
+  </dock:DockManager>
+</Window>

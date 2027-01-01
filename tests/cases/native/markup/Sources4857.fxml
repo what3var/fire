@@ -1,0 +1,24 @@
+<!-- The sources of a binding besides the data context: the rows of a list read a named element of the view (ElementName), the list (RelativeSource=Ancestor:ListBox), the row itself (Self) and its parent. -->
+<Window Class="Sources4857" Title="Sources" Width="300" Height="200">
+  <Resources>
+    <DataTemplate Key="Row">
+      <StackPanel Horizontal="true">
+        <Label Text="{Binding Name}"/>
+        <Label Text="{Binding Text, ElementName=head}"/>
+        <Label Text="{Binding DataContext.Name, RelativeSource=Ancestor:ListBox}"/>
+        <Label Text="{Binding Width, RelativeSource=Ancestor:ItemsControl}"/>
+        <Label ToolTip="mine" Text="{Binding ToolTip, RelativeSource=Self}"/>
+      </StackPanel>
+    </DataTemplate>
+  </Resources>
+  <Stack Name="top" ToolTip="T" Width="280" Height="180">
+    <Label Name="head" Text="header"/>
+    <Stack Name="a" ToolTip="A">
+      <Label Name="where" Text="{Binding ToolTip, RelativeSource=Ancestor:Stack}"/>
+      <Label Name="above" Text="{Binding ToolTip, RelativeSource=Ancestor:Stack:2}"/>
+    </Stack>
+    <Stack Name="b" ToolTip="B"/>
+    <TextBox Name="box" Text="{Binding ToolTip, RelativeSource=Ancestor:Stack, Mode=TwoWay}"/>
+    <ListBox Name="list" Height="80" ItemTemplate="Row"/>
+  </Stack>
+</Window>

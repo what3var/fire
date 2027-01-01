@@ -1,0 +1,4 @@
+// The program's own icon 110: the file type "own" (iconId 110) keeps it - forge leaves its icon out of fire_project.rc.
+#define IDI_OWN_TYPE 110
+
+IDI_OWN_TYPE ICON "own.ico"

@@ -1,0 +1,77 @@
+  Field 'n' is an int, not Array.
+typed n 1
+  Field 'n' is an int, not Array.
+any n 1
+  Field 'd' is an int, not Array.
+typed d 2
+  Field 'd' is an int, not Array.
+any d 2
+  300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+typed w 3
+  300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any w 3
+  Field 'u' is an int, not Array.
+typed u 4cm
+  Field 'u' is an int, not Array.
+any u 4cm
+  Field 's' is a string and never undefined.
+typed s five
+  Field 's' is a string and never undefined.
+any s five
+  Field 'o' is of type Item, not Array.
+typed o 7
+  Field 'o' is of type Item, not Array.
+any o 7
+  An element of an array of int must be an int (or undefined), not Bool.
+typed a 2
+  An element of an array of int must be an int (or undefined), not Bool.
+any a 2
+  Field 'n' is an int, not Array.
+  Field 'd' is an int, not Array.
+  here 1 2
+this 
+  Field 'sn' is an int, not Array.
+static 6
+  Field 'ss' is a string and never undefined.
+static defined static
+  Variable 'local' is an int, not Array.
+local 8
+  Variable 'dl' is an int, not Array.
+defined local 9
+  Variable 'gn' is an int, not Array.
+global 10
+  Variable 'gs' is a string and never undefined.
+defined global global
+  An element of an array of int must be an int (or undefined), not Array.
+element 2
+  An element of an array of int must be an int (or undefined), not Array.
+any element 2
+  300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+byte 2
+  Array index 9 out of range (length 3).
+behind the end 3
+  Type Array is not numeric.
+n += 1
+  Type Array is not numeric.
+any n += 1
+  303 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+w += 3
+  303 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any w += 3
+  128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+w++ 127
+  128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any w++ 127
+  Type Array is not numeric.
+local -= 8
+  Type Array is not numeric.
+element *= 2
+  Field 'n' is an int, not Array.
+  Field access on a value of type Undefined which is not an object.
+with undefined
+  Field 'n' is an int, not Array.
+  Field access on a value of type Undefined which is not an object.
+any with undefined
+  Variable 'local' is an int, not Array.
+two in one 1 8
+end

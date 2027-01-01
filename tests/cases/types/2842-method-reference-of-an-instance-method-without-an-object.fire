@@ -1,0 +1,8 @@
+// `Class.InstanceMethod` as a value is a compile error (SPEC 4.2.2): there is no unbound instance method - a reference to it needs the object it
+// is called on (`obj.Method`). The resolver reports it as for every instance member named through the class (E4057).
+class Calc {
+    public int Add(int a) { return a + 1 }
+}
+int lambda<int> f = Calc.Add
+//# modes: Release
+//# name: types: an instance method through the class name is no method reference (E4057)

@@ -1,14 +1,14 @@
-class Item { string n
+class Item { public string n
   construct(string n) { this.n = n }
   destruct() { print("~" + this.n) } }
 class F {
-  static Fill() {
-    var list = new List()
+  public static Fill() {
+    var list = new List<any>()
     for (var i = 0; i < 3; i++) { var it = new Item("i" + i); it.TakeTo(list); list.Add(it) }
     return list
   }
-  static FillChildren() {
-    var list = new List()
+  public static FillChildren() {
+    var list = new List<any>()
     var a = new Item("c1")
     var b = new Item("c2")
     list.Add(a)
@@ -16,7 +16,7 @@ class F {
     a.TakeTo(list, Takes.Children)
     return list
   }
-  static Local(holder) {
+  public static Local(holder) {
     var x = new Item("x")
     x.TakeLocal()
     print(try x.TakeLocal())

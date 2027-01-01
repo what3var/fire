@@ -1,0 +1,198 @@
+namespace Spark {
+    // An editor of one document: what spark shows in a document tab. Made by the IEditorFactory of its extension, owned by spark (closing the tab
+    // calls Dispose and destroys it). Derive from Spark.EditorBase: it has the defaults of everything optional.
+    interface IEditor {
+        // the element in the tab (made once; spark takes it into the document area)
+        UI.Element View()
+        // the tools of the editor (undefined: none) - data, placed by spark (Spark.Toolbar)
+        Spark.Toolbar Tools()
+        // the tab became the active one / another one did
+        undefined Activate()
+        undefined Deactivate()
+        // put the content of the editor into the document (SetText/SetBytes) - spark writes the file; false: it cannot (the message went to the host)
+        bool Save(Spark.IDocument doc)
+        // the document changed under the editor (on the disk, or by another editor of it): show its content again
+        undefined Reload(Spark.IDocument doc)
+        // an editor with an undo of its own (the code editor has one) answers these; one without lets spark use the document's IUndoStack
+        bool OwnUndo { get; }
+        bool CanUndo { get; }
+        bool CanRedo { get; }
+        undefined Undo()
+        undefined Redo()
+        // the commands of the Edit menu: "cut", "copy", "paste", "delete", "selectAll", "find", "replace", "findNext", "findPrevious", "goToLine",
+        // "toggleComment", "goToDefinition"; (1.13) "formatDocument", "formatSelection" (Spark.CodeFormat does them); "togglePreview" is View > Toggle Markdown / Design Preview (Ctrl+Shift+V): an editor with a text and a view of
+        // it switches between them (the Markdown editor: the text and the preview; the markup editor: its design view hidden and shown again); false: the
+        // editor does not have it
+        bool CanEdit(string command)
+        bool Edit(string command)
+        // the selected text (for copying, the MCP tools): "" when nothing is selected or the editor has no text
+        string SelectedText()
+        // where the caret is, for the status bar ("Ln 12, Col 5"; "" none)
+        string Position()
+        // go to a place (line and column from 1): a diagnostic, a definition, a breakpoint
+        undefined GoTo(defined int line, defined int column)
+        // (1.7) go to a place named by text, the `location` of IEditorHost.OpenAt (the Markdown editor: the anchor of a heading, "section-3"): true when
+        // the editor has the place and shows it now, false when it has no such place or no named places at all (EditorBase)
+        bool Reveal(string location)
+        // (1.9) the code editor that holds the content of an editor whose document is a text it shows as code (the markup editor's text side); undefined: none
+        // (EditorBase). A refactoring of spark (renaming a class across files) reads the text there and changes it as one step of its undo - unsaved, like an
+        // open code file - instead of writing the file under the editor
+        UI.Code.CodeEditor TextCode()
+        // the tab closes: let go of what the editor holds outside its objects (threads, watches)
+        undefined Dispose()
+    }
+
+    // Makes the editors of an extension: one per opened document. The description names the class and the file patterns (Spark.EditorInfo).
+    interface IEditorFactory {
+        Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host)
+    }
+
+    // What spark gives an editor (and a panel, a command): everything an extension may do with spark itself.
+    interface IEditorHost {
+        // back onto the user interface thread: `work()` runs in spark's next cycle (from a fire thread, after handover of the result)
+        undefined Post(any lambda work)
+        // the diagnostics of a file (replacing the ones the same source said before): the error list, the squiggles of an open editor
+        undefined Publish(string path, string source, List<Spark.Diagnostic> items)
+        // the status bar of spark (until the next message)
+        undefined Status(string text)
+        // a line in the Output panel
+        undefined Output(string text)
+        // open a file in its editor (and go to the line when it is > 0); false: it could not be opened
+        bool Open(string path, defined int line = 0, defined int column = 0)
+        // the Properties panel shows the object (undefined: empty): a Spark.PropertySet its rows (1.1), any other object its public fields
+        undefined ShowProperties(any target)
+        // the settings of an extension (its id; "spark" for spark's own)
+        Spark.ISettings Settings(string extension)
+        // forge: serve requests, builds, the plan, a generator
+        Spark.IForge Forge { get; }
+        // the language of a file for the code editor (undefined: none)
+        Spark.ILanguage LanguageFor(string path)
+        // the toolbar of the active editor changed in a way Version does not show (another Toolbar object): spark reads Tools() again
+        undefined ToolsChanged()
+        // (1.3) The questions of spark's own dialogs (modal for the window; one at a time - a new one cancels the open one). Each returns at once; the
+        // answer comes later on the UI thread, also when the dialog was cancelled (Escape, another dialog, the window closed): never inside the call.
+        // A question with Yes / No (Enter: No): reply(true) for Yes.
+        undefined Confirm(string title, string text, undefined lambda<bool> reply)
+        // A question with buttons of the extension (Enter: the first one): reply(the index of the button, -1 when it was cancelled).
+        undefined Ask(string title, string text, string buttons[], undefined lambda<int> reply)
+        // A text to type (a name, a size, an offset): reply(the text, true) for OK, reply(value, false) when it was cancelled. `check` (may be undefined)
+        // is asked before OK closes the dialog: "" accepts the text, anything else is shown under the field and keeps the dialog open.
+        undefined Input(string title, string prompt, string value, undefined lambda<string, bool> reply, any lambda<string> check = undefined)
+        // A message with OK (a failed export, a file that holds nothing to import).
+        undefined Message(string title, string text)
+        // (1.4) The file of a document renamed on the disk (a Markdown document that becomes a canvas: `.md` to `.xmd`): the document, the explorer and the
+        // project files that name it follow it. "" when it was done, else why it was not (the document was never saved, `newPath` exists, a fault of the disk).
+        string RenameDocument(Spark.IDocument doc, string newPath)
+        // (1.5) A file of the disk to choose (an image or a document to show in a canvas): spark's file dialog over `folder` ("": where it was); the answer comes
+        // later on the UI thread, never inside the call - reply(the path) for OK, reply("") when it was cancelled. `filter` is "name|*.ext|name|*.ext" ("": all files).
+        undefined ChooseFile(string title, string filter, string folder, undefined lambda<string> reply)
+        // (1.5) A document that was never saved is saved with a suggestion when it first gets a file: Save As proposes `extension` (".xmd") first and shows
+        // `hint` (a line of explanation) as the title of the dialog. For a document that became another kind of file in memory.
+        undefined SuggestSave(Spark.IDocument doc, string extension, string hint)
+        // (1.6) Counts the changes of the files that make up the project the open documents belong to: a document saved (any), a file of the disk changed in the folder of an open
+        // document, a file added, removed or renamed in the project (a new plan of the Solution Explorer), a project file changed, a package installed or removed. An editor
+        // that keeps something derived from the files (the designer's list of classes that failed to run) compares it with the number it saw and starts anew when it differs.
+        defined int ProjectChanges { get; }
+        // (1.7) Open a file in its editor (or bring its open tab forward) and hand that editor a place to show: IEditor.Reveal(location) of the editor of the
+        // file, the one just made or the one already open. The way to a place in another document - an extension keeps no list of editors of its own
+        // ("" location: like Open). True when the file is open and the editor showed the place; false when it could not be opened, or its editor does
+        // not know the place (the file is open all the same, where it was).
+        bool OpenAt(string path, string location)
+        // (1.8) Bring a panel to the front (shown again when it was closed): "properties" - spark's Properties panel, the keyboard focus in its rows (the
+        // designer's context menu "Properties") -, or the id of a panel of an extension (its description's "panels"). False: there is no such panel.
+        bool ShowPanel(string id)
+        // (1.9) The class of a markup file is to get another name (the designer's Properties panel: `Class` of the root from `oldName` to `newName`): spark
+        // renames it as a refactoring - the class of the code-behind (`X.fxml.fire`), the base class the markup generates (`<Class>Base`), the places of both in
+        // the project and the `Class` of the markup in its editor (IEditor.TextCode) -, taken back as one by Edit > Refactor > Undo Refactoring. True when spark
+        // took it (done, or the status bar says why not); false: there is nothing to rename with it (no code-behind with that class and no `<Class>Base` in it,
+        // forge cannot) - the editor sets the attribute itself.
+        bool RenameMarkupClass(Spark.IDocument doc, string oldName, string newName)
+        // (1.11) Writes a text file that is not the editor's own document (a canvas ticks off a task of the todo list one of its containers shows): the
+        // file on the disk gets `text`. When the file is open as a document, that document follows at once (its editor reads the file again) - unless it
+        // has unsaved changes: then nothing is written (they would be lost, or the file and the document would part). "" when it was written, else
+        // why not (the unsaved changes, a fault of the disk) - a sentence for the status bar.
+        string WriteFile(string path, string text)
+        // (1.14) One of spark's symbols by its name (the names of ToolItem.Icon), for the rows of a menu an editor opens itself (UI.MenuItem.Icon) - the
+        // same symbols spark's own menus have; undefined: none of that name.
+        UI.Geometry Icon(string name)
+        // (1.14) Shows the method an event of a markup document is handled by in the code-behind (`X.fxml.fire`), the caret in it - and makes it when it is
+        // not there: a real `public override` in the class of the markup, in the editor of the code-behind when it is open (one step of its undo), else in the
+        // file. Without a code-behind spark asks whether to create it (Yes: the way Project > Add makes one). `reply` gets the name the method has (a new one
+        // may get a number so that it is unique), "" when there is none (No, no class, a fault of the disk - the status bar says so); it is called before the
+        // code-behind comes to the front: the editor writes the attribute then.
+        undefined OpenHandler(Spark.IDocument doc, Spark.MarkupHandler handler, undefined lambda<string> reply)
+        // (1.15) The editor changed the events of a markup document itself, or its undo did (the text was `before` and is `after`; what the user types is
+        // not told). A method of the code-behind that no event names any more is an override of nothing: spark takes an empty one out and the word `override`
+        // from one with code; a name that an event has again gets its method back. `set`: the event that was set, with the parameters of its method (undefined:
+        // none is known - then only methods this call changed before are found again).
+        undefined HandlersChanged(Spark.IDocument doc, string before, string after, Spark.MarkupHandler set)
+        // (1.16) Puts the tab of an open document into a group of its own at the right of the group it is in (the simulation next to the code); when it is alone in its
+        // group already, it stays. False: the document has no tab.
+        bool ShowBeside(Spark.IDocument doc)
+        // (1.17) the devices, and the pins of the program that is debugged
+        Spark.IDevices Devices { get; }
+        // (1.17) Of the documents of an editor with "bringToFront": "debugging" one per project works while a program is debugged: the only one, else the one used last.
+        // Is it this one? UseForDebugging makes it the one from now on, also in a run.
+        bool IsUsedForDebugging(Spark.IDocument doc)
+        undefined UseForDebugging(Spark.IDocument doc)
+        // (1.18) Is the file open as a document?
+        bool IsOpen(string path)
+    }
+
+    // (1.14) The method of an event (IEditorHost.OpenHandler).
+    class MarkupHandler {
+        // its name: the one the event is bound to (`Bound`), or the one wished for a new method
+        public string Name = ""
+        public bool Bound = false
+        // its parameters ("any sender, int x"), the type of what it gives back ("undefined": nothing) and what a new one gives back ("true")
+        public string Parameters = "any sender"
+        public string Returns = "undefined"
+        public string Result = ""
+        construct() { }
+    }
+
+    // The settings of one extension: values by key, written as JSON into spark's settings. The description declares them (type, default, title, page);
+    // Get gives the default when nothing is stored.
+    interface ISettings {
+        any Get(string key, any fallback)
+        undefined Set(string key, any value)
+        bool Bool(string key, bool fallback)
+        defined int Int(string key, defined int fallback)
+        string Text(string key, string fallback)
+        // a handler for a change of the key ("" every key): handler(key)
+        defined int Watch(string key, any lambda<string> handler)
+        undefined Unwatch(defined int id)
+    }
+
+    // The defaults of IEditor: an editor overrides what it has.
+    class EditorBase : Spark.IEditor {
+        public Spark.IDocument Document
+        public Spark.IEditorHost Host
+        protected Spark.Toolbar tools
+
+        construct(Spark.IDocument doc = undefined, Spark.IEditorHost host = undefined) {
+            this.Document = doc
+            this.Host = host
+        }
+
+        public UI.Element View() { return undefined }
+        public Spark.Toolbar Tools() { return this.tools }
+        public undefined Activate() { }
+        public undefined Deactivate() { }
+        public bool Save(Spark.IDocument doc) { return true }
+        public undefined Reload(Spark.IDocument doc) { }
+        public bool OwnUndo { get { return false } }
+        public bool CanUndo { get { return false } }
+        public bool CanRedo { get { return false } }
+        public undefined Undo() { }
+        public undefined Redo() { }
+        public bool CanEdit(string command) { return false }
+        public bool Edit(string command) { return false }
+        public string SelectedText() { return "" }
+        public string Position() { return "" }
+        public undefined GoTo(defined int line, defined int column) { }
+        public bool Reveal(string location) { return false }
+        public UI.Code.CodeEditor TextCode() { return undefined }
+        public undefined Dispose() { }
+    }
+}

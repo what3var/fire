@@ -1,0 +1,14 @@
+// DECISIONS Nachtrag 21.12.2026 (TYPING 3.4, 4.8): an array, a buffer and a string are an IReadOnlyList<T> of exactly their element type - no
+// conversion inside (an int[] is no IReadOnlyList<float>, a buffer no IReadOnlyList<int>, a string no IReadOnlyList<string>); an array is no other
+// interface; arrays stay invariant
+class Animal { }
+class Dog : Animal { }
+interface IShape { }
+IReadOnlyList<float> floats = new int[3]
+IReadOnlyList<int> fromBytes = new byte[2]
+IReadOnlyList<string> fromText = "abc"
+IReadOnlyList<Dog> down = new Animal[1]
+IShape shape = new int[2]
+print("x".Count())
+//# modes: Release
+//# name: types: an array, a buffer and a string are an IReadOnlyList of exactly their element type, no other interface (TYPING 3.4)

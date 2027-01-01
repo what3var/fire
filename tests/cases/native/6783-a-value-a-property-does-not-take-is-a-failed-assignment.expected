@@ -1,0 +1,57 @@
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+A 1
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+W 2
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+St 3
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+SW 4
+! Parameter 'value' is of type Box, not S.
+O 1
+T <object S>
+! Parameter 'value' is a string and never undefined.
+T <object S>
+  set Tw
+Tw <object S>
+! Parameter 'value' is an int, not String.
+L 5m
+! Parameter 'value' is of type K, not String.
+E Y
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+[0] 7
+! Parameter 'i' is an int, not String.
+[txt] 7
+! 301 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+A+= 1
+! 302 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+W+= 2
+! 128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+A++ 127
+! 308 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+[1]+= 8
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+value undefined
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+value undefined
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+value undefined
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+value undefined
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any A 127
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any W 2
+! 427 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any A+= 127
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any [1] 8
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+any value undefined
+! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+! Field access on a value of type Undefined which is not an object.
+  set Bad
+! in setter
+  behind it
+Bad done
+! Parameter 'value' is an int, not String.
+Bad done

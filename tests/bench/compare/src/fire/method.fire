@@ -1,0 +1,18 @@
+#import "time"
+var t0 = DateTime.UtcNow.Ticks
+class Counter {
+    int count
+    int step
+    public construct() { this.count = 0; this.step = 2 }
+    public Inc() { this.count = this.count + this.step }
+    public int Get() { return this.count }
+}
+var n = @N@
+var c = new Counter()
+for (var i = 0; i < n; i = i + 1) {
+    c.Inc()
+}
+var r = c.Get()
+print(r)
+var us = (DateTime.UtcNow.Ticks - t0) / 10
+print("kernel_us=" + us)

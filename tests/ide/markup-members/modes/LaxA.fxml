@@ -1,0 +1,3 @@
+<Window Class="LaxA" namespace="App" Width="100" Height="60" Binding="lax">
+  <local:Probe Name="p" A="bad" />
+</Window>

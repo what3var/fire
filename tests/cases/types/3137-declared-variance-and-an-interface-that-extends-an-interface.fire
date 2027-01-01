@@ -1,0 +1,33 @@
+// TYPING 3.2 (phase 2): an interface that declares 'out T' takes its type argument upwards, one that declares 'in T' downwards, one without is
+// invariant; an interface that extends an interface maps its type arguments to the base (ISource<T> : IEnumerable<T>)
+class Animal { public string Name = "animal" }
+class Dog : Animal {}
+interface ISource<out T> : IEnumerable<T> { T First() }
+interface ISink<in T> { undefined Put(T x) }
+interface IStore<T> { T Get() }
+class Feed<T> : ISource<T> {
+    List<T> items = new List<T>()
+    construct(T x) { this.items.Add(x) }
+    public T First() { return this.items[0] }
+    public IEnumerator<T> GetEnumerator() { return this.items.GetEnumerator() }
+}
+class Sink<T> : ISink<T> {
+    public int Count = 0
+    public undefined Put(T x) { this.Count++ }
+}
+class Store<T> : IStore<T> {
+    T v
+    public T Get() { return this.v }
+}
+class H {
+    public static int Read(IEnumerable<Animal> xs) { int n = 0; foreach (x in xs) n++; return n }
+}
+ISource<Animal> source = new Feed<Dog>(new Dog())
+ISink<Dog> sink = new Sink<Animal>()
+sink.Put(new Dog())
+print(source.First().Name + " " + H.Read(new Feed<Dog>(new Dog())))
+ISource<Dog> back = new Feed<Animal>(new Animal())
+ISink<Animal> wrong = new Sink<Dog>()
+IStore<Animal> store = new Store<Dog>()
+//# modes: Release
+//# name: types: declared variance 'out T' / 'in T' and an interface that extends an interface (TYPING 3.2)

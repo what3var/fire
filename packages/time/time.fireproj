@@ -11,6 +11,7 @@
     "description": "The standard library 'time' of fire: prelude and C sources."
   },
   "native": {
+    "capability": "none",
     "sources": [
       "native/fire_bridge_time.h"
     ],
@@ -18,6 +19,7 @@
     "functions": [
       {
         "name": "Sleep",
+        "capability": "sleep",
         "arguments": 1,
         "host": true,
         "c": "fire_tm_sleep"

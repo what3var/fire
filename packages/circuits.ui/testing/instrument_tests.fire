@@ -1,0 +1,615 @@
+// The instruments of UI.CircuitFace - multimeter, oscilloscope with two channels, sensors, relay, fuse, power supply, function generator, speaker and buzzer, a display made of
+// LEDs: operated with the mouse and the keys, their readings against computed values, and as pictures (circuitface_tests.fire has the class Faces).
+#import "testing"
+
+class InstrumentTests {
+    static string Meter(Faces t, UI.CircuitFace f) {
+        t.Read()
+        return f.Part.State()
+    }
+
+    // The dial of a multimeter with clicks, keys and the wheel; what it shows against ground truth.
+    [Test]
+    undefined Multimeter() {
+        var t = new Faces(300, 300)
+        t.Plan.Add("Resistor", 0, 0, 8, 0, "resistance=1k", "R1")
+        t.Plan.Add("Resistor", 8, 0, 8, 8, "resistance=1k", "R2")
+        t.Plan.Add("Ground", 8, 8, 8, 12)
+        t.Plan.Add("Multimeter", 8, 0, 8, 8, "", "M1")
+        var f = t.Face("M1", 10, 10)
+        t.Run(20)
+        Testing.Assert.AreEqual("DC voltage, 2.5V", f.Part.State())
+        // V~: the label at the upper left
+        t.Click(f, 43, 98)
+        Testing.Assert.AreEqual("ac", t.Get("M1", "mode"))
+        t.Run(20)
+        Testing.Assert.AreEqual("AC voltage, 0V", f.Part.State())
+        // on to the resistance: there is a voltage
+        t.Key(UI.Keys.Right)
+        Testing.Assert.AreEqual("ohm", t.Get("M1", "mode"))
+        t.Run(20)
+        Testing.Assert.IsTrue(f.Part.State().StartsWith("resistance, "), f.Part.State())
+        // with the supply off: R2 alone
+        t.Plan.Operate(t.Plan.Find("V1"), "output=false")
+        t.Run(20)
+        Testing.Assert.IsTrue(f.Part.State().StartsWith("resistance, 1k") || f.Part.State().StartsWith("resistance, 999"), f.Part.State())
+        // the knob goes round: A, then V=
+        t.Click(f, 70, 134)
+        Testing.Assert.AreEqual("amps", t.Get("M1", "mode"))
+        t.Click(f, 70, 134)
+        Testing.Assert.AreEqual("dc", t.Get("M1", "mode"))
+        // the dial has an end
+        t.Key(UI.Keys.Left)
+        Testing.Assert.AreEqual("dc", t.Get("M1", "mode"))
+        t.Root.Dispatch([12, 0, 1, f.Ax + 70, f.Ay + 134])
+        Testing.Assert.AreEqual("ac", t.Get("M1", "mode"))
+    }
+
+    // Two channels: the measurements of both, the knob of the volts for the chosen one, the trigger on either, spectrum and XY, the stopped picture.
+    [Test]
+    undefined TwoChannels() {
+        var t = new Faces(520, 330)
+        t.Plan.Set(t.Plan.Find("V1"), "waveform", "sine")
+        t.Plan.Set(t.Plan.Find("V1"), "voltage", "2")
+        t.Plan.Set(t.Plan.Find("V1"), "frequency", "500")
+        t.Plan.Add("Resistor", 0, 0, 8, 0, "resistance=1k", "R1")
+        t.Plan.Add("Resistor", 8, 0, 8, 8, "resistance=1k", "R2")
+        t.Plan.Add("Ground", 8, 8, 8, 12)
+        t.Plan.Add("Oscilloscope", 0, 20, 12, 20, "timePerDiv=1m;trigger=rising;range2=2", "X1")
+        t.Plan.Add("Wire", 0, 0, 0, 20)
+        t.Plan.Add("Wire", 8, 0, 0, 22)
+        var f = t.Face("X1", 10, 10)
+        t.Run(100)
+        UI.ScopeFace o = f.Part!UI.ScopeFace
+        Testing.Assert.IsTrue(o.Double)
+        Testing.Assert.IsTrue(o.State().Contains("1: 500Hz   4V p-p") && o.State().Contains("2: 500Hz   2V p-p"), o.State())
+        // channel 1 as it fits, channel 2 half a volt per division; a click on its name chooses it
+        Testing.Assert.AreEqual(0, o.Active)
+        t.Click(f, 130, 20)
+        Testing.Assert.AreEqual(1, o.Active)
+        Testing.Assert.AreNear(0.5, o.PerVolt, 0.0001)
+        t.Key(UI.Keys.Up)
+        Testing.Assert.AreNear(1.0, o.PerVolt, 0.0001)
+        t.Root.Dispatch([3, "1"])
+        Testing.Assert.AreEqual(0, o.Active)
+        Testing.Assert.AreNear(0.0, o.PerVolt, 0.0001)
+        // the trigger: 1 rising, 1 falling, 2 rising
+        t.Key(UI.Keys.T)
+        t.Key(UI.Keys.T)
+        Testing.Assert.AreEqual(1, o.Trigger)
+        Testing.Assert.AreEqual(1, o.Source)
+        // a spectrum, then XY, then over the time again
+        t.Click(f, 434, 235)
+        Testing.Assert.AreEqual("spectrum", o.Display)
+        t.Run(50)
+        Testing.Assert.IsTrue(o.State().StartsWith("1: 500Hz") || o.State().StartsWith("1: 499") || o.State().StartsWith("1: 50"), o.State())
+        t.Key(UI.Keys.Right)
+        Testing.Assert.AreNear(25000.0, o.MaxFrequency, 0.1)
+        t.Key(UI.Keys.M)
+        Testing.Assert.AreEqual("xy", o.Display)
+        t.Run(5)
+        t.Key(UI.Keys.Space)
+        Testing.Assert.IsFalse(o.Running)
+        t.Key(UI.Keys.M)
+        Testing.Assert.AreEqual("time", o.Display)
+        Testing.Assert.IsTrue(o.State().Contains("4V p-p"), o.State())
+    }
+
+    // The sliders of the sensors: dragged, with the keys, typed; the resistance follows.
+    [Test]
+    undefined Sensors() {
+        var t = new Faces(300, 200)
+        t.Plan.Add("Thermistor", 0, 0, 8, 0, "", "T1")
+        t.Plan.Add("LightResistor", 8, 0, 16, 0, "lux=10", "L1")
+        t.Plan.Add("Ground", 16, 0, 16, 4)
+        var a = t.Face("T1", 10, 10)
+        var b = t.Face("L1", 130, 10)
+        t.Run()
+        Testing.Assert.AreEqual("25 °C, 10kΩ", a.Part.State())
+        Testing.Assert.AreEqual("10 lx, 10kΩ", b.Part.State())
+        t.Press(a, 32, 60)
+        t.Drag(a, 32, 16)
+        t.Release(a, 32, 16)
+        t.Read()
+        Testing.Assert.AreEqual("120", t.Get("T1", "temperature"))
+        t.Key(UI.Keys.Down)
+        t.Key(UI.Keys.PageDown)
+        t.Read()
+        Testing.Assert.AreEqual("109", t.Get("T1", "temperature"))
+        Testing.Assert.AreNear(109.0, (t.Plan.Find("T1").Part!Circuits.Thermistor).Temperature, 0.001)
+        // a double click asks
+        t.Click(b, 78, 80)
+        t.Root.Dispatch([8, 1, Faces.Px(b, 78), b.Ay + 80, 2])
+        t.Root.Tick()
+        t.Root.Dispatch([3, "2.5k"])
+        t.Key(UI.Keys.Enter)
+        t.Read()
+        Testing.Assert.AreEqual("2500", t.Get("L1", "lux"))
+        t.Key(UI.Keys.Home)
+        t.Read()
+        Testing.Assert.AreEqual("0.1", t.Get("L1", "lux"))
+    }
+
+    // The supply: knob, keys, output, what it gives; it stays the same part.
+    [Test]
+    undefined Supply() {
+        var t = new Faces(300, 200)
+        t.Plan.Add("Resistor", 0, 0, 8, 0, "resistance=100", "R1")
+        t.Plan.Add("Ground", 8, 0, 8, 4)
+        var f = t.Face("V1", 10, 10)
+        t.Run()
+        Testing.Assert.AreEqual("5.000 V, 0.050 A, Output on", f.Part.State())
+        Circuits.Part before = t.Plan.Find("V1").Part
+        t.Click(f, 60, 100)
+        t.Run()
+        Testing.Assert.AreEqual("0.000 V, 0.000 A, Output off", f.Part.State())
+        t.Key(UI.Keys.PageUp)
+        t.Key(UI.Keys.Down)
+        t.Key(UI.Keys.Up, UI.KeyMods.LeftShift)
+        t.Key(UI.Keys.Space)
+        t.Read()
+        t.Run()
+        Testing.Assert.AreEqual("5.910 V, 0.059 A, Output on", f.Part.State())
+        Testing.Assert.IsTrue(t.Plan.Find("V1").Part == before)
+        // drawn up by 15 is a tenth of the scale: 3 V
+        t.Press(f, 168, 58)
+        t.Drag(f, 168, 43)
+        t.Release(f, 168, 43)
+        t.Read()
+        Testing.Assert.AreEqual("8.91", t.Get("V1", "voltage"))
+        t.Key(UI.Keys.Enter)
+        t.Root.Tick()
+        t.Root.Dispatch([3, "48 V"])
+        t.Key(UI.Keys.Enter)
+        t.Read()
+        t.Run()
+        Testing.Assert.AreEqual("48", t.Get("V1", "voltage"))
+    }
+
+    // The limit of its current: the switch V/A of the knob, the end of the knob is no limit, CC while it holds.
+    [Test]
+    undefined SupplyLimit() {
+        var t = new Faces(300, 200)
+        t.Plan.Add("Resistor", 0, 0, 8, 0, "resistance=100", "R1")
+        t.Plan.Add("Ground", 8, 0, 8, 4)
+        var f = t.Face("V1", 10, 10)
+        t.Run()
+        Testing.Assert.AreEqual("0", t.Get("V1", "limit"))
+        t.Click(f, 116, 100)
+        UI.SupplyFace face = f.Part!UI.SupplyFace
+        Testing.Assert.IsTrue(face.TurnsAmps)
+        // from the end of the scale down
+        t.Key(UI.Keys.Down)
+        t.Read()
+        Testing.Assert.AreEqual("3", t.Get("V1", "limit"))
+        t.Key(UI.Keys.Up)
+        t.Read()
+        Testing.Assert.AreEqual("0", t.Get("V1", "limit"))
+        t.Key(UI.Keys.Enter)
+        t.Root.Tick()
+        t.Root.Dispatch([3, "20 mA"])
+        t.Key(UI.Keys.Enter)
+        t.Read()
+        t.Run()
+        Testing.Assert.AreEqual("2.000 V, 0.020 A, Output on, constant current", f.Part.State())
+        t.Key(UI.Keys.Up)
+        t.Key(UI.Keys.Down, UI.KeyMods.LeftShift)
+        t.Read()
+        t.Run()
+        Testing.Assert.AreEqual("2.900 V, 0.029 A, Output on, constant current", f.Part.State())
+        t.Key(UI.Keys.PageUp)
+        t.Read()
+        t.Run()
+        Testing.Assert.AreEqual("0.13", t.Get("V1", "limit"))
+        Testing.Assert.AreEqual("5.000 V, 0.050 A, Output on", f.Part.State())
+        // down to the smallest; the voltage keys turn the voltage again
+        t.Key(UI.Keys.PageDown)
+        t.Key(UI.Keys.PageDown)
+        t.Read()
+        Testing.Assert.AreEqual("0.001", t.Get("V1", "limit"))
+        t.Key(UI.Keys.V)
+        t.Key(UI.Keys.Up)
+        t.Read()
+        Testing.Assert.AreEqual("5.1 0.001", t.Get("V1", "voltage") + " " + t.Get("V1", "limit"))
+    }
+
+    // The generator: a source that is not dc; a sweep.
+    [Test]
+    undefined Generator() {
+        var t = new Faces(560, 200)
+        t.Plan.Set(t.Plan.Find("V1"), "waveform", "sine")
+        t.Plan.Add("Resistor", 0, 0, 8, 0, "", "R1")
+        t.Plan.Add("Ground", 8, 0, 8, 4)
+        t.Plan.Add("Sweep", 20, 0, 20, -4, "", "V2")
+        var f = t.Face("V1", 10, 10)
+        var s = t.Face("V2", 280, 10)
+        t.Run()
+        Testing.Assert.AreEqual("1kHz, 5V", f.Part.State())
+        Testing.Assert.AreEqual("20Hz - 4kHz, 5V", s.Part.State())
+        t.Click(f, 30, 100)
+        Testing.Assert.AreEqual("square", t.Get("V1", "waveform"))
+        t.Read()
+        Circuits.Part before = t.Plan.Find("V1").Part
+        t.Key(UI.Keys.Right)
+        t.Key(UI.Keys.Up)
+        t.Read()
+        Testing.Assert.AreEqual("1100", t.Get("V1", "frequency"))
+        Testing.Assert.AreEqual("5.1", t.Get("V1", "voltage"))
+        Testing.Assert.IsTrue(t.Plan.Find("V1").Part == before)
+        for (var i = 0; i < 24; i = i + 1) { t.Key(UI.Keys.Left) }
+        t.Read()
+        Testing.Assert.AreEqual("110", t.Get("V1", "frequency"))
+        t.Press(s, 163, 58)
+        t.Drag(s, 163, 48)
+        t.Release(s, 163, 48)
+        t.Read()
+        Testing.Assert.AreEqual("4800", t.Get("V2", "maxFrequency"))
+        // with dc it is a power supply
+        t.Plan.Set(t.Plan.Find("V1"), "waveform", "dc")
+        t.Read()
+        Testing.Assert.IsTrue(f.Part is of UI.SupplyFace)
+    }
+
+    // A fuse blows and is replaced with a click; a relay pulls in; a speaker is as loud as its voltage, a click mutes it.
+    [Test]
+    undefined FuseRelaySound() {
+        var t = new Faces(500, 200)
+        t.Plan.Add("Fuse", 0, 0, 8, 0, "resistance=0.1;i2t=0.01", "F1")
+        t.Plan.Add("Switch", 8, 0, 16, 0, "closed=true", "S1")
+        t.Plan.Add("Resistor", 16, 0, 24, 0, "resistance=1", "R1")
+        t.Plan.Add("Ground", 24, 0, 24, 4)
+        t.Plan.Add("RelayCoil", 0, 0, 0, 20, "", "K1")
+        t.Plan.Add("Ground", 0, 20, 0, 24)
+        t.Plan.Add("Rail", 40, 0, 40, -4, "waveform=sine;voltage=0.5;frequency=500", "V2")
+        t.Plan.Add("Speaker", 40, 0, 40, 8, "device=", "LS1")
+        t.Plan.Add("Ground", 40, 8, 40, 12)
+        var f = t.Face("F1", 10, 10)
+        var k = t.Face("K1", 130, 10)
+        var l = t.Face("LS1", 280, 10)
+        t.Run(100)
+        Testing.Assert.IsTrue(f.Part.State().StartsWith("blown"), f.Part.State())
+        Testing.Assert.IsTrue(k.Part.State().StartsWith("pulled in"), k.Part.State())
+        t.Plan.Operate(t.Plan.Find("S1"), "false")
+        t.Click(f, 50, 20)
+        t.Run(5)
+        Testing.Assert.IsTrue(f.Part.State().StartsWith("whole"), f.Part.State())
+        // half of full scale is -6 dB: the light of -8 dB is on, that of -4 dB is not
+        Testing.Assert.AreEqual(8, (l.Part!UI.SoundFace).Lights)
+        t.Click(l, 40, 40)
+        t.Read()
+        Testing.Assert.AreEqual("true", t.Get("LS1", "muted"))
+        Testing.Assert.IsTrue(l.Part.State().StartsWith("muted"), l.Part.State())
+    }
+
+    // Four digits of LEDs share their segment lines, a program lights one after the other for 2 ms: every digit shows its own numeral.
+    [Test]
+    undefined Multiplex() {
+        var t = new Faces(300, 200)
+        var codes = [6, 91, 79, 102]
+        for (var i = 0; i < 7; i = i + 1) {
+            t.Plan.Add("Rail", 100 + 10 * i, 0, 100 + 10 * i, -4, "voltage=0", "S" + i)
+            t.Plan.Add("Resistor", 100 + 10 * i, 0, 100 + 10 * i, 8, "resistance=100")
+            t.Plan.Add("Label", 100 + 10 * i, 8, 100 + 10 * i, 10, "text=s" + i)
+        }
+        for (var d = 0; d < 4; d = d + 1) {
+            var e = t.Plan.Add("SevenSegment", 0, 40 + 30 * d, 20, 40 + 30 * d, "mode=cathode", "A" + (d + 1))
+            for (var i = 0; i < 7; i = i + 1) { t.Plan.Add("Label", e.PinX(i), e.PinY(i), e.PinX(i) - 2, e.PinY(i), "text=s" + i) }
+            t.Plan.Add("Label", e.PinX(7), e.PinY(7), e.PinX(7), e.PinY(7) + 2, "text=c" + d)
+            t.Plan.Add("Rail", 200 + 10 * d, 0, 200 + 10 * d, -4, "voltage=5", "C" + d)
+            t.Plan.Add("Label", 200 + 10 * d, 0, 200 + 10 * d, 2, "text=c" + d)
+        }
+        var f = t.Face("A1,A2,A3,A4", 10, 10)
+        for (var round = 0; round < 40; round = round + 1) {
+            for (var d = 0; d < 4; d = d + 1) {
+                for (var k = 0; k < 4; k = k + 1) { t.Plan.Operate(t.Plan.Find("C" + k), k == d ? "voltage=0" : "voltage=5") }
+                for (var i = 0; i < 7; i = i + 1) { t.Plan.Operate(t.Plan.Find("S" + i), (codes[d] & (1 << i)) != 0 ? "voltage=5" : "voltage=0") }
+                t.Board.Run(2ms)
+            }
+            // (from the first look on the light is averaged as the eye does it)
+            t.Read()
+        }
+        Testing.Assert.AreEqual("\"1234\"", f.Part.State())
+        // the common pin of the first one is not driven any more: it is dark
+        for (var n = 0; n < 200; n = n + 1) {
+            t.Plan.Operate(t.Plan.Find("C0"), "voltage=5")
+            t.Board.Run(1ms)
+        }
+        t.Read()
+        Testing.Assert.IsTrue(f.Part.State().StartsWith("\" "), f.Part.State())
+    }
+
+    // The parts in the schematic: symbols, the reading of a multimeter, a display with its LEDs, a chip with two channels.
+    static undefined Drawing(string name, bool dark) {
+        var t = new Faces(900, 480, dark)
+        var p = t.Plan
+        p.Add("Resistor", 0, 0, 12, 0, "resistance=1k", "R1")
+        p.Add("Multimeter", 12, 0, 12, 12, "", "M1")
+        p.Add("Ground", 12, 12, 12, 16)
+        p.Add("Wire", 12, 0, 20, 0)
+        p.Add("Multimeter", 20, 0, 32, 0, "mode=amps", "M2")
+        p.Add("Resistor", 32, 0, 32, 12, "resistance=1k", "R2")
+        p.Add("Ground", 32, 12, 32, 16)
+        p.Add("Buzzer", 42, 0, 42, 12, "device=", "BZ1")
+        p.Add("Rail", 42, 0, 42, -4, "voltage=5;output=false", "V2")
+        p.Add("Source", 68, 12, 68, 0, "voltage=5;limit=20m", "V6")
+        p.Add("Resistor", 68, 0, 84, 0, "resistance=100", "R6")
+        p.Add("Ground", 84, 0, 84, 4)
+        p.Add("Ground", 68, 12, 68, 16)
+        p.Add("Rail", 96, 4, 96, 0, "voltage=12;limit=500m", "V7")
+        p.Add("Resistor", 96, 4, 96, 12, "resistance=100", "R7")
+        p.Add("Ground", 96, 12, 96, 16)
+        p.Add("Ground", 42, 12, 42, 16)
+        p.Add("Speaker", 54, 0, 54, 12, "device=;muted=true", "LS1")
+        p.Add("Ground", 54, 12, 54, 16)
+        p.Add("Oscilloscope", 6, 24, 18, 24, "", "X1")
+        p.Add("Label", 6, 24, 2, 24, "text=a")
+        p.Add("Label", 0, 0, 0, 3, "text=a")
+        var e = p.Add("SevenSegment", 36, 22, 48, 22, "mode=cathode;color=blue", "A1")
+        for (var i = 0; i < 7; i = i + 1) {
+            var x = 64 + 6 * i
+            p.Add("Rail", x, 22, x, 18, "voltage=" + (i == 2 || i == 5 ? 0 : 5))
+            p.Add("Resistor", x, 22, x, 32, "resistance=330")
+            p.Add("Label", x, 32, x, 34, "text=s" + i)
+            if (i < 4) { p.Add("Label", e.PinX(i), e.PinY(i), e.PinX(i) - 3, e.PinY(i), "text=s" + i) } else { p.Add("Label", e.PinX(i), e.PinY(i), e.PinX(i), e.PinY(i) + 3, "text=s" + i) }
+        }
+        p.Add("Ground", e.PinX(7), e.PinY(7), e.PinX(7), e.PinY(7) + 4)
+        t.Board.Threaded = false
+        t.Board.Run(200ms)
+        var view = new UI.CircuitView(t.Board, 0, 0, 900, 480)
+        view.Running = false
+        t.Root.Add(view)
+        t.Root.Tick()
+        view.FitToView()
+        t.Root.Tick()
+        t.Check(name)
+    }
+    [Test]
+    undefined DrawingLight() { InstrumentTests.Drawing("drawing-light", false) }
+    [Test]
+    undefined DrawingDark() { InstrumentTests.Drawing("drawing-dark", true) }
+
+    // where the info box at the top right begins: the first place from the left whose next 10 pixels are not the ground
+    static int InfoLeft(Faces t) {
+        t.Root.Invalidate()
+        t.Root.Tick()
+        var width = t.Root.Framebuffer.Width()
+        var r = new Renderer(t.Root.Framebuffer)
+        var y = 65   // (between the lines of the grid)
+        var ground = r.GetPixel(305, y)
+        var run = 0
+        for (var x = 305; x < width; x = x + 1) {
+            if (r.GetPixel(x, y) != ground) { run = run + 1 } else { run = 0 }
+            if (run == 10) { return x - 9 }
+        }
+        return width
+    }
+    // The info box of the selected element grows with its values and does not shrink again; another element starts with its own width.
+    [Test]
+    undefined InfoBoxKeepsItsWidth() {
+        var t = new Faces(900, 480)
+        var p = t.Plan
+        p.Add("Resistor", 0, 0, 8, 0, "resistance=1k", "R1")
+        p.Add("Resistor", 0, 0, 0, 8, "resistance=1k", "R2")
+        p.Add("Ground", 8, 0, 8, 4)
+        p.Add("Ground", 0, 8, 0, 12)
+        t.Board.Threaded = false
+        t.Board.Run(1ms)
+        var view = new UI.CircuitView(t.Board, 0, 0, 900, 480)
+        view.Running = false
+        t.Root.Add(view)
+        t.Root.Tick()
+        view.Select(p.Find("R1"))
+        var narrow = InstrumentTests.InfoLeft(t)
+        p.Set(p.Find("R1"), "resistance", "1.234567k")
+        t.Board.Run(1ms)
+        var wide = InstrumentTests.InfoLeft(t)
+        Testing.Assert.IsTrue(wide < narrow, "the box grows: " + narrow + " -> " + wide)
+        p.Set(p.Find("R1"), "resistance", "1k")
+        t.Board.Run(1ms)
+        Testing.Assert.AreEqual(wide, InstrumentTests.InfoLeft(t))
+        view.Select(p.Find("R2"))
+        Testing.Assert.AreEqual(narrow, InstrumentTests.InfoLeft(t))
+        view.Select(p.Find("R1"))
+        Testing.Assert.AreEqual(narrow, InstrumentTests.InfoLeft(t))
+    }
+
+    // The afterglow of a scope: with `persistence` the line of a spectrum shines on where it was, without it is gone; in the drawing and on the thing.
+    static undefined Glows(string persistence, bool expected, bool face) {
+        var t = new Faces(900, 480)
+        var p = t.Plan
+        p.Set(p.Find("V1"), "waveform", "sine")
+        p.Set(p.Find("V1"), "frequency", "2k")
+        p.Add("Resistor", 0, 0, 8, 0, "resistance=1k", "R1")
+        p.Add("Label", 0, 0, 0, 3, "text=in")
+        p.Add("Ground", 8, 0, 8, 4)
+        p.Add("Scope", 0, 10, 40, 30, "probe=R1;display=spectrum;maxFrequency=10k;persistence=" + persistence, "S1")
+        t.Board.Threaded = false
+        t.Board.Run(50ms)
+        if (face) { t.Face("S1", 10, 10) } else {
+            var view = new UI.CircuitView(t.Board, 0, 0, 900, 480)
+            t.Root.Add(view)
+            t.Root.Tick()
+            view.FitToView()
+        }
+        t.Read()
+        t.Root.Tick()
+        var before = t.Root.Framebuffer.ReadBytes()!byte[]
+        p.Set(p.Find("V1"), "frequency", "8k")
+        t.Board.Run(50ms)
+        t.Read()
+        t.Root.Invalidate()
+        t.Root.Tick()
+        var after = t.Root.Framebuffer.ReadBytes()!byte[]
+        // pixels that were bright before: how many of them still shine, and are no longer as bright?
+        var bright = 0
+        var dim = 0
+        for (var i = 0; i < before.length; i = i + 4) {
+            if (before[i + 1]!int < 150 || before[i + 1]!int + 60 < before[i]!int) { continue }
+            bright++
+            if (after[i + 1]!int > 60 && after[i + 1]!int < before[i + 1]!int) { dim++ }
+        }
+        Testing.Assert.IsTrue(bright > 100, "the line is there")
+        Testing.Assert.AreEqual(expected, dim > 100)
+    }
+    [Test]
+    undefined AfterglowInTheDrawing() {
+        InstrumentTests.Glows("2", true, false)
+        InstrumentTests.Glows("0", false, false)
+    }
+    [Test]
+    undefined AfterglowOfTheThing() {
+        InstrumentTests.Glows("2", true, true)
+        InstrumentTests.Glows("0", false, true)
+    }
+
+    // A higher voltage outside: a supply with a limit takes nothing back, neither light is lit, and the text of the pointer says why; without a limit it does.
+    [Test]
+    undefined SupplyBlocked() {
+        var t = new Faces(300, 200)
+        t.Plan.Add("Resistor", 0, 0, 8, 0, "resistance=10", "R1")
+        t.Plan.Add("Rail", 8, 0, 8, -4, "voltage=12", "V2")
+        var f = t.Face("V1", 10, 10)
+        t.Run()
+        Testing.Assert.AreEqual("5.000 V, -0.700 A, Output on", f.Part.State())
+        t.Plan.Operate(t.Plan.Find("V1"), "limit=1")
+        t.Run()
+        Testing.Assert.AreEqual("12.00 V, 0.000 A, Output on, no current: the voltage outside is higher, and it takes none back", f.Part.State())
+        t.Plan.Operate(t.Plan.Find("V1"), "voltage=13")
+        t.Run()
+        Testing.Assert.AreEqual("13.00 V, 0.100 A, Output on", f.Part.State())
+    }
+
+    // ---- the pictures ----
+
+    // Four supplies: without a limit, at its limit, below it with the knob on A, blocked by a higher voltage outside.
+    static undefined Supplies(string name, bool dark) {
+        var t = new Faces(876, 160, dark)
+        t.Plan.Add("Resistor", 0, 0, 8, 0, "resistance=100", "R1")
+        t.Plan.Add("Ground", 8, 0, 8, 4)
+        t.Plan.Add("Rail", 20, 0, 20, -4, "voltage=5;limit=20m", "V2")
+        t.Plan.Add("Led", 20, 0, 20, 8, "", "D1")
+        t.Plan.Add("Ground", 20, 8, 20, 12)
+        t.Plan.Add("Rail", 40, 0, 40, -4, "voltage=12;limit=500m", "V3")
+        t.Plan.Add("Resistor", 40, 0, 48, 0, "resistance=100", "R3")
+        t.Plan.Add("Ground", 48, 0, 48, 4)
+        t.Plan.Add("Rail", 60, 0, 60, -4, "voltage=5;limit=1", "V4")
+        t.Plan.Add("Resistor", 60, 0, 68, 0, "resistance=10", "R4")
+        t.Plan.Add("Rail", 68, 0, 68, -4, "voltage=12", "V5")
+        t.Board.Threaded = false
+        t.Board.Run(20ms)
+        t.Face("V1", 10, 10)
+        t.Face("V2", 226, 10)
+        var f = t.Face("V3", 442, 10)
+        t.Face("V4", 658, 10)
+        t.Read()
+        (f.Part!UI.SupplyFace).TurnsAmps = true
+        f.Invalidate()
+        t.Read()
+        t.Check(name)
+    }
+    [Test]
+    undefined SuppliesLight() { InstrumentTests.Supplies("supplies-light", false) }
+    [Test]
+    undefined SuppliesDark() { InstrumentTests.Supplies("supplies-dark", true) }
+
+    static undefined Panel(string name, bool dark, defined float scale) {
+        var t = new Faces(860, 590, dark, scale)
+        var p = t.Plan
+        p.Set(p.Find("V1"), "voltage", "12")
+        p.Add("Resistor", 0, 0, 8, 0, "resistance=100", "R1")
+        p.Add("Ground", 8, 0, 8, 4)
+        p.Add("Multimeter", 0, 0, 0, 20, "", "M1")
+        p.Add("Ground", 0, 20, 0, 24)
+        p.Add("Multimeter", 30, 0, 38, 0, "mode=ohm", "M2")
+        p.Add("Thermistor", 40, 0, 48, 0, "temperature=36", "T1")
+        p.Add("LightResistor", 40, 8, 48, 8, "lux=1500", "L1")
+        p.Add("RelayCoil", 0, 0, -8, 0, "", "K1")
+        p.Add("Ground", -8, 0, -8, 4)
+        p.Add("Relay", 60, 0, 68, 0, "", "K2")
+        p.Add("Fuse", 60, 20, 68, 20, "", "F1")
+        p.Add("Rail", 80, 0, 80, -4, "voltage=5", "V3")
+        p.Add("Fuse", 80, 0, 88, 0, "resistance=0.1;i2t=0.01", "F2")
+        p.Add("Ground", 88, 0, 88, 4)
+        p.Add("Rail", 100, 0, 100, -4, "waveform=sine;voltage=0.8;frequency=440", "V2")
+        p.Add("Speaker", 100, 0, 100, 8, "device=", "LS1")
+        p.Add("Ground", 100, 8, 100, 12)
+        p.Add("Rail", 110, 0, 110, -4, "voltage=5", "V4")
+        p.Add("Buzzer", 110, 0, 110, 8, "device=;muted=true", "BZ1")
+        p.Add("Ground", 110, 8, 110, 12)
+        p.Add("AudioInput", 120, 0, 120, 8, "", "MIC1")
+        p.Add("Sweep", 130, 0, 130, -4, "", "V5")
+        // a 4.2 on a display of two digits made of LEDs, the second one with less current
+        var codes = [102, 91]
+        for (var d = 0; d < 2; d = d + 1) {
+            var e = p.Add("SevenSegment", 0, 60 + 40 * d, 20, 60 + 40 * d, "mode=cathode;point=true;color=" + "green", "A" + (d + 1))
+            for (var i = 0; i < 8; i = i + 1) {
+                var x = -40 - 10 * i
+                var lit = i == 7 ? d == 0 : (codes[d] & (1 << i)) != 0
+                p.Add("Label", e.PinX(i), e.PinY(i), e.PinX(i) - 2, e.PinY(i), "text=s" + d + i)
+                p.Add("Label", x, 60 + 40 * d, x, 58 + 40 * d, "text=s" + d + i)
+                p.Add("Resistor", x, 60 + 40 * d, x, 68 + 40 * d, "resistance=" + (d == 0 ? 330 : 3300))
+                p.Add("Rail", x, 68 + 40 * d, x, 72 + 40 * d, "voltage=" + (lit ? 5 : 0))
+            }
+            p.Add("Ground", e.PinX(8), e.PinY(8), e.PinX(8), e.PinY(8) + 4)
+        }
+        t.Board.Threaded = false
+        t.Board.Run(400ms)
+        var x = 10
+        var y = 10
+        foreach (n in ["M1", "M2", "T1", "L1", "K1", "K2", "V1", "V2", "V5", "F1", "F2", "LS1", "BZ1", "MIC1", "A1,A2"]) {
+            var f = t.Face(n, x, y)
+            t.Read()
+            x = x + f.ActualWidth + 12
+            if (n == "K2" || n == "V5") {
+                x = 10
+                y = y + (n == "K2" ? 260 : 150)
+            }
+        }
+        // (the levels are measured from the first look on)
+        t.Run(100)
+        t.Read()
+        t.Root.SetFocus(t.Shown[6])
+        t.Read()
+        t.Check(name)
+    }
+    [Test]
+    undefined PictureLight() { InstrumentTests.Panel("instruments-light", false, 1.0) }
+    [Test]
+    undefined PictureDark() { InstrumentTests.Panel("instruments-dark", true, 1.0) }
+    [Test]
+    undefined PictureLarge() { InstrumentTests.Panel("instruments-dark-150", true, 1.5) }
+
+    // The oscilloscope with two channels: over the time, as a spectrum, XY, and small without knobs.
+    static undefined Scopes(string name, bool dark) {
+        var t = new Faces(1000, 640, dark)
+        var p = t.Plan
+        p.Set(p.Find("V1"), "waveform", "square")
+        p.Set(p.Find("V1"), "frequency", "500")
+        p.Add("Resistor", 0, 0, 8, 0, "resistance=1k", "R1")
+        p.Add("Capacitor", 8, 0, 8, 8, "capacitance=330n", "C1")
+        p.Add("Ground", 8, 8, 8, 12)
+        var n = 0
+        foreach (more in ["", ";display=spectrum;maxFrequency=10k", ";display=xy", ""]) {
+            n = n + 1
+            p.Add("Oscilloscope", 0, 10 + 10 * n, 12, 10 + 10 * n, "timePerDiv=0.5m;trigger=rising;triggerLevel=2.5" + more, "X" + n)
+            p.Add("Label", 0, 10 + 10 * n, -2, 10 + 10 * n, "text=in")
+            p.Add("Label", 0, 12 + 10 * n, -2, 12 + 10 * n, "text=out")
+        }
+        p.Add("Label", 0, 0, 0, 2, "text=in")
+        p.Add("Label", 8, 0, 8, -2, "text=out")
+        t.Board.Threaded = false
+        t.Board.Run(400ms)
+        t.Face("X1", 10, 10)
+        t.Face("X2", 505, 10)
+        t.Face("X3", 10, 325)
+        var small = t.Face("X4", 505, 325)
+        small.Width = 340
+        small.Height = 240
+        t.Read()
+        t.Check(name)
+    }
+    [Test]
+    undefined ScopesLight() { InstrumentTests.Scopes("scopes-light", false) }
+    [Test]
+    undefined ScopesDark() { InstrumentTests.Scopes("scopes-dark", true) }
+}

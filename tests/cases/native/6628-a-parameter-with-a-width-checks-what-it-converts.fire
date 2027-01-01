@@ -1,0 +1,39 @@
+class U { public static undefined B(byte v) { print("byte " + v) }
+  public static undefined D(defined byte v) { print("defined byte " + v) }
+  public static undefined I(int[8] v) { print("int[8] " + v) }
+  public static undefined F(float[16] v) { print("float[16] " + v) }
+  public static undefined G(defined float[16] v) { print("defined float[16] " + v) }
+  public static undefined M(float[16]:m v) { print("float[16]:m " + v) }
+  public static undefined N(int[8]:cm v) { print("int[8]:cm " + v) }
+  public undefined X(byte v, float[16] w) { print("method " + v + " " + w) }
+  public undefined Y(int[8]:cm v, defined float[16]:m w) { print("units " + v + " " + w) }
+  public static byte Ret(any v) { return v } }
+class T { public static undefined Go(any v) {
+    any u = new U()
+    any l = (byte q) => print("lambda " + q)
+    print("- " + v)
+    try { U.B(v) } catch (Exception e) { print(e) }
+    try { U.D(v) } catch (Exception e) { print(e) }
+    try { U.I(v) } catch (Exception e) { print(e) }
+    try { U.F(v) } catch (Exception e) { print(e) }
+    try { U.G(v) } catch (Exception e) { print(e) }
+    try { U.M(v) } catch (Exception e) { print(e) }
+    try { U.N(v) } catch (Exception e) { print(e) }
+    try { u.Y(v, 1m) } catch (Exception e) { print(e) }
+    try { u.Y(1cm, v) } catch (Exception e) { print(e) }
+    try { u.X(1, v) } catch (Exception e) { print(e) }
+    try { u.X(v, 1) } catch (Exception e) { print(e) }
+    try { l(v) } catch (Exception e) { print(e) }
+    try { print("return " + U.Ret(v)) } catch (Exception e) { print(e) } } }
+T.Go('a')
+T.Go('Ł')
+T.Go(70000)
+T.Go(65504)
+T.Go(70000!word)
+T.Go(12)
+T.Go(70000m)
+T.Go(2m)
+T.Go(1m)
+T.Go(200mm)
+T.Go(5!word)
+//# name: The width of a parameter is that of the value it holds: of the code of a char, of a whole number as a float, of a number in the declared unit

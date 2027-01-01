@@ -1,0 +1,410 @@
+False True True False False
+3 | 4 | Type Class is not numeric.
+False True True False False
+3 | 4 | Type Class is not numeric.
+1
+2
+3
+Cannot convert a value of type 'Other' to 'IShape'.
+1
+Cannot convert a value of type 'String' to 'IShape'.
+'Kind' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+3
+Cannot convert a value of type 'Int' to 'IShape'.
+Cannot convert a value of type 'Other' to 'IShape'.
+2
+1
+1
+2
+2
+3
+3
+Cannot convert a value of type 'Other' to 'IShape'.
+Cannot convert a value of type 'Other' to 'IShape'.
+1
+1
+Cannot convert a value of type 'String' to 'IShape'.
+Cannot convert a value of type 'String' to 'IShape'.
+none
+Parameter 's' is of type IShape and never undefined.
+3
+3
+Cannot convert a value of type 'Int' to 'IShape'.
+Cannot convert a value of type 'Int' to 'IShape'.
+Cannot convert a value of type 'Other' to 'IShape'.
+Cannot convert a value of type 'Other' to 'IShape'.
+2
+2
+1
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+Expected unit 'm', got: (no unit).
+Expected unit 'm', got: (no unit).
+3
+3
+3
+3
+3
+3
+Field 'n' is a bool, not Int.
+Field 'n' is a bool, not Int.
+30
+30
+3
+3
+300
+300
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+300
+300
+300
+300
+300
+300
+Expected unit 'm', got: (no unit).
+Expected unit 'm', got: (no unit).
+300
+300
+300
+300
+300
+300
+Field 'n' is a bool, not Int.
+Field 'n' is a bool, not Int.
+3000
+3000
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+Field 'n' is an int, not Float.
+Field 'n' is an int, not Float.
+Field 'n' is an int, not Float.
+Field 'n' is an int, not Float.
+Field 'n' is an int, not Float.
+Field 'n' is an int, not Float.
+0.1
+0.1
+0.10000000149011612
+0.10000000149011612
+A word takes an int or a word, not Float (convert with '!word').
+A word takes an int or a word, not Float (convert with '!word').
+Expected unit 'm', got: (no unit).
+Expected unit 'm', got: (no unit).
+0.1
+0.1
+Field 'n' is an int, not Float.
+Field 'n' is an int, not Float.
+0.1
+0.1
+Field 'n' is a bool, not Float.
+Field 'n' is a bool, not Float.
+Parameter 'value' is an int, not Float.
+Parameter 'value' is an int, not Float.
+Field 'n' is an int, not Float.
+Field 'n' is an int, not Float.
+Expected unit 'unitless', got: m.
+Expected unit 'unitless', got: m.
+Expected unit 'unitless', got: m.
+Expected unit 'unitless', got: m.
+Expected unit 'unitless', got: m.
+Expected unit 'unitless', got: m.
+Expected unit 'unitless', got: m.
+Expected unit 'unitless', got: m.
+Expected unit 'unitless', got: m.
+Expected unit 'unitless', got: m.
+2
+2
+2m
+2m
+2m
+2m
+Expected unit 'unitless', got: m.
+Expected unit 'unitless', got: m.
+2m
+2m
+Field 'n' is a bool, not Int.
+Field 'n' is a bool, not Int.
+Expected unit 'unitless', got: m.
+Expected unit 'unitless', got: m.
+Expected unit 'unitless', got: m.
+Expected unit 'unitless', got: m.
+Field 'n' is an int, not String.
+Field 'n' is an int, not String.
+Field 'n' is an int, not String.
+Field 'n' is an int, not String.
+Field 'n' is an int, not String.
+Field 'n' is an int, not String.
+Field 'n' is a float, not String.
+Field 'n' is a float, not String.
+Field 'n' is a float, not String.
+Field 'n' is a float, not String.
+A word takes an int or a word, not String (convert with '!word').
+A word takes an int or a word, not String (convert with '!word').
+Field 'n' is a float, not String.
+Field 'n' is a float, not String.
+t
+t
+Field 'n' is an int, not String.
+Field 'n' is an int, not String.
+t
+t
+Field 'n' is a bool, not String.
+Field 'n' is a bool, not String.
+Parameter 'value' is an int, not String.
+Parameter 'value' is an int, not String.
+Field 'n' is an int, not String.
+Field 'n' is an int, not String.
+undefined
+undefined
+undefined
+undefined
+undefined
+undefined
+undefined
+undefined
+undefined
+undefined
+undefined
+undefined
+undefined:m
+undefined:m
+undefined
+undefined
+Field 'n' is an int and never undefined.
+Field 'n' is an int and never undefined.
+undefined
+undefined
+undefined
+undefined
+Type Undefined is not numeric.
+Type Undefined is not numeric.
+undefined
+undefined
+Field 'n' is an int, not Bool.
+Field 'n' is an int, not Bool.
+Field 'n' is an int, not Bool.
+Field 'n' is an int, not Bool.
+Field 'n' is an int, not Bool.
+Field 'n' is an int, not Bool.
+Field 'n' is a float, not Bool.
+Field 'n' is a float, not Bool.
+Field 'n' is a float, not Bool.
+Field 'n' is a float, not Bool.
+A word takes an int or a word, not Bool (convert with '!word').
+A word takes an int or a word, not Bool (convert with '!word').
+Field 'n' is a float, not Bool.
+Field 'n' is a float, not Bool.
+True
+True
+Field 'n' is an int, not Bool.
+Field 'n' is an int, not Bool.
+True
+True
+True
+True
+Parameter 'value' is an int, not Bool.
+Parameter 'value' is an int, not Bool.
+Field 'n' is an int, not Bool.
+Field 'n' is an int, not Bool.
+99
+99
+99
+99
+99
+99
+Field 'n' is a float, not Char.
+Field 'n' is a float, not Char.
+Field 'n' is a float, not Char.
+Field 'n' is a float, not Char.
+A word takes an int or a word, not Char (convert with '!word').
+A word takes an int or a word, not Char (convert with '!word').
+Field 'n' is a float, not Char.
+Field 'n' is a float, not Char.
+c
+c
+99
+99
+c
+c
+Field 'n' is a bool, not Char.
+Field 'n' is a bool, not Char.
+990
+990
+99
+99
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+Expected unit 'm', got: (no unit).
+Expected unit 'm', got: (no unit).
+Green
+Green
+1
+1
+Green
+Green
+Field 'n' is a bool, not Int.
+Field 'n' is a bool, not Int.
+10
+10
+1
+1
+Field 'n' is an int, not Word.
+Field 'n' is an int, not Word.
+Field 'n' is an int, not Word.
+Field 'n' is an int, not Word.
+Field 'n' is an int, not Word.
+Field 'n' is an int, not Word.
+200
+200
+200
+200
+200
+200
+Expected unit 'm', got: (no unit).
+Expected unit 'm', got: (no unit).
+200
+200
+Field 'n' is an int, not Word.
+Field 'n' is an int, not Word.
+200
+200
+Field 'n' is a bool, not Word.
+Field 'n' is a bool, not Word.
+Parameter 'value' is an int, not Word.
+Parameter 'value' is an int, not Word.
+Field 'n' is an int, not Word.
+Field 'n' is an int, not Word.
+Expected unit 'unitless', got: s.
+Expected unit 'unitless', got: s.
+Expected unit 'unitless', got: s.
+Expected unit 'unitless', got: s.
+Expected unit 'unitless', got: s.
+Expected unit 'unitless', got: s.
+Expected unit 'unitless', got: s.
+Expected unit 'unitless', got: s.
+Expected unit 'unitless', got: s.
+Expected unit 'unitless', got: s.
+5
+5
+Expected unit 'm', got: s.
+Expected unit 'm', got: s.
+5s
+5s
+Expected unit 'unitless', got: s.
+Expected unit 'unitless', got: s.
+5s
+5s
+Field 'n' is a bool, not Int.
+Field 'n' is a bool, not Int.
+Expected unit 'unitless', got: s.
+Expected unit 'unitless', got: s.
+Expected unit 'unitless', got: s.
+Expected unit 'unitless', got: s.
+-1
+-1
+-1 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+-1 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+-1
+-1
+-1
+-1
+-1
+-1
+-1 does not fit 'word' (0 to 18446744073709551615) - '!' checks the value; 'x$word' cuts it.
+-1 does not fit 'word' (0 to 18446744073709551615) - '!' checks the value; 'x$word' cuts it.
+Expected unit 'm', got: (no unit).
+Expected unit 'm', got: (no unit).
+-1
+-1
+-1
+-1
+-1
+-1
+Field 'n' is a bool, not Int.
+Field 'n' is a bool, not Int.
+-10
+-10
+-1
+-1
+True
+True
+True
+True
+True
+True
+Field 'next' is of type T (int), not Node.
+Field 'next' is of type T (int), not Node.
+True
+True
+True
+True
+True
+True
+Field 'next' is of type T (int), not Leaf.
+Field 'next' is of type T (int), not Leaf.
+Field 'next' is of type Node, not Other.
+Field 'next' is of type Node, not Other.
+Field 'next' is of type Node, not Other.
+Field 'next' is of type Node, not Other.
+Field 'next' is of type T (Node), not Other.
+Field 'next' is of type T (Node), not Other.
+Field 'next' is of type T (int), not Other.
+Field 'next' is of type T (int), not Other.
+False
+False
+False
+False
+False
+False
+False
+False
+Field 'next' is of type Node, not Int.
+Field 'next' is of type Node, not Int.
+Field 'next' is of type Node, not Int.
+Field 'next' is of type Node, not Int.
+Field 'next' is of type T (Node), not Int.
+Field 'next' is of type T (Node), not Int.
+True
+True
+Field 'next' is of type Node, not A.
+Field 'next' is of type Node, not A.
+Field 'next' is of type Node, not A.
+Field 'next' is of type Node, not A.
+Field 'next' is of type T (Node), not A.
+Field 'next' is of type T (Node), not A.
+Field 'next' is of type T (int), not A.
+Field 'next' is of type T (int), not A.
+True
+True
+True
+True
+True
+True
+Field 'next' is of type T (int), not Node.
+Field 'next' is of type T (int), not Node.
+True False True True True False
+below
+above
+4m 3m 1.5 Infinity -Infinity -1m

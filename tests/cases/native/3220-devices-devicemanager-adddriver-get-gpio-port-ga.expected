@@ -1,9 +1,9 @@
-gpio:gpiosim
+gpio:sim
 i2c:sim
 spi:sim
 thermo:thermo0
 4
-port gpio:gpiosim 32
+port gpio:sim 32
 pin8 True
 i2c i2c:sim/0x48 42 True
 read 42

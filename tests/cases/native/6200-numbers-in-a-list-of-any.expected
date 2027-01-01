@@ -1,0 +1,25 @@
+0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,1.5,True,undefined,text,2m,2.5cm,Green,<object Item>,<array>,<lambda>,-3,
+31 True 2m 7
+end of Mixed
+destroyed 1
+destroyed 2
+removed, 11
+destroyed 3
+cleared, 0
+end of Owns_
+destroyed 4
+8 24 3.5 870
+6 5
+caught Array index 100 out of range (length 8). at 7
+destroyed 5
+four
+Access to a destroyed object.
+Access to a destroyed object.
+'Add' (1 argument(s)) is not a known built-in method on a value of type Undefined.
+1 1 1 2.5
+3 3 2.5 6.5
+101 True 4 5 False 1.5
+12
+499500
+2147982146 five hundred
+3 2.5 x

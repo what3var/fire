@@ -1,0 +1,383 @@
+namespace UI.Host {
+    // What the view changes while the program runs (apart from its fields, which the root observes).
+    class HostState {
+        public UI.Host.DisplayFile Display
+        public Process Proc
+        public Framebuffer Picture
+        public bool Running = false
+        public bool Started = false
+        public bool HasPicture = false
+        public defined int ExitCode = 0
+        public bool Exited = false
+        public string LastError = ""
+        public defined int SentW = 0
+        public defined int SentH = 0
+        public defined int Buttons = 0
+        // the scale of the root that shows the view (0: not known yet - not polled, laid out or drawn)
+        public defined float Scale = 0.0
+        public UI.Cursor Cursor = UI.Cursor.Arrow
+        public List<string> Messages
+        // the processes the last Stop ended (the program and what it started)
+        public List<int[64]> Ended
+        Brush back
+        Brush text
+
+        construct() {
+            this.Picture = new Framebuffer(1, 1)
+            this.Messages = new List<string>()
+            this.Ended = new List<int[64]>()
+        }
+    }
+
+    // Shows a fire program that runs in a process of its own (docs/ui/host.md): its windows draw into a display file (UI.Host.DisplayFile), the view
+    // shows the picture and gives the program the mouse, the keys and its size. Program: a .fire file or a project (run with `forge run`), or a program
+    // file .fbc (run with `fire run`); Executable and Arguments say it otherwise. With AutoStart the program starts when the view is first shown.
+    // What the program prints arrives line by line in OnMessage(line), its end in OnExited(code).
+    //     var view = new UI.Host.HostView()
+    //     view.Program = "examples/clock.fire"
+    //     view.OnExited = (code) => print("ended: " + code)
+    [Markup]
+    class HostView : UI.Element {
+        public string Program = ""
+        // Arguments of the program (separated by spaces).
+        public string Arguments = ""
+        // The folder the program starts in ("" this program's current one).
+        public string WorkingDirectory = ""
+        // A sandbox policy for the program ("" none): the variable FIRE_SANDBOX of the program, `design`, `all`, `+file-write`, ... (docs/spec/SANDBOX.md) - the program's calls
+        // of natives with effects throw a SandboxException instead of running. The design view of spark runs the classes of a project so.
+        public string Sandbox = ""
+        // The program to start instead of forge/fire ("" those next to this program, else in PATH); it gets the arguments as they are.
+        [NoMarkup]
+        public string Executable = ""
+        // The program belongs to this program (ProcessOptions.Owned, docs/stdlib/process.md#owned-processes): forge and the VM end with it, also when it
+        // crashes, and Stop ends the program with everything it started (the VM that `forge run` started, its children) - not only forge.
+        [NoMarkup]
+        public bool Owned = false
+        public bool AutoStart = true
+        [Names "line"]
+        public undefined lambda<string> OnMessage
+        [Names "code"]
+        public undefined lambda<int> OnExited
+        UI.Host.HostState st
+
+        construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
+            this.st = new UI.Host.HostState()
+        }
+
+        destruct() { this.Stop() }
+
+        public override bool Focusable() { return true }
+        public override string StyleKey() { return "HostView" }
+
+        // ---- the program ----
+
+        [NoMarkup]
+        public bool IsRunning { get { return this.st.Running } }
+        // The exit code of the program after it ended.
+        [NoMarkup]
+        public defined int ExitCode { get { return this.st.ExitCode } }
+        [NoMarkup]
+        public bool HasExited { get { return this.st.Exited } }
+        // The display file of the program (undefined while it does not run).
+        [NoMarkup]
+        public UI.Host.DisplayFile Display { get { return this.st.Display } }
+        // The picture the program showed last.
+        [NoMarkup]
+        public Framebuffer Picture { get { return this.st.Picture } }
+        [NoMarkup]
+        public bool HasPicture { get { return this.st.HasPicture } }
+        // Why the program could not be started by AutoStart ("" it could).
+        [NoMarkup]
+        public string LastError { get { return this.st.LastError } }
+        // What the program printed (also without OnMessage).
+        [NoMarkup]
+        public List<string> Messages { get { return this.st.Messages } }
+        // The scale of the root that shows the view (UI.Root.Scaling, 1.5 = 150 %; 1.0 until it was polled, laid out or drawn). The program draws at this
+        // scale - it gets it as FIRE_SCALE -, so its picture is in pixels of the screen and is shown one to one (sharp); the view gives it its size, the mouse
+        // in those pixels. The places a program reports (its elements' Ax, Ay, ActualWidth ...) are logical pixels, like the view's own.
+        [NoMarkup]
+        public defined float Scale { get { return this.st.Scale > 0 ? this.st.Scale : 1.0 } }
+        // The size of the picture in logical pixels of the view (its framebuffer divided by Scale).
+        [NoMarkup]
+        public defined int PictureWidth { get { return this.ToView(this.st.Picture.Width()) } }
+        [NoMarkup]
+        public defined int PictureHeight { get { return this.ToView(this.st.Picture.Height()) } }
+
+        // A length in logical pixels of the view -> pixels of the program (rounded up: the program's root, which rounds down, gets the same logical pixel back).
+        public defined int ToProgram(defined int v) {
+            var s = this.Scale
+            if (s == 1.0) { return v }
+            return Math.Ceiling(v * s - 0.0001)!int
+        }
+        // Pixels of the program -> logical pixels of the view (rounded).
+        public defined int ToView(defined int v) {
+            var s = this.Scale
+            if (s == 1.0) { return v }
+            return Math.Floor(v / s + 0.5)!int
+        }
+
+        // The scale of the root, as it is now.
+        undefined TakeScale(UI.Root root) {
+            if (root != undefined) { this.st.Scale = root.Scaling }
+        }
+
+        // The ids of the processes the last Stop ended: the one it started and - Owned - what that one started (forge run: the VM).
+        [NoMarkup]
+        public List<int[64]> EndedIds { get { return this.st.Ended } }
+
+        static string Exe(string name) {
+            if (Environment.Platform == "windows") { return name + ".exe" }
+            return name
+        }
+
+        // The tool next to this program (FIRE_FORGE / FIRE_VM first), else its name for PATH.
+        static string Tool(string name, string variable) {
+            var given = Environment.Get(variable)
+            if (given != undefined && given != "") { return given }
+            var self = Environment.ProgramPath
+            if (self != undefined && self != "") {
+                var next = IO.Path.Combine(IO.Path.GetDirectoryName(self), UI.Host.HostView.Exe(name))
+                if (IO.File.Exists(next)) { return next }
+            }
+            return UI.Host.HostView.Exe(name)
+        }
+
+        // Starts the program (a running one is stopped first). IO.IOException / ProcessException when it cannot be started.
+        public undefined Start() {
+            this.Stop()
+            var st = this.st
+            st.Started = true
+            st.Exited = false
+            st.ExitCode = 0
+            st.HasPicture = false
+            st.SentW = 0
+            st.SentH = 0
+            replace st.Display = UI.Host.DisplayFile.Create()
+            var args = new List<string>()
+            var file = this.Executable
+            if (file == "") {
+                if (this.Program.ToLower().EndsWith(".fbc")) { file = UI.Host.HostView.Tool("fire", "FIRE_VM") } else { file = UI.Host.HostView.Tool("forge", "FIRE_FORGE") }
+                args.Add("run")
+                args.Add(this.Program)
+                if (this.Arguments.Trim() != "") { args.Add("--") }
+            } else if (this.Program != "") {
+                args.Add(this.Program)
+            }
+            foreach (a in this.Arguments.Split(" ")) { if (a != "") { args.Add(a) } }
+            var options = new ProcessOptions()
+            if (this.WorkingDirectory != "") { options.WorkingDirectory = this.WorkingDirectory }
+            var vars = Environment.Variables
+            vars["FIRE_DISPLAY_SHM"] = st.Display.Path
+            // (its lines as they come, not when its buffer is full)
+            vars["FIRE_STDOUT_LINES"] = "1"
+            if (this.Sandbox != "") { vars["FIRE_SANDBOX"] = this.Sandbox }
+            // (the program draws at the scale of the root that shows it, not at its own idea of the system's)
+            if (st.Scale > 0) { vars["FIRE_SCALE"] = "" + st.Scale }
+            options.Environment = vars
+            options.RedirectOutput = true
+            options.MergeError = true
+            options.RedirectInput = true
+            options.Owned = this.Owned
+            replace st.Proc = Process.Start(file, args, options)
+            var me = this
+            st.Proc.OnOutput = func (string line) on me => { Message(line) }
+            st.Running = true
+            this.Invalidate()
+        }
+
+        undefined Message(string line) {
+            this.st.Messages.Add(line)
+            var h = Handler.Live(this.OnMessage)
+            if (h != undefined) { h(line) }
+        }
+
+        // Stops the program: its window is closed, and a program that does not end within `wait` (a time value, a TimeSpan or milliseconds;
+        // undefined: as long as it takes) is ended.
+        public undefined Stop(any wait = 2000) {
+            var limit = TimeSpan.LimitOf(wait)
+            var st = this.st
+            if (!st.Running) { return }
+            st.Display.CloseWindow()
+            var p = st.Proc
+            var end = DateTime.UtcNow.Ticks / 10000 + limit
+            while (!p.HasExited && (limit < 0 || DateTime.UtcNow.Ticks / 10000 < end)) {
+                p.Pump()
+                Sleep(5)
+            }
+            if (!p.HasExited) {
+                // (Owned: the VM that forge started and what the program started go too - not only the process this view started)
+                st.Ended.Clear()
+                foreach (id in p.TreeIds) { st.Ended.Add(id) }
+                st.Ended.Add(p.Id)
+                p.KillTree()
+            }
+            this.Ended()
+        }
+
+        // Stops and starts it again.
+        public undefined Restart() { this.Start() }
+
+        undefined Ended() {
+            var st = this.st
+            if (!st.Running) { return }
+            var p = st.Proc
+            p.Pump()
+            p.WaitForExit(1000)
+            p.Pump()
+            st.ExitCode = p.ExitCode
+            st.Exited = true
+            st.Running = false
+            p.Close()
+            st.Display.Close()
+            this.Invalidate()
+            var h = Handler.Live(this.OnExited)
+            if (h != undefined) { h(st.ExitCode) }
+        }
+
+        // Takes what the program did since the last look: its output, its picture, its pointer, its end. The root does it before every update; a
+        // program without a root calls it itself.
+        public undefined Pump() {
+            var st = this.st
+            if (!st.Running) { return }
+            st.Proc.Pump()
+            if (st.Display.TakeFrame(st.Picture)) {
+                st.HasPicture = true
+                this.Invalidate()
+            }
+            var c = st.Display.Cursor
+            if (c != st.Cursor) { st.Cursor = c }
+            if (st.Proc.HasExited) {
+                // (the last picture it showed stays)
+                if (st.Display.TakeFrame(st.Picture)) { st.HasPicture = true }
+                this.Ended()
+            }
+        }
+
+        // Waits up to `timeout` (a time value, a TimeSpan or milliseconds; undefined: no limit) for a picture with a number above `after` (the program draws
+        // after an event): true when one came.
+        public bool WaitForFrame(any timeout = 5000, defined int after = -1) {
+            var limit = TimeSpan.LimitOf(timeout)
+            var end = DateTime.UtcNow.Ticks / 10000 + limit
+            var since = after
+            if (since < 0) { since = this.st.Display.Frames }
+            while (limit < 0 || DateTime.UtcNow.Ticks / 10000 < end) {
+                this.Pump()
+                if (!this.st.Running) { return false }
+                if (this.st.Display.Frames > since) { return true }
+                Sleep(5)
+            }
+            return false
+        }
+
+        // ---- layout and drawing ----
+
+        public override undefined Poll(UI.Root root) {
+            base.Poll(root)
+            this.TakeScale(root)
+            if (!this.st.Started && this.AutoStart && this.Program != "") {
+                try { this.Start() } catch (Exception e) {
+                    this.st.Started = true
+                    this.st.LastError = e.Message
+                }
+            }
+            this.Pump()
+        }
+
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            this.TakeScale(root)
+            this.Cw = 320
+            this.Ch = 240
+            if (this.st.HasPicture) {
+                this.Cw = this.PictureWidth
+                this.Ch = this.PictureHeight
+            }
+        }
+
+        public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
+            var st = this.st
+            this.TakeScale(root)
+            // the program's window takes the size of the view (in its pixels: the view's times the scale)
+            if (st.Running && (w != st.SentW || h != st.SentH) && w > 0 && h > 0) {
+                st.SentW = w
+                st.SentH = h
+                st.Display.Resize(this.ToProgram(w), this.ToProgram(h))
+            }
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var st = this.st
+            var r = root.Renderer
+            this.TakeScale(root)
+            r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.InputBack)
+            if (st.HasPicture) {
+                // (one pixel of the picture is one pixel of the screen: the program drew at the root's scale)
+                var px = r.Px(ax)
+                var py = r.Px(ay)
+                var pw = UI.M.Min(st.Picture.Width(), r.Px(ax + this.ActualWidth) - px)
+                var ph = UI.M.Min(st.Picture.Height(), r.Px(ay + this.ActualHeight) - py)
+                var scale = r.Scale
+                r.Scale = 1.0
+                if (pw > 0 && ph > 0) { r.BlitRegion(st.Picture, 0, 0, pw, ph, px, py) }
+                r.Scale = scale
+            } else {
+                var say = "The program does not run."
+                if (st.Running) { say = "Starting " + this.Program + " ..." }
+                else if (st.LastError != "") { say = st.LastError }
+                else if (st.Exited) { say = "The program ended (" + st.ExitCode + ")." }
+                this.DrawString(root, ax + 8, ay + 8, say, root.Theme.TextDisabled)
+            }
+            if (this.Focused) { r.DrawRect(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.BorderFocus) }
+        }
+
+        // ---- the mouse and the keys go to the program ----
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            var st = this.st
+            if (!st.Running) { return }
+            st.Buttons = st.Buttons | (1 << (button - 1))
+            st.Display.MouseDown(button, this.ToProgram(px - this.Ax), this.ToProgram(py - this.Ay))
+        }
+
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
+            var st = this.st
+            if (!st.Running) { return }
+            st.Buttons = st.Buttons & ~(1 << (button - 1))
+            st.Display.MouseUp(button, this.ToProgram(px - this.Ax), this.ToProgram(py - this.Ay))
+        }
+
+        public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
+            if (this.st.Running) { this.st.Display.MouseMove(this.ToProgram(px - this.Ax), this.ToProgram(py - this.Ay), this.st.Buttons) }
+        }
+
+        public override undefined Hover(UI.Root root, defined int px, defined int py) {
+            if (this.st.Running && this.st.Buttons == 0) { this.st.Display.MouseMove(this.ToProgram(px - this.Ax), this.ToProgram(py - this.Ay), 0) }
+        }
+
+        public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
+            if (!this.st.Running) { return false }
+            this.st.Display.Wheel(dx, dy, this.ToProgram(root.MouseX - this.Ax), this.ToProgram(root.MouseY - this.Ay))
+            return true
+        }
+
+        public override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
+            if (this.st.Running) { return this.st.Cursor }
+            return this.Cursor
+        }
+
+        public override bool KeepsMouseDrag() { return true }
+        public override bool TakesTab() { return this.st.Running }
+        public override bool TakesShiftTab() { return this.st.Running }
+        public override bool WantsKey(UI.Keys key) { return this.st.Running }
+
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (!this.st.Running) { return }
+            this.st.Display.Key(key, mod, true)
+            this.st.Display.Key(key, mod, false)
+        }
+
+        public override undefined TextInput(UI.Root root, string text) {
+            if (this.st.Running) { this.st.Display.Text(text) }
+        }
+    }
+}

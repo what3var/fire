@@ -1,0 +1,90 @@
+#import "circuits"
+// A 7-segment display made of LEDs: common cathode and common anode, four digits that share their segments (multiplexed); a buzzer with its own tone, a piezo, a speaker; mute.
+class H {
+    public static float R(float v) { return Math.Round(v * 1000) / 1000 }
+    public static float P(float v) { return Math.Round(v * 20) * 5 }
+}
+// the segments of a 2 (a b d e g) at 5 V through 330 Ohm
+foreach (mode in ["cathode", "anode"]) {
+    var c = new Circuits.Circuit()
+    var s = c.Schematic
+    var high = mode == "cathode"
+    var e = s.Add("SevenSegment", 0, 0, 12, 0, "mode=" + mode + ";color=green", "A1")
+    print(mode + ": " + e.PinCount + " pins, the common one at " + e.PinX(7) + "," + e.PinY(7))
+    for (int i = 0; i < 7; i++) {
+        var lit = i != 2 && i != 5
+        var x = -20 - 4 * i
+        s.Add("Label", e.PinX(i), e.PinY(i), e.PinX(i) - 2, e.PinY(i), "text=s" + i)
+        s.Add("Label", x, 20, x, 18, "text=s" + i)
+        s.Add("Resistor", x, 20, x, 28, "resistance=330", "R" + i)
+        s.Add("Rail", x, 28, x, 32, "voltage=" + (lit == high ? 5 : 0), "V" + i)
+    }
+    if (high) { s.Add("Ground", e.PinX(7), e.PinY(7), e.PinX(7), e.PinY(7) + 4) } else { s.Add("Rail", e.PinX(7), e.PinY(7), e.PinX(7), e.PinY(7) + 4, "voltage=5", "V9") }
+    c.Run(200ms)
+    var d = e.Part!Circuits.LedDisplay
+    print("digit " + d.Digit + ", segment a " + H.R(d.Segment(0).CurrentRaw() * 1000) + " mA, c " + H.R(d.Segment(2).CurrentRaw() * 1000) + " mA, all " + H.R(e.Part.CurrentRaw() * 1000) + " mA")
+}
+
+// four digits at 1 kHz in turn: 7 segment lines, 4 common ones; each shows its own digit with a quarter of the current
+var c = new Circuits.Circuit()
+c.TimeStep = 20us
+var codes = [0x30, 0x6D, 0x79, 0x33]
+var displays = new List<Circuits.LedDisplay>()
+var lines = new List<Circuits.VoltageSource>()
+var commons = new List<Circuits.VoltageSource>()
+for (int i = 0; i < 4; i++) {
+    var d = c.Add(new Circuits.LedDisplay(false, false, "red", 5mA))!Circuits.LedDisplay
+    var k = c.Add(new Circuits.VoltageSource(5V))!Circuits.VoltageSource
+    k.B.Connect(c.Ground)
+    k.A.Connect(d.Common)
+    displays.Add(d)
+    commons.Add(k)
+}
+for (int i = 0; i < 7; i++) {
+    var v = c.Add(new Circuits.VoltageSource(0V))!Circuits.VoltageSource
+    var r = c.Add(new Circuits.Resistor(150Ohm))!Circuits.Resistor
+    v.B.Connect(c.Ground)
+    v.A.Connect(r.A)
+    foreach (d in displays) { d.Segment(i).A.Connect(r.B) }
+    lines.Add(v)
+}
+for (int n = 0; n < 800; n++) {
+    var at = n % 4
+    for (int i = 0; i < 4; i++) { commons[i].Level = i == at ? 0V : 5V }
+    for (int i = 0; i < 7; i++) { lines[i].Level = (codes[at] & (64 >> i)) != 0 ? 5V : 0V }
+    c.Run(250us)
+    if (n == 0) { foreach (d in displays) { d.Digit } }
+}
+var text = ""
+foreach (d in displays) { text = text + d.Digit + " " }
+print("multiplexed: " + text)
+var one = displays[0]
+print("the 1: b " + H.P(one.Segment(1).MeanCurrent() / 0.005) + " % of the rated current on average, a " + H.P(one.Segment(0).MeanCurrent() / 0.005) + " %")
+
+// what the sounding parts draw and how loud they are, without a sound device
+var a = new Circuits.Circuit()
+a.TimeStep = 10us
+var q = a.Schematic
+q.Add("Rail", 0, 0, 0, -4, "", "V1")
+q.Add("Buzzer", 0, 0, 0, 8, "device=;frequency=1k", "BZ1")
+q.Add("Ground", 0, 8, 0, 12)
+q.Add("Rail", 10, 0, 10, -4, "waveform=square;voltage=5;frequency=1k", "V2")
+q.Add("Buzzer", 10, 0, 10, 8, "active=false;device=", "BZ2")
+q.Add("Ground", 10, 8, 10, 12)
+q.Add("Rail", 20, 0, 20, -4, "waveform=sine;voltage=0.4;frequency=500", "V3")
+q.Add("Speaker", 20, 0, 20, 8, "device=", "LS1")
+q.Add("Ground", 20, 8, 20, 12)
+var buzzer = q.Find("BZ1").Part!Circuits.Buzzer
+var scope = new Circuits.Scope(a)
+scope.Voltage("tone", buzzer.Sound.A, buzzer.Sound.B)
+scope.Current("i", q.Find("V1").Part)
+print("measured only when asked: " + (q.Find("LS1").Scope == undefined))
+q.Measure(q.Find("LS1"))
+a.Run(50ms)
+var tone = scope.Stats("tone")
+print("buzzer: " + H.R(tone[5]) + " Hz, peak " + H.R(tone[2] * 1000) + " mA, mean " + H.R(tone[3] * 1000) + " mA")
+var level = q.Find("LS1").Scope.Stats("y")
+print("speaker: " + q.Find("LS1").Type + " " + q.Find("LS1").Get("resistance") + " Ohm, " + H.R(level[2]) + " V, rms " + H.R(level[4]) + " V, " + H.R(q.Find("LS1").Part!Circuits.AudioOutput.Resistance / 1Ohm))
+print(q.Find("LS1").ToJson())
+print("mute: " + q.Operate(q.Find("BZ1"), "true") + " " + buzzer.Sound.Muted + ", it still draws its current " + (Math.Abs(q.Find("BZ1").Part.CurrentRaw()) < 1))
+try { new Circuits.Buzzer(true, 0) } catch (Exception e) { print(e.Message) }

@@ -1,0 +1,18 @@
+title: forge generate of a model (.fblocks, .fmesh) with --overlay: the model file of the text given (the unsaved text of spark's model editors, their preview and export), not of the file on the disk
+sh mkdir -p $OUT/m && printf '{"fblocks": 1, "size": [2, 2, 2], "blocks": [[0, 0, 0, 1]]}\n' > $OUT/m/a.fblocks && printf '{"fblocks": 1, "size": [2, 2, 2], "blocks": [[0, 0, 0, 1], [1, 0, 0, 2], [1, 1, 0, 3, 0]]}\n' > $OUT/m/b.fblocks
+forge model $OUT/m/a.fblocks -o $OUT/m/a.f3d
+forge model $OUT/m/b.fblocks -o $OUT/m/b.f3d
+forge generate $OUT/m/a.fblocks -o $OUT/m/plain.f3d
+forge generate $OUT/m/a.fblocks --overlay $OUT/m/b.fblocks -o $OUT/m/overlay.f3d
+sh cmp $OUT/m/a.f3d $OUT/m/plain.f3d && cmp $OUT/m/b.f3d $OUT/m/overlay.f3d && ! cmp -s $OUT/m/a.f3d $OUT/m/overlay.f3d && echo same-as-forge-model
+contains "same-as-forge-model"
+# the same for a mesh, and the problem of a text that is no model (the file on the disk is one)
+sh printf '{"fmesh": 1, "vertices": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "faces": [[1, 0, 0, 1, 2]]}\n' > $OUT/m/c.fmesh && printf '{"fmesh": 1, "vertices": [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], "faces": [[1, 0, 0, 1, 2], [2, 0, 0, 3, 1]]}\n' > $OUT/m/d.fmesh && printf '{"fmesh": 1, "faces": [[1, 0, 0, 1, 2]]}\n' > $OUT/m/broken.fmesh
+forge model $OUT/m/d.fmesh -o $OUT/m/d.f3d
+forge generate $OUT/m/c.fmesh --overlay $OUT/m/c.fmesh=$OUT/m/d.fmesh -o $OUT/m/cd.f3d
+sh cmp $OUT/m/d.f3d $OUT/m/cd.f3d && echo mesh-same
+contains "mesh-same"
+forge! generate $OUT/m/c.fmesh --overlay $OUT/m/broken.fmesh --json
+contains "\"generator\":\"model\""
+contains "\"ok\":false"
+contains "\"severity\":\"error\""

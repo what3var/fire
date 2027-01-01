@@ -1,0 +1,1973 @@
+#import "spark.api"
+#import "ui"
+#import "json"
+#import "i18n"
+#import "filesystem"
+#import "circuits.ui"
+
+// spark.simulation (docs/spec/SIM_OUTPUT.md, stages S2 and S3): the document "simulation" (.fsim) - the visible parts of the circuits of a project as the real things look
+// (UI.CircuitFace), on one page. It has two modes: operating (the default) and editing, where the parts are chosen, moved, sized, added and removed. The circuits run on
+// their own here while the page can be seen; while a program is debugged, what it does with its pins drives them, in the time of the program.
+// The file: model.fire; the circuits: circuits.fire; the page and its mouse: surface.fire; the dialog "Add": AddView.fxml; the links: links.fire, table.fire, LinkView.fxml; a device on
+// the page: devicecard.fire.
+namespace SparkSimulation {
+    class Extension : Spark.IExtension {
+        construct() { }
+
+        public static string Manifest() { return new Resource("spark.simulation.fireproj").Text() }
+
+        public static undefined AddTexts() {
+            I18n.Add("spark.simulation", "en", new Resource("i18n/spark.simulation.en.json").Text())
+            I18n.Add("spark.simulation", "de", new Resource("i18n/spark.simulation.de.json").Text())
+            I18n.Add("spark.simulation", "fr", new Resource("i18n/spark.simulation.fr.json").Text())
+            I18n.Add("spark.simulation", "es", new Resource("i18n/spark.simulation.es.json").Text())
+            I18n.Add("spark.simulation", "pl", new Resource("i18n/spark.simulation.pl.json").Text())
+            I18n.Add("spark.simulation", "ru", new Resource("i18n/spark.simulation.ru.json").Text())
+        }
+
+        public undefined Register(Spark.IRegistry registry) { registry.Editor("simulation", new SparkSimulation.Factory()) }
+    }
+
+    class Factory : Spark.IEditorFactory {
+        construct() { }
+        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkSimulation.SimEditor(doc, host) }
+    }
+
+    // The view of the editor; its Poll is the tick of the editor.
+    class SimPanel : UI.DockPanel {
+        public undefined lambda OnTick
+        construct() : base(0, 0, -1, -1) { }
+        public override undefined Poll(UI.Root root) {
+            var f = this.OnTick
+            if (f != undefined) { f() }
+            base.Poll(root)
+        }
+    }
+
+    // An object on the page: its entry in the file and its face.
+    class Placed {
+        public SparkSimulation.SimObject Object
+        public SparkSimulation.LiveFace Face
+        public bool Chosen = false
+        // the size a part that can be sized has without one in the file (0: not known yet)
+        public defined int OwnW = 0
+        public defined int OwnH = 0
+        // where it was when the drag began
+        public defined int FromX = 0
+        public defined int FromY = 0
+        public defined int FromW = 0
+        public defined int FromH = 0
+        construct(SparkSimulation.SimObject object, SparkSimulation.LiveFace face) {
+            this.Object = take object
+            this.Face = face
+        }
+        public defined int W { get { return this.Object.W > 0 ? this.Object.W : this.OwnW } }
+        public defined int H { get { return this.Object.H > 0 ? this.Object.H : this.OwnH } }
+    }
+
+    // A change of the setup, for the undo history of the document: the text before and after it.
+    class SetupStep : Spark.IUndoStep {
+        SparkSimulation.SimEditor editor
+        Spark.IDocument document
+        string title
+        string before
+        public string After
+        construct(SparkSimulation.SimEditor editor, Spark.IDocument document, string title, string before, string after) {
+            this.editor = editor
+            this.document = document
+            this.title = title
+            this.before = before
+            this.After = after
+        }
+        public string Title { get { return this.title } }
+        public undefined Undo() { this.Put(this.before) }
+        public undefined Redo() { this.Put(this.After) }
+        undefined Put(string text) { if (this.editor is alive) { this.editor.Restore(text) } else { this.document.SetText(text) } }
+    }
+
+    // A row of the page's context menu.
+    class PageMenuItem : UI.MenuItem {
+        SparkSimulation.SimEditor editor
+        string action
+        construct(SparkSimulation.SimEditor editor, string action, string icon, defined bool enabled = true) : base(SparkSimulation.SimEditor.T("menu." + action)) {
+            this.editor = editor
+            this.action = action
+            this.Enabled = enabled
+            if (icon != "" && editor.Host != undefined) { this.Icon = editor.Host.Icon(icon) }
+        }
+        public override undefined Activate() { this.editor.Act(this.action) }
+    }
+
+    class SimEditor : Spark.EditorBase {
+        protected SparkSimulation.SimPanel view
+        public UI.ScrollViewer Scroll
+        public SparkSimulation.Surface Page
+        // what an empty simulation says, with the button that adds
+        public UI.StackPanel Empty
+        public UI.Label EmptyText
+        public SparkSimulation.Setup Setup
+        // the text of a file that is no setup, and why (it is kept as it is, nothing can be changed)
+        public string Broken = ""
+        string keptText = ""
+        // the objects on the page, in the order of the file (the last one on top), and the circuits they show
+        public List<SparkSimulation.Placed> Items
+        public List<SparkSimulation.LiveCircuit> Circuits
+        public bool Editing = false
+        public bool Running = true
+        public defined float Zoom = 1.0
+        bool layoutDue = true
+        // the circuits run: the page can be seen and they are not paused
+        bool live = false
+        bool active = false
+        defined int seenChanges = -1
+        // a drag: the text before it, and the object that keeps to the grid
+        string dragBefore = ""
+        SparkSimulation.Placed dragged
+        // the last step was made with an arrow key: the next one joins it
+        SparkSimulation.SetupStep nudge
+        defined int nudgedAt = 0
+        List<UI.MenuItem> menuRows
+        public SparkSimulation.AddView AddBox
+        public List<Spark.PropertySet> Sets
+        public Spark.PropertySet Shown { get { return this.Sets.Count > 0 ? this.Sets[this.Sets.Count - 1] : undefined } }
+
+        construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
+            this.Items = new List<SparkSimulation.Placed>(Owns.Values)
+            this.Circuits = new List<SparkSimulation.LiveCircuit>(Owns.Values)
+            this.Sets = new List<Spark.PropertySet>(Owns.Values)
+            this.Links = new List<SparkSimulation.LinkEntry>(Owns.Values)
+            this.Journal = new SparkSimulation.Journal()
+            this.view = new SparkSimulation.SimPanel()
+            this.view.OnTick = func () on this => { this.Tick() }
+            this.Empty = new UI.StackPanel(0, 0, -1, -1, false, 10, 24)
+            this.Empty.Dock = UI.Dock.Top
+            this.EmptyText = new UI.Label(SparkSimulation.SimEditor.T("empty"))
+            this.EmptyText.WordWrap = true
+            this.Empty.Add(this.EmptyText)
+            var add = new UI.Button(SparkSimulation.SimEditor.T("tool.add") + "...", 0, 0, 160, 32)
+            add.HorizontalAlign = UI.HAlign.Start
+            add.OnClick = func () on this => { this.OpenAdd() }
+            this.Empty.Add(add)
+            this.view.Add(this.Empty)
+            var table = new SparkSimulation.LinkTable(this)
+            table.Dock = UI.Dock.Bottom
+            table.Visible = false
+            this.Table = table
+            this.view.Add(take table)
+            var page = new SparkSimulation.Surface(this)
+            this.Page = page
+            this.Scroll = new SparkSimulation.PageScroll(this.Page)
+            this.Scroll.SetContent(take page)
+            this.view.Add(this.Scroll)
+            this.MakeTools()
+            this.Table.Rows.OnSelect = func () on this => { this.LinkChosen() }
+            this.Load(doc.Text())
+            this.TakePositions()
+            this.Follow()
+        }
+
+        public static string T(string key) { return I18n.Text("spark.simulation", key) }
+        public static defined int Now() { return (DateTime.UtcNow.Ticks / 10000)!int }
+        // the grid of the page, in units
+        public static defined int Grid() { return 8 }
+        public override UI.Element View() { return this.view }
+        public defined bool CanChange { get { return this.Broken == "" && !this.Document.ReadOnly } }
+
+        undefined MakeTools() {
+            this.tools = new Spark.Toolbar()
+            var modes = new List<string>([SparkSimulation.SimEditor.T("mode.operate"), SparkSimulation.SimEditor.T("mode.edit")])
+            this.tools.AddSelector("simulation.mode", SparkSimulation.SimEditor.T("tool.mode"), modes, 0, func (int i) on this => { this.SetEditing(i == 1) }).Icon = "Tune"
+            this.tools.AddCommand("simulation.add", SparkSimulation.SimEditor.T("tool.add"), "Add", SparkSimulation.SimEditor.T("tool.add.tip"), func () on this => { this.OpenAdd() })
+            this.tools.AddSeparator()
+            var run = this.tools.AddCommand("simulation.run", SparkSimulation.SimEditor.T("tool.run"), "Pause", SparkSimulation.SimEditor.T("tool.run.tip"), func () on this => { this.SetRunning(!this.Running) })
+            run.Checkable = true
+            run.IsChecked = true
+            this.tools.AddCommand("simulation.reset", SparkSimulation.SimEditor.T("tool.reset"), "Restart", SparkSimulation.SimEditor.T("tool.reset.tip"), func () on this => { this.Reset() })
+            this.tools.AddSeparator()
+            this.tools.AddCommand("simulation.fit", SparkSimulation.SimEditor.T("tool.fit"), "Fit", SparkSimulation.SimEditor.T("tool.fit.tip"), func () on this => { this.Fit() })
+            this.tools.AddSeparator()
+            var links = this.tools.AddCommand("simulation.links", SparkSimulation.SimEditor.T("tool.links"), "Link", SparkSimulation.SimEditor.T("tool.links.tip"), func () on this => { this.ShowLinks(!this.Table.Visible) })
+            links.Checkable = true
+            var halt = this.tools.AddSelector("simulation.halt", SparkSimulation.SimEditor.T("tool.halt.tip"), new List<string>([SparkSimulation.SimEditor.T("halt.stop"), SparkSimulation.SimEditor.T("halt.run")]), 0, func (int i) on this => { this.SetRunOn(i == 1) })
+            halt.Icon = "Pause"
+            halt.Visible = false
+            var step = this.tools.AddCommand("simulation.step", SparkSimulation.SimEditor.T("tool.step"), "SameWidth", SparkSimulation.SimEditor.T("tool.step.tip"), func () on this => { this.SetStep(!this.Step) })
+            step.Checkable = true
+            step.Visible = false
+            var use = this.tools.AddCommand("simulation.use", SparkSimulation.SimEditor.T("tool.use"), "Debug", SparkSimulation.SimEditor.T("tool.use.tip"), func () on this => { this.UseThis() })
+            use.Checkable = true
+            use.Visible = false
+            this.tools.AddSeparator()
+            var align = this.tools.AddSelector("simulation.align", SparkSimulation.SimEditor.T("tool.align.tip"), SparkSimulation.SimEditor.AlignNames(), 0, func (int i) on this => { this.ChooseAlign(i) })
+            align.Icon = "AlignLeft"
+            align.Visible = false
+            this.tools.AddCommand("simulation.beside", SparkSimulation.SimEditor.T("tool.beside"), "SplitSide", SparkSimulation.SimEditor.T("tool.beside.tip"), func () on this => {
+                if (this.Host != undefined) { this.Host.ShowBeside(this.Document) }
+            })
+        }
+
+        // ---- the file ----
+
+        undefined Load(string text) {
+            this.Broken = ""
+            this.keptText = text
+            try { replace this.Setup = SparkSimulation.Setup.Parse(text) } catch (Exception e) {
+                this.Broken = e.Message
+                replace this.Setup = new SparkSimulation.Setup()
+            }
+            this.EmptyText.Text = this.Broken == "" ? SparkSimulation.SimEditor.T("empty") : I18n.Format("spark.simulation", "file.broken", "reason", this.Broken)
+            this.Empty.Children[1].Visible = this.Broken == ""
+            this.tools.SetEnabled("simulation.add", this.CanChange)
+            this.Sync()
+        }
+
+        public string Text() { return this.Broken != "" ? this.keptText : this.Setup.ToText() }
+
+        // The page is made to show the setup: faces that show the same as before stay (they keep their state), the circuits are read.
+        undefined Sync() {
+            var entries = this.Setup.Circuits()
+            this.Links.Clear()
+            foreach (c in entries) {
+                var path = SparkSimulation.Files.Full(this.Document.Path, c.File)
+                var there = this.CircuitNamed(c.Name)
+                if (there != undefined && there.Path == path) { continue }
+                if (there != undefined) {
+                    there.Path = path
+                    there.Read()
+                    continue
+                }
+                var fresh = new SparkSimulation.LiveCircuit(c.Name, path)
+                fresh.Read()
+                this.Circuits.Add(take fresh)
+            }
+            var free = new List<SparkSimulation.LiveFace>()
+            var chosen = new List<string>()
+            var shows = new List<string>()
+            for (var i = 0; i < this.Items.Count; i = i + 1) {
+                var p = this.Items[i]
+                free.Add(p.Face)
+                shows.Add(p.Face.Shown)
+                if (p.Chosen) { chosen.Add(i + "|" + p.Face.Shown) }
+            }
+            this.Items.Clear()
+            this.dragged = undefined
+            var objects = this.Setup.Objects()
+            for (var i = 0; i < objects.Count; i = i + 1) {
+                var o = new SparkSimulation.SimObject(objects[i].Node)
+                var show = o.Show
+                var at = shows.IndexOf(show)
+                SparkSimulation.LiveFace face = undefined
+                if (at >= 0) {
+                    face = free[at]
+                    free.RemoveAt(at)
+                    shows.RemoveAt(at)
+                } else {
+                    var made = new SparkSimulation.LiveFace(this.Page, o.ElementName)
+                    made.Shown = show
+                    made.OnOperate = func () on this => { this.Operated() }
+                    face = made
+                    this.Page.Add(take made)
+                }
+                var from = this.CircuitNamed(o.CircuitName)
+                face.Circuit = from == undefined ? undefined : from.Circuit
+                face.Caption = o.TextOf("caption") != "" ? o.TextOf("caption") : (from == undefined ? show : "")
+                // (the title of a card says it already)
+                face.HideCaption = from == undefined && o.TextOf("caption") == ""
+                face.Tone = o.TextOf("color")
+                face.Key = o.TextOf("key")
+                face.As = o.TextOf("as")
+                face.Running = this.live
+                face.ZIndex = i
+                var p = new SparkSimulation.Placed(take o, face)
+                p.Chosen = chosen.IndexOf(i + "|" + show) >= 0
+                this.Items.Add(take p)
+            }
+            foreach (f in free) {
+                this.Page.Remove(f)
+                delete f
+            }
+            // the circuits nothing names any more
+            for (var i = this.Circuits.Count - 1; i >= 0; i = i - 1) {
+                var used = false
+                foreach (c in entries) { if (c.Name == this.Circuits[i].Name) { used = true } }
+                if (used) { continue }
+                this.Circuits[i].Circuit.RestartRealTime()
+                this.Circuits.RemoveAt(i)
+            }
+            this.WireAll(false)
+            this.TakeLinks()
+            this.Empty.Visible = this.Items.Count == 0
+            this.Scroll.Visible = this.Items.Count > 0
+            this.layoutDue = true
+            this.view.Invalidate()
+        }
+
+        // The links: those of the file - each at its place there -, then those of the drawings.
+        undefined TakeLinks() {
+            this.Links.Clear()
+            foreach (l in this.Setup.Links()) { this.Links.Add(new SparkSimulation.LinkEntry(l.Node)) }
+            foreach (c in this.Circuits) { c.AddDrawn(this.Links) }
+            this.LinksChanged()
+        }
+        // The link of that row, when the file has it (a link of a drawing is changed there: the status line says so).
+        SparkSimulation.LinkEntry LinkToChange(defined int index) {
+            if (index < 0 || index >= this.Links.Count) { return undefined }
+            var l = this.Links[index]
+            if (!l.IsDrawn) { return l }
+            if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.simulation", "link.drawn", "name", l.Port)) }
+            return undefined
+        }
+
+        public SparkSimulation.LiveCircuit CircuitNamed(string name) {
+            foreach (c in this.Circuits) { if (c.Name == name) { return c } }
+            return undefined
+        }
+
+        // Undo, redo.
+        public undefined Restore(string text) {
+            this.nudge = undefined
+            this.Document.MarkChanged()
+            this.Load(text)
+            this.ChoiceChanged()
+        }
+
+        // A change was made to the setup: the page follows, and it is one step of the undo history (nothing when the text is the same).
+        undefined Done(string title, string before) {
+            this.Sync()
+            var after = this.Setup.ToText()
+            if (after == before) { return }
+            this.nudge = undefined
+            this.Document.MarkChanged()
+            this.Document.Undo.Push(new SparkSimulation.SetupStep(this, this.Document, SparkSimulation.SimEditor.T("undo." + title), before, after))
+            this.ChoiceChanged()
+        }
+
+        // ---- the tick ----
+
+        undefined Tick() {
+            var root = this.view.Host
+            if (root == undefined) { return }
+            this.UpdateLive()
+            this.UpdateLinks()
+            this.FollowFiles()
+            if (this.layoutDue) { this.Arrange(root) }
+        }
+
+        undefined FollowFiles() {
+            if (this.Host == undefined || this.Host.ProjectChanges == this.seenChanges) { return }
+            this.seenChanges = this.Host.ProjectChanges
+            this.ReadCircuits()
+            this.UpdateUse()
+        }
+
+        // Is the page in front (its tab is the one its group shows)?
+        bool CanBeSeen() {
+            UI.Element e = this.view
+            while (e.Parent != undefined) {
+                var p = e.Parent
+                if (!p.Visible) { return false }
+                if (p is of UI.TabControl) {
+                    UI.TabControl tabs = p!UI.TabControl
+                    if (tabs.SelectedIndex < 0 || tabs.SelectedIndex >= tabs.Tabs.Count || tabs.Tabs[tabs.SelectedIndex].Content != e) { return false }
+                }
+                e = p
+            }
+            return true
+        }
+
+        undefined SetLive(bool now) {
+            if (now == this.live) { return }
+            this.live = now
+            foreach (p in this.Items) { p.Face.Running = now }
+            // (the time it stood is not made up, and nothing runs in the background)
+            foreach (c in this.Circuits) { c.Circuit.RestartRealTime() }
+        }
+
+        // The files of the circuits again, those that changed (saved in the circuit editor, or by another program).
+        public undefined ReadCircuits() {
+            var changed = false
+            var before = this.Setup.ToText()
+            var text = before
+            foreach (c in this.Circuits) {
+                var names = new Circuits.Renames(c.Circuit.Schematic)
+                if (!c.Read()) { continue }
+                changed = true
+                if (c.Error != "") { continue }
+                names.Find(c.Circuit.Schematic)
+                if (names.Any) { text = names.InSimulation(text, c.Name) }
+            }
+            if (!changed) { return }
+            // (an input, an output or a part was renamed: what the file calls it follows)
+            if (text != before && this.CanChange) {
+                replace this.Setup = SparkSimulation.Setup.Parse(text)
+                this.Done("rename", before)
+            }
+            foreach (p in this.Items) { p.Face.Error = "" }
+            this.WireAll(false)
+            this.TakeLinks()
+            this.layoutDue = true
+            this.Page.Invalidate()
+            this.UpdateProperties()
+        }
+
+        // Every face to its place, at the zoom.
+        undefined Arrange(UI.Root root) {
+            this.layoutDue = false
+            foreach (p in this.Items) {
+                var f = p.Face
+                f.Zoom = this.Zoom
+                f.Left = this.Pixels(p.Object.X)
+                f.Top = this.Pixels(p.Object.Y)
+                if (p.OwnW == 0) {
+                    f.Measure(root, -1, -1)
+                    if (f.CanSize) {
+                        p.OwnW = f.Width
+                        p.OwnH = f.Height
+                    }
+                }
+                if (f.CanSize && p.OwnW > 0) {
+                    f.Width = this.Pixels(p.W)
+                    f.Height = this.Pixels(p.H)
+                }
+            }
+            this.Page.Invalidate()
+        }
+        defined int Pixels(defined int units) { return Math.Round(units * this.Zoom)!int }
+
+        // ---- the modes, the simulation ----
+
+        public undefined SetEditing(bool edit) {
+            if (this.Editing == edit) { return }
+            this.Editing = edit
+            var mode = this.tools.Find("simulation.mode")
+            mode.Selected = (edit ?? false) ? 1 : 0
+            this.tools.SetVisible("simulation.align", edit)
+            if (!edit) { this.ChooseNone() } else {
+                var root = this.view.Host
+                if (root != undefined && this.Items.Count > 0) { root.SetFocus(this.Page) }
+            }
+            this.UpdateProperties()
+            this.Page.Invalidate()
+        }
+
+        public undefined SetRunning(bool run) {
+            var again = (run ?? false) && !this.Running
+            this.Running = run
+            if (again) { this.Resumed() }
+            this.TellStep()
+            var item = this.tools.Find("simulation.run")
+            item.IsChecked = run
+            item.Icon = run ? "Pause" : "Play"
+            this.tools.Changed()
+        }
+
+        public undefined Reset() {
+            foreach (c in this.Circuits) {
+                c.Circuit.Reset()
+                c.Circuit.RestartRealTime()
+            }
+            foreach (p in this.Items) { p.Face.Error = "" }
+        }
+
+        // ---- the zoom ----
+
+        // The zoom around a point of the screen (what is under it stays there).
+        public undefined ZoomAt(defined float zoom, defined int px, defined int py) {
+            var root = this.view.Host
+            var to = Math.Min(3.0, Math.Max(0.25, zoom))
+            if (Math.Abs(to - 1.0) < 0.04) { to = 1.0 }
+            if (root == undefined || to == this.Zoom) { return }
+            var ux = (px - this.Page.OriginX()) / this.Zoom
+            var uy = (py - this.Page.OriginY()) / this.Zoom
+            this.Zoom = to
+            this.Arrange(root)
+            root.Update()
+            this.Scroll.Hbar.Set(Math.Round(ux * to - (px - this.Scroll.Ax))!int)
+            this.Scroll.Vbar.Set(Math.Round(uy * to - (py - this.Scroll.Ay))!int)
+            this.Page.Invalidate()
+        }
+
+        // Everything as large as the tab shows it, at most half as large again as it is.
+        public undefined Fit() {
+            var root = this.view.Host
+            if (root == undefined || this.Items.Count == 0) { return }
+            var w = 1.0
+            var h = 1.0
+            foreach (p in this.Items) {
+                w = Math.Max(w, p.Object.X + p.Face.ActualWidth / this.Zoom)
+                h = Math.Max(h, p.Object.Y + p.Face.ActualHeight / this.Zoom)
+            }
+            this.Zoom = Math.Min(1.5, Math.Max(0.25, Math.Min((this.Scroll.ActualWidth - 18) / w, (this.Scroll.ActualHeight - 18) / h)))
+            this.Scroll.Hbar.Set(0)
+            this.Scroll.Vbar.Set(0)
+            this.Arrange(root)
+        }
+
+        // ---- the choice ----
+
+        public List<SparkSimulation.Placed> Chosen() {
+            var out = new List<SparkSimulation.Placed>()
+            foreach (p in this.Items) { if (p.Chosen) { out.Add(p) } }
+            return out
+        }
+        public undefined ChooseNone() {
+            foreach (p in this.Items) { p.Chosen = false }
+            this.ChoiceChanged()
+        }
+        public undefined Choose(SparkSimulation.Placed one) {
+            foreach (p in this.Items) { p.Chosen = p == one }
+            this.ChoiceChanged()
+        }
+        public undefined Toggle(SparkSimulation.Placed one) {
+            one.Chosen = !one.Chosen
+            this.ChoiceChanged()
+        }
+        public undefined ChooseAll() {
+            foreach (p in this.Items) { p.Chosen = true }
+            this.ChoiceChanged()
+        }
+        public undefined ChoiceChanged() {
+            if (this.Chosen().Count > 0) { this.linkShown = false }
+            this.Page.Invalidate()
+            this.UpdateProperties()
+        }
+
+        // ---- moving and sizing ----
+
+        public undefined BeginDrag(SparkSimulation.Placed one) {
+            this.dragBefore = this.Setup.ToText()
+            this.dragged = one
+            foreach (p in this.Items) {
+                p.FromX = p.Object.X
+                p.FromY = p.Object.Y
+                p.FromW = p.W
+                p.FromH = p.H
+            }
+        }
+        static defined int ToGrid(defined float v, bool free) {
+            var g = SparkSimulation.SimEditor.Grid()
+            return (free ?? false) ? Math.Round(v)!int : Math.Round(v / g)!int * g
+        }
+        public undefined DragBy(defined float dx, defined float dy, bool free) {
+            var root = this.view.Host
+            if (this.dragged == undefined || root == undefined) { return }
+            // the object under the pointer keeps to the grid, the others keep their distance to it; none leaves the page
+            var mx = SparkSimulation.SimEditor.ToGrid(this.dragged.FromX + dx, free) - this.dragged.FromX
+            var my = SparkSimulation.SimEditor.ToGrid(this.dragged.FromY + dy, free) - this.dragged.FromY
+            this.Shift(mx, my)
+            this.Arrange(root)
+        }
+        undefined Shift(defined int mx, defined int my) {
+            foreach (p in this.Chosen()) {
+                mx = UI.M.Max(mx, -p.FromX)
+                my = UI.M.Max(my, -p.FromY)
+            }
+            foreach (p in this.Chosen()) { p.Object.MoveTo(p.FromX + mx, p.FromY + my) }
+        }
+        public undefined SizeBy(defined int h, defined int v, defined float dx, defined float dy, bool free) {
+            var root = this.view.Host
+            var p = this.dragged
+            if (p == undefined || root == undefined || p.Face.Part == undefined) { return }
+            var leastW = p.Face.Part.MinWidth
+            var leastH = p.Face.Part.MinHeight + (p.OwnH > 0 ? 20 : 0)
+            var x0 = p.FromX
+            var y0 = p.FromY
+            var x1 = p.FromX + p.FromW
+            var y1 = p.FromY + p.FromH
+            if (h > 0) { x1 = UI.M.Max(x0 + leastW, SparkSimulation.SimEditor.ToGrid(x1 + dx, free)) }
+            if (v > 0) { y1 = UI.M.Max(y0 + leastH, SparkSimulation.SimEditor.ToGrid(y1 + dy, free)) }
+            if (h < 0) { x0 = UI.M.Max(0, UI.M.Min(x1 - leastW, SparkSimulation.SimEditor.ToGrid(x0 + dx, free))) }
+            if (v < 0) { y0 = UI.M.Max(0, UI.M.Min(y1 - leastH, SparkSimulation.SimEditor.ToGrid(y0 + dy, free))) }
+            p.Object.MoveTo(x0, y0)
+            p.Object.SizeTo(x1 - x0, y1 - y0)
+            this.Arrange(root)
+        }
+        public undefined EndDrag(bool sized) {
+            if (this.dragBefore == "") { return }
+            var before = this.dragBefore
+            this.dragBefore = ""
+            this.Done(sized ? "size" : "move", before)
+            if (!this.Editing) { this.ChooseNone() }
+        }
+        // Escape: everything back to where it was.
+        public undefined CancelDrag() {
+            if (this.dragBefore == "") { return }
+            var before = this.dragBefore
+            this.dragBefore = ""
+            this.Load(before)
+            this.ChoiceChanged()
+        }
+
+        // An arrow key: presses that follow each other are one step of the undo history (until the file is saved).
+        public undefined Nudge(defined int dx, defined int dy) {
+            if (!this.CanChange || this.Chosen().Count == 0) { return }
+            var before = this.Setup.ToText()
+            foreach (p in this.Items) {
+                p.FromX = p.Object.X
+                p.FromY = p.Object.Y
+            }
+            this.Shift(dx, dy)
+            var step = this.nudge
+            var now = SparkSimulation.SimEditor.Now()
+            if (step != undefined && step is alive && now - this.nudgedAt < 1000 && !this.Document.Undo.AtSaved && !this.Document.Undo.CanRedo) {
+                step.After = this.Setup.ToText()
+                this.layoutDue = true
+                this.nudgedAt = now
+                this.Document.MarkChanged()
+                this.UpdateProperties()
+                return
+            }
+            this.layoutDue = true
+            var after = this.Setup.ToText()
+            if (after == before) { return }
+            var made = new SparkSimulation.SetupStep(this, this.Document, SparkSimulation.SimEditor.T("undo.move"), before, after)
+            this.nudge = made
+            this.nudgedAt = now
+            this.Document.MarkChanged()
+            this.Document.Undo.Push(take made)
+            this.UpdateProperties()
+        }
+
+        static List<string> AlignNames() {
+            var out = new List<string>()
+            foreach (k in ["title", "left", "center", "right", "top", "middle", "bottom", "across", "down"]) { out.Add(SparkSimulation.SimEditor.T("align." + k)) }
+            return out
+        }
+        undefined ChooseAlign(defined int i) {
+            var sel = this.tools.Find("simulation.align")
+            if (sel.Selected != 0) {
+                sel.Selected = 0
+                this.tools.Changed()
+            }
+            if (i > 0) { this.Align(["", "left", "center", "right", "top", "middle", "bottom", "across", "down"][i]) }
+        }
+
+        // The chosen objects on one line ("left", "center", ...), or with the same room between them ("across", "down").
+        public undefined Align(string how) {
+            var chosen = this.Chosen()
+            if (!this.CanChange || chosen.Count < 2) { return }
+            var before = this.Setup.ToText()
+            var x0 = 1000000
+            var y0 = 1000000
+            var x1 = 0
+            var y1 = 0
+            var sumW = 0
+            var sumH = 0
+            foreach (p in chosen) {
+                var w = this.UnitsWide(p)
+                var h = this.UnitsHigh(p)
+                x0 = UI.M.Min(x0, p.Object.X)
+                y0 = UI.M.Min(y0, p.Object.Y)
+                x1 = UI.M.Max(x1, p.Object.X + w)
+                y1 = UI.M.Max(y1, p.Object.Y + h)
+                sumW = sumW + w
+                sumH = sumH + h
+            }
+            if (how == "across" || how == "down") {
+                var across = how == "across"
+                chosen.Sort(func (any a, any b) => { return ((taking across) ? a.Object.X - b.Object.X : a.Object.Y - b.Object.Y)!int })
+                defined float gap = ((across ? x1 - x0 - sumW : y1 - y0 - sumH) + 0.0) / (chosen.Count - 1)
+                defined float at = across ? x0 : y0
+                foreach (p in chosen) {
+                    if (across) { p.Object.MoveTo(Math.Round(at)!int, p.Object.Y) } else { p.Object.MoveTo(p.Object.X, Math.Round(at)!int) }
+                    at = at + (across ? this.UnitsWide(p) : this.UnitsHigh(p)) + gap
+                }
+            } else {
+                foreach (p in chosen) {
+                    var w = this.UnitsWide(p)
+                    var h = this.UnitsHigh(p)
+                    var x = how == "left" ? x0 : how == "center" ? (x0 + x1 - w) / 2 : how == "right" ? x1 - w : p.Object.X
+                    var y = how == "top" ? y0 : how == "middle" ? (y0 + y1 - h) / 2 : how == "bottom" ? y1 - h : p.Object.Y
+                    p.Object.MoveTo(x, y)
+                }
+            }
+            this.Done("align", before)
+        }
+        defined int UnitsWide(SparkSimulation.Placed p) { return Math.Round(p.Face.ActualWidth / this.Zoom)!int }
+        defined int UnitsHigh(SparkSimulation.Placed p) { return Math.Round(p.Face.ActualHeight / this.Zoom)!int }
+
+        // ---- the menu ----
+
+        public undefined OpenMenu(UI.Root root, defined int px, defined int py) {
+            var one = this.Chosen().Count == 1
+            var some = this.Chosen().Count > 0 && this.CanChange
+            var rows = new List<UI.MenuItem>()
+            rows.Add(new SparkSimulation.PageMenuItem(this, "add", "Add", this.CanChange))
+            rows.Add(UI.MenuItem.Separator())
+            rows.Add(new SparkSimulation.PageMenuItem(this, "circuit", "Circuit", one))
+            rows.Add(new SparkSimulation.PageMenuItem(this, "front", "BringToFront", some))
+            rows.Add(new SparkSimulation.PageMenuItem(this, "back", "SendToBack", some))
+            rows.Add(UI.MenuItem.Separator())
+            var remove = new SparkSimulation.PageMenuItem(this, "remove", "Delete", some)
+            remove.Shortcut = "Del"
+            rows.Add(take remove)
+            this.menuRows = take rows
+            root.ShowMenu(this.menuRows, px, py, this.Page)
+        }
+        public undefined Act(string action) {
+            if (action == "add") { this.OpenAdd() }
+            else if (action == "remove") { this.RemoveChosen() }
+            else if (action == "link") { this.OpenLink(-1, "") }
+            else if (action == "editLink") { this.EditLink(this.Table.Rows.SelectedIndex) }
+            else if (action == "removeLink") { this.RemoveLink(this.Table.Rows.SelectedIndex) }
+            else if (action == "removeLinks") { this.RemoveLinksOf(this.Table.Rows.SelectedIndex) }
+            else if (action == "openCircuit") { this.OpenCircuitOf(this.Table.Rows.SelectedIndex) }
+            else if (action == "circuit") { if (this.Chosen().Count == 1) { this.ShowInCircuit(this.Chosen()[0]) } }
+            else { this.Restack(action == "front") }
+        }
+
+        // The chosen objects leave the page (not the circuit).
+        public undefined RemoveChosen() {
+            if (!this.CanChange || this.Chosen().Count == 0) { return }
+            var before = this.Setup.ToText()
+            var names = new List<string>()
+            for (var i = this.Items.Count - 1; i >= 0; i = i - 1) {
+                if (!this.Items[i].Chosen) { continue }
+                names.Add(this.Items[i].Object.CircuitName)
+                this.Items[i].Chosen = false
+                this.Setup.RemoveAt(i)
+            }
+            foreach (n in names) { this.Setup.DropUnused(n) }
+            this.Done("remove", before)
+        }
+
+        undefined Restack(bool front) {
+            if (!this.CanChange || this.Chosen().Count == 0) { return }
+            var before = this.Setup.ToText()
+            // (their order among themselves stays; the choice follows them)
+            var n = this.Items.Count
+            var k = 0
+            for (var i = 0; i < n; i = i + 1) {
+                defined int at = (front ?? false) ? i - k : n - 1 - i + k
+                if (!this.Items[front ? i : n - 1 - i].Chosen) { continue }
+                this.Setup.Restack(at, front)
+                k = k + 1
+            }
+            for (var i = 0; i < n; i = i + 1) { this.Items[i].Chosen = false }
+            this.Done("order", before)
+            for (var i = 0; i < k; i = i + 1) { this.Items[front ? n - 1 - i : i].Chosen = true }
+            this.ChoiceChanged()
+        }
+
+        // The element in its schematic.
+        public undefined ShowInCircuit(SparkSimulation.Placed p) {
+            var c = this.CircuitNamed(p.Object.CircuitName)
+            if (c == undefined || this.Host == undefined) { return }
+            this.Host.OpenAt(c.Path, "element:" + p.Object.Elements()[0])
+        }
+
+        // ---- adding ----
+
+        public undefined OpenAdd() {
+            var root = this.view.Host
+            if (root == undefined || !this.CanChange) { return }
+            var box = new SparkSimulation.AddView()
+            box.Fill(this)
+            box.Width = UI.M.Min(460, root.Width - 20)
+            box.Height = UI.M.Min(520, root.Height - 20)
+            this.AddBox = box
+            root.ShowPopup(box, UI.M.Clamp(this.view.Ax + (this.view.ActualWidth - box.Width) / 2, 10, root.Width - box.Width - 10), UI.M.Clamp(this.view.Ay + 40, 10, root.Height - box.Height - 10), true, this.view)
+            root.SetFocus(this.AddBox.Search)
+        }
+        public undefined CloseAdd() {
+            var root = this.view.Host
+            var box = this.AddBox
+            this.AddBox = undefined
+            if (root != undefined && box != undefined && box is alive) { root.ClosePopup(box) }
+        }
+
+        // Is the element of that circuit file on the page?
+        public bool Shows(string path, string element) {
+            if (path == "device:") {
+                foreach (p in this.Items) { if (p.Object.Show == element) { return true } }
+                return false
+            }
+            foreach (p in this.Items) {
+                var c = this.CircuitNamed(p.Object.CircuitName)
+                if (c != undefined && c.Path == path && p.Object.Elements().Contains(element)) { return true }
+            }
+            return false
+        }
+
+        // Puts elements on the page ("<path of the circuit>|<name of the element>"), each at the next free place, and chooses them in the edit mode. How many came.
+        public defined int AddElements(List<string> what) {
+            if (!this.CanChange || what.Count == 0) { return 0 }
+            var before = this.Setup.ToText()
+            var first = this.Items.Count
+            foreach (w in what) {
+                string line = w
+                var bar = line.LastIndexOf("|")
+                if (line.StartsWith("device:")) {
+                    this.Setup.Add(line.Substring(bar + 1), 0, 0)
+                    continue
+                }
+                var name = this.Setup.CircuitFor(SparkSimulation.Files.Relative(this.Document.Path, line.Substring(0, bar)))
+                this.Setup.Add(name + "." + line.Substring(bar + 1), 0, 0)
+            }
+            this.Sync()
+            var root = this.view.Host
+            foreach (p in this.Items) { p.Chosen = false }
+            for (var i = first; i < this.Items.Count; i = i + 1) {
+                var p = this.Items[i]
+                defined int w = 100
+                defined int h = 120
+                if (root != undefined) {
+                    // (its size at the zoom 1; of a part that is sized, the size it starts with)
+                    p.Face.Zoom = 1.0
+                    p.Face.Measure(root, -1, -1)
+                    if (p.Face.CanSize) {
+                        p.OwnW = p.Face.Width
+                        p.OwnH = p.Face.Height
+                    }
+                    w = (p.Face.CanSize ?? false) ? p.OwnW : p.Face.Dw
+                    h = (p.Face.CanSize ?? false) ? p.OwnH : p.Face.Dh
+                }
+                this.PutFree(p, w, h, i)
+                p.Chosen = this.Editing
+            }
+            var count = this.Items.Count - first
+            this.Done("add", before)
+            return count
+        }
+
+        // The first free place from the top left, in rows as wide as the tab.
+        undefined PutFree(SparkSimulation.Placed one, defined int w, defined int h, defined int count) {
+            var room = 16
+            var wide = UI.M.Max(560, Math.Round(this.view.ActualWidth / this.Zoom)!int - 24)
+            for (var y = room; y < 100000; y = y + room) {
+                for (var x = room; x == room || x + w <= wide; x = x + room) {
+                    var free = true
+                    for (var i = 0; i < count; i = i + 1) {
+                        var p = this.Items[i]
+                        var pw = p.W > 0 ? p.W : p.Face.Dw > 0 ? Math.Round(p.Face.Dw / p.Face.Zoom)!int : 100
+                        var ph = p.H > 0 ? p.H : p.Face.Dh > 0 ? Math.Round(p.Face.Dh / p.Face.Zoom)!int : 120
+                        if (x < p.Object.X + pw + room && y < p.Object.Y + ph + room && x + w + room > p.Object.X && y + h + room > p.Object.Y) {
+                            free = false
+                            break
+                        }
+                    }
+                    if (!free) { continue }
+                    one.Object.MoveTo(x, y)
+                    return
+                }
+            }
+        }
+
+        // Another editor asks to show an element ("show:<path of the circuit>|<name>", the circuit editor's "Show in Simulation"): it comes onto the page when it is not there.
+        public override bool Reveal(string location) {
+            if (location.StartsWith("link:")) {
+                this.OpenLink(-1, location.Substring(5))
+                return true
+            }
+            if (location.StartsWith("port:")) {
+                this.OpenPort(location.Substring(5))
+                return true
+            }
+            if (location.StartsWith("led:") || location.StartsWith("button:")) {
+                this.Quick(location.Substring(0, location.IndexOf(":")), location.Substring(location.IndexOf(":") + 1))
+                return true
+            }
+            if (!location.StartsWith("show:")) { return false }
+            var line = location.Substring(5)
+            if (line.IndexOf("|") < 0) {
+                // (a device)
+                if (!this.Shows("device:", line)) { this.AddElements(new List<string>(["device:|" + line])) }
+                return true
+            }
+            var bar = line.LastIndexOf("|")
+            if (bar < 0) { return false }
+            var path = line.Substring(0, bar)
+            var element = line.Substring(bar + 1)
+            if (!this.Shows(path, element)) {
+                this.AddElements(new List<string>([line]))
+                if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.simulation", "status.added", "count", 1)) }
+            }
+            foreach (p in this.Items) {
+                var c = this.CircuitNamed(p.Object.CircuitName)
+                if (c != undefined && c.Path == path && p.Object.Elements().Contains(element)) {
+                    if (this.Editing) { this.Choose(p) }
+                    this.Scroll.ScrollIntoView(this.Pixels(p.Object.X), this.Pixels(p.Object.Y), UI.M.Max(60, p.Face.ActualWidth), UI.M.Max(60, p.Face.ActualHeight))
+                }
+            }
+            return true
+        }
+
+        // ---- the properties ----
+
+        Spark.Property Row(Spark.PropertySet set, string key, string kind, string value, string category) {
+            var row = set.Add(SparkSimulation.SimEditor.T("prop." + key), kind, value, SparkSimulation.SimEditor.T(category))
+            row.Description = SparkSimulation.SimEditor.T("prop." + key + ".tip")
+            row.IsSet = value != ""
+            row.ReadOnly = !this.CanChange
+            string k = key
+            row.OnSet = func (string v) on this => { this.SetProperty((taking k), v) }
+            return row
+        }
+        undefined Fact(Spark.PropertySet set, string name, string value, string category) {
+            var row = set.Add(name, "text", value, SparkSimulation.SimEditor.T(category))
+            row.IsSet = true
+            row.ReadOnly = true
+        }
+
+        public undefined UpdateProperties() {
+            var chosen = this.Editing ? this.Chosen() : new List<SparkSimulation.Placed>()
+            Spark.PropertySet set = undefined
+            if (chosen.Count == 1) {
+                var p = chosen[0]
+                set = new Spark.PropertySet(p.Object.Show)
+                var why = this.Trouble(p)
+                if (why != "") { set.Error = why }
+                this.Row(set, "caption", "text", p.Object.TextOf("caption"), "category.look")
+                this.Row(set, "color", "text", p.Object.TextOf("color"), "category.look")
+                this.Row(set, "key", "text", p.Object.TextOf("key"), "category.look")
+                this.Row(set, "x", "integer", "" + p.Object.X, "category.place")
+                this.Row(set, "y", "integer", "" + p.Object.Y, "category.place")
+                if (p.Face.CanSize) {
+                    this.Row(set, "width", "integer", "" + p.W, "category.place")
+                    this.Row(set, "height", "integer", "" + p.H, "category.place")
+                }
+                var c = this.CircuitNamed(p.Object.CircuitName)
+                if (c != undefined) {
+                    this.Fact(set, SparkSimulation.SimEditor.T("prop.circuit"), IO.Path.GetFileName(c.Path), "category.part")
+                    if (p.Face.Element != undefined) { this.Fact(set, SparkSimulation.SimEditor.T("prop.part"), p.Face.Element.Type, "category.part") }
+                }
+                if (p.Object.CircuitName == "") {
+                    this.ChoiceRow(set, "as", p.Object.TextOf("as"), ["", "log"], "category.look")
+                    this.DeviceRows(set, p.Object.Show)
+                }
+            } else if (chosen.Count > 1) {
+                set = new Spark.PropertySet(I18n.Format("spark.simulation", "props.many", "count", chosen.Count))
+                set.Note = SparkSimulation.SimEditor.T("props.manyNote")
+            } else if (this.linkShown && this.Table.Rows.SelectedIndex >= 0 && this.Table.Rows.SelectedIndex < this.Links.Count) {
+                set = this.LinkSet(this.Links[this.Table.Rows.SelectedIndex])
+            } else {
+                set = new Spark.PropertySet(SparkSimulation.SimEditor.T("title"))
+                if (this.Broken != "") { set.Error = this.Broken } else { set.Note = SparkSimulation.SimEditor.T(this.Editing ? "props.edit" : "props.operate") }
+                foreach (c in this.Circuits) { this.Fact(set, c.Name, c.Error != "" ? c.Error : IO.Path.GetFileName(c.Path), "category.circuits") }
+            }
+            this.Sets.Add(take set)
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(this.Shown) }
+            while (this.Sets.Count > 1) { this.Sets.RemoveAt(0) }
+        }
+
+        // Why an object shows only a question mark ("" it is fine).
+        string Trouble(SparkSimulation.Placed p) {
+            if (p.Object.CircuitName == "" && p.Object.Show.IndexOf(":") >= 0) { return "" }
+            var c = this.CircuitNamed(p.Object.CircuitName)
+            if (c == undefined) { return I18n.Format("spark.simulation", "object.noCircuit", "name", p.Object.Show) }
+            if (c.Error != "") { return c.Error }
+            foreach (n in p.Object.Elements()) {
+                if (c.Circuit.Schematic.Find(n) == undefined) { return I18n.Format("spark.simulation", "object.noElement", "name", n, "file", IO.Path.GetFileName(c.Path)) }
+            }
+            return p.Face.Error
+        }
+
+        public undefined SetProperty(string key, string value) {
+            if (key.StartsWith("link.") || key.StartsWith("device.")) {
+                this.SetLinkProperty(key, value.Trim())
+                return
+            }
+            var chosen = this.Chosen()
+            if (!this.CanChange || chosen.Count != 1) { return }
+            var p = chosen[0]
+            var before = this.Setup.ToText()
+            if (key == "caption" || key == "color" || key == "as") { p.Object.SetText(key, value.Trim()) }
+            else if (key == "key") { p.Object.SetText(key, value.Trim() == "" ? "" : value.Trim().Substring(0, 1).ToUpper()) }
+            else {
+                var n = value.Trim().TryToInt()
+                if (n == undefined || n < 0 || n > 100000) {
+                    this.UpdateProperties()
+                    return
+                }
+                if (key == "x") { p.Object.MoveTo(n, p.Object.Y) }
+                else if (key == "y") { p.Object.MoveTo(p.Object.X, n) }
+                else if (p.Face.Part != undefined) {
+                    p.Object.SizeTo(key == "width" ? UI.M.Max(p.Face.Part.MinWidth, n) : p.W, key == "height" ? UI.M.Max(p.Face.Part.MinHeight + 20, n) : p.H)
+                }
+            }
+            this.Done(key == "x" || key == "y" ? "move" : key == "width" || key == "height" ? "size" : "look", before)
+        }
+
+        // ---- where the switches and knobs stand: kept in spark's settings for each file, not in the file ----
+
+        undefined TakePositions() {
+            if (this.Host == undefined || this.Document.Path == "") { return }
+            try {
+                var all = JsonNode.Parse(this.Host.Settings("spark.simulation").Text("positions", "{}"))
+                var mine = all.Get(this.Document.Path)
+                if (mine == undefined) { return }
+                foreach (c in this.Circuits) {
+                    var of = mine.Get(c.Name)
+                    if (of == undefined) { continue }
+                    var positions = new Dictionary<string, string>()
+                    for (var i = 0; i < of.Count; i = i + 1) { positions[of.KeyAt(i)] = of.At(i).AsString() }
+                    c.TakeKept(positions)
+                }
+            } catch (Exception e) { }
+        }
+
+        // (those of the 50 files used last)
+        public undefined KeepPositions() {
+            if (this.Host == undefined || this.Document.Path == "") { return }
+            var settings = this.Host.Settings("spark.simulation")
+            var before = settings.Text("positions", "{}")
+            var all = JsonNode.MakeObject()
+            try { all = JsonNode.Parse(before) } catch (Exception e) { }
+            var at = all.Keys.IndexOf(this.Document.Path)
+            if (at >= 0) {
+                all.Keys.RemoveAt(at)
+                all.Items.RemoveAt(at)
+            }
+            var mine = JsonNode.MakeObject()
+            foreach (c in this.Circuits) {
+                var of = JsonNode.MakeObject()
+                var positions = c.Kept()
+                foreach (e in c.Circuit.Schematic.Elements()) {
+                    if (positions.ContainsKey(e.Name)) { of.Set(e.Name, JsonNode.MakeText(positions[e.Name])) }
+                }
+                if (of.Count > 0) { mine.Set(c.Name, take of) }
+            }
+            if (mine.Count > 0) { all.Set(this.Document.Path, take mine) }
+            while (all.Count > 50) {
+                all.Keys.RemoveAt(0)
+                all.Items.RemoveAt(0)
+            }
+            var text = all.ToJson()
+            if (text != before) { settings.Set("positions", text) }
+        }
+
+        // ---- the program that is debugged ----
+
+        // the links of the file, the table that shows them, what the program did so far
+        public List<SparkSimulation.LinkEntry> Links
+        public SparkSimulation.LinkTable Table
+        public SparkSimulation.Journal Journal
+        public SparkSimulation.LinkView LinkBox
+        // the pins of a program drive the circuits; it stands; it has ended and its last state is shown
+        public bool Linked = false
+        public bool Standing = false
+        public bool Finished = false
+        // the circuits run on while the program stands
+        public bool RunOn = false
+        // Lockstep: a program that reads a linked input waits until the circuits have come to that moment. It is off unless it was switched on; what the program was told last; when the
+        // circuits were too slow last
+        public bool Step = false
+        bool stepTold = false
+        defined int stepMissed = 0
+        defined int watch = -1
+        defined int run = 0
+        // how it was before the debugging began
+        bool editingBefore = false
+        // the table: its chosen row is what the properties show; when its states were read
+        bool linkShown = false
+        defined int statesAt = 0
+        // since when a line is as it is now (a short circuit is only told when it stays)
+        List<string> lineSeen = new List<string>()
+        List<int> lineSince = new List<int>()
+
+        undefined Follow() {
+            if (this.Host == undefined || this.Host.Devices == undefined) { return }
+            // (a program that runs already: the first records say how it is, and the page joins)
+            this.run = this.Host.Devices.Runs - (this.Host.Devices.IsLinked ? 1 : 0)
+            this.SetRunOn(this.Host.Settings("spark.simulation").Bool("runOn", false))
+            this.SetStep(this.Host.Settings("spark.simulation").Bool("lockstep", false))
+            this.UpdateUse()
+            this.watch = this.Host.Devices.Watch(func (any data, int count, float age) on this => { this.Records(data!byte[], count, age) })
+        }
+
+        // Records of the program (Spark.IDevices.Watch), once in a cycle of spark; every one from `age` seconds ago and before is here.
+        undefined Records(byte data[], defined int count, defined float age) {
+            var devices = this.Host.Devices
+            if (devices.Runs != this.run) {
+                this.run = devices.Runs
+                replace this.Journal = new SparkSimulation.Journal()
+                if (this.Links.Count > 0 && this.Host.IsUsedForDebugging(this.Document)) { this.Began() }
+            }
+            this.Journal.Take(data, count)
+            if (!this.Linked) { return }
+            this.FollowFiles()
+            if (!this.Linked) { return }
+            var known = SparkSimulation.LiveCircuit.Clock() - age
+            var hidden = !this.CanBeSeen()
+            if (this.Running) {
+                foreach (c in this.Circuits) {
+                    if (c.Link != undefined) { c.Link.Feed(data, count, known) }
+                    // (the faces keep it running while they are shown)
+                    if (hidden && c.Error == "") { try { c.Circuit.KeepRunning(0.018) } catch (Exception e) { c.Circuit.RestartRealTime() } }
+                }
+            }
+            this.Reach(data, count)
+            if (this.Journal.Standing != this.Standing) { this.Stood() }
+            if (this.Journal.Ended) { this.Over() }
+        }
+
+        // The program waits (native/abi/fire_pkg_abi.h, FIRE_SIM_ASK): the circuits come to its moment now, it gets what they did, then the word that this was all.
+        undefined Reach(byte data[], defined int count) {
+            var ask = -1
+            for (var at = 0; at + 24 <= count; at = at + 24) { if (data[at] == 12) { ask = at } }
+            if (ask < 0 || !this.stepTold) {
+                this.Answer()
+                return
+            }
+            var micros = 0!int[64]
+            for (var i = 7; i >= 0; i = i - 1) { micros = micros * 256 + (data[ask + 8 + i] & 255) }
+            var inTime = true
+            foreach (c in this.Circuits) {
+                if (c.Link == undefined || c.Error != "") { continue }
+                try { if (!c.Circuit.ReachLinked(micros / 1000000.0, 0.1)) { inTime = false } } catch (Exception e) { inTime = false }
+            }
+            this.Answer()
+            for (var i = 0; i < 24; i = i + 1) { this.back[i] = i >= 16 && i < 20 ? data[ask + i] : 0 }
+            this.back[0] = 13
+            this.back[4] = (inTime ? 1 : 0)!byte
+            this.Host.Devices.Send(this.back, 24)
+            if (!inTime || (data[ask + 4] & 1) == 1) { this.stepMissed = SparkSimulation.SimEditor.Now() }
+        }
+        // The program waits only while somebody answers: circuits that are linked to it and run.
+        undefined TellStep(bool again = false) {
+            var go = (this.Step && this.Linked && this.Running && !this.Finished) ?? false
+            if ((go == this.stepTold && !again) || this.Host == undefined || this.Host.Devices == undefined) { return }
+            this.stepTold = go
+            this.stepMissed = 0
+            for (var i = 0; i < 24; i = i + 1) { this.back[i] = 0 }
+            this.back[0] = 14
+            this.back[4] = (go ? 1 : 0)!byte
+            this.Host.Devices.Send(this.back, 24)
+        }
+        public undefined SetStep(bool step) {
+            this.Step = step ?? false
+            this.tools.Find("simulation.step").IsChecked = this.Step
+            this.tools.Changed()
+            if (this.Host != undefined && this.Host.Settings("spark.simulation").Bool("lockstep", false) != this.Step) { this.Host.Settings("spark.simulation").Set("lockstep", this.Step) }
+            this.TellStep()
+        }
+        // What the circuits did with the inputs of the program goes to it. Two circuits at one line: the 0 wins, and one that holds it over one that does not.
+        byte back[] = new byte[24 * 256]
+        undefined Answer() {
+            foreach (c in this.Circuits) {
+                if (c.Link == undefined) { continue }
+                for (var rounds = 0; rounds < 8; rounds = rounds + 1) {
+                    var count = c.Link.Fetch(this.back)
+                    if (count <= 0) { break }
+                    for (var at = 0; at < count; at = at + 24) {
+                        var line = SparkSimulation.LiveCircuit.Place(this.back, at)
+                        if (line < 0) { continue }
+                        // (one after the other: a line that changed twice since the last look has both changes)
+                        c.Told[line] = this.back[at + 4] & 255
+                        this.back[at + 4] = this.Together(line)!byte
+                        this.told[line] = true
+                    }
+                    this.Host.Devices.Send(this.back, count)
+                }
+            }
+        }
+        // the lines and bits of the SPI answer the program was told something of (LiveCircuit.Place)
+        bool told[] = new bool[64]
+        defined int Together(defined int line) {
+            var out = -1
+            foreach (c in this.Circuits) {
+                var one = trust c.Told[line]
+                if (one < 0) { continue }
+                if ((one & 4) != 0) { return one }
+                if (out < 0 || ((out & 2) != 0 && (one & 2) == 0) || ((out & 2) == (one & 2) && (one & 1) == 0)) { out = one }
+            }
+            return out < 0 ? 8 : out
+        }
+        // The lines that are not linked any more (`all`: none is, this simulation leaves) are the program's own again.
+        undefined LetGo(bool all) {
+            if (this.Host == undefined || this.Host.Devices == undefined) { return }
+            for (var line = 0; line < 64; line = line + 1) {
+                if (!this.told[line]) { continue }
+                var has = line >= 32 && !all && this.HasAnswer(line - 32)
+                if (line < 32) { foreach (c in this.Circuits) { if (c.Has(line)) { has = true } } }
+                if (has && !all) { continue }
+                this.told[line] = false
+                for (var i = 0; i < 24; i = i + 1) { this.back[i] = 0 }
+                this.back[0] = 6
+                this.back[1] = (line < 32 ? 0 : 2)!byte
+                this.back[2] = (line % 32)!byte
+                this.back[4] = 8
+                this.Host.Devices.Send(this.back, 24)
+            }
+        }
+        bool HasAnswer(defined int bit) {
+            foreach (c in this.Circuits) { foreach (l in c.AllLinks(this.Setup)) { if (l.IsSpi && !l.IsGiven && l.Lines().Contains(bit)) { return true } } }
+            return false
+        }
+
+        // What the program finds on its buses: a converter of a circuit answers at its address - one with inputs from its first number on, the program waits for it at its beginning -,
+        // the SPI device answers with the levels of the inputs. ("1/96": an address, "2/0": the answer.) `none`: this simulation leaves.
+        Dictionary<string, int> onBus = new Dictionary<string, int>()
+        undefined TellBuses(bool none = false) {
+            if (this.Host == undefined || this.Host.Devices == undefined) { return }
+            var now = new Dictionary<string, int>()
+            if (!none) {
+                foreach (c in this.Circuits) {
+                    foreach (l in c.AllLinks(this.Setup)) {
+                        if (!l.IsBus || (c.ChipOf(l) == undefined && c.DisplayOf(l) == undefined) || (l.IsSpi && l.IsGiven)) { continue }
+                        // ("3/0": a display at the SPI device, which hears every byte - beside what answers there)
+                        var key = l.IsSpi ? "2/0" : l.Device == "spi:sim" ? "3/0" : "1/" + l.Address
+                        // (a display has no registers: 3)
+                        var state = l.IsDisplay ? 3 : l.IsGiven ? 0 : 1
+                        if (!now.ContainsKey(key) || state == 0) { now[key] = state }
+                    }
+                }
+            }
+            foreach (key in this.onBus.Keys) { if (!now.ContainsKey(key)) { this.TellBus(key, 2) } }
+            foreach (key in now.Keys) { if (!this.onBus.ContainsKey(key) || this.onBus[key] != now[key]) { this.TellBus(key, now[key]) } }
+            this.onBus.Clear()
+            foreach (key in now.Keys) { this.onBus[key] = now[key] }
+        }
+        undefined TellBus(string key, defined int state) {
+            for (var i = 0; i < 24; i = i + 1) { this.back[i] = 0 }
+            this.back[0] = 10
+            this.back[1] = (key.StartsWith("1") ? 1 : 2)!byte
+            this.back[2] = trust key.Substring(2).TryToInt()!byte
+            this.back[3] = (state == 3 ? 0 : state)!byte
+            this.back[4] = (state == 3 || key.StartsWith("3") ? 1 : 0)!byte
+            this.Host.Devices.Send(this.back, 24)
+        }
+
+        // A program begins: the circuits start at 0 with open pins, and the page is operated.
+        undefined Began() {
+            this.Linked = true
+            this.Finished = false
+            this.Standing = false
+            this.stepTold = false
+            for (var i = 0; i < this.told.length; i = i + 1) { this.told[i] = false }
+            this.onBus.Clear()
+            this.editingBefore = this.Editing
+            this.SetEditing(false)
+            this.Reset()
+            this.WireAll(true)
+            this.SetRunning(true)
+            this.TellStep(true)
+            this.Marks()
+            this.UpdateLive()
+        }
+        undefined Stood() {
+            this.Standing = this.Journal.Standing
+            this.Marks()
+        }
+        // It is gone: what it did last is put to the circuits, then they stand.
+        undefined Over() {
+            foreach (c in this.Circuits) { if (c.Link != undefined && c.Error == "" && this.Running) { try { c.Circuit.RunLinked(1000000000.0) } catch (Exception e) { } } }
+            if (!this.Journal.Ended) {
+                this.LetGo(true)
+                this.TellBuses(true)
+            }
+            this.Linked = false
+            this.Finished = true
+            this.TellStep()
+            this.Standing = false
+            this.SetRunning(false)
+            this.UpdateLive()
+            this.Marks()
+            if (this.editingBefore) { this.SetEditing(true) }
+        }
+        // The circuits run again: without a program with open pins, else they catch up with it.
+        undefined Resumed() {
+            if (this.Finished) {
+                this.Finished = false
+                this.Marks()
+            }
+            this.WireAll(true)
+        }
+        // How the faces are shown: pale after the program, the light of the moment while it stands (a dimmed LED keeps its mean).
+        undefined Marks() {
+            var steady = this.Linked && this.Standing && !this.RunOn
+            foreach (p in this.Items) {
+                p.Face.Pale = this.Finished
+                p.Face.Steady = steady
+                p.Face.Refresh()
+                p.Face.Invalidate()
+            }
+        }
+        // The user moved a part while the program stands: the circuits go on for a moment, so that one sees what it does.
+        undefined Operated() {
+            if (!this.Linked || !this.Standing || this.RunOn) { return }
+            foreach (c in this.Circuits) { if (c.Link != undefined) { c.Link.Nudge(0.005) } }
+        }
+
+        undefined WireAll(bool again) {
+            var journal = this.Linked ? this.Journal : undefined
+            foreach (c in this.Circuits) {
+                c.Wire(this.Setup, journal, SparkSimulation.LiveCircuit.Clock(), again)
+                if (c.Link != undefined) { c.Link.RunOn(this.RunOn) }
+            }
+            if (this.Linked) {
+                this.LetGo(false)
+                this.TellBuses()
+            }
+        }
+        undefined UpdateLive() { this.SetLive(this.Running && !this.Finished && (this.Linked || this.CanBeSeen())) }
+
+        public undefined SetRunOn(bool runOn) {
+            this.RunOn = runOn
+            this.tools.Find("simulation.halt").Selected = (runOn ?? false) ? 1 : 0
+            this.tools.Changed()
+            if (this.Host != undefined && this.Host.Settings("spark.simulation").Bool("runOn", false) != runOn) { this.Host.Settings("spark.simulation").Set("runOn", runOn) }
+            foreach (c in this.Circuits) { if (c.Link != undefined) { c.Link.RunOn(runOn) } }
+            this.Marks()
+        }
+
+        // Of several simulations of a project one works while debugging: the button is there only then.
+        undefined UpdateUse() {
+            if (this.Host == undefined) { return }
+            var use = this.tools.Find("simulation.use")
+            var several = this.Document.Path != "" && SparkSimulation.Files.Simulations(this.Document.Path).Count > 1
+            var checked = several && this.Host.IsUsedForDebugging(this.Document)
+            // (another one was chosen in the run)
+            if (this.Linked && several && !checked) {
+                // (that one tells the program about the lockstep from now on)
+                this.stepTold = false
+                this.Over()
+            }
+            if (use.Visible == several && use.IsChecked == checked) { return }
+            use.IsChecked = checked
+            this.tools.SetVisible("simulation.use", several)
+            this.tools.Changed()
+        }
+        public undefined UseThis() {
+            if (this.Host == undefined) { return }
+            this.Host.UseForDebugging(this.Document)
+            this.UpdateUse()
+            // (in a run: this one joins, the other one leaves)
+            if (!this.Linked && this.Host.Devices.IsLinked && this.Links.Count > 0) {
+                this.Began()
+                this.WireAll(true)
+            }
+        }
+
+        // How it is with the program, in a line ("" nothing is linked).
+        public string ProgramText(bool full = true) {
+            if (this.Links.Count == 0 || this.Host == undefined) { return "" }
+            if (this.Linked && !full) { return SparkSimulation.SimEditor.T(this.Standing ? (this.RunOn ? "program.standsRunOn" : "program.stands") : "program.runs") }
+            if (this.Linked) {
+                var rate = this.Host.Devices.PerSecond
+                var merged = false
+                for (var i = 0; i < 32; i = i + 1) { if (this.Host.Devices.Pin(i).Merged) { merged = true } }
+                return SparkSimulation.SimEditor.T(this.Standing ? (this.RunOn ? "program.standsRunOn" : "program.stands") : "program.runs") + (rate > 0 && !this.Standing ? ", " + I18n.Format("spark.simulation", "program.rate", "count", rate) : "") + (merged ? " - " + SparkSimulation.SimEditor.T("program.merged") : "")
+            }
+            if (this.Finished) { return SparkSimulation.SimEditor.T("program.ended") }
+            if (this.Host.Devices.IsLinked) { return SparkSimulation.SimEditor.T("program.other") }
+            return SparkSimulation.SimEditor.T("program.none")
+        }
+
+        // ---- the links ----
+
+        public undefined ShowLinks(bool shown) {
+            this.Table.Visible = shown
+            this.tools.Find("simulation.links").IsChecked = shown
+            this.tools.Changed()
+            this.linkShown = shown && this.linkShown
+            this.statesAt = 0
+            this.view.Invalidate()
+        }
+        // The links of the file are others now.
+        undefined LinksChanged() {
+            var rows = this.Table.Rows
+            var names = new List<string>()
+            foreach (l in this.Links) { names.Add(l.Pin + " " + l.Port) }
+            var chosen = rows.SelectedIndex
+            rows.SetItems(names)
+            rows.SelectedIndex = chosen < names.Count ? chosen : names.Count - 1
+            this.tools.SetVisible("simulation.halt", names.Count > 0)
+            this.tools.SetVisible("simulation.step", names.Count > 0)
+            foreach (p in this.Items) {
+                p.Face.Link = ""
+                var c = this.CircuitNamed(p.Object.CircuitName)
+                if (c == undefined) { continue }
+                var gpio = new List<int>()
+                // (a part right at a linked input or output says which pin that is, a keypad all of them)
+                foreach (d in c.Circuit.Schematic.PortDefinitions()) {
+                    if (d.Element != p.Object.ElementName) { continue }
+                    foreach (l in this.Links) {
+                        if (l.CircuitName != c.Name) { continue }
+                        var at = l.Ports().IndexOf(d.Name)
+                        if (at >= 0 && at < l.Lines().Count) { p.Face.Link = l.IsAnalog ? l.Pin.Substring(4).Replace("sim/", "") : l.IsSpi ? "SPI " + (l.IsGiven ? "Q" : "D") + l.Lines()[at] : "" }
+                        if (at >= 0 && at < l.Lines().Count && !l.IsBus) { gpio.Add(l.Lines()[at]) }
+                    }
+                }
+                if (gpio.Count > 0) {
+                    gpio.Sort()
+                    var row = gpio.Count > 2 && gpio[gpio.Count - 1] - gpio[0] == gpio.Count - 1
+                    p.Face.Link = "GPIO " + (row ? gpio[0] + "-" + gpio[gpio.Count - 1] : ", ".Join(gpio))
+                }
+            }
+            this.TellLinks()
+            this.statesAt = 0
+            this.UpdateLinks()
+        }
+        // The Devices panel marks the pins that are linked.
+        undefined TellLinks() {
+            if (this.Host == undefined || this.Host.Devices == undefined) { return }
+            var out = new List<string>()
+            foreach (l in this.Links) {
+                var lines = l.Lines()
+                var ports = l.Ports()
+                if (l.IsBus) { continue }
+                for (var i = 0; i < lines.Count && i < ports.Count; i = i + 1) { out.Add(l.Device + "/" + lines[i] + "|" + l.CircuitName + "." + ports[i]) }
+            }
+            this.Host.Devices.SetLinks(this.Document.Path == "" ? this.Document.Title : this.Document.Path, out)
+        }
+        undefined LinkChosen() {
+            this.linkShown = true
+            foreach (p in this.Items) { p.Chosen = false }
+            this.ChoiceChanged()
+        }
+
+        // The states of the table, ten times a second.
+        undefined UpdateLinks() {
+            var now = SparkSimulation.SimEditor.Now()
+            if (!this.Table.Visible || (now - this.statesAt < 100 && this.statesAt != 0)) { return }
+            this.statesAt = now
+            var devices = this.Host == undefined ? undefined : this.Host.Devices
+            if (devices != undefined) {
+                while (this.lineSeen.Count < 32) {
+                    this.lineSeen.Add("")
+                    this.lineSince.Add(now)
+                }
+                for (var i = 0; i < 32; i = i + 1) {
+                    var p = devices.Pin(i)
+                    var seen = p.Mode + "/" + p.Out + "/" + p.Pull + "/" + p.Hz + "/" + p.Duty
+                    if (seen == this.lineSeen[i]) { continue }
+                    this.lineSeen[i] = seen
+                    this.lineSince[i] = now
+                }
+            }
+            var states = new List<SparkSimulation.LinkState>(Owns.Values)
+            var before = ""
+            var after = ""
+            foreach (s in this.Table.Rows.States) { before = before + s.Kind + s.What + s.Level + s.Text + "\n" }
+            foreach (l in this.Links) {
+                var s = this.StateOf(l, now)
+                after = after + s.Kind + s.What + s.Level + s.Text + "\n"
+                states.Add(take s)
+            }
+            replace this.Table.Rows.States = take states
+            if (before != after) { this.Table.Rows.Invalidate() }
+            var note = this.Links.Count == 0 ? SparkSimulation.SimEditor.T("table.empty") : this.ProgramText()
+            if (this.Table.Note.Text != note) { this.Table.Note.Text = note }
+        }
+
+        public SparkSimulation.LinkState StateOf(SparkSimulation.LinkEntry l, defined int now) {
+            var s = new SparkSimulation.LinkState()
+            var lines = l.Lines()
+            var ports = l.Ports()
+            s.What = SparkSimulation.SimEditor.T(lines.Count > 1 ? "kind.group" : "kind.level")
+            var c = this.CircuitNamed(l.CircuitName)
+            if (c == undefined) { return SparkSimulation.SimEditor.Say(s, "bad", I18n.Format("spark.simulation", "object.noCircuit", "name", l.Port)) }
+            if (c.Error != "") { return SparkSimulation.SimEditor.Say(s, "bad", c.Error) }
+            foreach (p in ports) {
+                if (l.IsDrawn || c.Direction(p) != undefined) { continue }
+                // the only input or output nothing is linked to is likely the one under its new name
+                var free = this.FreePorts(c)
+                return SparkSimulation.SimEditor.Say(s, "bad", I18n.Format("spark.simulation", free.Count == 1 ? "state.noPortSuggest" : "state.noPort", "port", p, "other", free.Count == 1 ? free[0] : ""))
+            }
+            if (lines.Count == 0 || (lines.Count != ports.Count && !l.IsDrawn)) { return SparkSimulation.SimEditor.Say(s, "bad", SparkSimulation.SimEditor.T("link.badPin")) }
+            if (l.IsDisplay) { return this.DisplayState(s, c.DisplayOf(l)) }
+            if (l.IsAnalog) { return l.IsGiven ? this.AnalogState(s, l, c, lines) : this.StepState(this.AnalogState(s, l, c, lines)) }
+            if (l.IsSpi) { return l.IsGiven ? this.ByteState(s, l, c, lines) : this.StepState(this.ByteState(s, l, c, lines)) }
+            if (!l.IsPin) {
+                var there = this.Host != undefined && this.Host.Devices.Find(l.Device) != undefined
+                return SparkSimulation.SimEditor.Say(s, "wait", I18n.Format("spark.simulation", there ? "state.otherDevice" : "state.noDevice", "name", l.Device))
+            }
+            if (this.Host == undefined) { return s }
+            var devices = this.Host.Devices
+            if (!this.Linked && !this.Finished) { return SparkSimulation.SimEditor.Say(s, "wait", SparkSimulation.SimEditor.T("state.waits")) }
+            var device = this.Setup.Device(l.Device)
+            var supply = SparkSimulation.Quantity.Of(l.Supply, device.Supply)
+            var roles = new List<string>()
+            for (var i = 0; i < lines.Count; i = i + 1) {
+                var n = trust lines[i]
+                var p = devices.Pin(n)
+                if (p == undefined) { return SparkSimulation.SimEditor.Say(s, "bad", SparkSimulation.SimEditor.T("link.badPin")) }
+                if (lines.Count == 1) {
+                    var here = c.PinAt(n, ports[i])
+                    var heard = here == undefined ? undefined : here.Sensed
+                    s.Level = p.Mode == 0 ? "-" : p.Mode == 1 && this.Linked && heard != undefined ? "" + heard : SparkSimulation.DeviceCard.LevelText(p)
+                    if (p.Mode == 4) { s.What = SparkSimulation.SimEditor.T("kind.pwm") }
+                } else { s.Level = (p.Level ? "1" : "0") + s.Level }
+                var role = SparkSimulation.SimEditor.T("pin." + ["unset", "input", "output", "drain", "output"][p.Mode]) + (p.Pull == 0 || p.Mode == 2 || p.Mode == 4 ? "" : ", " + SparkSimulation.SimEditor.T(p.Pull == 1 ? "pin.up" : "pin.down"))
+                if (!roles.Contains(role)) { roles.Add(role) }
+                if (s.Kind != "" || this.Finished) { continue }
+                var name = lines.Count > 1 ? n + ": " : ""
+                var direction = c.Direction(ports[i])
+                var board = SparkSimulation.DeviceEntry.Resistor(device.Fixed(n))
+                var steady = i < 32 && n < this.lineSince.Count && now - this.lineSince[n] > 300
+                var pin = c.PinAt(n, ports[i])
+                if (p.Mode == 0) { SparkSimulation.SimEditor.Say(s, "wait", name + SparkSimulation.SimEditor.T("pin.unset")) }
+                else if (p.Mode >= 2 && direction == "output") { SparkSimulation.SimEditor.Say(s, "warn", name + SparkSimulation.SimEditor.T("state.bothDrive")) }
+                else if (p.Mode == 1 && p.Pull != 0 && board != 0.0 && (p.Pull == 1) != (board > 0.0)) { SparkSimulation.SimEditor.Say(s, "warn", name + I18n.Format("spark.simulation", "state.pulls", "board", device.Fixed(n))) }
+                else if (pin != undefined && steady && !this.Standing && p.Mode == 2 && Math.Abs(pin.VoltsNow - (p.Out ? supply : 0.0)) > supply / 2) { SparkSimulation.SimEditor.Say(s, "bad", I18n.Format("spark.simulation", "state.short", "pin", n, "port", c.Name + "." + ports[i])) }
+                else if (pin != undefined && pin.VoltsNow > supply + 0.3) { SparkSimulation.SimEditor.Say(s, "warn", name + I18n.Format("spark.simulation", "state.volts", "volts", SparkSimulation.Quantity.Number(Math.Round(pin.VoltsNow * 10.0) / 10.0))) }
+                else if (p.Merged) { SparkSimulation.SimEditor.Say(s, "warn", name + SparkSimulation.SimEditor.T("program.merged")) }
+                else if (p.Mode == 1 && direction == "input" && pin != undefined && pin.IsOpen) { SparkSimulation.SimEditor.Say(s, "warn", name + SparkSimulation.SimEditor.T("state.bothListen")) }
+                else if ((p.Mode == 1 || p.Mode == 3) && p.Pull == 0 && pin != undefined && pin.IsOpen && steady) {
+                    SparkSimulation.SimEditor.Say(s, "warn", name + SparkSimulation.SimEditor.T("state.floating"))
+                    s.Floating = true
+                }
+                else if (p.Mode == 1 && p.Pull != 0 && board == 0.0 && SparkSimulation.QuickParts.ButtonTo(c.Circuit.Schematic, ports[i]) == (p.Pull == 1 ? "supply" : "ground")) {
+                    SparkSimulation.SimEditor.Say(s, "warn", name + SparkSimulation.SimEditor.T(p.Pull == 1 ? "state.buttonUp" : "state.buttonDown"))
+                }
+            }
+            if (s.Text == "") { s.Text = ", ".Join(roles) }
+            for (var i = 0; i < lines.Count; i = i + 1) { if (devices.Pin(trust lines[i]).Mode == 1) { return this.StepState(s) } }
+            return s
+        }
+        // ... an input of the program: whether it waits for the circuits.
+        SparkSimulation.LinkState StepState(SparkSimulation.LinkState s) {
+            if (!this.stepTold || s.Kind != "") { return s }
+            if (this.stepMissed != 0 && SparkSimulation.SimEditor.Now() - this.stepMissed < 2000) { return SparkSimulation.SimEditor.Say(s, "warn", SparkSimulation.SimEditor.T("state.stepMissed")) }
+            s.Text = s.Text + ", " + SparkSimulation.SimEditor.T("state.step")
+            return s
+        }
+        // The voltage of the largest number of a converter, and the bits of its numbers: from the drawing, or from the file.
+        defined float MostOf(SparkSimulation.LinkEntry l, SparkSimulation.LiveCircuit c) { return SparkSimulation.Quantity.Of(this.DrawnValue(l, c, "reference") ?? l.Supply, this.Setup.Device(l.Device).Reference) }
+        defined int BitsOf(SparkSimulation.LinkEntry l, SparkSimulation.LiveCircuit c) {
+            if (!l.IsDrawn) { return this.Setup.Device(l.Device).Bits }
+            var n = (this.DrawnValue(l, c, "bits") ?? "").TryToInt()
+            return n == undefined || n!int < 1 || n!int > 16 ? 8 : n!int
+        }
+        string DrawnValue(SparkSimulation.LinkEntry l, SparkSimulation.LiveCircuit c, string key) {
+            var e = l.IsDrawn ? c.Circuit.Schematic.Find(l.Element) : undefined
+            return e == undefined ? undefined : e.Get(key)
+        }
+        // What a channel of a converter has, or a bit of a shift register: "2.47 V = 191" (an output: "191 = 2.47 V"), "1".
+        public string ChannelText(SparkSimulation.LinkEntry l, SparkSimulation.LiveCircuit c, Circuits.LinkedChip chip, defined int i) {
+            if (l.IsSpi) {
+                var level = chip.LevelAt(i)
+                return level == undefined ? "-" : "" + level
+            }
+            var volts = SparkSimulation.Quantity.Plain(Math.Round(chip.VoltsAt(i) * 100.0) / 100.0) + " V"
+            if (l.IsGiven) { return chip.NumberAt(i) + " = " + volts }
+            var full = (1 << this.BitsOf(l, c)) - 1
+            return volts + " = " + Math.Round(Math.Min(1.0, Math.Max(0.0, chip.VoltsAt(i) / this.MostOf(l, c))) * full)!int
+        }
+
+        // A display: what stands on it.
+        SparkSimulation.LinkState DisplayState(SparkSimulation.LinkState s, Circuits.BusChip chip) {
+            s.What = SparkSimulation.SimEditor.T(chip == undefined || chip is of Circuits.TextDisplay ? "kind.text" : "kind.picture")
+            if (chip == undefined) { return s }
+            if (!(chip is of Circuits.TextDisplay)) { return this.PictureState(s, chip) }
+            var d = chip!Circuits.TextDisplay
+            s.Text = I18n.Format("spark.simulation", "state.text", "columns", d.Columns, "rows", d.Rows)
+            if (!this.Linked && !this.Finished) { return SparkSimulation.SimEditor.Say(s, "wait", SparkSimulation.SimEditor.T("state.waits")) }
+            foreach (row in d.Text.Split("\n")) { if (s.Level == "" && row != "") { s.Level = "\"" + row + "\"" } }
+            if (!d.HasPower && !this.Finished) { SparkSimulation.SimEditor.Say(s, "warn", SparkSimulation.SimEditor.T("state.noSupply")) }
+            return s
+        }
+        // ... of dots: how many are lit.
+        SparkSimulation.LinkState PictureState(SparkSimulation.LinkState s, Circuits.BusChip chip) {
+            var isGraphic = chip is of Circuits.GraphicDisplay
+            var columns = isGraphic ? 128 : 8 * (chip!Circuits.LedMatrix).Modules
+            s.Text = I18n.Format("spark.simulation", "state.picture", "columns", columns, "rows", isGraphic ? (chip!Circuits.GraphicDisplay).Rows : 8)
+            if (!this.Linked && !this.Finished) { return SparkSimulation.SimEditor.Say(s, "wait", SparkSimulation.SimEditor.T("state.waits")) }
+            s.Level = SparkSimulation.SimEditor.LitText(chip)
+            if (this.Finished) { return s }
+            if (!(isGraphic ? (chip!Circuits.GraphicDisplay).HasPower : (chip!Circuits.LedMatrix).HasPower)) { SparkSimulation.SimEditor.Say(s, "warn", SparkSimulation.SimEditor.T("state.noSupply")) }
+            else if (isGraphic && (chip!Circuits.GraphicDisplay).LacksPump) { SparkSimulation.SimEditor.Say(s, "warn", SparkSimulation.SimEditor.T("state.noPump")) }
+            return s
+        }
+        static string LitText(Circuits.BusChip chip) { return I18n.Format("spark.simulation", "state.lit", "count", chip.LitDots()) }
+        // A converter: the voltage at an input and the number the program finds in its register, the number the program wrote and the voltage at the output.
+        SparkSimulation.LinkState AnalogState(SparkSimulation.LinkState s, SparkSimulation.LinkEntry l, SparkSimulation.LiveCircuit c, List<int> lines) {
+            var most = this.MostOf(l, c)
+            var bits = this.BitsOf(l, c)
+            s.What = SparkSimulation.SimEditor.T("kind.analog")
+            s.Text = I18n.Format("spark.simulation", "state.analog", "bits", bits, "volts", SparkSimulation.Quantity.Number(most))
+            if (!this.Linked && !this.Finished) { return SparkSimulation.SimEditor.Say(s, "wait", SparkSimulation.SimEditor.T("state.waits")) }
+            var chip = c.ChipOf(l)
+            if (chip == undefined) { return s }
+            for (var i = 0; i < lines.Count && i < chip.Count; i = i + 1) {
+                var v = chip.VoltsAt(i)
+                s.Level = s.Level + (s.Level == "" ? "" : "   ") + this.ChannelText(l, c, chip, i)
+                if (this.Finished || s.Kind != "") { continue }
+                if (l.IsGiven) {
+                    if (Math.Abs(v - chip.NumberAt(i) * most / ((1 << bits) - 1)) > most / 10.0) { SparkSimulation.SimEditor.Say(s, "warn", SparkSimulation.SimEditor.T("state.loaded")) }
+                    continue
+                }
+                if (v > most + 0.05 || v < -0.05) { SparkSimulation.SimEditor.Say(s, "warn", I18n.Format("spark.simulation", "state.range", "volts", SparkSimulation.Quantity.Number(most))) }
+            }
+            return s
+        }
+        // The shift registers at the SPI device: the bits, the highest on the left, and of eight or more the number they make.
+        SparkSimulation.LinkState ByteState(SparkSimulation.LinkState s, SparkSimulation.LinkEntry l, SparkSimulation.LiveCircuit c, List<int> lines) {
+            var volts = SparkSimulation.Quantity.Of(this.DrawnValue(l, c, "supply") ?? l.Supply, this.Setup.Device(l.Device).Supply)
+            s.What = SparkSimulation.SimEditor.T(l.IsGiven ? "kind.sent" : "kind.answer")
+            s.Text = I18n.Format("spark.simulation", l.IsGiven ? "state.sent" : "state.answer", "volts", SparkSimulation.Quantity.Number(volts))
+            if (!this.Linked && !this.Finished) { return SparkSimulation.SimEditor.Say(s, "wait", SparkSimulation.SimEditor.T("state.waits")) }
+            var chip = c.ChipOf(l)
+            if (chip == undefined) { return s }
+            s.Level = SparkSimulation.BusValue.Byte(chip, l.FromRight())
+            if (this.Finished) { return s }
+            for (var i = 0; i < lines.Count && i < chip.Count; i = i + 1) {
+                if (s.Kind != "") { break }
+                if (l.IsGiven && chip.IsOverpoweredAt(i)) { SparkSimulation.SimEditor.Say(s, "bad", I18n.Format("spark.simulation", "state.short", "pin", "Q" + lines[i], "port", i < l.Ports().Count ? c.Name + "." + l.Ports()[i] : l.Port)) }
+                else if (!l.IsGiven && chip.VoltsAt(i) > volts + 0.3) { SparkSimulation.SimEditor.Say(s, "warn", "D" + lines[i] + ": " + I18n.Format("spark.simulation", "state.volts", "volts", SparkSimulation.Quantity.Number(Math.Round(chip.VoltsAt(i) * 100.0) / 100.0))) }
+                else if (!l.IsGiven && chip.IsOpenAt(i)) {
+                    SparkSimulation.SimEditor.Say(s, "warn", "D" + lines[i] + ": " + SparkSimulation.SimEditor.T("state.open"))
+                    s.Floating = true
+                }
+            }
+            return s
+        }
+
+        // What the circuits have at a bus or a device on it ("i2c:sim", "i2c:sim/0x60", "spi:sim"), for its card: a row for every channel, one for all bits of a link.
+        public List<SparkSimulation.BusValue> BusValues(string device) {
+            var out = new List<SparkSimulation.BusValue>(Owns.Values)
+            foreach (l in this.Links) {
+                if (!l.IsBus || (l.Device != device && !l.Device.StartsWith(device + "/"))) { continue }
+                var c = this.CircuitNamed(l.CircuitName)
+                var display = c == undefined ? undefined : c.DisplayOf(l)
+                if (display != undefined) {
+                    var n = 0
+                    var where = l.Device == device || !l.Device.StartsWith("i2c:sim/") ? "" : l.Device.Substring(8) + " "
+                    var known = this.Linked || this.Finished
+                    if (!(display is of Circuits.TextDisplay)) {
+                        var row = new SparkSimulation.BusValue(where, true)
+                        row.Text = known ? SparkSimulation.SimEditor.LitText(display) : "-"
+                        row.IsText = true
+                        out.Add(take row)
+                        continue
+                    }
+                    foreach (line in (display!Circuits.TextDisplay).Text.Split("\n")) {
+                        n = n + 1
+                        var row = new SparkSimulation.BusValue(where + n, true)
+                        row.Text = known ? "\"" + line + "\"" : "-"
+                        row.IsText = true
+                        out.Add(take row)
+                    }
+                    continue
+                }
+                var chip = c == undefined ? undefined : c.ChipOf(l)
+                if (chip == undefined) { continue }
+                var lines = l.Lines()
+                var known = this.Linked || this.Finished
+                if (l.IsSpi) {
+                    var row = new SparkSimulation.BusValue(l.ShownPin.Substring(8), l.IsGiven)
+                    foreach (place in l.FromRight()) { row.Bits.Add(known && place < chip.Count ? chip.LevelAt(trust place) ?? -1 : -1) }
+                    row.Text = known ? SparkSimulation.BusValue.Byte(chip, l.FromRight()) : "-"
+                    out.Add(take row)
+                    continue
+                }
+                var most = this.MostOf(l, c)
+                for (var i = 0; i < lines.Count && i < chip.Count; i = i + 1) {
+                    var row = new SparkSimulation.BusValue((l.Device == device ? "" : l.Device.Substring(8) + " ") + (l.IsGiven ? "Out" : "In") + lines[i], l.IsGiven)
+                    row.Text = known ? this.ChannelText(l, c, chip, i) : "-"
+                    row.Share = (known ?? false) ? Math.Min(1.0, Math.Max(0.0, chip.VoltsAt(i) / most)) : 0.0
+                    out.Add(take row)
+                }
+            }
+            return out
+        }
+        // The devices on the buses the links name.
+        public List<string> BusDevices() {
+            var out = new List<string>()
+            foreach (l in this.Links) { if (l.IsBus && !out.Contains(l.Device)) { out.Add(l.Device) } }
+            return out
+        }
+        static SparkSimulation.LinkState Say(SparkSimulation.LinkState s, string kind, string text) {
+            s.Kind = kind
+            s.Text = text
+            return s
+        }
+        List<string> FreePorts(SparkSimulation.LiveCircuit c) {
+            var out = new List<string>()
+            foreach (p in SparkSimulation.LiveCircuit.PortsOf(c.Circuit.Schematic)) {
+                var name = p.Substring(0, p.IndexOf("|"))
+                var used = false
+                foreach (l in this.Links) { if (l.CircuitName == c.Name && l.Ports().Contains(name)) { used = true } }
+                if (!used) { out.Add(name) }
+            }
+            return out
+        }
+
+        // The dialog of a link: a new one (index -1) with what is known of it, or one of the table.
+        public undefined OpenLink(defined int index, string pin, string port = "", string supply = "") {
+            var root = this.view.Host
+            if (root == undefined || !this.CanChange) { return }
+            this.CloseLink()
+            var box = new SparkSimulation.LinkView()
+            box.Fill(this, index, pin == "" ? "gpio:sim/" : pin, port, supply)
+            box.Width = UI.M.Min(420, root.Width - 20)
+            box.Height = UI.M.Min(330, root.Height - 20)
+            this.LinkBox = box
+            root.ShowPopup(box, UI.M.Clamp(this.view.Ax + (this.view.ActualWidth - box.Width) / 2, 10, root.Width - box.Width - 10), UI.M.Clamp(this.view.Ay + 40, 10, root.Height - box.Height - 10), true, this.view)
+            root.SetFocus(this.LinkBox.Pin)
+
+        }
+        // An input or output of a circuit file ("<path>|<name>", the circuit editor's "Connect to a Device").
+        undefined OpenPort(string what) {
+            var bar = what.LastIndexOf("|")
+            if (bar < 0) { return }
+            var path = what.Substring(0, bar)
+            var name = IO.Path.GetFileNameWithoutExtension(path)
+            foreach (c in this.Circuits) { if (c.Path == path) { name = c.Name } }
+            this.OpenLink(-1, "", name + "." + what.Substring(bar + 1))
+        }
+        public undefined CloseLink() {
+            var root = this.view.Host
+            var box = this.LinkBox
+            this.LinkBox = undefined
+            if (root != undefined && box != undefined && box is alive) { root.ClosePopup(box) }
+        }
+        public undefined EditLink(defined int index) {
+            var l = this.LinkToChange(index)
+            if (l == undefined) { return }
+            this.OpenLink(index, l.Pin, l.Port, l.Supply)
+        }
+        // `file`: of a circuit the simulation does not have yet.
+        public undefined PutLink(defined int index, string pin, string port, string file, string supply) {
+            if (!this.CanChange) { return }
+            var before = this.Setup.ToText()
+            var was = index >= 0 && index < this.Links.Count ? this.Links[index].CircuitName : ""
+            if (file != "") { port = this.Setup.CircuitFor(SparkSimulation.Files.Relative(this.Document.Path, file)) + port.Substring(port.IndexOf(".")) }
+            this.Setup.PutLink(index, pin, port, supply)
+            this.Setup.DropUnused(was)
+            this.Done(index < 0 ? "link" : "relink", before)
+            this.ShowLinks(true)
+            this.Table.Rows.SelectedIndex = index < 0 ? this.Setup.Links().Count - 1 : index
+            this.LinkChosen()
+        }
+        // Another pin for the link (dragged onto its row).
+        public undefined SetPin(defined int index, string pin) {
+            var l = this.LinkToChange(index)
+            if (l == undefined) { return }
+            if (l.Ports().Count > 1) { this.OpenLink(index, pin, l.Port, l.Supply) } else { this.PutLink(index, pin, l.Port, "", l.Supply) }
+        }
+        public undefined RemoveLink(defined int index) {
+            if (!this.CanChange || this.LinkToChange(index) == undefined) { return }
+            var before = this.Setup.ToText()
+            this.Setup.RemoveLink(index)
+            this.Done("unlink", before)
+        }
+        // All links of the device of this one.
+        public undefined RemoveLinksOf(defined int index) {
+            if (!this.CanChange || index < 0 || index >= this.Links.Count) { return }
+            var before = this.Setup.ToText()
+            string device = this.Links[index].Device
+            for (var i = this.Links.Count - 1; i >= 0; i = i - 1) { if (this.Links[i].Device == device && !this.Links[i].IsDrawn) { this.Setup.RemoveLink(i) } }
+            this.Done("unlink", before)
+        }
+        undefined OpenCircuitOf(defined int index) {
+            if (index < 0 || index >= this.Links.Count || this.Host == undefined) { return }
+            var c = this.CircuitNamed(this.Links[index].CircuitName)
+            if (c != undefined) { this.Host.Open(c.Path) }
+        }
+
+        // ---- an LED or a button at a pin (quick.fire) ----
+
+        // "led" or "button" at the pin "gpio:sim/17": what is known of the pin - from the run, or from the last one - decides the circuit.
+        public undefined Quick(string kind, string pin) {
+            if (!this.CanChange || this.Host == undefined || this.Document.Path == "") { return }
+            var line = pin.Substring(pin.LastIndexOf("/") + 1).TryToInt()
+            var state = line == undefined ? undefined : this.Host.Devices.Pin(line!int)
+            if (state == undefined || !pin.StartsWith("gpio:sim/")) { return }
+            if (kind == "led" && state.Mode == 1) {
+                this.Host.Status(I18n.Format("spark.simulation", "quick.input", "pin", line))
+                return
+            }
+            if (kind == "button" && (state.Mode == 2 || state.Mode == 4)) {
+                var title = SparkSimulation.SimEditor.T("quick.button")
+                var n = line!int
+                this.Host.Confirm(title, I18n.Format("spark.simulation", "quick.output", "pin", line), func (bool yes) on this => { if (yes) { this.QuickAdd("button", (taking n), "ground", true) } })
+                return
+            }
+            if (kind == "led") {
+                this.QuickAdd(kind, line!int, state.Mode == 3 ? "supply" : "ground", false)
+                return
+            }
+            // (the resistor of the board is stronger than the one in the chip)
+            var board = SparkSimulation.DeviceEntry.Resistor(this.Setup.Device("gpio:sim").Fixed(line!int))
+            var pull = board > 0.0 ? 1 : board < 0.0 ? 2 : state.Mode == 0 ? 0 : state.Pull
+            this.QuickAdd(kind, line!int, pull == 2 ? "supply" : "ground", pull == 0)
+        }
+        undefined QuickAdd(string kind, defined int line, string to, bool resistor) {
+            var file = IO.Path.Combine(IO.Path.GetDirectoryName(this.Document.Path), SparkSimulation.QuickParts.File())
+            var fileBefore = ""
+            var fileAfter = ""
+            var name = ""
+            var port = ""
+            try {
+                if (IO.File.Exists(file)) { fileBefore = IO.File.ReadAllText(file) }
+                var c = new Circuits.Circuit("pins")
+                if (fileBefore.Trim() != "") { c.Schematic.Load(fileBefore) } else { c.Schematic.ClassName = "Pins" }
+                port = SparkSimulation.QuickParts.Free(c.Schematic, "Pin" + line)
+                name = SparkSimulation.QuickParts.Add(c.Schematic, kind, line, to, resistor, SparkSimulation.Quantity.Number(this.Setup.Device("gpio:sim").Supply) + "V", port)
+                fileAfter = c.Schematic.ToText()
+            } catch (Exception e) {
+                this.Host.Status(I18n.Format("spark.simulation", "circuit.broken", "file", IO.Path.GetFileName(file), "reason", e.Message))
+                return
+            }
+            var why = this.Host.WriteFile(file, fileAfter)
+            if (why != "") {
+                this.Host.Status(why)
+                return
+            }
+            // (a circuit of that name is read before it gets a link more)
+            foreach (c in this.Circuits) { if (c.Path == file) { c.Read() } }
+            var before = this.Setup.ToText()
+            var circuit = this.Setup.CircuitFor(SparkSimulation.Files.Relative(this.Document.Path, file))
+            this.Setup.PutLink(-1, "gpio:sim/" + line, circuit + "." + port, "")
+            this.Setup.Add(circuit + "." + name, 0, 0)
+            var caption = SparkSimulation.SimEditor.T(kind == "led" ? "quick.ledCaption" : "quick.buttonCaption") + " " + line
+            var objects = this.Setup.Objects()
+            objects[objects.Count - 1].SetText("caption", caption)
+            this.Sync()
+            var last = this.Items[this.Items.Count - 1]
+            var root = this.view.Host
+            if (root != undefined) {
+                last.Face.Zoom = 1.0
+                last.Face.Measure(root, -1, -1)
+            }
+            this.PutFree(last, last.Face.Dw > 0 ? last.Face.Dw : 100, last.Face.Dh > 0 ? last.Face.Dh : 120, this.Items.Count - 1)
+            this.Sync()
+            this.nudge = undefined
+            this.Document.MarkChanged()
+            this.Document.Undo.Push(new SparkSimulation.QuickStep(this, this.Document, SparkSimulation.SimEditor.T(kind == "led" ? "quick.led" : "quick.button"), before, this.Setup.ToText(), file, fileBefore, fileAfter))
+            this.ChoiceChanged()
+            this.Host.Status(I18n.Format("spark.simulation", kind == "led" ? (to == "ground" ? "quick.ledDone" : "quick.ledLow") : resistor ? "quick.buttonResistor" : to == "ground" ? "quick.buttonLow" : "quick.buttonHigh", "pin", line, "file", IO.Path.GetFileName(file)))
+        }
+
+        // ---- the properties of a link and of its device ----
+
+        Spark.Property ChoiceRow(Spark.PropertySet set, string key, string value, string values[], string category) {
+            var row = this.Row(set, key, "choice", value, category)
+            foreach (v in values) { row.Choices.Add(v) }
+            return row
+        }
+        Spark.PropertySet LinkSet(SparkSimulation.LinkEntry l) {
+            var set = new Spark.PropertySet(l.Pin + " → " + l.Port)
+            this.Row(set, "link.pin", "text", l.Pin, "category.link")
+            this.Row(set, "link.port", "text", l.Port, "category.link")
+            this.Row(set, "link.supply", "text", l.Supply, "category.link")
+            // (a converter of the drawing has its values there)
+            if (!l.IsDrawn || !l.IsBus) { this.DeviceRows(set, l.Device) }
+            var lines = l.Lines()
+            if (lines.Count == 1 && !l.IsBus) {
+                var row = this.Row(set, "link.fixed", "text", this.Setup.Device(l.Device).Fixed(trust lines[0]), "category.device")
+                row.IsSet = this.Setup.Device(l.Device).Fixed(trust lines[0], true) != ""
+            }
+            return set
+        }
+        undefined DeviceRows(Spark.PropertySet set, string device) {
+            if (device == "spi:sim") {
+                this.Row(set, "device.supply", "text", this.Setup.Device(device).Text("supply"), "category.device")
+                return
+            }
+            if (device.StartsWith("i2c:")) {
+                var chip = this.Setup.Device(device)
+                this.Row(set, "device.reference", "text", chip.Text("reference"), "category.device")
+                this.Row(set, "device.bits", "integer", chip.Text("bits"), "category.device")
+                return
+            }
+            if (!device.StartsWith("gpio:")) { return }
+            var d = this.Setup.Device(device)
+            this.ChoiceRow(set, "device.board", d.Text("board"), SparkSimulation.DeviceEntry.Boards(), "category.device")
+            this.Row(set, "device.supply", "text", d.Text("supply"), "category.device")
+            this.Row(set, "device.pull", "text", d.Text("pull"), "category.device")
+        }
+        undefined SetLinkProperty(string key, string value) {
+            if (!this.CanChange) { return }
+            var before = this.Setup.ToText()
+            var i = this.Table.Rows.SelectedIndex
+            var link = this.linkShown && i >= 0 && i < this.Links.Count ? this.Links[i] : undefined
+            var device = link != undefined ? link.Device : this.Chosen().Count == 1 ? this.Chosen()[0].Object.Show : ""
+            var number = value == "" || (SparkSimulation.Quantity.Parse(value) ?? 0.0)!float > 0.0
+            var fine = device != ""
+            if (key.StartsWith("link.")) {
+                if (link == undefined) { return }
+                if (link.IsDrawn && key != "link.fixed") {
+                    this.LinkToChange(i)
+                    this.UpdateProperties()
+                    return
+                }
+                var pin = key == "link.pin" ? value : link.Pin
+                var port = key == "link.port" ? value : link.Port
+                if (key == "link.fixed") {
+                    fine = SparkSimulation.DeviceEntry.IsFixed(value)
+                    if (fine) { this.Setup.SetDevice(device, "", value, trust link.Lines()[0]) }
+                } else {
+                    fine = value != "" && key != "link.supply" || key == "link.supply" && number
+                    if (fine) { this.Setup.PutLink(i, pin, port, key == "link.supply" ? value : link.Supply) }
+                }
+            } else {
+                fine = fine && (key == "device.board" || number)
+                if (key == "device.bits" && value != "") {
+                    var bits = value.TryToInt()
+                    fine = fine && bits != undefined && bits!int >= 1 && bits!int <= 16
+                }
+                if (fine) { this.Setup.SetDevice(device, key.Substring(7), value) }
+            }
+            if (!fine) {
+                if (this.Host != undefined) { this.Host.Status(SparkSimulation.SimEditor.T(key == "link.fixed" ? "prop.badFixed" : "prop.badValue")) }
+                this.UpdateProperties()
+                return
+            }
+            this.Done("relink", before)
+        }
+
+        // ---- IEditor ----
+
+        public override undefined Activate() {
+            this.active = true
+            if (this.Shown == undefined) { this.UpdateProperties() } else if (this.Host != undefined) { this.Host.ShowProperties(this.Shown) }
+        }
+        public override undefined Deactivate() {
+            this.active = false
+            this.KeepPositions()
+            if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
+        }
+        public override bool Save(Spark.IDocument doc) {
+            doc.SetText(this.Text())
+            this.KeepPositions()
+            return true
+        }
+        public override undefined Reload(Spark.IDocument doc) {
+            this.nudge = undefined
+            this.Document.Undo.Clear()
+            this.Load(doc.Text())
+            this.ReadCircuits()
+            this.ChoiceChanged()
+        }
+
+        public override bool CanEdit(string command) {
+            if (command == "delete") { return this.Editing && this.CanChange && this.Chosen().Count > 0 }
+            return command == "selectAll" && this.Items.Count > 0
+        }
+        public override bool Edit(string command) {
+            if (!this.CanEdit(command)) { return false }
+            if (command == "delete") { this.RemoveChosen() } else {
+                this.SetEditing(true)
+                this.ChooseAll()
+            }
+            return true
+        }
+
+        public override string Position() {
+            var chosen = this.Editing ? this.Chosen().Count : 0
+            var zoom = Math.Round(this.Zoom * 100)!int
+            var program = this.ProgramText(false)
+            if (program != "") { return program }
+            if (chosen > 0) { return I18n.Format("spark.simulation", "status.chosen", "chosen", chosen, "count", this.Items.Count, "zoom", zoom) }
+            return I18n.Format("spark.simulation", "status.objects", "count", this.Items.Count, "zoom", zoom)
+        }
+
+        public override undefined Dispose() {
+            this.CloseAdd()
+            this.CloseLink()
+            if (this.Linked) { this.LetGo(true) }
+            this.Linked = false
+            this.TellStep()
+            if (this.Host != undefined && this.Host.Devices != undefined) { this.Host.Devices.SetLinks(this.Document.Path == "" ? this.Document.Title : this.Document.Path, new List<string>()) }
+            if (this.watch >= 0 && this.Host != undefined) { this.Host.Devices.Unwatch(this.watch) }
+            this.watch = -1
+            this.KeepPositions()
+            foreach (c in this.Circuits) { c.Circuit.RestartRealTime() }
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(undefined) }
+            this.active = false
+        }
+    }
+}

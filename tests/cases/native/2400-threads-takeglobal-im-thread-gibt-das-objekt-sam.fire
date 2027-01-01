@@ -1,9 +1,9 @@
     #import "time"
-    class Leaf { int v; construct(int v) { this.v = v } }
-    class Node { Leaf a; Node inner; Leaf other; construct(int v) { this.a = new Leaf(v) } }
+    class Leaf { public int v; construct(int v) { this.v = v } }
+    class Node { public Leaf a; public Node inner; public Leaf other; construct(int v) { this.a = new Leaf(v) } }
     class Cache {
-        static Node cached
-        static Node Get() {
+        public static Node cached
+        public static Node Get() {
             if (Cache.cached != undefined) { return Cache.cached }
             var n = new Node(3)
             n.TakeGlobal()
@@ -26,12 +26,12 @@
         var loose = new Leaf(7)
         var m = new Node(5)
         m.other = loose
-        try { m.TakeGlobal() } catch (ArgumentException e) { print("refused: " + e.message) }
+        try { m.TakeGlobal() } catch (ArgumentException e) { print("refused: " + e.Message) }
         m.TakeGlobal(Takes.Locals)
         keep2 = m
         var own = new Node(6)
         own.TakeGlobal(true)
-        try { mineOnly = own } catch (ArgumentException e) { print("own: " + e.message) }
+        try { mineOnly = own } catch (ArgumentException e) { print("own: " + e.Message) }
         step = 1
     }
     while (step < 1) { Sleep(1ms) }

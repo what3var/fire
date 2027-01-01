@@ -6,9 +6,9 @@
 // are the same as without the thread, and the model of the thread gives the same picture as the same model made by the main program. The software renderer
 // and the hardware one (FIRE_S3D_GPU=cpu: lavapipe). (Not held up: a native build; the VM calls the library of a package one call at a time.)
 class Arrays {
-    byte pos[]
-    byte uv[]
-    byte idx[]
+    public byte pos[]
+    public byte uv[]
+    public byte idx[]
     construct() { }
 }
 class Grid {
@@ -46,11 +46,11 @@ class Grid {
         a.idx = take idx
         return a
     }
-    static Model Make(defined int n) {
+    public static Model Make(defined int n) {
         var a = Grid.Of(n)
         return Model.FromArrays(a.pos, a.uv, a.idx)
     }
-    static undefined Work(Channel<int> jobs, Channel<int> started, Channel<Model> results) {
+    public static undefined Work(Channel<int> jobs, Channel<int> started, Channel<Model> results) {
         foreach (n in jobs) {
             var a = Grid.Of(n)
             started.Send(n)   // (now it goes into scene3d)
@@ -59,7 +59,7 @@ class Grid {
         }
         results.Close()
     }
-    static bool Same(byte a[], byte b[]) {
+    public static bool Same(byte a[], byte b[]) {
         if (a.length != b.length) { return false }
         for (var i = 0; i < a.length; i++) { if (a[i] != b[i]) { return false } }
         return true

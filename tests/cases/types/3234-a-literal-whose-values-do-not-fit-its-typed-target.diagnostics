@@ -1,0 +1,8 @@
+error TC003: Cannot assign the array literal to the return value of type 'int[]': its element 1 (a 'string') is no int - a literal takes only values of its element type (line 7)
+error TC001: Cannot assign the array literal to 'a' of type 'int[]': its element 0 (a 'char') is no int - a literal takes only values of its element type; the code of a char is the cast 'x!int' (line 9)
+error TC001: Cannot assign the array literal to 'bad' of type 'int[]': its element 1 (a 'string') is no int - a literal takes only values of its element type (line 10)
+error TC001: Cannot assign the array literal to 'f' of type 'float[]': its element 0 (a 'char') is no number - a literal takes only values of its element type; the code of a char is the cast 'x!float' (line 11)
+error TC001: Cannot assign the array literal to 'flags' of type 'bool[]': its element 1 (1) is no bool - a literal takes only values of its element type (line 12)
+error TC001: Cannot assign the array literal to 'dogs' of type 'Dog[]': its element 1 (a 'string') is no Dog - a literal takes only values of its element type (line 13)
+error TC001: Cannot assign the array literal to 'grid' of type 'int[]': its element 0 (a 'string') is no int - a literal takes only values of its element type (line 14)
+error TC002: Cannot assign the array literal to parameter 'a' of 'Ints' of type 'int[]': its element 1 (a 'bool') is no int - a literal takes only values of its element type (line 15)

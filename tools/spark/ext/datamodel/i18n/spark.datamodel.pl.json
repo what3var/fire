@@ -1,0 +1,103 @@
+{
+  "title": "Model danych",
+  "editor": "Projektant modelu danych",
+  "tool": {
+    "mode": "Widok",
+    "diagram": "Diagram",
+    "entity": "+ Encja",
+    "entity.tip": "Nowa encja z kluczem 'id'",
+    "enum": "+ Wyliczenie",
+    "enum.tip": "Nowe wyliczenie",
+    "type": "+ Typ",
+    "type.tip": "Nowy typ (rekord przechowywany jako JSON)",
+    "field": "+ Pole",
+    "field.tip": "Nowe pole zaznaczonej encji lub typu (wartość wyliczenia)",
+    "up": "Pole wyżej",
+    "down": "Pole niżej",
+    "relation": "Relacja: kliknij przycisk, potem obie encje",
+    "delete": "Usuń",
+    "delete.tip": "Usuń zaznaczenie (encję wraz z jej relacjami)",
+    "preview": "Podgląd",
+    "import": "Importuj",
+    "import.tip": "Tabele bazy danych jako model (Cofnij przywraca model)",
+    "create": "Utwórz bazę danych",
+    "create.tip": "Utwórz w bazie danych to, czego brakuje z modelu (nic nie jest usuwane)",
+    "migration": "Migracja",
+    "migration.tip": "Zapisz migrację, której brakuje bazie danych, w folderze Migrations projektu",
+    "show": "Pokaż pole modelu na tym diagramie",
+    "hide": "Ukryj pole",
+    "hide.tip": "Usuń zaznaczone pole z tego diagramu (pozostaje w modelu)",
+    "deleteDiagram": "Usuń diagram",
+    "deleteDiagram.tip": "Usuń ten diagram (nie główny; pola pozostają w modelu)"
+  },
+  "mode": {
+    "diagram": "Diagram",
+    "text": "Tekst"
+  },
+  "diagram": {
+    "new": "Nowy diagram...",
+    "name": "Diagram",
+    "mainStays": "Diagram główny pozostaje.",
+    "taken": "Istnieje już diagram o nazwie '{name}' (albo nazwa jest pusta)."
+  },
+  "relation": {
+    "choose": "Relacja...",
+    "first": "Kliknij pierwszą encję (od).",
+    "second": "Kliknij drugą encję (do)."
+  },
+  "preview": {
+    "code": "kod fire",
+    "none": "// Model ma problemy (zobacz listę): brak kodu.",
+    "making": "tworzenie DDL ..."
+  },
+  "problem": {
+    "none": "Brak problemów: budowanie tworzy kod tego modelu.",
+    "line": "wiersz {line}: {message}"
+  },
+  "props": {
+    "model": "Model danych",
+    "hint": "Kliknij pole, atrybut lub relację na diagramie.",
+    "fields": "Kliknij pole w ramce, aby zobaczyć jego właściwości; + Pole dodaje nowe."
+  },
+  "category": {
+    "model": "Model",
+    "box": "Pole",
+    "field": "Atrybut",
+    "database": "Baza danych",
+    "relation": "Relacja",
+    "diagram": "Diagram"
+  },
+  "rename": {
+    "taken": "Nazwa '{name}' jest zajęta."
+  },
+  "db": {
+    "import": "Importuj z bazy danych:",
+    "create": "Utwórz tabele w bazie danych:",
+    "migration": "Migracja, której brakuje bazie danych:",
+    "user": "Użytkownik",
+    "password": "Hasło",
+    "run": "Uruchom",
+    "cancel": "Anuluj",
+    "running": "forge data działa ...",
+    "problems": "Model ma problemy: najpierw je popraw.",
+    "driver": "Brak sterownika dla adresu '{url}' (sqlite:, mysql://, sqlserver://, postgres://, memory:).",
+    "imported": "Model jest teraz bazą danych (Cofnij przywraca poprzedni).",
+    "written": "Migracja została zapisana: {file}",
+    "failed": "Baza danych: {reason}",
+    "exit": "forge zakończył się kodem {code}."
+  },
+  "status": {
+    "position": "Wrs {line}, Kol {column}",
+    "diagram": "Encje: {entities}, relacje: {relations}"
+  },
+  "show": {
+    "choose": "Pokaż pole..."
+  },
+  "hide": {
+    "main": "Diagram główny pokazuje każde pole - usuń pole albo ukryj je na innym diagramie."
+  },
+  "sql": {
+    "table": "uwaga: tabela '{name}' encji '{entity}' jest słowem SQL - jest cytowana, ale ręcznie pisany SQL także musi ją cytować.",
+    "column": "uwaga: kolumna '{name}' encji '{entity}' jest słowem SQL - jest cytowana, ale ręcznie pisany SQL także musi ją cytować."
+  }
+}

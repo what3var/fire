@@ -1,0 +1,148 @@
+interface INamed { string Name() }
+class Dog : INamed { public string name = "rex"
+  public string Name() { return this.name } }
+class Puppy : Dog { }
+class Box<T> { public T v
+  public undefined Set(T x) { this.v = x }
+  public undefined From(Box<T> b) { this.v = b.v }
+  public T Get() { return this.v } }
+class Hold {
+  public Dog d
+  public Dog e
+  public INamed n
+  public any a
+  public class c
+  public Puppy p
+  public Dog ds[] = new Dog[2]
+  public List<Dog> l = new List<Dog>()
+  public Dictionary<string, Dog> map = new Dictionary<string, Dog>()
+  public static Dog sd
+  public static INamed sn
+  public Dog Prop { get { return this.e } set { this.e = value } }
+  construct() { this.Fill() }
+  public undefined Fill() { Dog x = new Dog()
+    Puppy y = new Puppy()
+    this.d = x
+    this.p = y
+    delete x
+    delete y }
+  public undefined ThisField() { this.e = this.d }
+  public undefined ThisIface() { this.n = this.d }
+  public undefined ThisAny() { this.a = this.d }
+  public undefined ThisClass() { this.c = this.d }
+  public undefined Base() { this.e = this.p }
+  public undefined Static() { Hold.sd = this.d }
+  public undefined StaticIface() { Hold.sn = this.d }
+  public undefined Local() { Dog x = this.d }
+  public undefined LocalAssign() { Dog x = undefined
+    x = this.d }
+  public undefined LocalVar() { var x = this.d }
+  public undefined Elem() { this.ds[0] = this.d }
+  public undefined ElemLocal() { Dog q[] = new Dog[1]
+    q[0] = this.d }
+  public undefined Literal() { Dog q[] = [this.d] }
+  public undefined ListLit() { List<Dog> q = new List<Dog>([this.d]) }
+  public undefined ListAdd() { this.l.Add(this.d) }
+  public undefined ListSet() { this.l.Add(new Dog())
+    this.l[0] = this.d }
+  public undefined Dict() { this.map["a"] = this.d }
+  public undefined Capture() { Dog x = undefined
+    Hold me = this
+    undefined lambda<> f = () => { x = me.d }
+    f() }
+  public Dog Return() { return this.d }
+  public INamed ReturnI() { return this.d }
+  public undefined Arg() { Hold.Take(this.d) }
+  public undefined ArgI() { Hold.TakeI(this.d) }
+  public undefined ArgAny() { Hold.TakeAny(this.d) }
+  public static undefined Take(Dog x) { }
+  public static undefined TakeI(INamed x) { }
+  public static undefined TakeAny(any x) { }
+  public undefined LamArg() { undefined lambda<Dog> f = (Dog x) => { }
+    f(this.d) }
+  public undefined Coal() { this.e = undefined
+    this.e ??= this.d }
+  public undefined CoalLocal() { Dog x = undefined
+    x ??= this.d }
+  public undefined CoalRight() { this.e = this.e ?? this.d }
+  public undefined Cond() { this.e = this.d == undefined ? new Dog() : this.d }
+  public undefined CondB(bool b) { this.e = b ? this.d : this.e }
+  public undefined ThisProp() { this.Prop = this.d }
+  public undefined Chain() { any r = (this.e = this.d) }
+  public undefined Chain2() { Dog r = undefined
+    r = this.e = this.d }
+  public undefined Generic() { Box<Dog> b = new Box<Dog>()
+    b.v = this.d }
+  public undefined GenericSet() { Box<Dog> b = new Box<Dog>()
+    b.Set(this.d) }
+  public undefined Ctor() { Hold2 q = new Hold2(this.d) }
+  public undefined Tern(Hold o) { o.e = this.d }
+  public undefined FromOther(Hold o) { this.e = o.d }
+  public undefined FromElem() { this.e = this.ds[1] }
+  public undefined Cast() { this.e = this.a!Dog }
+  public undefined Ref() { Hold.ByRef(this.e, this.d) }
+  public static undefined ByRef(ref Dog x, Dog y) { x = y }
+  public undefined Foreach() { Dog q[] = new Dog[1]
+    q[0] = new Dog()
+    foreach (z in q) { delete z
+      this.e = z } }
+  public Dog Get() { return this.e }
+}
+class Hold2 { public Dog x
+  construct(Dog q = undefined) { this.x = q } }
+class T { public static undefined Try(string w, undefined lambda<> f) { try { f()
+  print(w + " ok") } catch (DestroyedException e) { print(w + " DESTROYED") } catch (Exception e) { print(w + " " + e.Message) } } }
+Hold h = new Hold()
+Hold o = new Hold()
+T.Try("ThisField", () => { h.ThisField() })
+T.Try("ThisIface", () => { h.ThisIface() })
+T.Try("ThisAny", () => { h.ThisAny() })
+T.Try("ThisClass", () => { h.ThisClass() })
+T.Try("Base", () => { h.Base() })
+T.Try("Static", () => { h.Static() })
+T.Try("StaticIface", () => { h.StaticIface() })
+T.Try("Local", () => { h.Local() })
+T.Try("LocalAssign", () => { h.LocalAssign() })
+T.Try("LocalVar", () => { h.LocalVar() })
+T.Try("Elem", () => { h.Elem() })
+T.Try("ElemLocal", () => { h.ElemLocal() })
+T.Try("Literal", () => { h.Literal() })
+T.Try("ListLit", () => { h.ListLit() })
+T.Try("ListAdd", () => { h.ListAdd() })
+T.Try("ListSet", () => { h.ListSet() })
+T.Try("Dict", () => { h.Dict() })
+T.Try("Capture", () => { h.Capture() })
+T.Try("Return", () => { h.Return() })
+T.Try("ReturnI", () => { h.ReturnI() })
+T.Try("Arg", () => { h.Arg() })
+T.Try("ArgI", () => { h.ArgI() })
+T.Try("ArgAny", () => { h.ArgAny() })
+T.Try("LamArg", () => { h.LamArg() })
+T.Try("Coal", () => { h.Coal() })
+T.Try("CoalLocal", () => { h.CoalLocal() })
+T.Try("CoalRight", () => { h.CoalRight() })
+T.Try("Cond", () => { h.Cond() })
+T.Try("CondB", () => { h.CondB(true) })
+T.Try("ThisProp", () => { h.ThisProp() })
+T.Try("Chain", () => { h.Chain() })
+T.Try("Chain2", () => { h.Chain2() })
+T.Try("Generic", () => { h.Generic() })
+T.Try("GenericSet", () => { h.GenericSet() })
+T.Try("Ctor", () => { h.Ctor() })
+T.Try("Tern", () => { h.Tern(o) })
+T.Try("FromOther", () => { h.FromOther(o) })
+T.Try("FromElem", () => { h.FromElem() })
+T.Try("Cast", () => { h.Cast() })
+T.Try("Ref", () => { h.Ref() })
+T.Try("Foreach", () => { h.Foreach() })
+T.Try("outside", () => { h.e = h.d })
+T.Try("outside static", () => { Hold.sd = h.d })
+Dog gd
+T.Try("global", () => { gd = h.d })
+try { gd = h.d
+ print("global main ok") } catch (DestroyedException e) { print("global main DESTROYED") }
+try { h.e = h.d
+ print("field main ok") } catch (DestroyedException e) { print("field main DESTROYED") }
+try { Hold.sd = h.d
+ print("static main ok") } catch (DestroyedException e) { print("static main DESTROYED") }
+//# name: a destroyed object stored in every form: the DestroyedException where the place has a type

@@ -1,0 +1,135 @@
+namespace Circuits {
+    /// <summary>The plan of a circuit in the kernel of the package (modified nodal analysis: A x = b with the node voltages and the branch currents as x).
+    /// Parts written in fire use it in Stamp, StampStep and Commit.</summary>
+    class Solver {
+        public defined int Handle
+        defined int n
+        defined int size
+        public defined float Dt
+        public defined float StepTime = 0.0
+
+        construct(defined int nodes, defined int branches, defined float dt) {
+            this.n = nodes
+            this.size = nodes + branches
+            this.Dt = dt
+            this.Handle = __CirNew(nodes, branches, dt)
+        }
+
+        destruct() { __CirFree(this.Handle) }
+
+        /// <summary>The node of a port in the plan (-1: ground).</summary>
+        public defined int Node(Port p) { return p.Root().Node }
+
+        /// <summary>A conductance g between two ports (Stamp).</summary>
+        public undefined Conductance(Port p, Port q, defined float g) { __CirConductance(this.Handle, p.Root().Node, q.Root().Node, g) }
+
+        /// <summary>A voltage source between plus and minus with the branch k (Stamp).</summary>
+        public undefined VoltageBranch(defined int k, Port plus, Port minus) { __CirVoltageBranch(this.Handle, k, plus.Root().Node, minus.Root().Node) }
+
+        /// <summary>A current flowing into the node of the port (StampStep).</summary>
+        public undefined CurrentInto(Port p, defined float amps) {
+            var i = p.Root().Node
+            if (i >= 0) { __CirRhsAdd(this.Handle, i, amps) }
+        }
+
+        /// <summary>The voltage of the branch k (StampStep of a voltage source).</summary>
+        public undefined BranchValue(defined int k, defined float volts) { __CirRhsSet(this.Handle, k, volts) }
+        public defined float BranchCurrent(defined int k) { return __CirUnknown(this.Handle, k) }
+
+        public defined float NodeVoltage(defined int node) {
+            if (node < 0) { return 0.0 }
+            return __CirNode(this.Handle, node)
+        }
+
+        // the tables of the kernel
+        public defined int AddReactive(defined int kind, Port a, Port b, defined float value, defined float vPrev, defined float iPrev) { return __CirAddReactive(this.Handle, kind, a.Root().Node, b.Root().Node, value, vPrev, iPrev) }
+        public defined int AddSource(Port a, Port b, defined int branch, defined int wave, defined float p0, defined float p1, defined float p2, defined float p3) {
+            return __CirAddSource(this.Handle, a.Root().Node, b.Root().Node, branch, wave, p0, p1, p2, p3)
+        }
+        public undefined SetSource(defined int index, defined float p0, defined float p1, defined float p2, defined float p3) { __CirSetSource(this.Handle, index, p0, p1, p2, p3) }
+        public defined float State(defined int kind, defined int index, defined int what) { return __CirState(this.Handle, kind, index, what) }
+        public bool AddProbe(defined int recorder, defined int channel, defined int kind, defined int a, defined int b, defined float g) { return __CirAddProbe(this.Handle, recorder, channel, kind, a, b, g) }
+        /// <summary>The voltage between the nodes a and b goes into a stream at the points of its grid.</summary>
+        public bool AddTap(defined int stream, defined int a, defined int b) { return __CirAddTap(this.Handle, stream, a, b) }
+        /// <summary>A stream drives the source with the index `source`.</summary>
+        public bool AddFeed(defined int stream, defined int source) { return __CirAddFeed(this.Handle, stream, source) }
+        public undefined SetNode(defined int node, defined float volts) { __CirSetNode(this.Handle, node, volts) }
+
+        public defined int AddNonlinear(defined int kind, Port n0, Port n1, Port n2, defined float p0, defined float p1, defined float p2, defined float p3) {
+            return __CirAddNonlinear(this.Handle, kind, n0.Root().Node, n1.Root().Node, n2.Root().Node, p0, p1, p2, p3)
+        }
+        /// <summary>The branch of a voltage source that gives `limit` amperes at most (kind 19) and, with `oneWay`, takes none back; its value is set as that of VoltageBranch. NlState 4: 1 or -1 while it is at the limit,
+        /// 2 while a higher voltage outside blocks it.</summary>
+        public defined int LimitedBranch(defined int branch, Port plus, Port minus, defined float limit, bool oneWay = false) {
+            return __CirAddNonlinear(this.Handle, 19, plus.Root().Node, minus.Root().Node, branch, limit, 0.0, oneWay ? 1.0 : 0.0, 0.0)
+        }
+        public defined float NlState(defined int index, defined int what) { return __CirNlState(this.Handle, index, what) }
+        public undefined NlSet(defined int index, defined int what, defined float value) { __CirNlSet(this.Handle, index, what, value) }
+        /// <summary>Adds a number to an entry of the matrix (row and column: nodes or branches; -1, ground, is left out) - for controlled sources (Stamp).</summary>
+        public undefined Entry(defined int row, defined int col, defined float value) {
+            if (row >= 0 && col >= 0) { __CirEntry(this.Handle, row, col, value) }
+        }
+        public defined int AddLine(Port a1, Port b1, Port a2, Port b2, defined float z, defined float delay) {
+            var index = __CirAddLine(this.Handle, a1.Root().Node, b1.Root().Node, a2.Root().Node, b2.Root().Node, z, delay)
+            if (index < 0) { throw new ArgumentException(this.Error()) }
+            return index
+        }
+        public undefined SetCaps(defined int index, defined float cjA, defined float cjB, defined float vj, defined float m, defined float tt, defined float tr = 0.0) { __CirSetCaps(this.Handle, index, cjA, cjB, vj, m, tt, tr) }
+        public defined int AddTube(defined int kind, List<Port> ports, string parameters) {
+            var n = [-2, -2, -2, -2]
+            for (int i = 0; i < ports.Count; i++) { n[i] = ports[i].Root().Node }
+            var index = __CirAddTube(this.Handle, kind, n[0], n[1], n[2], n[3], parameters)
+            if (index < 0) { throw new ArgumentException(this.Error()) }
+            return index
+        }
+        public defined int AddFormula(Port a, Port b, Port c, string current1, string current2, string parameters) {
+            var n2 = -2
+            if (c != undefined) { n2 = c.Root().Node }
+            var index = __CirAddFormula(this.Handle, a.Root().Node, b.Root().Node, n2, current1, current2, parameters)
+            if (index < 0) { throw new ArgumentException(this.Error()) }
+            return index
+        }
+        public defined int AddGate(defined int kind, int inputs[], defined int out, defined int outNot, defined float high, defined float threshold, defined float rout) {
+            return __CirAddGate(this.Handle, kind, inputs, out, outNot, high, threshold, rout)
+        }
+        public bool GateState(defined int index) { return __CirGateState(this.Handle, index) }
+        /// What a logic part holds, as bits (1 the output, 2 the clock as it saw it last, 4 it has seen one): for a part that goes on in another plan.
+        public defined int GateBits(defined int index) { return __CirGateBits(this.Handle, index, -1) }
+        public undefined SetGateBits(defined int index, defined int bits) { __CirGateBits(this.Handle, index, bits) }
+        public defined int AddChip(defined int kind, int nodes[], int modes[], defined float high, defined float threshold, defined float rout, defined int bits, defined int flags, defined float p0, defined float p1) {
+            return __CirAddChip(this.Handle, kind, nodes, modes, high, threshold, rout, bits, flags, p0, p1)
+        }
+        public defined float ChipGet(defined int index, defined int what, defined int k) { return __CirChipGet(this.Handle, index, what, k) }
+        public undefined ChipSet(defined int index, defined int what, defined int k, defined float value) { __CirChipSet(this.Handle, index, what, k, value) }
+        /// <summary>A transfer, the first `count` bytes, for a chip that hears a bus (Circuits.BusChip): the chip `index`.</summary>
+        public bool ChipWrite(defined int index, byte bytes[], defined int count) { return __CirChipWrite(this.Handle, index, bytes, count) }
+        /// <summary>The dots a display shows (Circuits.BusChip.Picture).</summary>
+        public defined int ChipPicture(defined int index, byte into[]) { return __CirChipPicture(this.Handle, index, into) }
+        public undefined GateExtra(defined int index, defined float low, bool falling) { __CirGateExtra(this.Handle, index, low, falling) }
+        public defined int AddCoupled(Port a1, Port b1, Port a2, Port b2, defined float l1, defined float l2, defined float k, defined float i1, defined float i2, defined float v1, defined float v2) {
+            var index = __CirAddCoupled(this.Handle, a1.Root().Node, b1.Root().Node, a2.Root().Node, b2.Root().Node, l1, l2, k, i1, i2, v1, v2)
+            if (index < 0) { throw new ArgumentException(this.Error()) }
+            return index
+        }
+        public bool Compile(float time) { return __CirCompile(this.Handle, time) }
+        public string Error() { return __CirLastError() }
+        public undefined Begin() { __CirBegin(this.Handle) }
+        public undefined Finish() { this.StepTime = __CirFinish(this.Handle) }
+        public undefined Run(int steps) { __CirRun(this.Handle, steps) }
+        /// <summary>Starts the thread of the kernel that simulates the plan in real time at `speed` (or gives it the speed and starts its clock anew).
+        /// False where there are no threads.</summary>
+        public bool StartRunner(defined float speed) { return __CirStartRunner(this.Handle, speed) }
+        public undefined StopRunner() { __CirStopRunner(this.Handle) }
+        bool RunnerRuns() { return __CirRunnerInfo(this.Handle, 0) == 1 }
+        /// <summary>The share of the wanted simulated time the thread manages (1: all of it).</summary>
+        public defined float RunnerShare() { return __CirRunnerInfo(this.Handle, 1)!float }
+        defined int RunnerSteps() { return __CirRunnerInfo(this.Handle, 2)!int }
+        /// <summary>The share of the clock the thread computes (0..1).</summary>
+        public defined float RunnerLoad() { return __CirRunnerInfo(this.Handle, 3)!float }
+        /// <summary>From HoldBegin to HoldEnd: what the parts in fire add (CurrentInto, BranchValue) is what the thread adds in every step from then on.</summary>
+        public undefined HoldBegin() { __CirHoldBegin(this.Handle) }
+        public undefined HoldEnd() { __CirHoldEnd(this.Handle) }
+        public defined float Time() { return __CirTime(this.Handle) }
+        public defined int Info(defined int what) { return __CirInfo(this.Handle, what) }
+    }
+}

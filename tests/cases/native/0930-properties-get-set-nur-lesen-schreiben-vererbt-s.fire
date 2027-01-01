@@ -1,25 +1,25 @@
 class Circle {
-    float radius
-    string label = "c"
+    public float radius
+    public string label = "c"
     construct(float radius) { this.radius = radius }
-    float Diameter {
+    public float Diameter {
         get { return this.radius * 2 }
         set { this.radius = value / 2 }
     }
-    float Area { get { return this.radius * this.radius * 3 } }
-    string Label {
+    public float Area { get { return this.radius * this.radius * 3 } }
+    public string Label {
         get { return "<" + this.label + ">" }
         set { this.label = value + "!" }
     }
-    string Secret { set { this.label = "secret " + value } }
+    public string Secret { set { this.label = "secret " + value } }
     static int count = 0
-    static int Count { get { return Circle.count } set { Circle.count = value * 10 } }
+    public static int Count { get { return Circle.count } set { Circle.count = value * 10 } }
 }
 class Ring : Circle {
-    float hole = 1.0
+    public float hole = 1.0
     construct(float r) : base(r) { }
-    float Width { get { return this.radius - this.hole } }
-    override float Area { get { return this.radius * 3 - 3 } }
+    public float Width { get { return this.radius - this.hole } }
+    public override float Area { get { return this.radius * 3 - 3 } }
 }
 var c = new Circle(5.0)
 print(c.Diameter)

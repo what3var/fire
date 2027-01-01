@@ -1,0 +1,53 @@
+class P {
+    public int x = 1
+    private int hidden = 2
+    public any at
+    public string Name() { return "p" }
+    private int Hid() { return 1 }
+    public static int Id(int a) { return a }
+}
+class Q { public int y = 2 }
+any ap = new P()
+any ai = 5
+any au = undefined
+any none = new P()
+delete none
+any al = (int a) => a + 1
+P np = undefined
+int count = 0
+
+// every one of these ended the VM without a word, with the exit code 0
+class T {
+    public static undefined Note(string what, Exception e) { count = count + 1; print(what + ": " + e.Message) }
+    public static undefined Reads() {
+        try { print("method " + np.Name()) } catch (Exception e) { T.Note("1", e); e.resume() }
+        try { print("no method " + ap.Nope(1)) } catch (Exception e) { T.Note("2", e); e.resume() }
+        try { print("of an int " + ai.Nope()) } catch (Exception e) { T.Note("3", e); e.resume() }
+        try { print("no field " + ap.nope) } catch (Exception e) { T.Note("4", e); e.resume() }
+        try { print("undefined " + au.x) } catch (Exception e) { T.Note("5", e); e.resume() }
+        try { print("private field " + ap.hidden) } catch (Exception e) { T.Note("6", e); e.resume() }
+        try { print("private method " + ap.Hid()) } catch (Exception e) { T.Note("7", e); e.resume() }
+        try { print("destroyed " + none.x) } catch (Exception e) { T.Note("8", e); e.resume() }
+        try { print("destroyed method " + none.Name()) } catch (Exception e) { T.Note("9", e); e.resume() }
+        try { print("no call " + ai(3)) } catch (Exception e) { T.Note("10", e); e.resume() }
+    }
+    public static undefined Writes() {
+        try { ap.nope = 3; print("written") } catch (Exception e) { T.Note("11", e); e.resume() }
+        try { au.x = 3; print("written") } catch (Exception e) { T.Note("12", e); e.resume() }
+        try { none.x = 3; print("written") } catch (Exception e) { T.Note("13", e); e.resume() }
+        try { ap.hidden = 3; print("written") } catch (Exception e) { T.Note("14", e); e.resume() }
+    }
+    // the return of the innermost call gives undefined, the additions around it fail in their turn
+    public static int Deep(int n) {
+        if (n > 0) return n + T.Deep(n - 1) + au.x!int
+        return 1000 + np.Name().Length
+    }
+}
+T.Reads()
+T.Writes()
+try { print("deep " + T.Deep(3)) } catch (Exception e) { count = count + 1; e.resume() }
+foreach (i in [1, 2, 3]) {
+    try { print("loop " + i + " " + au.Name()) } catch (Exception e) { e.resume() } finally { print("finally " + i) }
+}
+print("errors " + count)
+//# name: Exceptions: an error of the runtime that is resumed goes on behind it (the VM ended silently)

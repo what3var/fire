@@ -1,5 +1,5 @@
 class Bag { any kind
-    any items
+    public any items
     construct(any initial) {
         if (initial is of int) { this.kind = initial; return }
         this.items = try take initial

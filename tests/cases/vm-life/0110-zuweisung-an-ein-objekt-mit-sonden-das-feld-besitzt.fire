@@ -1,16 +1,16 @@
-class Layer { int w; construct(int w) { this.w = w } }
+class Layer { public int w; construct(int w) { this.w = w } }
 class View {
     Layer layer = undefined
-    List items
-    int changes = 0
-    undefined Draw(int w) {
+    public generic List items
+    public int changes = 0
+    public undefined Draw(int w) {
         if (this.layer == undefined || this.layer.w != w) {
             this.layer = new Layer(w)
         }
         print("layer " + this.layer.w)
     }
-    undefined Fill() {
-        this.items = new List()
+    public undefined Fill() {
+        this.items = new List<any>()
         this.items.Add("a")
     }
 }

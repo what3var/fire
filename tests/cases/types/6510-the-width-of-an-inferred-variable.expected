@@ -1,0 +1,20 @@
+var++: OVF 256 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+var any: OVF 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+1 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+2 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+3 402 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+45
+4 300 - 400 does not fit 'word' (0 to 18446744073709551615) - 'x$ -= y' cuts it.
+200
+P1: OVF 260 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+5 260 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+13
+6 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+6 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+7 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+P: OVF 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+B: OVF 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+7
+8 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+9 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+300

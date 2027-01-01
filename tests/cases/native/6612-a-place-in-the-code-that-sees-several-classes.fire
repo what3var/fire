@@ -1,0 +1,55 @@
+// One `o.Name`, `o.Size = x`, `o[i]`, `new`, `x is of T` for objects of several classes: a field, a property that only reads one, one that computes, a getter that is checked, an override
+interface INamed { string Name { get } int Size { get; set } }
+class A : INamed { public string Name { get; set } public int Size { get; set } construct() { this.Name = "a"; this.Size = 1 } }
+class B : INamed {
+    string name = "b"
+    int size = 2
+    public int Reads = 0
+    public string Name { get { this.Reads++; return this.name + "!" } }
+    public int Size { get { return this.size } set { this.size = value * 10 } }
+}
+class C : A { construct() : base() { this.Name = "c" } }
+class D : INamed {
+    public string Name { get { return "d" + this.Size } }
+    public int Size { get { return this.n } set { if (value < 0) { throw new ArgumentException("negative") } this.n = value } }
+    int n = 4
+}
+class Row { int cells[]; construct() { this.cells = [7, 8, 9] } int operator[](int i) { return this.cells[i] } undefined operator[](int i, int v) { this.cells[i] = v } }
+class Half : Row { construct() : base() { } int operator[](int i) { return i * 100 } }
+class Any<T> { T items[]; construct() { this.items = new T[3] } T operator[](int i) { return this.items[i] } undefined operator[](int i, T v) { this.items[i] = v } }
+class F {
+    public static string Show(any o) { return o.Name + "/" + o.Size }
+    public static undefined Grow(any o, any n) { o.Size = n }
+    public static any At(any o, any i) { return o[i] }
+    public static undefined Put(any o, any i, any v) { o[i] = v }
+    public static string Kind(any o) { if (o is of A) { return "A" } if (o is of INamed) { return "INamed" } if (o is of Row) { return "Row" } if (o is of int) { return "int" } if (o is of string) { return "string" } return "?" }
+    public static string Try(any lambda f) { try { return "" + f() } catch (e) { return e.Message } }
+}
+any all[] = [new A(), new B(), new C(), new D(), new A(), new B()]
+for (var round = 0; round < 3; round++) {
+    foreach (o in all) { F.Grow(o, round + 1); print(F.Show(o) + " " + F.Kind(o)) }
+}
+print(all[1].Reads)
+print(F.Try(() => F.Grow(all[3], -1)) + " " + all[3].Size)
+print(F.Try(() => F.Grow(all[0], "x")) + " " + all[0].Size)
+print(F.Try(() => F.Grow(all[0], 2.5)) + " " + all[0].Size)
+var ints = new Any<int>()
+var floats = new Any<float>()
+var texts = new Any<string>()
+any rows[] = [new Row(), new Half(), ints, floats, texts, [1, 2, 3], new List<int>([4, 5, 6]), new List<any>([1, "two", 3.5])]
+for (var round = 0; round < 2; round++) {
+    foreach (r in rows) { print(F.Try(() => F.At(r, 1)) + " " + F.Try(() => F.At(r, 5)) + " " + F.Try(() => F.At(r, "1")) + " " + F.Kind(r)) }
+}
+foreach (r in rows) { print(F.Try(() => { F.Put(r, 1, 11); return F.At(r, 1) }) + " " + F.Try(() => { F.Put(r, 2, "t"); return F.At(r, 2) }) + " " + F.Try(() => { F.Put(r, 9, 1); return 0 })) }
+print(F.Kind(5) + F.Kind("x") + F.Kind(2.5) + F.Kind(undefined))
+A gone = new A()
+delete gone
+try { print(F.Show(gone)) } catch (e) { print(e.Message) }
+try { F.Grow(gone, 1) } catch (e) { print(e.Message) }
+try { print(F.Kind(gone)) } catch (e) { print(e.Message) }
+Row lost = new Row()
+print(F.At(lost, 0))
+delete lost
+try { print(F.At(lost, 0)) } catch (e) { print(e.Message) }
+try { F.Put(lost, 0, 1) } catch (e) { print(e.Message) }
+//# name: VM: one place in the code that sees several classes (properties, operator[], `is of`, destroyed objects)

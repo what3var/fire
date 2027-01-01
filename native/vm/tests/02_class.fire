@@ -1,16 +1,16 @@
 // a class with fields, a constructor, methods and a destructor; ownership by scopes and objects
 class Point {
-    int x
-    int y
+    public int x
+    public int y
     construct(int x, int y) { this.x = x; this.y = y }
-    int Sum() { return this.x + this.y }
+    public int Sum() { return this.x + this.y }
     destruct() { print("destroy Point " + this.x) }
 }
 class Line {
     Point a
     Point b
     construct() { this.a = new Point(1, 2); this.b = new Point(3, 4) }
-    int Length() { return this.b.Sum() - this.a.Sum() }
+    public int Length() { return this.b.Sum() - this.a.Sum() }
     destruct() { print("destroy Line") }
 }
 var p = new Point(10, 20)

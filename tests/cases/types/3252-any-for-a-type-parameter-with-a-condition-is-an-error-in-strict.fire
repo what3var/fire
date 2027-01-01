@@ -1,0 +1,35 @@
+#strict
+// SPEC 5.8: a value of type any for a parameter whose type uses a type parameter with a condition asks for a cast, as an `int` parameter does (TC002)
+class Animal { }
+class Dog : Animal { }
+class F {
+    public string One<T>(T a) where T is of Animal { return "one" }
+    public string Arr<T>(T a[]) where T is of Animal, is of string { return "arr" }
+    public string Lst<T>(List<T> a) where T is of float { return "list" }
+    public string Any<T>(T a) where T is of generic List { return "any" }
+    public string Of<A, B>(A a, B b) where B is of A { return "of" }
+    public string Unit<T>(T a) where T is in "m" { return "unit" }
+    public string Free<T>(T a) { return "free" }
+    public string Over<T>(T a) where T is of Animal { return "over animal" }
+    public string Over(int a, int b) { return "over" }
+    public string Over(string a) { return "text" }
+}
+var f = new F()
+any a = new Dog()
+any s[] = ["x"]
+any arr = s
+any five = 5m
+print(f.One(a))
+print(f.One(a!Animal))
+print(f.Arr(arr))
+print(f.Any(new List<int>()))
+print(f.Free(a))
+print(f.Of(a, a))
+print(f.Unit(five))
+print(f.Unit(five!float:m))
+print(f.One<Dog>(a))
+any af = f
+print(af.One(a))
+any l = new List<float>()
+print(f.Lst(l))
+print(f.Lst(l!List<float>))

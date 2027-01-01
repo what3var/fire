@@ -5,7 +5,7 @@ renderer itself, in C, by both software renderers (Software and Fast, also into 
 
 ![A camp fire with smoke and sparks, snow, an explosion and fog - left the software renderer, right the lean one (Fast)](../images/effects.png)
 
-```fire
+```fire fragment
 #import "scene3d"
 #import "scene3d.effects"
 
@@ -39,7 +39,7 @@ leaves a trail.
 | `Additive` | `true`: the colour is added to the picture (fire, sparks, magic: it lights up); `false`: laid over it (smoke, rain, snow) |
 | `Stretch` | `0s` (default): discs. Above 0: each particle is a soft streak from where it is back to where it was `Stretch` ago - its length is its speed times `Stretch` (`8m / 1s` and `40ms`: 32 cm), its width the size; rain (`40ms`), sparks, tracer shots |
 | `Running` | `false`: no new ones (the living ones fly on and go) |
-| `Burst(n)`, `Clear()`, `Count` | `n` at once (a hit, an explosion), all gone, how many live |
+| `Burst(count)`, `Clear()`, `Count` | `count` at once (a hit, an explosion), all gone, how many live |
 | `Seed` | the start of the emitter's own chance |
 
 **Streaks.** A streak is a line on the screen between the particle and its place `Stretch` seconds before (a part behind the camera is cut off), with round ends and
@@ -75,7 +75,7 @@ renderer, so the package stays small (on DOS 16 bit about 13 KB).
 
 ## The time: `Advance`
 
-`scene.Advance(dt)` moves everything of the scene on by `dt` - once a frame, with the time that passed. `obj.Advance(dt)` does it for one object. What moves:
+`scene.Advance(time)` moves everything of the scene on by `time` - once a frame, with the time that passed. `obj.Advance(time)` does it for one object. What moves:
 
 * the **particles** of emitters;
 * the **animation** of an object from a model (`Play`, see [Models and animations](models.md));
@@ -86,7 +86,7 @@ Spin and texture scroll belong to every `Object` (they are part of `scene3d`); o
 
 ## Fog and tint (the whole picture)
 
-```fire
+```fire fragment
 scene.Fog(S3D.Rgb(140, 150, 175), 5m, 25m)   // colour, start, end
 scene.NoFog()
 scene.Tint(S3D.Rgb(0, 0, 0), 0.5)            // half way to black (fading out: raise it to 1 over a second)

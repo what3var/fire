@@ -1,0 +1,541 @@
+// The document area, floating windows of their own and the theme of spark in roots without a window, driven by Dispatch; pictures against
+// testing/references (FIRE_UPDATE_REFERENCES=1 writes them anew).
+#import "testing"
+#import "filesystem"
+
+class DockShots {
+    public static UI.Root Root(defined int w, defined int h) {
+        var fb = new Framebuffer(w, h)
+        var root = new UI.Root(fb, systemScale: false)
+        root.Theme.Font = ""
+        root.Theme.FontSize = 14
+        root.Transparency = false
+        root.Glass = false
+        root.Dark = false
+        root.Accent = 0x0078D7
+        return root
+    }
+
+    static string Folder() {
+        var cwd = IO.Directory.GetCurrentDirectory()
+        var fromRepo = IO.Path.Combine(cwd, "packages", "ui.docking", "testing")
+        if (IO.Directory.Exists(fromRepo)) { return IO.Path.Combine(fromRepo, "references") }
+        var fromPackage = IO.Path.Combine(cwd, "testing")
+        if (IO.Directory.Exists(fromPackage)) { return IO.Path.Combine(fromPackage, "references") }
+        return IO.Path.Combine(cwd, "references")
+    }
+
+    public static undefined Check(UI.Root root, string name) {
+        root.Draw()
+        var folder = DockShots.Folder()
+        var path = IO.Path.Combine(folder, name + ".png")
+        if (Environment.Get("FIRE_UPDATE_REFERENCES") == "1" || !IO.File.Exists(path)) {
+            if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            IO.File.WriteAllBytes(path, root.Framebuffer.ToPng())
+            print("wrote " + path)
+            return
+        }
+        var want = Framebuffer.FromFile(path)
+        var fb = root.Framebuffer
+        Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
+        Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
+        var a = new Renderer(want)
+        var b = new Renderer(fb)
+        var differ = 0
+        for (var y = 0; y < fb.Height(); y = y + 1) {
+            for (var x = 0; x < fb.Width(); x = x + 1) {
+                if ((a.GetPixel(x, y) & 0xFFFFFF) != (b.GetPixel(x, y) & 0xFFFFFF)) { differ = differ + 1 }
+            }
+        }
+        if (differ > 0) {
+            IO.File.WriteAllBytes(IO.Path.Combine(folder, name + ".actual.png"), fb.ToPng())
+            Testing.Assert.Fail(name + ": " + differ + " pixels differ from the reference (" + name + ".actual.png written)")
+        }
+    }
+
+    public static UI.Docking.DockManager Manager(UI.Root root) {
+        var dm = new UI.Docking.DockManager()
+        dm.Add(new UI.Docking.ToolWindow("Explorer", new UI.Label("files")), UI.Dock.Left)
+        dm.LeftSize = 90
+        var docs = dm.Documents()
+        docs.OpenNew("main.fire", new UI.TextBox("main"), "/src/main.fire")
+        docs.OpenNew("util.fire", new UI.Label("util"), "/src/util.fire")
+        docs.OpenNew("README.md", new UI.Label("readme"), "/README.md")
+        root.Add(dm)
+        root.Draw()
+        return dm
+    }
+}
+
+class DocumentTests {
+    [Test]
+    undefined OpenFindClose() {
+        var root = DockShots.Root(400, 200)
+        var dm = DockShots.Manager(root)
+        var docs = dm.Documents()
+        Testing.Assert.IsTrue(dm.Content == docs)
+        Testing.Assert.AreEqual(3, docs.Count)
+        Testing.Assert.AreEqual("README.md", docs.ActiveDocument.Header)
+        Testing.Assert.AreEqual("util.fire", docs.Find("/src/util.fire").Header)
+        Testing.Assert.IsUndefined(docs.Find("/nope"))
+        docs.Activate(docs.Find("/src/main.fire"))
+        Testing.Assert.AreEqual(0, docs.SelectedIndex)
+        // a document with changes asks before it closes
+        docs.TabAt(1).IsDirty = true
+        Testing.Assert.AreEqual(1, docs.DirtyDocuments().Count)
+        docs.OnClosing = func (UI.TabItem t) => { return !t.IsDirty }
+        Testing.Assert.IsFalse(docs.CloseAll())
+        Testing.Assert.AreEqual(1, docs.Count)
+        Testing.Assert.AreEqual("util.fire", docs.ActiveDocument.Header)
+    }
+
+    [Test]
+    undefined KeysInsideADocument() {
+        var root = DockShots.Root(400, 200)
+        var dm = DockShots.Manager(root)
+        var docs = dm.Documents()
+        docs.Select(0)
+        root.Draw()
+        // a click into the text box of the first document, then Ctrl+Tab and Ctrl+W
+        var box = docs.TabAt(0).Content
+        root.Dispatch([8, 1, box.Ax + 5, box.Ay + 5])
+        root.Dispatch([11, 1, box.Ax + 5, box.Ay + 5])
+        Testing.Assert.IsTrue(box.Focused)
+        // (used last: main, before it README, then util) - Ctrl+Tab goes to README, the one used before
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
+        Testing.Assert.AreEqual("README.md", docs.ActiveDocument.Header)
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
+        Testing.Assert.AreEqual("util.fire", docs.ActiveDocument.Header)
+        root.Dispatch([25, 1073742048, 224, 0])
+        root.Draw()
+        Testing.Assert.AreEqual("util.fire", docs.RecentDocuments()[0].Header)
+        root.Dispatch([24, 119, 26, 0x40, false])
+        root.Draw()
+        Testing.Assert.AreEqual(2, docs.Count)
+        Testing.Assert.AreEqual("main.fire", docs.ActiveDocument.Header)
+    }
+
+    [Test]
+    undefined GroupsSideBySide() {
+        var root = DockShots.Root(640, 200)
+        var dm = DockShots.Manager(root)
+        var docs = dm.Documents()
+        var util = docs.Find("/src/util.fire")
+        // into a new group to the right of its own
+        var right = docs.MoveToNewGroup(util)
+        root.Draw()
+        Testing.Assert.AreEqual(2, docs.GroupCount)
+        Testing.Assert.IsTrue(docs.GroupOf(util) == right)
+        Testing.Assert.IsTrue(docs.ActiveGroup() == right)
+        UI.Docking.DocumentGroup left = docs.GroupAt(0)
+        Testing.Assert.AreEqual(2, left.Count)
+        Testing.Assert.IsTrue(right.Ax > left.Ax + left.ActualWidth - 1)
+        // Ctrl+Tab goes through both groups in the order of use
+        Testing.Assert.AreEqual("util.fire", docs.RecentDocuments()[0].Header)
+        root.SetFocus(right)
+        root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
+        Testing.Assert.IsTrue(docs.ActiveGroup() == left)
+        root.Dispatch([25, 1073742048, 224, 0])
+        root.Draw()
+        // a tab of the left group dragged into the middle of the right one moves there; the empty group would go
+        var x = left.TabLeft(root, left.SelectedIndex) + 10
+        root.Dispatch([9, x, left.Ay + 8])
+        root.Dispatch([8, 1, x, left.Ay + 8])
+        root.Dispatch([9, x, left.Ay + 80])
+        var cx = right.Ax + right.ActualWidth / 2
+        root.Dispatch([9, cx, right.Ay + 80])
+        root.Draw()
+        Testing.Assert.IsTrue(docs.Dropping)
+        Testing.Assert.AreEqual(0, docs.DropSide)
+        root.Dispatch([11, 1, cx, right.Ay + 80])
+        root.Draw()
+        Testing.Assert.AreEqual(2, right.Count)
+        Testing.Assert.AreEqual(1, left.Count)
+        // the last tab of the left group dragged to the right edge of the right group: a new group there; the empty left one goes
+        x = left.TabLeft(root, left.SelectedIndex) + 10
+        root.Dispatch([9, x, left.Ay + 8])
+        root.Dispatch([8, 1, x, left.Ay + 8])
+        root.Dispatch([9, x, left.Ay + 80])
+        var ex = right.Ax + right.ActualWidth - 5
+        root.Dispatch([9, ex, right.Ay + 80])
+        root.Dispatch([11, 1, ex, right.Ay + 80])
+        root.Draw()
+        Testing.Assert.AreEqual(2, docs.GroupCount)
+        Testing.Assert.IsTrue(docs.GroupAt(0) == right)
+        Testing.Assert.AreEqual(1, docs.GroupAt(1).Count)
+        // closing the last document of a group: the group goes
+        docs.Close(docs.GroupAt(1).TabAt(0))
+        root.Draw()
+        Testing.Assert.AreEqual(1, docs.GroupCount)
+        Testing.Assert.AreEqual(2, docs.Count)
+    }
+
+    [Test]
+    undefined PinnedDocuments() {
+        var root = DockShots.Root(640, 200)
+        var dm = DockShots.Manager(root)
+        var docs = dm.Documents()
+        UI.Docking.DocumentGroup g = docs.GroupAt(0)
+        var pinned = new List<any>()
+        docs.OnPin = func (UI.TabItem t) on pinned => { this.Add(t.Header + (t.IsPinned ? "+" : "-")) }
+        // pinning the last one: it goes to the front, with the room for its pin
+        var readme = docs.Find("/README.md")
+        var before = g.TabWidth(root, 2)
+        docs.Pin(readme)
+        Testing.Assert.IsTrue(readme.IsPinned)
+        Testing.Assert.AreEqual(0, g.IndexOf(readme))
+        Testing.Assert.AreEqual(before + 16, g.TabWidth(root, 0))
+        Testing.Assert.AreEqual("README.md+", pinned[0])
+        // a second pinned one goes after it; a new document after the pinned ones
+        docs.Pin(docs.Find("/src/util.fire"))
+        Testing.Assert.AreEqual("README.md,util.fire,main.fire", DocumentTests.Order(g))
+        docs.OpenNew("new.fire", new UI.Label("new"), "/new.fire")
+        Testing.Assert.AreEqual("README.md,util.fire,main.fire,new.fire", DocumentTests.Order(g))
+        Testing.Assert.AreEqual(2, docs.PinnedDocuments().Count)
+        // close others / close all but pinned leave the pinned ones
+        docs.CloseOthers(docs.Find("/src/main.fire"))
+        Testing.Assert.AreEqual("README.md,util.fire,main.fire", DocumentTests.Order(g))
+        Testing.Assert.IsTrue(docs.CloseAllButPinned())
+        Testing.Assert.AreEqual("README.md,util.fire", DocumentTests.Order(g))
+        // unpinning: after the pinned ones
+        docs.Pin(docs.Find("/README.md"), false)
+        Testing.Assert.AreEqual("util.fire,README.md", DocumentTests.Order(g))
+        Testing.Assert.AreEqual("README.md-", pinned[pinned.Count - 1])
+        // the pin button of the tab: a click on the pin of a pinned tab unpins it
+        root.Draw()
+        var util = docs.Find("/src/util.fire")
+        var left = g.TabLeft(root, 0)
+        var px = left + g.TabWidth(root, 0) - 11 - 16
+        var py = g.Ay + (g.TextHeight(root) + 10) / 2
+        root.Dispatch([9, px, py])
+        root.Dispatch([8, 1, px, py])
+        root.Dispatch([11, 1, px, py])
+        Testing.Assert.IsFalse(util.IsPinned)
+        // the pin button appears on the tab under the pointer: a click pins it
+        root.Draw()
+        left = g.TabLeft(root, 1)
+        px = left + g.TabWidth(root, 1) - 11 - 16
+        root.Dispatch([9, px - 30, py])
+        root.Dispatch([9, px, py])
+        root.Dispatch([8, 1, px, py])
+        root.Dispatch([11, 1, px, py])
+        Testing.Assert.IsTrue(docs.Find("/README.md").IsPinned)
+        Testing.Assert.AreEqual("README.md,util.fire", DocumentTests.Order(g))
+        // CloseAll closes the pinned ones too
+        Testing.Assert.IsTrue(docs.CloseAll())
+    }
+
+    [Test]
+    undefined PinnedStayInFrontWhenDragged() {
+        var root = DockShots.Root(640, 200)
+        var dm = DockShots.Manager(root)
+        var docs = dm.Documents()
+        UI.Docking.DocumentGroup g = docs.GroupAt(0)
+        docs.Pin(docs.Find("/README.md"))
+        root.Draw()
+        // main.fire (index 1) dragged onto the pinned tab: it stays after it
+        var x = g.TabLeft(root, 1) + 10
+        root.Dispatch([9, x, g.Ay + 8])
+        root.Dispatch([8, 1, x, g.Ay + 8])
+        root.Dispatch([9, g.TabLeft(root, 0) + 5, g.Ay + 8])
+        root.Dispatch([11, 1, g.TabLeft(root, 0) + 5, g.Ay + 8])
+        Testing.Assert.AreEqual("README.md,main.fire,util.fire", DocumentTests.Order(g))
+        // the context menu of a tab (a right click on it): Unpin tab for the pinned one
+        root.Draw()
+        var tx = g.TabLeft(root, 0) + 10
+        root.Dispatch([9, tx, g.Ay + 8])
+        root.Dispatch([8, 3, tx, g.Ay + 8])
+        root.Dispatch([11, 3, tx, g.Ay + 8])
+        Testing.Assert.IsTrue(root.Popups.Count > 0, "a menu")
+        any popup = root.Popups[root.Popups.Count - 1]
+        Testing.Assert.AreEqual("Unpin tab", popup.Entries[0].Header)
+        popup.Entries[0].Activate()
+        root.CloseAllPopups()
+        Testing.Assert.IsFalse(docs.Find("/README.md").IsPinned)
+        // a right click inside a document shows no menu of the tabs (a label: none at all)
+        docs.Activate(docs.Find("/src/util.fire"))
+        root.Draw()
+        var c = docs.ActiveDocument.Content
+        root.Dispatch([9, c.Ax + 20, c.Ay + 40])
+        root.Dispatch([8, 3, c.Ax + 20, c.Ay + 40])
+        root.Dispatch([11, 3, c.Ax + 20, c.Ay + 40])
+        Testing.Assert.AreEqual(0, root.Popups.Count)
+    }
+
+    [Test]
+    undefined PinnedPicture() {
+        var root = DockShots.Root(520, 160)
+        var dm = DockShots.Manager(root)
+        dm.Documents().Pin(dm.Documents().Find("/src/util.fire"))
+        DockShots.Check(root, "documents-pinned")
+    }
+
+    static string Order(UI.Docking.DocumentGroup g) {
+        var names = new List<string>()
+        for (var i = 0; i < g.Count; i = i + 1) { names.Add(g.TabAt(i).Header) }
+        return ",".Join(names)
+    }
+
+    [Test]
+    undefined GroupsPicture() {
+        var root = DockShots.Root(500, 160)
+        var dm = DockShots.Manager(root)
+        var docs = dm.Documents()
+        docs.MoveToNewGroup(docs.Find("/README.md"))
+        DockShots.Check(root, "document-groups")
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = DockShots.Root(400, 160)
+        var dm = DockShots.Manager(root)
+        dm.Documents().TabAt(1).IsDirty = true
+        DockShots.Check(root, "documents")
+    }
+}
+
+class SparkThemeTests {
+    [Test]
+    undefined Colours() {
+        var root = DockShots.Root(100, 100)
+        UI.SparkTheme.Apply(root)
+        Testing.Assert.IsTrue(root.Dark)
+        Testing.Assert.AreEqual(0xB70052, root.Accent)
+        Testing.Assert.AreEqual(Backdrop.Acrylic, root.WindowBackdrop)
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x1B181E), UI.Theme.ColorOf(root.Theme.Back, 0))
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x242028), UI.Theme.ColorOf(root.Theme.Panel, 0))
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0xB70052), UI.Theme.ColorOf(root.Theme.Accent, 0))
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x3C3544), root.Theme.Border.Color)
+        // (no window: nothing behind it - the background stays opaque)
+        Testing.Assert.IsFalse(root.BackdropShown())
+        // the light look keeps spark's accent
+        UI.SparkTheme.Apply(root, false, false)
+        Testing.Assert.IsFalse(root.Dark)
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0xB70052), UI.Theme.ColorOf(root.Theme.Accent, 0))
+        Testing.Assert.AreEqual(Backdrop.None, root.WindowBackdrop)
+        Testing.Assert.IsTrue(root.Theme.Bar == undefined)
+        // acrylic: the bars in spark's tint, over Mica (spark's main window) the bars open and a layer for the tray of the tool strips
+        UI.SparkTheme.Apply(root)
+        Testing.Assert.AreEqual(UI.SparkTheme.BarAlpha, (UI.Theme.ColorOf(root.Theme.Bar, 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.TrayAlpha, (UI.Theme.ColorOf(root.Theme.BarTray, 0) >> 24) & 255)
+        UI.SparkTheme.ApplyMaterial(root, true, Backdrop.Mica)
+        Testing.Assert.AreEqual(Backdrop.Mica, root.WindowBackdrop)
+        Testing.Assert.AreEqual(0, (UI.Theme.ColorOf(root.Theme.Bar, 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerDarkAlpha, (UI.Theme.ColorOf(root.Theme.BarTray, 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(UI.SparkTheme.MicaLayerDark) & 0xFFFFFF, UI.Theme.ColorOf(root.Theme.BarTray, 0) & 0xFFFFFF)
+        UI.SparkTheme.ApplyMaterial(root, false, Backdrop.Mica)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerLightAlpha, (UI.Theme.ColorOf(root.Theme.BarTray, 0) >> 24) & 255)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = DockShots.Root(400, 160)
+        UI.SparkTheme.Apply(root)
+        var dm = DockShots.Manager(root)
+        dm.Documents().TabAt(1).IsDirty = true
+        dm.Documents().Select(0)
+        DockShots.Check(root, "spark-dark")
+    }
+}
+
+class SeparateWindowTests {
+    [Test]
+    undefined FloatIntoAWindowOfItsOwn() {
+        var root = DockShots.Root(400, 200)
+        var dm = new UI.Docking.DockManager()
+        dm.SeparateWindows = true
+        var box = new UI.TextBox("tool text")
+        var tool = dm.Add(new UI.Docking.ToolWindow("Output", box), UI.Dock.Bottom)
+        dm.Documents().OpenNew("a.fire", new UI.Label("a"))
+        root.Add(dm)
+        root.Draw()
+        Testing.Assert.AreEqual(0, root.Attached.Count)
+        // floated: a root of its own (without a window here, as the main root has none), attached to the main root
+        tool.Float(30, 40)
+        root.Draw()
+        Testing.Assert.IsTrue(tool.IsFloating)
+        Testing.Assert.AreEqual(1, dm.Hosts.Count)
+        Testing.Assert.AreEqual(0, dm.Floats.Count)
+        Testing.Assert.AreEqual(1, root.Attached.Count)
+        UI.Docking.FloatHost hosted = dm.Hosts[0]
+        var other = hosted.Root
+        Testing.Assert.AreEqual(260, other.Width)
+        Testing.Assert.IsTrue(hosted.Pane == tool.Pane())
+        // the main root's Tick draws the other one too; the tool window takes input there
+        root.Tick()
+        Testing.Assert.IsTrue(box.Host == other)
+        other.Dispatch([8, 1, box.Ax + 4, box.Ay + 4])
+        other.Dispatch([11, 1, box.Ax + 4, box.Ay + 4])
+        Testing.Assert.IsTrue(box.Focused)
+        Testing.Assert.IsTrue(other.FocusedElement == box)
+        other.Dispatch([24, UI.Keys.End, 0, 0, false])
+        other.Dispatch([3, "!"])
+        Testing.Assert.AreEqual("tool text!", box.Text)
+        // its dock button (in its own root) docks it again at the edge it came from
+        var pane = tool.Pane()
+        var fl = pane.FloatLeft(other)
+        other.Dispatch([8, 1, fl + 2, pane.Ay + 5])
+        other.Dispatch([11, 1, fl + 2, pane.Ay + 5])
+        root.Draw()
+        Testing.Assert.IsTrue(tool.IsDocked)
+        Testing.Assert.AreEqual(UI.Dock.Bottom, tool.Side)
+        Testing.Assert.AreEqual(0, dm.Hosts.Count)
+        Testing.Assert.AreEqual(0, root.Attached.Count)
+        Testing.Assert.IsTrue(box.Host == root)
+        // a change of the text box after it came back reaches the main root
+        box.Text = "back"
+        root.Draw()
+        Testing.Assert.AreEqual("back", box.Text)
+    }
+
+    [Test]
+    undefined ClosingTheWindowHidesItsTools() {
+        var root = DockShots.Root(400, 200)
+        var dm = new UI.Docking.DockManager()
+        dm.SeparateWindows = true
+        var a = dm.Add(new UI.Docking.ToolWindow("A", new UI.Label("a")), UI.Dock.Left)
+        var b = dm.AddTabbed(new UI.Docking.ToolWindow("B", new UI.Label("b")), a)
+        root.Add(dm)
+        root.Draw()
+        dm.ToggleFloat(a.Pane())
+        root.Draw()
+        Testing.Assert.AreEqual(1, dm.Hosts.Count)
+        Testing.Assert.AreEqual(2, dm.ToolWindows().Count)
+        Testing.Assert.IsTrue(a.IsFloating && b.IsFloating)
+        // the close event of its window
+        UI.Docking.FloatHost hosted = dm.Hosts[0]
+        hosted.Root.Dispatch([1])
+        root.Draw()
+        Testing.Assert.AreEqual(0, dm.Hosts.Count)
+        Testing.Assert.IsTrue(a.IsHidden && b.IsHidden)
+        // shown again: in a window of its own again
+        a.Show()
+        root.Draw()
+        Testing.Assert.AreEqual(1, dm.Hosts.Count)
+        Testing.Assert.IsTrue(a.IsFloating)
+    }
+
+    [Test]
+    undefined DraggedOutAndLetGo() {
+        var root = DockShots.Root(400, 240)
+        var dm = new UI.Docking.DockManager()
+        dm.SeparateWindows = true
+        var a = dm.Add(new UI.Docking.ToolWindow("A", new UI.Label("a")), UI.Dock.Left)
+        dm.Documents()
+        root.Add(dm)
+        root.Draw()
+        var pane = a.Pane()
+        // the caption dragged into the middle of the documents, away from the guides
+        root.Dispatch([9, pane.Ax + 20, pane.Ay + 6])
+        root.Dispatch([8, 1, pane.Ax + 20, pane.Ay + 6])
+        root.Dispatch([9, 260, 70])
+        root.Draw()
+        Testing.Assert.AreEqual(1, dm.Floats.Count)
+        Testing.Assert.AreEqual(0, dm.Hosts.Count)
+        root.Dispatch([9, 280, 160])
+        root.Dispatch([11, 1, 280, 160])
+        root.Draw()
+        Testing.Assert.AreEqual(0, dm.Floats.Count)
+        Testing.Assert.AreEqual(1, dm.Hosts.Count)
+        Testing.Assert.IsTrue(a.IsFloating)
+    }
+
+    [Test]
+    undefined Picture() {
+        var root = DockShots.Root(400, 160)
+        UI.SparkTheme.Apply(root)
+        var dm = DockShots.Manager(root)
+        dm.SeparateWindows = true
+        var tool = dm.FindToolWindow("Explorer")
+        tool.Float(10, 10)
+        root.Draw()
+        UI.Docking.FloatHost hosted = dm.Hosts[0]
+        DockShots.Check(hosted.Root, "separate-window")
+    }
+}
+
+class DragBackTests {
+    static UI.Docking.DockManager Make(UI.Root root) {
+        var dm = new UI.Docking.DockManager()
+        dm.SeparateWindows = true
+        dm.Add(new UI.Docking.ToolWindow("A", new UI.Label("a")), UI.Dock.Left)
+        dm.Documents().OpenNew("a.fire", new UI.Label("a"))
+        root.Add(dm)
+        root.Draw()
+        return dm
+    }
+
+    [Test]
+    undefined WindowDraggedOntoAGuideDocks() {
+        var root = DockShots.Root(500, 300)
+        var dm = DragBackTests.Make(root)
+        var b = new UI.Docking.ToolWindow("B", new UI.Label("b"))
+        dm.AddFloating(b, 200, 100, 200, 120)
+        root.Draw()
+        UI.Docking.FloatHost hosted = dm.Hosts[0]
+        var other = hosted.Root
+        other.Draw()
+        var pane = b.Pane()
+        // the caption pressed in the window of its own and dragged: the window follows (its x/y), the guides appear in the main window
+        other.Dispatch([9, 30, 6])
+        other.Dispatch([8, 1, 30, 6])
+        other.Dispatch([9, 60, 26])
+        Testing.Assert.AreEqual(5, dm.DragKind)
+        Testing.Assert.IsTrue(dm.DragStarted)
+        Testing.Assert.AreEqual(230, hosted.X)
+        Testing.Assert.AreEqual(120, hosted.Y)
+        // the pointer onto the guide of the right edge: (in the window's coordinates - it is at 230, 120 now)
+        var gx = dm.GuideX(UI.Dock.Right!int) + 5
+        var gy = dm.GuideY(UI.Dock.Right!int) + 5
+        other.Dispatch([9, gx - hosted.X + 0, gy - hosted.Y])
+        root.Draw()
+        Testing.Assert.AreEqual(UI.Docking.Drop.Side, dm.DropKind)
+        Testing.Assert.AreEqual(UI.Dock.Right, dm.DropSide)
+        other.Dispatch([11, 1, gx - hosted.X, gy - hosted.Y])
+        root.Draw()
+        Testing.Assert.IsTrue(b.IsDocked)
+        Testing.Assert.AreEqual(UI.Dock.Right, b.Side)
+        Testing.Assert.AreEqual(0, dm.Hosts.Count)
+        root.Draw()
+        Testing.Assert.AreEqual(0, dm.Retired.Count)
+    }
+
+    [Test]
+    undefined TabOutOfAWindowAndBackIn() {
+        var root = DockShots.Root(500, 300)
+        var dm = DragBackTests.Make(root)
+        var b = new UI.Docking.ToolWindow("B", new UI.Label("b"))
+        var c = new UI.Docking.ToolWindow("C", new UI.Label("c"))
+        dm.AddFloating(b, 200, 100, 220, 140)
+        dm.AddTabbed(c, b)
+        root.Draw()
+        Testing.Assert.AreEqual(1, dm.Hosts.Count)
+        UI.Docking.FloatHost hosted = dm.Hosts[0]
+        var other = hosted.Root
+        other.Draw()
+        var pane = b.Pane()
+        Testing.Assert.AreEqual(2, pane.Windows.Count)
+        // the tab of C dragged out: a window of its own for it
+        var tx = pane.TabLeft(other, 1) + 6
+        var ty = pane.Ay + pane.ActualHeight - 6
+        other.Dispatch([9, tx, ty])
+        other.Dispatch([8, 1, tx, ty])
+        other.Dispatch([9, tx + 40, ty + 30])
+        Testing.Assert.AreEqual(2, dm.Hosts.Count)
+        Testing.Assert.IsTrue(c.Pane() != pane)
+        Testing.Assert.AreEqual(1, pane.Windows.Count)
+        // ... and on into the centre guide of the docked pane A: a tab there
+        var a = dm.FindToolWindow("A")
+        var ap = a.Pane()
+        var cx = ap.Rx + ap.ActualWidth / 2
+        var cy = ap.Ry + ap.ActualHeight / 2
+        other.Dispatch([9, cx - hosted.X, cy - hosted.Y])
+        root.Draw()
+        Testing.Assert.AreEqual(UI.Docking.Drop.Tab, dm.DropKind)
+        other.Dispatch([11, 1, cx - hosted.X, cy - hosted.Y])
+        root.Draw()
+        Testing.Assert.IsTrue(c.Pane() == ap)
+        Testing.Assert.AreEqual(1, dm.Hosts.Count)
+        Testing.Assert.IsTrue(b.IsFloating)
+    }
+}

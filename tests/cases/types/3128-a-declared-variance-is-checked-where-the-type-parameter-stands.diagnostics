@@ -1,0 +1,7 @@
+error TC052: 'out T' of interface 'IBad' stands in parameter 'v' of 'Put': an 'out' type parameter only gives values out (a return value, a read-only property) - not where one goes in (declare it 'in' or without a variance) (line 3)
+error TC052: 'in T' of interface 'IBad2' stands in the return type of 'Take': an 'in' type parameter only takes values in (a parameter) - not where one comes out (declare it 'out' or without a variance) (line 4)
+error TC052: 'out T' of interface 'IProp' stands in the type of property 'Value': an 'out' type parameter only gives values out - not where one is also written (declare it without 'out') (line 5)
+error TC052: 'out T' of interface 'ISubBad' stands in base interface 'ISet': an 'out' type parameter only gives values out (a return value, a read-only property) - not where one goes in (declare it 'in' or without a variance) (line 8)
+error TC052: 'out T' of interface 'IArr' stands in the return type of 'All': an 'out' type parameter only gives values out - not where one is also written (declare it without 'out') (line 10)
+error TC052: 'out T' of interface 'INestBad' stands in the return type of 'Inner': an 'out' type parameter only gives values out (a return value, a read-only property) - not where one goes in (declare it 'in' or without a variance) (line 12)
+error TC052: 'in T' of interface 'ISinkBad' stands in parameter 'f' of 'Each': an 'in' type parameter only takes values in (a parameter) - not where one comes out (declare it 'out' or without a variance) (line 13)

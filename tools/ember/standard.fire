@@ -1,10 +1,10 @@
 // ember: what ember asks forge for (the standard packages, packing a library project), the cache of native libraries and the files of
-// `ember create` / `ember blank` (StandardPackages.cs, GitHubSource.PackWithForge, NativeLibraryCache.cs and Templates.cs of the C# ember).
+// `ember create` / `ember blank`.
 
 class Standard {
-    static string Prefix = "fire-"
+    public static string Prefix = "fire-"
 
-    /// <summary>forge next to ember, as [program, arguments before the command] (forge.dll through dotnet), or undefined.</summary>
+    /// <summary>forge next to ember, as [program, arguments before the command] (none today: forge is a program of its own), or undefined.</summary>
     static List<string> Forge() {
         var result = new List<string>()
         foreach (n in ["forge.exe", "forge"]) {
@@ -13,12 +13,6 @@ class Standard {
                 result.Add(path)
                 return result
             }
-        }
-        string dll = Here.File("forge.dll")
-        if (IO.File.Exists(dll)) {
-            result.Add("dotnet")
-            result.Add(dll)
-            return result
         }
         return undefined
     }
@@ -42,7 +36,7 @@ class Standard {
 
     /// <summary>Runs `forge install-standard` next to ember, which packs and installs the standard libraries from Source when they are missing or changed.
     /// Never throws; what forge says goes to the output.</summary>
-    static undefined EnsureInstalled() {
+    public static undefined EnsureInstalled() {
         try {
             if (!IO.File.Exists(IO.Path.Combine(Here.Folder(), "Source", "Packages.firesln"))) { return }
             var forge = Standard.Forge()
@@ -54,12 +48,12 @@ class Standard {
             options.MergeError = true
             var r = Process.Run(forge[0], Standard.ToArray(args), options)
             foreach (line in Standard.Lines(r.Output)) { Log.Line(line) }
-        } catch (ProcessException e) { Log.Line("The standard packages could not be checked: " + e.message) }
-        catch (IO.IOException e) { Log.Line("The standard packages could not be checked: " + e.message) }
+        } catch (ProcessException e) { Log.Line("The standard packages could not be checked: " + e.Message) }
+        catch (IO.IOException e) { Log.Line("The standard packages could not be checked: " + e.Message) }
     }
 
     /// <summary>Packs a library project of a source snapshot with `forge build project -o folder`.</summary>
-    static string PackWithForge(string project, string output) {
+    public static string PackWithForge(string project, string output) {
         var forge = Standard.Forge()
         if (forge == undefined) { throw new PackageException("The source is a library project; packing it needs forge (the compiler), which is not next to ember.") }
         var args = new List<string>()
@@ -73,7 +67,7 @@ class Standard {
         } catch (ProcessException e) { throw new PackageException("forge could not be started.") }
         var lines = Standard.Lines(r.Output)
         var built = new List<string>()
-        if (IO.Directory.Exists(output)) { foreach (f in IO.Directory.GetFiles(output)) { if (f.EndsWith(Fpk.Extension)) { built.Add(f) } } }
+        if (IO.Directory.Exists(output)) { foreach (f in IO.Directory.GetFiles(output)) { if ((f!string).EndsWith(Fpk.Extension)) { built.Add(f) } } }
         if (r.ExitCode != 0 || built.Count != 1) {
             var last = new List<string>()
             for (int i = Math.Max(0, lines.Count - 20); i < lines.Count; i++) { last.Add(lines[i]) }
@@ -86,7 +80,7 @@ class Standard {
 /// <summary>The user-wide cache of the static libraries of native builds (linkage "static"): FIRE_NATIVE_CACHE, else fire/cache/native below the folder for
 /// application data of the user (~/.local/share on Linux, %LOCALAPPDATA% on Windows, ~/Library/Application Support on macOS).</summary>
 class NativeLibraryCache {
-    static string Root() {
+    public static string Root() {
         string dir = Environment.Get("FIRE_NATIVE_CACHE")
         if (dir != undefined && dir.Length > 0) { return dir }
         return IO.Path.Combine(NativeLibraryCache.LocalApplicationData(), "fire", "cache", "native")
@@ -111,7 +105,7 @@ class NativeLibraryCache {
     }
 
     /// <summary>[libraries, bytes] in the cache.</summary>
-    static int[] Size() {
+    public static int[] Size() {
         string root = NativeLibraryCache.Root()
         if (!IO.Directory.Exists(root)) { return [0, 0] }
         int count = 0
@@ -125,7 +119,7 @@ class NativeLibraryCache {
         return [count, bytes]
     }
 
-    static int[] Clean() {
+    public static int[] Clean() {
         var size = NativeLibraryCache.Size()
         string root = NativeLibraryCache.Root()
         if (IO.Directory.Exists(root)) { IO.Directory.Delete(root, true) }
@@ -157,7 +151,7 @@ class Templates {
     }
 
     /// <summary>A description with example values (and the example files it names, next to it, where they do not exist yet).</summary>
-    static PackageManifest Example(string forgeJsonPath, bool writeFiles) {
+    public static PackageManifest Example(string forgeJsonPath, bool writeFiles) {
         string dir = IO.Path.Combine(IO.Path.GetDirectoryName(IO.Path.GetFullPath(forgeJsonPath)), "mathkit")
         string prelude = IO.Path.Combine(dir, "mathkit.fire")
         string native = IO.Path.Combine(dir, "mathkit.hpp")
@@ -167,35 +161,35 @@ class Templates {
             if (!IO.File.Exists(native)) { IO.File.WriteAllText(native, Templates.ExampleNative()) }
         }
         var m = new PackageManifest()
-        m.name = "mathkit"
-        m.version = "1.0.0"
-        m.author = "Your Name"
-        m.description = "Example: a class in fire and a C++ native (hypot) for the native backend."
-        m.license = "MIT"
-        m.homepage = "https://example.com/mathkit"
+        m.Name = "mathkit"
+        m.Version = "1.0.0"
+        m.Author = "Your Name"
+        m.Description = "Example: a class in fire and a C++ native (hypot) for the native backend."
+        m.License = "MIT"
+        m.Homepage = "https://example.com/mathkit"
         var i = new PackageImport()
-        i.name = "mathkit"
-        i.prelude = prelude
-        i.native = new PackageNative()
-        i.native.sources.Add(native)
+        i.Name = "mathkit"
+        i.Prelude = prelude
+        i.Native = new PackageNative()
+        i.Native.Sources.Add(native)
         var f = new PackageNativeFunction()
-        f.name = "__mathkit_hypot"
-        f.arguments = 2
-        f.cpp = "mk_hypot"
-        i.native.functions.Add(take f)
-        m.imports.Add(take i)
+        f.Name = "__mathkit_hypot"
+        f.Arguments = 2
+        f.Cpp = "mk_hypot"
+        i.Native.Functions.Add(take f)
+        m.Imports.Add(take i)
         return m
     }
 
     /// <summary>All fields there, nothing in them.</summary>
-    static PackageManifest Blank() {
+    public static PackageManifest Blank() {
         var m = new PackageManifest()
         var i = new PackageImport()
-        i.prelude = ""
-        i.native = new PackageNative()
-        i.native.sources.Add("")
-        i.native.functions.Add(new PackageNativeFunction())
-        m.imports.Add(take i)
+        i.Prelude = ""
+        i.Native = new PackageNative()
+        i.Native.Sources.Add("")
+        i.Native.Functions.Add(new PackageNativeFunction())
+        m.Imports.Add(take i)
         return m
     }
 }

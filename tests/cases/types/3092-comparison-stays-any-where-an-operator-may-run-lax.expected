@@ -1,0 +1,18 @@
+  Circle.operator== is asked
+1 else
+2 else
+3 s != undefined
+4 else
+  Leaf.operator!= is asked
+5 else
+6 else
+7 m != undefined
+  Leaf.operator!= is asked
+8 else
+  Circle.operator== is asked
+9 else
+10 a == t
+11 else
+  Circle.operator== is asked
+12 else
+13 else

@@ -1,0 +1,24 @@
+// SPEC 5.8: the where conditions of a generic method are checked at the call - type arguments written and found from the arguments, each overload its own
+class Animal { }
+class Dog : Animal { }
+class M {
+    public static T Pick<T>(T a) where T is of Animal { return a }
+    public static string All<T>(T a) where T is of IEnumerable<int> { return "all" }
+    public static string Arr<T>(T a) where T is of int[] { return "arr" }
+    public static int Two<A, C>(A a, C c) where C is of A { return 2 }
+    public static string F<K>(List<K> l) where K is of Animal { return "F" }
+    public static string F<K>(K k, int n) where K is of int[] { return "F2" }
+    public static any Up<V>(V v) { return M.Pick(v) }
+    public static any Up2<V>(V v) where V is of Dog { return M.Pick(v) }
+    public static any Up3<V>(V v) { return M.Pick<V>(v) }
+}
+any unknown = "x"
+print(M.Pick(unknown))          // (not known here: the run time says)
+print(M.Pick<string>("x"))
+print(M.Pick("x"))
+print(M.All(["a"]))
+print(M.Arr("x"))
+print(M.Two(new Dog(), new Animal()))
+print(M.F(new List<string>()))
+print(M.F("s", 2))
+print(M.F<string>("s", 2))

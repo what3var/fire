@@ -5,17 +5,17 @@
 // value into the other side's queue, Receive takes the next one of its own. It behaves like the Channel of a program:
 //   - a value (number, text, bool) goes as it is; an object or an array only fresh or with a word (`copy x`, `take x`): it goes to the other side alone,
 //     every reference of the sender to it is dead from then on (it is destroyed with the call of Send);
-//   - a record without a word is lent: the sender stays its owner; the other side gets it to read (`take` there is the AccessDeniedException); when the
-//     owner destroys it or moves it on, the other side's next use is the DestroyedException; when the connection ends, its lent records end with it.
+//   - a frozen object without a word is lent: the sender stays its owner; the other side gets it to read (`take` there is the AccessDeniedException); when the
+//     owner destroys it or moves it on, the other side's next use is the DestroyedException; when the connection ends, its lent frozen objects end with it.
 //
-// The wire: one line of UTF-8 per message - "v <json>" a value that moved, "l <id> <json>" a lent record, "g <id>" its lending ended, "c" the sender
-// closed its direction. A reader thread puts what arrives into the queue (it owns the lent records), a writer thread sends what Send queued.
+// The wire: one line of UTF-8 per message - "v <json>" a value that moved, "l <id> <json>" a lent frozen object, "g <id>" its lending ended, "c" the sender
+// closed its direction. A reader thread puts what arrives into the queue (it owns the lent frozen objects), a writer thread sends what Send queued.
 
 // (outside the namespace: `Channel` is the one of the prelude here)
 class NetChannelPart {
-    static any Queue() { return new Channel<string>(64) }
-    static any Signal() { return new Channel<int>(1) }
-    static any Inbox(defined int capacity) { return new Channel<any>(capacity) }
+    public static any Queue() { return new Channel<string>(64) }
+    public static any Signal() { return new Channel<int>(1) }
+    public static any Inbox(defined int capacity) { return new Channel<any>(capacity) }
 }
 
 // The lines of a connection: the bytes that came, cut at "\n" (a byte that is never part of another UTF-8 character).
@@ -26,7 +26,7 @@ class NetChannelLines {
         this.data = new byte[4096]
         this.count = 0
     }
-    undefined Feed(byte buffer[], defined int n) {
+    public undefined Feed(byte buffer[], defined int n) {
         if (this.count + n > this.data.length) {
             int size = this.data.length * 2
             while (size < this.count + n) { size = size * 2 }
@@ -38,7 +38,7 @@ class NetChannelLines {
         this.count = this.count + n
     }
     // The next whole line (without "\n"), undefined when none is complete yet.
-    string Next() {
+    public string Next() {
         for (int i = 0; i < this.count; i++) {
             if (this.data[i] == 10) {
                 string line = IO.Utf8.GetString(this.data, 0, i)
@@ -55,18 +55,18 @@ class NetChannelLines {
 class NetChannelWire {
     // Up to buffer.length bytes; 0 when the other side closed, the connection broke or the queue `inbox` was closed (the end of the program closed
     // the channels of the main program: nobody will receive any more).
-    static defined int Read(defined int handle, byte buffer[], any inbox) {
+    public static defined int Read(defined int handle, byte buffer[], any inbox) {
         var tries = 0
         while (true) {
             var n = __NetRecv(handle, buffer, 0, buffer.length, 0)
             if (n >= 0) { return n }
-            if (__NetLastError() != 4 || inbox.IsClosed) { return 0 }
+            if (__NetLastError() != Net.NetCodes.TimedOut || inbox.IsClosed) { return 0 }
             Net.Clock.WaitFor(handle, 1, Net.Clock.Deadline(-1), tries)
             tries = tries + 1
         }
     }
     // The line and "\n"; false when the connection broke.
-    static bool Write(defined int handle, string line) {
+    public static bool Write(defined int handle, string line) {
         var bytes = IO.Utf8.GetBytes(line + "\n")
         var done = 0
         while (done < bytes.length) {
@@ -75,7 +75,7 @@ class NetChannelWire {
             while (true) {
                 n = __NetSend(handle, bytes, done, bytes.length - done, 0)
                 if (n >= 0) { break }
-                if (__NetLastError() != 4) { return false }
+                if (__NetLastError() != Net.NetCodes.TimedOut) { return false }
                 Net.Clock.WaitFor(handle, 2, Net.Clock.Deadline(-1), tries)
                 tries = tries + 1
             }
@@ -84,7 +84,7 @@ class NetChannelWire {
         return true
     }
     // The number at the start of `text` (up to a space or the end).
-    static defined int Id(string text) {
+    public static defined int Id(string text) {
         int space = text.IndexOf(" ")
         if (space < 0) { return text.ToInt() }
         return text.Substring(0, space).ToInt()
@@ -97,25 +97,25 @@ namespace Net {
         Net.TcpListener listener
 
         /// <summary>Waits for channels on `port` ("" listens on every interface; port 0 takes a free one - see Port).</summary>
-        construct(string host, defined int port) { this.listener = new Net.TcpListener(host, port) }
+        construct(string host, defined int[64] port) { this.listener = new Net.TcpListener(host, port) }
 
-        int Port { get { return this.listener.Port } }
+        public defined int[64] Port { get { return this.listener.Port } }
 
         /// <summary>The next channel that connects (waits without a limit unless one is given: then Net.TimeoutException).</summary>
-        Net.Channel<T> Accept(any timeout = undefined) {
+        public Net.Channel<T> Accept(any timeout = undefined) {
             var client = this.listener.Accept(timeout)
-            int handle = client.handle
-            client.handle = -1
-            client.closed = true
+            int handle = client.Handle
+            client.Handle = -1
+            client.Closed = true
             return new Net.Channel<T>(handle)
         }
 
-        undefined Close() { this.listener.Close() }
+        public undefined Close() { this.listener.Close() }
     }
 
     /// <summary>A Channel&lt;T&gt; over a TCP connection: `new Net.Channel<T>(host, port)` connects to a Net.ChannelListener&lt;T&gt;.</summary>
     [NoCopy] class Channel<T> : IChannel<T> {
-        any inbox
+        public any Inbox
         any outbox
         any writerDone
         defined int handle
@@ -123,11 +123,11 @@ namespace Net {
         bool sendClosed
 
         /// <summary>Connects (the limit: 10 seconds unless given; undefined: none).</summary>
-        construct(string host, defined int port, any timeout = 10000) {
+        construct(string host, defined int[64] port, any timeout = 10000) {
             var client = new Net.TcpClient(host, port, timeout)
-            int h = client.handle
-            client.handle = -1
-            client.closed = true
+            int h = client.Handle
+            client.Handle = -1
+            client.Closed = true
             this.Start(h, 16)
         }
 
@@ -146,10 +146,10 @@ namespace Net {
             this.handle = handle
             this.nextId = 0
             this.sendClosed = false
-            this.inbox = NetChannelPart.Inbox(capacity)
+            this.Inbox = NetChannelPart.Inbox(capacity)
             this.outbox = NetChannelPart.Queue()
             this.writerDone = NetChannelPart.Signal()
-            any inbox = this.inbox
+            any inbox = this.Inbox
             any outbox = this.outbox
             any writerDone = this.writerDone
             fire with outbox, writerDone taking handle {
@@ -163,7 +163,7 @@ namespace Net {
             fire with inbox, writerDone taking handle {
                 if (true) {
                     var lines = new NetChannelLines()
-                    var lent = new Dictionary<int, any>(Owns.Values)   // (the lent records: this thread owns them for the other side)
+                    var lent = new Dictionary<int, any>(Owns.Values)   // (the lent frozen objects: this thread owns them for the other side)
                     byte buffer[] = new byte[4096]
                     bool open = true
                     while (open) {
@@ -195,12 +195,12 @@ namespace Net {
         }
 
         /// <summary>Puts the value into the other side's queue (it waits while the local queue of what is to be sent is full); false when this side
-        /// closed. A record without a word is lent; another object or an array goes only fresh, copied or taken (the ArgumentException).</summary>
-        bool Send(T value) {
+        /// closed. A frozen object without a word is lent; another object or an array goes only fresh, copied or taken (the ArgumentException).</summary>
+        public bool Send(T value) {
             if (this.sendClosed) { return false }
             if (!(value is from local)) {
                 int id = this.nextId + 1
-                int kind = __chan_watch(value, this.outbox.node, "g " + id)
+                int kind = __chan_watch(value, this.outbox.Node, "g " + id)
                 if (kind == 1) {
                     this.nextId = id
                     return this.outbox.Send("l " + id + " " + Json.Serialize(value))
@@ -211,25 +211,27 @@ namespace Net {
         }
 
         /// <summary>The next value (waits; at most `limit`: then the TimeoutException) - undefined when the other side closed and everything was received.</summary>
-        T Receive(any limit = undefined) { return this.inbox.Receive(limit) }
+        public undefined T Receive(any limit = undefined) { return this.Inbox.Receive(limit) }
 
         /// <summary>The next value if one is there, else undefined (does not wait).</summary>
-        T TryReceive() { return this.inbox.TryReceive() }
+        public undefined T TryReceive() { return this.Inbox.TryReceive() }
 
         /// <summary>Ends this side's direction: the other side receives what was sent, then undefined.</summary>
-        undefined Close() {
+        public undefined Close() {
             if (this.sendClosed) { return }
             this.sendClosed = true
             this.outbox.Close()
         }
 
-        bool IsClosed { get { return this.sendClosed } }
+        public bool IsClosed { get { return this.sendClosed } }
 
         /// <summary>Values that arrived and were not received yet.</summary>
-        int Count { get { return this.inbox.Count } }
+        public int Count { get { return this.Inbox.Count } }
         // (the queue Receive takes from: a wait for a socket or this channel, Net.IConnection.WaitReadableOr)
-        int __Node() { return this.inbox.__Node() }
+        int[64] __Node() { return this.Inbox.__Node() }
 
-        IEnumerator<T> GetEnumerator() { return this.inbox.GetEnumerator() }
+        // (the inbox is a Channel<any> - what the wire brings is checked where it is taken: an enumerator of T over it, as Receive returns a T;
+        // the inbox's own is an IEnumerator<any>, DECISIONS Nachtrag 19.12.2026 (3))
+        public IEnumerator<T> GetEnumerator() { return new ChannelIter<T>(this.Inbox) }
     }
 }

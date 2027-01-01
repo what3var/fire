@@ -1,0 +1,24 @@
+// `ref` to a variable of a round: the variable stays its own, also when blocks beside it and in it come and go
+class P {
+    static undefined Add(ref int x, int n) { x += n }
+    static undefined Set(ref any x, any v) { x = v }
+    public static undefined Run() {
+        int total = 0
+        for (int i = 0; i < 4; i++) {
+            int a = i
+            P.Add(a, 10)
+            { int b = a; int c = b + 1; if (c > 11) { int d = c; P.Add(total, d) } }
+            for (int k = 0; k < 2; k++) { int e = k + a; total += e }
+            any s = "s"
+            P.Set(s, "changed" + i)
+            if (i == 2) { string t = s!string; print(t) }
+        }
+        print(total)
+        int plain = 1
+        while (plain < 100) { int next = plain * 3; { int other = next + 1; plain = other } }
+        P.Add(plain, 1)
+        print(plain)
+    }
+}
+P.Run()
+//# name: Blocks: the address of a variable of a block

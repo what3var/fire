@@ -1,0 +1,29 @@
+// Every object has exactly one owner: a scope or another object. When the owner ends, the object is gone.
+class Box {
+    public int Value
+    construct(int value) { this.Value = value }
+}
+
+class Shelf {
+    public List<any> Boxes
+    construct() { this.Boxes = new List<any>() }
+    public undefined Put(any box) {
+        box.TakeTo(this)          // the shelf owns the box from now on
+        this.Boxes.Add(box)
+    }
+}
+
+class Factory {
+    public static Box Make(int v) {
+        var b = new Box(v)
+        return b                  // return hands the box to the caller
+    }
+}
+
+var shelf = new Shelf()
+for (var i = 1; i <= 3; i++) {
+    shelf.Put(Factory.Make(i * 10))
+}
+for (var i = 0; i < shelf.Boxes.Count; i++) {
+    print("box " + i + " = " + shelf.Boxes[i].Value)
+}

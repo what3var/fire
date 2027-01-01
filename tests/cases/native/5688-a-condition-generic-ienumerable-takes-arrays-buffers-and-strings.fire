@@ -1,0 +1,20 @@
+// SPEC 5.8: `is of generic IEnumerable` in a condition takes lists, arrays, buffers and strings - at `new`, at a base, at a declared type, at a call, for the `T` of a `T[]`
+class R<T> where T is of generic IEnumerable { public T v }
+class RL<T> where T is of generic IReadOnlyList { public T v }
+class RB : R<string> { }
+class RC<U> : R<U> where U is of generic List { }
+class RD<U> where U is of int[] { public any F() { return new R<U>() } }
+class M { public static string Len<T>(T a) where T is of generic IEnumerable { return "len" } public static string Li<T>(T a) where T is of generic List { return "list" } }
+class extends T[] { public string Deep() where T is of generic IEnumerable { return "deep" } }
+print(new R<List<int>>() != undefined)
+print(new R<int[]>() != undefined)
+print(new R<byte[]>() != undefined)
+print(new R<string>() != undefined)
+print(new RL<int[]>() != undefined)
+print(new RB() != undefined)
+print(new RC<List<int>>() != undefined)
+print(new RD<int[]>().F() != undefined)
+R<int[]> d = undefined
+print(M.Len([1, 2]) + M.Len("s") + M.Len(new List<int>()) + M.Len<int[]>([1]) + M.Li(new List<int>()))
+int n[][] = [[1], [2]]
+print(n.Deep() + ["a"].Deep())

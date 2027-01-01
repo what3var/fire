@@ -1,0 +1,4 @@
+namespace RApi {
+    interface IFiles { Resource File(int n); string Read(); Resource Find(string name) }
+    class Lib { public static string Text() { return new Resource("lib.txt").Text() } }
+}

@@ -8,5 +8,5 @@ switch (x) {
         break
 }
 print("danach")
-//# note: what the test program said to expect (for a reader, it was not checked): nur 'danach'
+//# note: what to expect, for a reader (not checked): nur 'danach'
 //# name: Bytecode-Test: switch ohne default, kein Treffer -> tut nichts

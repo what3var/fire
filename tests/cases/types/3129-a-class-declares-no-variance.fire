@@ -1,0 +1,3 @@
+class Box<out T> { }
+//# modes: Release
+//# name: types: a class declares no variance (E3183)

@@ -1,0 +1,41 @@
+// A `throw` in a catch block: `resume` goes on there, and that catch may resume one level deeper (SPEC 7.5). Three levels, in one method and across methods, with
+// `throw e` of the same exception and with a new one.
+class D { public string n; construct(string n) { this.n = n } destruct() { print("  ~" + this.n) } }
+class X : Exception { public string way = ""; construct(string m) : base(m) { } destruct() { print("  ~exc " + this.Message + " (" + this.way + ")") } }
+class P {
+    public static undefined Same() {
+        try {
+            try {
+                try { D a = new D("try 1"); throw new X("one"); print("4 behind the first throw") }
+                catch (X e) { D b = new D("catch 1"); e.way += "1"; print("1 " + e.CanResume); throw e; print("3 behind throw e, level 1 " + e.way); e.resume() }
+            }
+            catch (X e) { D c = new D("catch 2"); e.way += "2"; throw e; print("2 behind throw e, level 2 " + e.way); e.resume() }
+        }
+        catch (X e) { D d = new D("catch 3"); e.way += "3"; print("0 the last handler " + e.way); e.resume() }
+        print("end")
+    }
+    public static undefined Another() {
+        try {
+            try {
+                try { D a = new D("try 1"); throw new X("one"); print("behind one") }
+                catch (X e) { D b = new D("catch 1"); throw new X("two"); print("behind two"); e.resume() }
+            }
+            catch (X e) { D c = new D("catch 2"); throw new X("three"); print("behind three " + e.Message); e.resume() }
+        }
+        catch (X e) { D d = new D("catch 3"); print("handler of " + e.Message); e.resume() }
+        print("end")
+    }
+    static undefined First() { D a = new D("First"); X x = new X("across"); throw x; print("behind the throw of First: " + x.way) }
+    static undefined Second() { D a = new D("Second"); try { P.First(); print("First is over") } catch (X e) { D b = new D("catch of Second"); e.way += "a"; throw e; print("goes on in Second"); e.way += "b"; e.resume() } }
+    static undefined Third() { D a = new D("Third"); try { P.Second(); print("Second is over") } catch (X e) { D b = new D("catch of Third"); X mine = new X("mine"); throw mine; print("goes on in Third " + mine.way); e.way += "c"; e.resume() } }
+    public static undefined Across() { D a = new D("Across"); try { P.Third(); print("Third is over") } catch (X e) { print("handler of " + e.Message); e.way += "x"; e.resume() } }
+    // the level in the middle does not go on: the first throw does not either
+    public static undefined Stops() {
+        try { try { throw new X("deep"); print("never") } catch (X e) { throw e; print("the catch goes on"); } print("and what is behind it") } catch (X e) { e.resume() }
+    }
+}
+print("same"); P.Same()
+print("another"); P.Another()
+print("across"); P.Across()
+print("stops"); P.Stops()
+//# name: Resume: it goes on behind the throw that threw last - three levels, in one method and across methods, the same exception and a new one

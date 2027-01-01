@@ -1,0 +1,36 @@
+dog: dog
+dog as int: Parameter 'l' is of type List<(undefined lambda<int>)>, not List<(undefined lambda<Geo.Dog>)>.
+rdog: rdog
+int: int
+defined int: int
+int as string: Parameter 'l' is of type List<(undefined lambda<string>)>, not List<(undefined lambda<int>)>.
+rint: rint
+string: string
+rstring: rstring
+color: color
+rcolor: rcolor
+pet: pet
+rpet: rpet
+arr: arr
+arrd: arrd
+arr cross: Parameter 'l' is of type List<(int lambda<int,int[]>)>, not List<(Geo.Dog lambda<int,Geo.Dog[]>)>.
+li: li
+ref: ref
+refdog: refdog
+ref no: Parameter 'l' is of type List<(undefined lambda<ref int>)>, not List<(undefined lambda<int>)>.
+nest: nest
+dict: di
+dict no: Parameter 'l' is of type Dictionary<string, List<(undefined lambda<int>)>>, not Dictionary<string, List<(undefined lambda<string>)>>.
+in: int
+box: box
+box1: box1
+box no: Parameter 'l' is of type List<(undefined lambda<Box<int>>)>, not List<(undefined lambda<Box<string>>)>.
+bytes: bytes
+ll: ll
+ia: ia
+ia defined: ia
+method: int
+method no: Parameter 'l' is of type List<(undefined lambda<int>)>, not List<(undefined lambda<string>)>.
+any: Parameter 'l' is of type List<(undefined lambda<int>)>, not List<lambda with 1 parameter(s)>.
+add: Parameter 'value' is of type T ((undefined lambda<int>)), not Lambda.
+add dog: Parameter 'value' is of type T ((undefined lambda<Geo.Dog>)), not Lambda.

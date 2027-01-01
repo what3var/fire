@@ -1,0 +1,9 @@
+#import "linq"
+// the static types of linq's Sum() and Average()
+byte b[] = [200, 100]
+int[64] big[] = [1]
+byte x = b.Sum()
+int y = big.Sum()
+int z : s = [1m, 2m].Sum()
+float f = [1m, 2m].Average()
+int i = [1, 2].Average()

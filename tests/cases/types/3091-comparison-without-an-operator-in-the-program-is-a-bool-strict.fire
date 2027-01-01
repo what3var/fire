@@ -1,0 +1,35 @@
+#strict
+// `==`/`!=` is a 'bool' wherever no class that can be the object declares the operator - the checker reads every source of the run, so it knows up front
+// which operators exist (SPEC 5.11; DECISIONS Nachtrag 14.12.2026 (5) G). Here nothing declares `operator==`, `operator!=` or an order: an interface, a
+// class and an `any` against `undefined`, an interface against an interface, an object against an `any`, as a condition - no TC001.
+interface IShape { int Area() }
+interface IRound : IShape { }
+class Circle : IRound {
+    public int Area() { return 3 }
+}
+class Plain { int n }
+class Sub : Plain { }
+IShape s = new Circle()
+IRound r = new Circle()
+IShape none = undefined
+Plain p = new Plain()
+Sub u = new Sub()
+any a = s
+if (s != undefined) { print("1 s != undefined") } else { print("1 else") }
+if (s == undefined) { print("2 s == undefined") } else { print("2 else") }
+if (none == undefined) { print("3 none == undefined") } else { print("3 else") }
+if (undefined == none) { print("4 undefined == none") } else { print("4 else") }
+if (r != undefined) { print("5 r != undefined") } else { print("5 else") }
+if (s == r) { print("6 s == r") } else { print("6 else") }
+if (s != s) { print("7 s != s") } else { print("7 else") }
+if (p != undefined) { print("8 p != undefined") } else { print("8 else") }
+if (u == undefined) { print("9 u == undefined") } else { print("9 else") }
+if (p == u) { print("10 p == u") } else { print("10 else") }
+if (a == s) { print("11 a == s") } else { print("11 else") }
+if (a != p) { print("12 a != p") } else { print("12 else") }
+bool b = s != undefined
+defined bool d = s != undefined
+print(b)
+print(d)
+print(s == none)
+//# name: types: == and != with no operator in the program is a bool, for an interface, a class and an any (strict)

@@ -1,0 +1,41 @@
+title: the events of the roots `<Window>` and `<View>` (docs/ui/markup.md "Events of the window and of a view") - the code the generator writes (and none without them), the messages, no handler in the design view's script, markupAttributes and the completion of serve
+env ROOT=$CASE/../../..
+env FIRE_MARKUP_SOURCES=$ROOT/packages
+# a window: its UI.Root has the events; the handler gets the window; a handler may be called like the event; an element shares one with the same parameters; Binding="strict" changes nothing
+forge ui $CASE/window.fxml
+contains "        this.UIRoot.Add(e0)\n        this.UIRoot.OnLoaded = func () on this => { Ready(this) }"
+contains "this.UIRoot.OnClosing = func () on this => { return OnClosing(this) }"
+contains "this.UIRoot.OnDrop = func (UI.DragData data, int x, int y) on this => { Taken(this, data, x, y) }"
+contains "public bool OnClosing(any sender) { return true }"
+# a view: its panel has them, a drop makes it a target
+forge ui $CASE/view.fxml
+contains "var fxView = this.View!UI.Markup.ViewPanel"
+contains "fxView.AllowDrop = true"
+contains "fxView.OnDrop = func (UI.DragData data, int x, int y) on this => { return Taken(this, data, x, y) }"
+# without them nothing of it is written
+forge ui $CASE/plain.fxml
+lacks "OnLoaded"
+lacks "= func"
+# the messages
+forge! ui $CASE/bad.fxml
+contains "bad.fxml(1,21) E8021 'Window' has no attribute 'OnTick': the class of the window has the method OnTick() - override it in the code-behind."
+contains "bad.fxml(1,35) E8021 'Window' has no attribute 'OnClosig'. Did you mean 'OnClosing'?"
+contains "bad.fxml(1,52) E8043 '1x' is not a valid method name for 'OnClosing'."
+contains "E8052 'OnLoaded' is an event and needs the name of a method"
+contains "E8043 The method name 'Show' is already used."
+contains "E8043 The method name 'ok' is already used."
+forge! ui $CASE/bad2.fxml
+contains "bad2.fxml(1,21) E8043 The method 'Leave' handles events with different parameters"
+forge! ui $CASE/badview.fxml
+contains "E8021 'View' has no attribute 'OnClosing'."
+contains "E8043 The method name 'OnDataContextChanged' is already used."
+# serve
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"id":2,"method":"markupAttributes","params":{"tag":"Window"}}' '{"id":3,"method":"markupAttributes","params":{"tag":"View"}}' '{"id":4,"method":"markupCompletion","params":{"path":"$OUT/x.fxml","text":"<Window Class=\"D\" OnC","offset":21}}' '{"id":5,"method":"markupCompletion","params":{"path":"$OUT/x.fxml","text":"<View Class=\"D\" OnLoaded=\"R\"><Button OnClick=\"Go\"/></View>","offset":26}}' '{"id":6,"method":"markupModel","params":{"path":"$CASE/window.fxml","preview":true}}' '{"id":8,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in
+contains "{\"name\":\"OnClosing\",\"kind\":\"event\",\"detail\":\"event: the name of a method (sender)\",\"parameters\":\"any sender\",\"returns\":\"bool\",\"result\":\"true\",\"category\":\"events\"}"
+contains "{\"name\":\"OnUnloaded\",\"kind\":\"event\""
+contains "{\"id\":4,\"result\":{\"replaceStart\":18,\"items\":[{\"text\":\"OnClosing=\\\"\\\"\""
+contains "{\"id\":5,\"result\":{\"replaceStart\":26,\"items\":[{\"text\":\"R\",\"kind\":\"value\",\"caretBack\":0,\"detail\":\"handler\"},{\"text\":\"Go\""
+contains "\"problems\":[],\"preview\":\"// Generated from window.fxml"
+lacks "Taken(this"
+lacks "OnClosing(this)"

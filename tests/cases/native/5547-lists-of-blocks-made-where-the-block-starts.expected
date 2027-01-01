@@ -1,0 +1,19 @@
+~zero
+z:zero
+~inner
+~one
+o:oneinner
+caught two
+~two
+~rest
+r:rest
+~inner
+~one
+o:oneinner
+~l0
+~l2
+~l4
+2
+8
+store past the end: caught
+end

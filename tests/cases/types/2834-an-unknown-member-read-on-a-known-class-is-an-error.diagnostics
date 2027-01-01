@@ -1,0 +1,5 @@
+error TC008: 'Dog' has no field, property or method 'tail' (line 7)
+error TC008: 'Dog' has no field, property or method 'colour' (line 12)
+error TC008: 'Animal' has no field, property or method 'legs' (line 13)
+error TC008: 'Dog' has no field, property or method 'wings' (line 17)
+error TC008: 'Dog' has no field, property or method 'size' (line 18)

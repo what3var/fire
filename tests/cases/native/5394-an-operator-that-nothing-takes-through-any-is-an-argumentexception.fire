@@ -1,0 +1,35 @@
+// An operator that nothing takes is TC002 where the checker knows the types (SPEC 5.11, 5.4.3); through `any` the values decide at run time: no
+// overload of the class fits - the first one runs and its parameter check throws the ArgumentException; an object without the operator, or one on
+// the right only - the built-in operator, which takes no object. The single method of a base-type extension the same. A value of an enum without
+// an overload of its enum still goes into an `int` parameter where the values decide (SPEC 5.4.3). VM and native alike.
+enum Color { Red, Green }
+enum Shade { Dark, Light }
+class Box {
+    public int n
+    construct(int n) { this.n = n }
+    Box operator*(int k) { return new Box(this.n * k) }
+    Box operator*(Color c) { return new Box(this.n + 100) }
+    string operator[](int i) { return "int " + i }
+    string operator[](Color c) { return "color" }
+}
+class Item { int operator-(Item o) { return 1 } }
+class Plain { public int n }
+class extends string {
+    public string Y(int n) { return this + n }
+}
+any b = new Box(2)
+any item = new Item()
+any plain = new Plain()
+any dark = Shade.Dark
+any text = "s"
+any yes = true
+any two = 2
+try { print((b * text).n) } catch (ArgumentException e) { print("*: " + e.Message) }
+print((b * dark).n)
+try { print(b[yes]) } catch (ArgumentException e) { print("[]: " + e.Message) }
+try { print(item - two) } catch (ArgumentException e) { print("-: " + e.Message) }
+try { print(plain * two) } catch (e) { print("plain: " + e.Message) }
+try { print(two * b) } catch (e) { print("right: " + e.Message) }
+try { print("a".Y(text)) } catch (ArgumentException e) { print("Y: " + e.Message) }
+print((b * two).n + " " + "a".Y(two))
+//# name: native: an operator that nothing takes, through any, is an ArgumentException at run time (VM and native alike)

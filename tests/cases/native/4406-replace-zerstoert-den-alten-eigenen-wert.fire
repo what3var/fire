@@ -1,14 +1,14 @@
 class Item {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("destroy " + this.n) }
 }
 class Holder {
-    Item item
-    Item other
-    int data[]
+    public Item item
+    public Item other
+    public int data[]
     Dictionary<string, Item> map
-    static Item shared = new Item("static 1")
+    public static Item shared = new Item("static 1")
     construct() {
         this.item = new Item("one")
         this.data = [1, 2, 3]
@@ -16,7 +16,7 @@ class Holder {
         this.map["a"] = new Item("in map")
     }
     static Item Grow(Item old) { return new Item(old.n + "+") }
-    undefined Swap() {
+    public undefined Swap() {
         replace this.item = new Item("two")                 // destroy one
         print("now " + this.item.n)
         var before = this.data

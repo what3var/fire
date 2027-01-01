@@ -1,0 +1,42 @@
+// DECISIONS Nachtrag 21.12.2026 (6), points 3, 6 and 7 ("3 und 6 sollten geschlossen werden. 7 genauso."): a lambda from 'any' passed to a parameter
+// typed by a type parameter bound to a lambda type ('List<undefined lambda<string>>.Add', 'T' of 'Holder<...>'), to 'lambda<T>' of a generic method
+// whose type argument is found from the other arguments (also 'any': then it is 'lambda<any>'), and to 'base(...)' (or 'base.M(...)') is checked where it is passed, as a
+// declaration checks it (passed without a cast here: the warnings TC002 of lax mode). VM and native alike.
+class Button {
+    public undefined lambda<string> onClick
+    construct(string text, undefined lambda<string> onClick) { this.onClick = onClick }
+    public undefined Set(undefined lambda<string> onClick) { this.onClick = onClick }
+}
+class LinkButton : Button {
+    construct(string text, any onClick) : base(text, onClick) { }
+    public undefined Reset(any raw) { base.Set(raw) }
+}
+class Holder<T> {
+    public T item
+    construct(T item) { this.item = item }
+    public undefined Put(T item) { this.item = item }
+}
+class Tools {
+    public static any Apply<T>(any lambda<T> f, T v) { return f(v) }
+}
+any byInt = (int x) => { print("int " + x) }
+any byString = (string s) => { print("string " + s) }
+any loose = (any v) => { print("any " + v) }
+var l = new List<undefined lambda<string>>()
+try { l.Add(byInt); print("no") } catch (ArgumentException e) { print("add: " + e.Message) }
+l.Add(byString!lambda)
+l[0]("ok")
+try { var h = new Holder<undefined lambda<string>>(byInt); print("no") } catch (ArgumentException e) { print("holder: " + e.Message) }
+var h2 = new Holder<undefined lambda<string>>(loose!lambda)
+try { h2.Put(byInt); print("no") } catch (ArgumentException e) { print("put: " + e.Message) }
+h2.item("held")
+try { var b = new LinkButton("a", byInt); print("no") } catch (ArgumentException e) { print("base: " + e.Message) }
+var lb = new LinkButton("b", byString)
+lb.onClick("b")
+try { lb.Reset(byInt); print("no") } catch (ArgumentException e) { print("base.Set: " + e.Message) }
+any s = "x"
+try { Tools.Apply(byInt, s); print("no") } catch (ArgumentException e) { print("apply: " + e.Message) }
+Tools.Apply(loose!lambda<any>, s)
+Tools.Apply(byString!lambda<string>, "y")
+try { Tools.Apply(byString, 3); print("no") } catch (ArgumentException e) { print("apply int: " + e.Message) }
+//# name: native: a lambda into a type parameter, a generic method and base(...) is checked at the call (DECISIONS 21.12.2026 (6))

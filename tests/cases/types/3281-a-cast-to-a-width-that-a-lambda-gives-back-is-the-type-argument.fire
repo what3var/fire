@@ -1,0 +1,33 @@
+#import "linq"
+
+// (a type parameter taken from the result of a lambda keeps the width of a cast: `Select((int x) => x!int[16])` gives a `Query<int[16]>`)
+class P {
+ public static undefined Of<R>(R lambda<int> f, string what) {
+  any l = new List<R>()
+  print(what + ": int[16] " + (l is of List<int[16]>) + ", byte " + (l is of List<byte>) + ", int " + (l is of List<int>)) }
+}
+
+int a[] = [1, 2, 300]
+List<int[16]> s = a.Select((int x) => x!int[16]).ToList()
+print(s[2])
+List<byte> b = a.Select((int x) => x$byte).ToList()
+print(b[2])
+List<float[32]> f = a.Select((int x) => (x!float)!float[32]).ToList()
+print(f[2])
+List<int[16]> body = a.Select((int x) => { return x$int[16] }).ToList()
+print(body[2])
+
+P.Of((int x) => x!int[16], "cast")
+P.Of((int x) => x$byte, "byte")
+P.Of((int x) => x, "none")
+// (two results: what they have in common)
+P.Of((int x) => { if (x > 1) { return x$int[16] }
+ return 100000 }, "both")
+print(a.Select((int x) => { if (x > 100) { return x$int[16] }
+ return 100000 }).Sum())
+
+// (a sum of narrow values is an int, SPEC 5.1; the value of a cast elsewhere is an int)
+print(a.Select((int x) => x$byte).Sum())
+var v = 5!int[16]
+v = 100000
+print(v)

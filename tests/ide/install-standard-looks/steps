@@ -1,0 +1,43 @@
+title: install-standard: a package whose sources did not change is not hashed again (.source-files of the store) - and every change of a file is seen, also one that keeps its size and its time
+# (native/forge/project/standard.c nsHashKnown) A small distribution: this forge with native/ and a Source/ of one project, its store is $OUT/dist/Packages
+sh mkdir -p $OUT/dist/Source && cp $FORGE $OUT/dist/forge && cp -r $(dirname $FORGE)/native $OUT/dist/native && cp -r $CASE/../install-package/vlib $OUT/dist/Source/vlib
+sh printf '{\n  "projects": ["vlib/vlib.fireproj"]\n}\n' > $OUT/dist/Source/Packages.firesln
+unenv FIRE_TABLES
+unenv FIRE_NATIVE_ROOT
+unenv FIRE_PACKAGES
+run $OUT/dist/forge install-standard
+contains "Installing the standard package VLib"
+sh head -1 $OUT/dist/Packages/.source-files | grep -q '^fire source files 1$' && grep -q '^VLib' $OUT/dist/Packages/.source-files
+# nothing changed: nothing is installed (the files are new, so it hashes them again)
+run $OUT/dist/forge install-standard
+lacks "Installing"
+# older than the margin: from now on the hash comes from the look
+sh sleep 6
+run $OUT/dist/forge install-standard
+run $OUT/dist/forge install-standard
+lacks "Installing"
+# the proof that it does: a wrong hash in the line is believed as long as the files look the same ...
+sh cp $OUT/dist/Packages/.source-files $OUT/looks && sed -i '2s/[0-9A-F]*$/0000000000000000000000000000000000000000000000000000000000000000/' $OUT/dist/Packages/.source-files
+run $OUT/dist/forge install-standard
+contains "Installing the standard package VLib"
+sh cp $OUT/looks $OUT/dist/Packages/.source-files
+run $OUT/dist/forge install-standard
+contains "Installing the standard package VLib"
+run $OUT/dist/forge install-standard
+lacks "Installing"
+# ... and a file with other content is seen although its size and its time are the same
+sh cp -p $OUT/dist/Source/vlib/vlib.fire $OUT/time && sed -i 's/hi/ho/' $OUT/dist/Source/vlib/vlib.fire && ! cmp -s $OUT/time $OUT/dist/Source/vlib/vlib.fire && touch -r $OUT/time $OUT/dist/Source/vlib/vlib.fire
+run $OUT/dist/forge install-standard
+contains "Installing the standard package VLib"
+# right after that, a second change
+sh sed -i 's/ho/he/' $OUT/dist/Source/vlib/vlib.fire && touch -r $OUT/time $OUT/dist/Source/vlib/vlib.fire
+run $OUT/dist/forge install-standard
+contains "Installing the standard package VLib"
+# a new file; a file that is no list of looks
+sh echo text > $OUT/dist/Source/vlib/more.txt
+run $OUT/dist/forge install-standard
+contains "Installing the standard package VLib"
+sh echo rubbish > $OUT/dist/Packages/.source-files
+run $OUT/dist/forge install-standard
+lacks "Installing"
+sh grep -q '^VLib' $OUT/dist/Packages/.source-files

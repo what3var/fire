@@ -1,0 +1,15 @@
+class R {
+    public static undefined M(any a) { byte x = 1; var f = () => { x = a; print(x) }; f() }
+    public static undefined W(any a) { word x = 1; var f = () => { x = a; print(x) }; f() }
+    public static undefined E(any a) { var l = new List<byte>(); l.Add(1); foreach (x in l) { x = a; print(x) } }
+    public static undefined S(any a) { var l = new List<defined string>(); l.Add("a"); foreach (x in l) { x = a; print(x) } }
+    public static undefined B(byte lambda<any> f, any a) { var y = f(a); print(y) }
+}
+try { R.M(300) } catch (e) { print(e.Message) }
+try { R.W(-1) } catch (e) { print(e.Message) }
+try { R.E(300) } catch (e) { print(e.Message) }
+try { R.S(undefined) } catch (e) { print(e.Message) }
+try { R.B(q => q, 300) } catch (e) { print(e.Message) }
+//# modes: Release
+//# name: a value of `any` is checked for the width in a captured variable, a loop variable and the result of a lambda
+//# types: lax

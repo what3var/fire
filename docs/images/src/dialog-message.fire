@@ -1,0 +1,24 @@
+// Screenshot of a message box (docs/ui/dialogs.md) - hand-written: the box is modal, so it is built (Dialogs.MessageBox.Build), saves its picture from
+// its own cycle and closes. Light, on Mica: where the desktop draws none (xvfb, headless) the dialog paints its likeness.
+#import "dialogs"
+#include "shot.fire"
+
+class MessageShot {
+    public Dialogs.DialogWindow Dialog
+    public int Cycles = 0
+
+    construct() {
+        this.Dialog = Dialogs.MessageBox.Build("Do you want to save the changes to notes.txt?", "Editor", Dialogs.MessageBoxButtons.YesNoCancel, Dialogs.MessageBoxIcon.Warning)
+        this.Dialog.Root.OnTick = func () on this => {
+            this.Cycles++
+            if (this.Cycles == 12) {
+                Shot.SaveFramebuffer(this.Dialog.Root.Framebuffer, "dialog-message.png")
+                this.Dialog.Close(Dialogs.DialogResult.Cancel)
+            }
+        }
+    }
+}
+
+Dialogs.DialogWindow.DarkMode = 0
+var shot = new MessageShot()
+shot.Dialog.Run()

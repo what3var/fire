@@ -13,6 +13,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__))
+#  include <unistd.h>   /* (getpid: Window.DefaultClass of "windowClass": "instance") */
+#endif
 #include "fire_display_c.h"   /* (and before this file the display of the platform: platformSources of windows.fireproj) */
 
 typedef struct FireWinCallback { int type; Value lam; } FireWinCallback;
@@ -43,7 +47,14 @@ static void fire_winb_unlock(FireWinMutex* m) { (void)m; }
 typedef struct FireWinShared {
     FireWinMutex m;
     FireDisplayWindow display;
-    char* title;
+    char* title;                  /* (UTF-8; Window.Title replaces it under m: a window opened later - also afresh on another thread - takes it) */
+    int titleReq;                 /* Window.Title changed: for the thread */
+    char* cls;                    /* Window.WindowClass (UTF-8; NULL: the display's default) - kept as the title */
+    int clsReq;                   /* changed: for the thread */
+    long long handle;             /* Window.WindowHandle as the thread saw it last (0: not open) */
+    long long ownerHandle;        /* Window.Owner: the handle of the owner (0: none) - the window stays above it; ownerModal: Show(true), the owner takes no input */
+    int ownerModal, ownerReq;     /* (ownerReq: new for the thread) */
+    int activateReq;              /* Window.Activate: for the thread (the display brings the window forward) */
     int width, height;            /* the size it opens with */
     int opened, failed;
     const char* idleHome;         /* opened by the main program, whose waits pump it (fire_winb_idlePump): the token of its thread (NULL: none) */
@@ -56,17 +67,24 @@ typedef struct FireWinShared {
     int frontNew;
     int vsyncReq, touchReq;       /* settings for the thread */
     int sizeReqW, sizeReqH;       /* a new size of the window for the thread (0: none) */
+    int fixedSize;                /* Window.Resizable = false (0: the user may resize it) */
+    int limMinW, limMinH, limMaxW, limMaxH;   /* Window.MinWidth, MinHeight, MaxWidth, MaxHeight (pixels of the window as SetSize counts them; 0: no limit) */
+    int limReq;                   /* the limits changed: for the thread (the display is told before the window opens and whenever they change) */
     int cursorReq;                /* a new cursor for the thread (-1: none) */
     int textRect[4], textRectReq; /* where the program's text cursor is (Window.SetTextInputArea), for the thread (textRectReq: new) */
+    int dark, darkReq;            /* Window.Dark (0 as the system, 1 light, 2 dark; darkReq: new for the thread) */
     int backdropReq;              /* what the desktop should show behind the window (FIRE_BACKDROP_*; -1: nothing new) */
     int backdrop;                 /* what it shows (the answer of the display) */
     int styleReq, style;          /* Window.Frameless / TopMost (FIRE_STYLE_* bits; -1: nothing new), and what the display gave */
+    int caption[FIRE_CAPTION_MAX * 5], captionCount, captionReq;   /* Window.SetTitleBarAreas: kind, x, y, w, h each (captionReq: new for the thread) */
     int fullscreenReq;            /* Window.Fullscreen for the thread (0/1; -1: nothing new) */
     int fullscreenWant, fullscreen;   /* what the program asked for last (it follows the display when that changes by itself), and the display's state */
     int moveReq, moveX, moveY;    /* Window.SetPosition for the thread (screen pixels) */
     int beginMoveReq;             /* Window.BeginMove: the user moves the window with the held button */
+    int winOpReq, winState;       /* Window.Minimize/Maximize/Restore/BeginResize (FIRE_WINOP_*; -1: nothing new), and the state the display said last (1 maximized, 2 minimized) */
     int workReq, work[4], workKnown;   /* Window.WorkArea: asked for, and the answer (x, y, w, h of the desktop without its panels) */
     int posWatch, pos[2], posKnown;    /* Window.Position: asked for once (then followed every cycle), and where the window is */
+    int size[2], sizeKnown;            /* Window.Size: the size of the window on the screen (followed with Position) */
     uint32_t* iconReq; int iconW, iconH, iconSet;   /* Window.SetIcon: the picture asked for (RGBA, a copy; NULL with iconSet: none) */
     int clickThrough, shapeReset;   /* Window.ClickThrough: clicks go through the transparent pixels (the shape follows every frame); switched off: the whole window again */
     int* shape; int shapeCount, shapeCap, shapeW, shapeH;   /* the shape the window has now: rectangles x, y, w, h of the pixels that are not transparent */
@@ -92,6 +110,7 @@ typedef struct FireWinShared {
     fire_native_window native;    /* the handles the presenter got last */
     fire_present_fn failedFn;     /* a presenter that could not show this window: not asked again until another one is attached */
     void* failedCtx;
+    int seen; uint32_t seenChanges;   /* a frame was presented (on the program's side), and how far the framebuffer's count of changes was then */
 } FireWinShared;
 
 static FireWinShared* fire_winb_sharedNew(const char* title, int width, int height) {
@@ -106,7 +125,24 @@ static FireWinShared* fire_winb_sharedNew(const char* title, int width, int heig
     s->backdropReq = -1;
     s->styleReq = -1;
     s->fullscreenReq = -1;
+    s->winOpReq = -1;
     return s;
+}
+/* Window.MinWidth ... MaxHeight: `*w` x `*h` kept inside the limits (0: none; where the largest is below the smallest, the smallest wins - the display is told the
+ * same, see fire_winb_applyLimits). The size of a window that is not Resizable is not limited by this: the program may size it. */
+static void fire_winb_clamp(const FireWinShared* s, int* w, int* h) {
+    if (s->limMaxW > 0 && *w > s->limMaxW) *w = s->limMaxW;
+    if (s->limMaxH > 0 && *h > s->limMaxH) *h = s->limMaxH;
+    if (s->limMinW > 0 && *w < s->limMinW) *w = s->limMinW;
+    if (s->limMinH > 0 && *h < s->limMinH) *h = s->limMinH;
+}
+/* Tells the display the limits (Window.Resizable, MinWidth...; also before it opens: it keeps them for the window it makes). On the thread that owns the window. */
+static void fire_winb_applyLimits(FireWinShared* s) {
+    if (!s->limReq) return;
+    s->limReq = 0;
+#ifdef FIRE_DISPLAY_LIMITS
+    fire_display_setLimits(&s->display, s->fixedSize ? 0 : 1, s->limMinW, s->limMinH, s->limMaxW, s->limMaxH);
+#endif
 }
 /* Shows a frame in the window (on the thread that owns it): through the presenter of the framebuffer (`fn`; it draws into the window itself and lays the frame over its picture),
  * or - without one, or when it cannot - as the display shows framebuffers. */
@@ -213,9 +249,19 @@ static void fire_winb_sharedDelete(FireWinShared* s) {
     free(s->front);
     free(s->shown);
     free(s->title);
+    free(s->cls);
     free(s->iconReq);
     free(s->shape);
     free(s);
+}
+/* A window that starts afresh (on another thread): its title and its class go with it. */
+static FireWinShared* fire_winb_sharedFresh(const FireWinShared* old, int width, int height) {
+    FireWinShared* s = fire_winb_sharedNew(old->title, width, height);
+    if (old->cls != NULL) s->cls = fire_gfx_strdup(old->cls);
+    s->fixedSize = old->fixedSize;
+    s->limMinW = old->limMinW; s->limMinH = old->limMinH; s->limMaxW = old->limMaxW; s->limMaxH = old->limMaxH;
+    s->limReq = 1;
+    return s;
 }
 
 struct FireWinMgr;
@@ -230,7 +276,9 @@ typedef struct FireWinState {
     fire_gfx_size queueHead;
     int queueOn;
     int touchMouse;            /* Window.TouchMouse */
-    int autoResize;            /* a resize of the window resizes the framebuffer (Window.AutoResize) */
+    int autoResize;            /* Window.AutoResize (AutoResizeMode): 0 None - the picture is stretched; 1 Trivial - a resize of the window resizes the framebuffer; 2 Fluent - and the program
+                                * goes on cycling while the user still drags the edge (fire_winb_liveHere: where the desktop blocks the loop meanwhile) */
+    int liveBusy;              /* a live cycle runs (Fluent): the cycle it runs does not start another */
     int blocked;               /* a modal window of its manager is open: its input is dropped (Window.Show(true)) */
     int autoClose;             /* a close request (the frame's button) closes the window (Window.AutoClose) */
     int closeRequested;
@@ -316,9 +364,9 @@ static FireWinState* fire_winb_windowOf(Value id) {
 static char* fire_winb_toUtf8(Value v) {
     const Str* s = strOf(v);
     const fire_char16* c = s->data;
-    char* out = (char*)malloc((fire_gfx_size)s->length * 3 + 1);
+    char* out = (char*)malloc(blockSize(1, s->length, 3));
     fire_gfx_size n = 0;
-    uint32_t i;
+    FireLen i;
     if (out == NULL) fatal("Out of memory.");
     for (i = 0; i < s->length; i++) {
         uint32_t u = c[i];
@@ -345,7 +393,7 @@ static Value fire_winb_utf8Str(const char* text, OwnList* list) {
         i += n;
         if (u >= 0x10000) { u -= 0x10000; w[count++] = (fire_char16)(0xD800 + (u >> 10)); w[count++] = (fire_char16)(0xDC00 + (u & 0x3FF)); } else w[count++] = (fire_char16)u;
     }
-    s = allocStr((uint32_t)count, list);
+    s = allocStr((FireLen)count, list);
     if (count) memcpy(strChars(s), w, count * sizeof(fire_char16));
     free(w);
     return StrV(s);
@@ -359,7 +407,7 @@ static Value fire_winb_paths(const char* data, OwnList* list) {
     if (data == NULL || data[0] == 0) return ArrV(allocArr(0, list));
     for (p = data; *p; p++) if (*p == '\n') count++;
     count++;
-    a = allocArr((uint32_t)count, list);
+    a = allocArr((FireLen)count, list);
     p = data;
     while (i < count) {
         const char* end = strchr(p, '\n');
@@ -488,12 +536,34 @@ static void fire_winb_dropBlocked(FireWinState* w, FireDisplayEvents* events) {
 /* What the program asked for of the window that only the display can do (on the thread that owns the window, under s->m when it is threaded): where the text cursor is,
  * what lies behind the window; and what the display says about its scale. */
 static void fire_winb_applyRequests(FireWinShared* s) {
+    fire_winb_applyLimits(s);   /* (before anything that sizes the window: X11 says the limits before it resizes a window of fixed size) */
+#ifdef FIRE_DISPLAY_TITLE
+    if (s->titleReq) { fire_display_setTitle(&s->display, s->title != NULL ? s->title : ""); s->titleReq = 0; }
+#else
+    s->titleReq = 0;   /* (a display without it: the text is only kept) */
+#endif
+#ifdef FIRE_DISPLAY_CLASS
+    if (s->clsReq) { fire_display_setClass(&s->display, s->cls != NULL ? s->cls : ""); s->clsReq = 0; }
+    s->handle = fire_display_handle(&s->display);
+#else
+    s->clsReq = 0;
+#endif
+#ifdef FIRE_DISPLAY_OWNER
+    if (s->ownerReq) { fire_display_setOwner(&s->display, s->ownerHandle, s->ownerModal); s->ownerReq = 0; }
+    if (s->activateReq) { fire_display_activate(&s->display); s->activateReq = 0; }
+#else
+    s->ownerReq = 0;
+    s->activateReq = 0;
+#endif
 #ifdef FIRE_DISPLAY_TEXT_INPUT_RECT
     if (s->textRectReq) { fire_display_setTextInputRect(&s->display, s->textRect[0], s->textRect[1], s->textRect[2], s->textRect[3]); s->textRectReq = 0; }
 #endif
 #ifdef FIRE_DISPLAY_PLACEMENT
     /* (the style first: a frame that goes or comes changes what the desktop composes - the backdrop is asked for the window as it will be) */
     if (s->styleReq >= 0) { s->style = fire_display_setStyle(&s->display, s->styleReq); s->styleReq = -1; }
+#ifdef FIRE_DISPLAY_CAPTION
+    if (s->captionReq) { fire_display_setCaption(&s->display, s->caption, s->captionCount); s->captionReq = 0; }
+#endif
 #endif
 #ifdef FIRE_DISPLAY_FULLSCREEN
     /* (Window.Fullscreen; then the state - a window manager answers later, the user may leave full screen in the browser with Esc: what the program asked
@@ -506,6 +576,11 @@ static void fire_winb_applyRequests(FireWinShared* s) {
 #else
     s->fullscreenReq = -1;
 #endif
+    /* (before the backdrop: it comes in the right variant at once) */
+#ifdef FIRE_DISPLAY_DARK
+    if (s->darkReq) fire_display_setDark(&s->display, s->dark);
+#endif
+    s->darkReq = 0;
 #ifdef FIRE_DISPLAY_BACKDROP
     if (s->backdropReq >= 0) { s->backdrop = fire_display_setBackdrop(&s->display, s->backdropReq); s->backdropReq = -1; }
 #else
@@ -517,8 +592,13 @@ static void fire_winb_applyRequests(FireWinShared* s) {
 #ifdef FIRE_DISPLAY_PLACEMENT
     if (s->moveReq) { fire_display_move(&s->display, s->moveX, s->moveY); s->moveReq = 0; }
     if (s->beginMoveReq) { fire_display_beginMove(&s->display); s->beginMoveReq = 0; }
+    if (s->winOpReq >= 0) { fire_display_windowOp(&s->display, s->winOpReq); s->winOpReq = -1; }
+    s->winState = fire_display_windowOp(&s->display, FIRE_WINOP_STATE);
     if (s->workReq) { s->workKnown = fire_display_workArea(&s->display, s->work); s->workReq = 0; }
-    if (s->posWatch) s->posKnown = fire_display_position(&s->display, s->pos);
+    if (s->posWatch) {
+        s->posKnown = fire_display_position(&s->display, s->pos);
+        s->sizeKnown = fire_display_frameSize(&s->display, s->size);
+    }
     if (s->shapeReset) {
         fire_display_setInputShape(&s->display, NULL, -1, 0, 0);
         s->shapeReset = 0; s->shapeCount = -1;
@@ -528,7 +608,7 @@ static void fire_winb_applyRequests(FireWinShared* s) {
         free(s->iconReq); s->iconReq = NULL; s->iconSet = 0;
     }
 #else
-    s->styleReq = -1; s->moveReq = 0; s->beginMoveReq = 0; s->workReq = 0;
+    s->styleReq = -1; s->moveReq = 0; s->beginMoveReq = 0; s->workReq = 0; s->winOpReq = -1;
     free(s->iconReq); s->iconReq = NULL; s->iconSet = 0; s->shapeReset = 0;
 #endif
 }
@@ -549,6 +629,32 @@ static void fire_winb_reportOpenFailure(const FireWinShared* s) {
 static int fire_winb_ensureOpen(FireWinShared* s, int vsync) {
     if (s->opened) return !s->failed;
     s->opened = 1;
+#ifdef FIRE_DISPLAY_PLACEMENT
+    /* what was asked before the window opened - SetPosition, Minimize, Maximize (Window.StartupPosition) - is where and how it opens, where the display can:
+     * no jump after it showed (what it does not take comes after the opening, as before) */
+    if (s->moveReq || s->winOpReq == FIRE_WINOP_MINIMIZE || s->winOpReq == FIRE_WINOP_MAXIMIZE) {
+        int state = s->winOpReq == FIRE_WINOP_MINIMIZE || s->winOpReq == FIRE_WINOP_MAXIMIZE ? s->winOpReq : 0;
+        int took = fire_display_prepare(&s->display, s->moveReq, s->moveX, s->moveY, state);
+        if (took & 1) s->moveReq = 0;
+        if (took & 2) s->winOpReq = -1;
+    }
+#endif
+#ifdef FIRE_DISPLAY_CLASS
+    /* (the class it is made with: X11 and Wayland tell the desktop before the window shows - its entry, its group) */
+    if (s->cls != NULL) { fire_display_setClass(&s->display, s->cls); s->clsReq = 0; }
+#endif
+#ifdef FIRE_DISPLAY_DARK
+    /* (light or dark before it shows: no frame in the wrong colour first) */
+    if (s->darkReq && s->dark != 0) { fire_display_setDark(&s->display, s->dark); s->darkReq = 0; }
+#endif
+#ifdef FIRE_DISPLAY_OWNER
+    if (s->styleReq > 0) fire_display_openStyle(&s->display, s->styleReq);
+    /* (the owner it is made with: Windows makes it an owned window, X11 says WM_TRANSIENT_FOR and the modal state before it is mapped) */
+    if (s->ownerReq) { fire_display_setOwner(&s->display, s->ownerHandle, s->ownerModal); s->ownerReq = 0; }
+#endif
+    /* (the limits are said before the window is made: it opens inside them, with the frame and the hints they ask for) */
+    fire_winb_applyLimits(s);
+    fire_winb_clamp(s, &s->width, &s->height);
     if (!fire_display_open(&s->display, s->title, s->width, s->height, vsync)) { s->failed = 1; fire_winb_reportOpenFailure(s); }
     else fire_winb_applyRequests(s);
     return !s->failed;
@@ -563,6 +669,34 @@ static int fire_winb_ensureOpen(FireWinShared* s, int vsync) {
 #ifdef FIRE_TLS_SLOT   /* (TinyCC has no thread-local storage: slots on a key of the platform) */
 #define t_winbSelf (*(char*)&FIRE_TLS_SLOT(3))
 #define g_winbDisplayBusy (*(int*)&FIRE_TLS_SLOT(4))
+#elif defined(FIRE_LIBRARY) && defined(__TINYC__)   /* (... and a library of the VM has no slots: a small block of its own per thread, on a key of the system) */
+#if defined(_WIN32)
+static int* fire_winb_perThread(void) {
+    static volatile LONG key = -1;
+    int* p;
+    if (key == -1) {
+        LONG k = (LONG)TlsAlloc();
+        if (InterlockedCompareExchange(&key, k, -1) != -1) TlsFree((DWORD)k);
+    }
+    p = (int*)TlsGetValue((DWORD)key);
+    if (!p && (p = (int*)calloc(2, sizeof(int))) != NULL) TlsSetValue((DWORD)key, p);
+    return p;
+}
+#else
+#include <pthread.h>
+static pthread_key_t g_winbKey;
+static pthread_once_t g_winbKeyOnce = PTHREAD_ONCE_INIT;
+static void fire_winb_makeKey(void) { pthread_key_create(&g_winbKey, free); }
+static int* fire_winb_perThread(void) {
+    int* p;
+    pthread_once(&g_winbKeyOnce, fire_winb_makeKey);
+    p = (int*)pthread_getspecific(g_winbKey);
+    if (!p && (p = (int*)calloc(2, sizeof(int))) != NULL) pthread_setspecific(g_winbKey, p);
+    return p;
+}
+#endif
+#define t_winbSelf (*(char*)fire_winb_perThread())
+#define g_winbDisplayBusy (fire_winb_perThread()[1])
 #elif defined(FIRE_THREADS) || defined(FIRE_LIBRARY)
 static FIRE_TLS_KEYWORD char t_winbSelf;
 static FIRE_TLS_KEYWORD int g_winbDisplayBusy;   /* (this thread is in a call of the display - the pacing of a frame waits inside it: no pump then) */
@@ -613,6 +747,17 @@ static void fire_winb_idleWait(int64_t ms) {
         while (read(g_winbWake[0], buf, sizeof buf) > 0) { }
     }
 }
+/* (can the wait see the events of every window of this thread?) */
+static int fire_winb_allPolled(void) {
+    fire_gfx_size i;
+    int n = 0;
+    for (i = 0; i < g_fireWinCount; i++) {
+        FireWinState* w = g_fireWinList[i];
+        if (w == NULL || w->sh->idleHome != &t_winbSelf || w->sh->idleClosed || fire_winb_threaded(w)) continue;
+        if (fire_display_waitFd(&w->sh->display) < 0 || ++n > 8) return 0;
+    }
+    return 1;
+}
 static int fire_winb_idleWaitInit(void) {
     if (pipe(g_winbWake) != 0) return 0;
     fcntl(g_winbWake[0], F_SETFL, O_NONBLOCK); fcntl(g_winbWake[1], F_SETFL, O_NONBLOCK);
@@ -653,6 +798,27 @@ static int fire_winb_openHere(FireWinState* w) {
     return 1;
 }
 
+/* Window.AutoResize = Fluent: the number of the callback that the window of the program registers for its live cycle (Window.LiveCycle: one cycle of the window - events,
+ * OnCycle, frame); no event of a display has it. */
+#define FIRE_WINB_EV_LIVE 90
+#ifdef FIRE_DISPLAY_LIVE_RESIZE
+/* Called by the display from inside the loop the desktop runs while the user drags the edge of the window (it blocks fire_display_pump): one cycle of the program. */
+static void fire_winb_liveHere(void* ctx) {
+    FireWinState* w = (FireWinState*)ctx;
+    fire_gfx_size i;
+    Value lam;
+    if (w->liveBusy || g_unwind.active) return;
+    for (i = 0; i < w->callbackCount; i++) if (w->callbacks[i].type == FIRE_WINB_EV_LIVE) break;
+    if (i == w->callbackCount) return;
+    lam = w->callbacks[i].lam;
+    w->liveBusy = 1;
+    retain(lam);
+    fire_winb_runCallback(lam, 0, NULL);
+    release(lam);
+    w->liveBusy = 0;
+}
+#endif
+
 /* The events of a window of this thread: what the waits of the main program read meanwhile, then what the system has now. */
 static int fire_winb_pumpHere(FireWinState* w, FireDisplayEvents* events) {
     int open;
@@ -660,7 +826,14 @@ static int fire_winb_pumpHere(FireWinState* w, FireDisplayEvents* events) {
     size_t k;
     w->sh->inbox.items = NULL; w->sh->inbox.count = w->sh->inbox.cap = 0;
     FIRE_WINB_DISPLAY_BEGIN();
+#ifdef FIRE_DISPLAY_LIVE_RESIZE
+    /* (Fluent: the display may run a cycle of the program while it is inside the pump - the loop of the desktop for dragging the edge) */
+    if (w->autoResize == 2 && !w->liveBusy) fire_display_setLive(&w->sh->display, fire_winb_liveHere, w);
+#endif
     open = fire_display_pump(&w->sh->display, events, w->fb->width, w->fb->height);
+#ifdef FIRE_DISPLAY_LIVE_RESIZE
+    if (!w->liveBusy) fire_display_setLive(&w->sh->display, NULL, NULL);
+#endif
     FIRE_WINB_DISPLAY_END();
     if (early.count) {
         for (k = 0; k < events->count; k++) fire_display_push(&early, &events->items[k]);
@@ -773,6 +946,7 @@ static void fire_winb_pumpThread(void* arg) {
             if (!fire_winb_ensureOpen(s, s->vsyncReq != 0)) { s->closed = 1; fire_winb_unlock(&s->m); continue; }
             if (s->vsyncReq >= 0) { fire_display_setVSync(&s->display, s->vsyncReq != 0); s->vsyncReq = -1; }
             if (s->touchReq >= 0) { fire_display_setTouchMouse(&s->display, s->touchReq != 0); s->touchReq = -1; }
+            fire_winb_applyLimits(s);
             if (s->sizeReqW > 0) { fire_display_setSize(&s->display, s->sizeReqW, s->sizeReqH); s->sizeReqW = s->sizeReqH = 0; }
             if (s->cursorReq >= 0) { fire_display_setCursor(&s->display, s->cursorReq); s->cursorReq = -1; }
             fire_winb_applyRequests(s);
@@ -889,7 +1063,7 @@ static void fire_winb_detachFrom(FireWinState* w) {
 #endif
     } else {
         /* the OS window belongs to the manager's thread: it closes it there; the window starts afresh (unopened) on whatever cycles it next */
-        FireWinShared* fresh = fire_winb_sharedNew(w->sh->title, w->fb->width, w->fb->height);
+        FireWinShared* fresh = fire_winb_sharedFresh(w->sh, w->fb->width, w->fb->height);
         fire_winb_lock(&w->sh->m);
         w->sh->release = 1;
         fire_winb_unlock(&w->sh->m);
@@ -923,8 +1097,16 @@ static Value fire_win_WinMgrAttach(Value mgrId, Value winId) {
 }
 
 static Value fire_win_WinMgrDetach(Value mgrId, Value winId) {
-    FireWinMgr* m = fire_winb_mgrOf(mgrId);
-    FireWinState* w = fire_winb_windowOf(winId);
+    int64_t mi = (int32_t)mgrId.i, wi = (int32_t)winId.i;
+    FireWinMgr* m;
+    FireWinState* w;
+    fire_winb_ready();
+    /* (when the program ends, the managers and windows go at its exit - before the destructors of the fire objects that still refer to them: a
+     * window that leaves its manager then finds it gone, and that is no error) */
+    if (mi <= 0 || (fire_gfx_size)mi >= g_fireWinMgrCount || !g_fireWinMgrs[(fire_gfx_size)mi]) return Bool(false);
+    if (wi <= 0 || (fire_gfx_size)wi >= g_fireWinCount || !g_fireWinList[(fire_gfx_size)wi]) return Bool(false);
+    m = g_fireWinMgrs[(fire_gfx_size)mi];
+    w = g_fireWinList[(fire_gfx_size)wi];
     if (w->mgr != m) return Bool(false);
     fire_winb_detachFrom(w);
     return Bool(true);
@@ -952,7 +1134,7 @@ static Value fire_win_WinMgrStart(Value mgrId, Value service) {
             FireWinState* w = m->attached[i];
             /* a window that this thread opened already cannot move to the manager's thread: it starts afresh there */
             if (w->sh->opened) {
-                FireWinShared* fresh = fire_winb_sharedNew(w->sh->title, w->fb->width, w->fb->height);
+                FireWinShared* fresh = fire_winb_sharedFresh(w->sh, w->fb->width, w->fb->height);
                 fire_winb_sharedDelete(w->sh);
                 w->sh = fresh;
             }
@@ -972,7 +1154,80 @@ static Value fire_win_WinMgrStart(Value mgrId, Value service) {
 #endif
 }
 
-/* Waits (on the program's thread, without the GIL) up to `ms` for the next cycle of the manager's thread. */
+/* The program shows the windows itself and nothing is to be done now (Window.Rest): waits up to `ms` for the next event of a window of this thread, or for anything a
+ * waiting main program looks at (the end of a task, a message in a channel, a job of a thread: fire_idleWake). The events themselves are read by the next cycle, not
+ * here, on Windows: the loop that Windows runs while the user drags the edge must start inside the pump of the cycle (Window.AutoResize = Fluent). */
+static int fire_winb_anyQueued(void) {
+    fire_gfx_size i;
+    for (i = 0; i < g_fireWinCount; i++) {
+        FireWinState* w = g_fireWinList[i];
+        if (w == NULL || w->mgr == NULL || fire_winb_threaded(w) || !w->sh->opened) continue;
+        if (w->sh->inbox.count > 0) return 1;
+#if defined(FIRE_RT_IDLE_HOOKS)
+        if (w->sh->idleClosed) return 1;
+#endif
+#ifdef FIRE_DISPLAY_QUEUED
+        if (fire_display_queued(&w->sh->display)) return 1;
+#endif
+    }
+    return 0;
+}
+#if defined(FIRE_LIBRARY) && defined(FIRE_RT_HELPING_WAIT)
+static bool fire_winb_queued(void* p) { (void)p; return fire_winb_anyQueued() != 0; }
+#endif
+static void fire_winb_rest(int64_t ms) {
+#if defined(FIRE_RT_IDLE_HOOKS) && defined(FIRE_THREADS) && !defined(FIRE_LIBRARY) && !defined(FIRE_WINB_NO_IDLE_WAIT)
+    static uint32_t seen = 0;
+    if (fire_isMainProgram() && fire_atomic_load(&g_idleOn) && g_idleWait != NULL) {
+        int64_t end = fire_plat_nowMs() + ms, left;
+        gilRelease();
+        fire_atomic_store(&g_idleWaiting, 1);   /* (before the count: an event after it finds the flag and wakes the wait) */
+        /* (what happened since the last rest - also during this cycle - gets a cycle first) */
+        while ((uint32_t)fire_atomic_load(&g_evTick) == seen && (left = end - fire_plat_nowMs()) > 0) {
+#ifdef _WIN32
+            if (fire_winb_anyQueued()) break;
+            g_idleWait(left);
+            break;   /* (a message or its time: the cycle reads it) */
+#else
+            fire_winb_idlePump();
+            if (fire_winb_anyQueued()) break;
+            /* (a display without something to poll - Wayland: looked at again now and then) */
+            g_idleWait(left < 16 || fire_winb_allPolled() ? left : 16);
+#endif
+        }
+        fire_atomic_store(&g_idleWaiting, 0);
+        gilAcquire();
+        seen = (uint32_t)fire_atomic_load(&g_evTick);
+        return;
+    }
+#endif
+#if defined(FIRE_LIBRARY) && defined(FIRE_RT_HELPING_WAIT)
+    /* (the VM waits, and looks at the windows meanwhile: its threads and the handlers that wait go on) */
+    if (fire_waitHelping(fire_winb_queued, NULL, ms)) return;
+#endif
+    /* (no wait of the system here - the library for the VM, a platform without threads: short sleeps between the looks at the windows) */
+#ifdef FIRE_WINDOW_THREADS
+    gilRelease();
+#endif
+    while (ms > 0 && !fire_winb_anyQueued()) {
+        int64_t part = ms < 10 ? ms : 10;
+        fire_plat_sleepMs(part);
+        ms -= part;
+#if defined(FIRE_RT_IDLE_HOOKS) && !defined(_WIN32)
+        fire_winb_idlePump();
+#elif defined(_WIN32)
+        if (GetQueueStatus(QS_ALLINPUT) != 0) break;
+#else
+        break;
+#endif
+    }
+#ifdef FIRE_WINDOW_THREADS
+    gilAcquire();
+#endif
+}
+
+/* Waits (on the program's thread, without the GIL) up to `ms` for the next cycle of the manager's thread; a manager that the program cycles itself: up to `ms` for
+ * something to do (fire_winb_rest). */
 #ifdef FIRE_WINDOW_THREADS
 typedef struct FireWinMgrSeen { FireWinMgr* m; uint64_t seen; } FireWinMgrSeen;
 static bool fire_winb_cycled(void* p) {
@@ -1007,7 +1262,7 @@ static Value fire_win_WinMgrWait(Value mgrId, Value ms) {
     }
 #endif
     (void)m;
-    if (!fire_waitHelping(NULL, NULL, wait)) fire_plat_sleepMs(wait);
+    fire_winb_rest(wait);
     return Undef();
 }
 
@@ -1121,6 +1376,13 @@ static uint32_t* fire_winb_frame(FireWinState* w, fire_present_fn* fn, void** ct
     return fire_winb_resolve(w->fb);
 }
 
+/* A frame of which the program names no area (Window.PresentArea): nothing changed when the framebuffer was not written since the last one - an empty area, as
+ * UI.Root says it. (What the GPU draws, or a presenter shows, is not counted: those frames go their way.) */
+static void fire_winb_noteFrame(FireWinState* w) {
+    if (!w->areaSet && w->sh->seen && w->sh->seenChanges == w->fb->changes && w->fb->presentFn == NULL && w->fb->gpu == NULL) { memset(w->area, 0, sizeof w->area); w->areaSet = 1; }
+    w->sh->seen = 1; w->sh->seenChanges = w->fb->changes;
+}
+
 /* Shows the framebuffer of a window here (no manager's thread): a display that reads a framebuffer itself (FIRE_DISPLAY_PRESENT_FB - DOS: the indices and the
  * palette straight into the video memory and the registers of the card, no copy as colors) gets it, the others its pixels as colors. */
 static void fire_winb_presentHere(FireWinState* w) {
@@ -1130,6 +1392,19 @@ static void fire_winb_presentHere(FireWinState* w) {
 #ifdef FIRE_DISPLAY_PRESENT_FB
     if (w->fb->presentFn == NULL && w->fb->gpu == NULL) {
         fire_display_presentFramebuffer(&w->sh->display, w->fb, w->areaSet ? w->area : NULL);
+        w->areaSet = 0;
+        return;
+    }
+#endif
+    fire_winb_noteFrame(w);
+#ifdef FIRE_DISPLAY_PRESENT_SAME
+    /* (nothing changed - an empty area, what UI.Root says when it painted nothing: the pixels are not even copied - an idle window copied its whole framebuffer 60
+     * times a second to show none of it) */
+    if (w->areaSet && (w->area[2] <= 0 || w->area[3] <= 0) && w->fb->presentFn == NULL && w->fb->gpu == NULL && !w->sh->direct
+#ifdef FIRE_DISPLAY_PLACEMENT
+        && !(w->sh->clickThrough && (w->sh->shapeCount < 0 || w->sh->shapeW != w->fb->width || w->sh->shapeH != w->fb->height))
+#endif
+        && fire_display_presentSame(&w->sh->display, w->fb->width, w->fb->height)) {
         w->areaSet = 0;
         return;
     }
@@ -1148,6 +1423,15 @@ static Value fire_win_WinPresent(Value id) {
     void* ctx;
     if (fire_winb_threaded(w)) {
         uint32_t* old;
+        fire_winb_noteFrame(w);
+        if (w->areaSet && (w->area[2] <= 0 || w->area[3] <= 0) && w->fb->presentFn == NULL && w->fb->gpu == NULL) {
+            /* (nothing changed since the frame the thread has: no copy of it - the thread goes on showing that one) */
+            int same;
+            fire_winb_lock(&w->sh->m);
+            same = w->sh->frontW == w->fb->width && w->sh->frontH == w->fb->height && w->sh->frontFn == NULL;
+            fire_winb_unlock(&w->sh->m);
+            if (same) { w->areaSet = 0; return Undef(); }
+        }
         pixels = fire_winb_frame(w, &fn, &ctx);
         fire_winb_lock(&w->sh->m);
         old = w->sh->front;
@@ -1269,7 +1553,7 @@ static Value fire_win_WinClipboardGetImage(OwnList* list) {
     unsigned char* image = fire_display_clipboardGetImage(&size);
     Buf* b;
     if (image == NULL || size == 0 || size > 0x7FFFFFFFu) { free(image); return Undef(); }
-    b = allocBuf((uint32_t)size, list);
+    b = allocBuf((FireLen)size, list);
     memcpy(bufBytes(b), image, size);
     free(image);
     return BufV(b);
@@ -1285,7 +1569,7 @@ static Value fire_win_WinClipboardSetImage(Value png) {
     if (!bytesArg(png, "Clipboard.SetImage", &b)) return Undef();
     fire_gfx_imageInit(&image);
     err[0] = 0;
-    if (!fire_gfx_decodeImage(b.data, b.length, &image, err)) { fire_gfx_imageFree(&image); return Bool(false); }
+    if (!fire_gfx_decodeImage(b.data, (fire_gfx_size)b.length, &image, err)) { fire_gfx_imageFree(&image); return Bool(false); }
     {
         fire_gfx_size n = fire_gfx_imageCount(&image), i;
         uint32_t* rgba = (uint32_t*)calloc(n + 1, sizeof(uint32_t));
@@ -1296,7 +1580,7 @@ static Value fire_win_WinClipboardSetImage(Value png) {
         free(rgba);
     }
     fire_gfx_imageFree(&image);
-    ok = fire_display_clipboardSetImage(b.data, b.length, bmp, bmpSize);
+    ok = fire_display_clipboardSetImage(b.data, (fire_gfx_size)b.length, bmp, bmpSize);
     free(bmp);
     return Bool(ok != 0);
 }
@@ -1313,7 +1597,7 @@ static Value fire_win_WinClipboardSetFiles(Value paths) {
     Arr* a;
     char* all = NULL;
     fire_gfx_size total = 0, used = 0;
-    uint32_t i;
+    FireLen i;
     int ok;
     if (paths.kind != K_Array) return Bool(false);
     if (!leafAlive(paths)) return destroyedError(paths);
@@ -1348,7 +1632,7 @@ static char* fire_winb_pathLines(Value paths) {
     Arr* a;
     char* all = NULL;
     fire_gfx_size total = 0, used = 0;
-    uint32_t i;
+    FireLen i;
     if (paths.kind != K_Array || !leafAlive(paths)) return NULL;
     a = arrOf(paths);
     for (i = 0; i < a->length; i++) {
@@ -1452,8 +1736,9 @@ static Value fire_win_WinSetTouchMouse(Value id, Value on) {
     return Undef();
 }
 static Value fire_win_WinGetTouchMouse(Value id) { return Bool(fire_winb_windowOf(id)->touchMouse != 0); }
-static Value fire_win_WinSetAutoResize(Value id, Value on) { fire_winb_windowOf(id)->autoResize = on.i != 0; return Undef(); }
-static Value fire_win_WinGetAutoResize(Value id) { return Bool(fire_winb_windowOf(id)->autoResize != 0); }
+/* Window.AutoResize: the AutoResizeMode as a number - 0 None, 1 Trivial, 2 Fluent (what is not one of them counts as None). */
+static Value fire_win_WinSetAutoResize(Value id, Value mode) { fire_winb_windowOf(id)->autoResize = (mode.i >= 1 && mode.i <= 2) ? (int)mode.i : 0; return Undef(); }
+static Value fire_win_WinGetAutoResize(Value id) { return Int((int64_t)fire_winb_windowOf(id)->autoResize); }
 static Value fire_win_WinSetAutoClose(Value id, Value on) { fire_winb_windowOf(id)->autoClose = on.i != 0; return Undef(); }
 static Value fire_win_WinGetAutoClose(Value id) { return Bool(fire_winb_windowOf(id)->autoClose != 0); }
 static Value fire_win_WinSetBlocked(Value id, Value on) { fire_winb_windowOf(id)->blocked = on.i != 0; return Undef(); }
@@ -1466,11 +1751,42 @@ static Value fire_win_WinSetSize(Value id, Value width, Value height) {
     s = w->sh;
     if (fire_winb_threaded(w)) {
         fire_winb_lock(&s->m);
+        fire_winb_clamp(s, &wd, &ht);   /* (Window.MinWidth ... MaxHeight) */
         if (!s->opened) { s->width = wd; s->height = ht; } else { s->sizeReqW = wd; s->sizeReqH = ht; }
         fire_winb_unlock(&s->m);
-    } else if (!s->opened) { s->width = wd; s->height = ht; }
-    else fire_display_setSize(&s->display, wd, ht);
+    } else {
+        fire_winb_clamp(s, &wd, &ht);
+        if (!s->opened) { s->width = wd; s->height = ht; }
+        else fire_display_setSize(&s->display, wd, ht);
+    }
     return Bool(true);
+}
+/* Window.Resizable, MinWidth, MinHeight, MaxWidth, MaxHeight (0: no limit): kept for the window and given to the display - before it opens (it opens inside them), and
+ * whenever they change (a window that is open and outside them is brought inside: its resize event follows). Negative values count as 0; a largest below the smallest
+ * is the smallest. Before the window opens its size is kept inside them as well (and the framebuffer follows with AutoResize: it is not shown yet). */
+static Value fire_win_WinSetLimits(Value id, Value resizable, Value minW, Value minH, Value maxW, Value maxH) {
+    FireWinState* w = fire_winb_windowOf(id);
+    FireWinShared* s = w->sh;
+    int threaded = fire_winb_threaded(w);
+    int nw = (int)minW.i, nh = (int)minH.i, xw = (int)maxW.i, xh = (int)maxH.i;
+    if (nw < 0) nw = 0;
+    if (nh < 0) nh = 0;
+    if (xw < 0) xw = 0;
+    if (xh < 0) xh = 0;
+    if (xw > 0 && xw < nw) xw = nw;
+    if (xh > 0 && xh < nh) xh = nh;
+    if (threaded) fire_winb_lock(&s->m);
+    s->fixedSize = resizable.i == 0;
+    s->limMinW = nw; s->limMinH = nh; s->limMaxW = xw; s->limMaxH = xh;
+    s->limReq = 1;
+    if (!s->opened) {
+        int cw = s->width, ch = s->height;
+        fire_winb_clamp(s, &cw, &ch);
+        if ((cw != s->width || ch != s->height) && w->autoResize && w->fb != NULL && fire_gfx_validSize(cw, ch)) fire_gfx_fbResize(w->fb, cw, ch);
+        s->width = cw; s->height = ch;
+    } else if (!threaded && !s->failed) fire_winb_applyRequests(s);
+    if (threaded) fire_winb_unlock(&s->m);
+    return Undef();
 }
 /* Window.Cursor: the system cursor over the window (FIRE_CURSOR_* numbering of fire_display_keys.h; the thread of a managed window sets it at its next cycle). */
 static Value fire_win_WinSetCursor(Value id, Value cursor) {
@@ -1481,7 +1797,7 @@ static Value fire_win_WinSetCursor(Value id, Value cursor) {
         fire_winb_lock(&s->m);
         s->cursorReq = c;
         fire_winb_unlock(&s->m);
-    } else if (s->opened) fire_display_setCursor(&s->display, c);
+    } else if (s->opened && !s->failed) fire_display_setCursor(&s->display, c);
     return Undef();
 }
 /* Window.SetTextInputArea: where the text cursor of the program is (framebuffer pixels) - an input method opens its window there. */
@@ -1492,6 +1808,18 @@ static Value fire_win_WinSetTextInputRect(Value id, Value x, Value y, Value widt
     if (threaded) fire_winb_lock(&s->m);
     s->textRect[0] = (int)x.i; s->textRect[1] = (int)y.i; s->textRect[2] = (int)width.i; s->textRect[3] = (int)height.i;
     s->textRectReq = 1;
+    if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+    if (threaded) fire_winb_unlock(&s->m);
+    return Undef();
+}
+/* Window.Dark: the window shows itself light (1) or dark (2), 0: as the system. */
+static Value fire_win_WinSetDark(Value id, Value dark) {
+    FireWinState* w = fire_winb_windowOf(id);
+    FireWinShared* s = w->sh;
+    int threaded = fire_winb_threaded(w);
+    if (threaded) fire_winb_lock(&s->m);
+    s->dark = dark.i == 2 ? 2 : dark.i == 1 ? 1 : 0;
+    s->darkReq = 1;
     if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
     if (threaded) fire_winb_unlock(&s->m);
     return Undef();
@@ -1510,7 +1838,7 @@ static Value fire_win_WinSetBackdrop(Value id, Value kind) {
     if (threaded) fire_winb_unlock(&s->m);
     return Undef();
 }
-/* Window.Frameless / Window.TopMost / Window.ShowInTaskbar (`flags`: FIRE_STYLE_FRAMELESS 1, FIRE_STYLE_TOPMOST 2, FIRE_STYLE_NOTASKBAR 4): without the frame
+/* Window.Frameless / Window.TopMost / Window.ShowInTaskbar (`flags`: FIRE_STYLE_FRAMELESS 1, FIRE_STYLE_TOPMOST 2, FIRE_STYLE_NOTASKBAR 4 ...): without the frame
  * and title bar of the desktop, above the other windows, without a button in the task bar. Wayland draws no frame then but cannot keep a window on top or out of
  * the task bar. */
 static Value fire_win_WinSetStyle(Value id, Value flags) {
@@ -1518,7 +1846,7 @@ static Value fire_win_WinSetStyle(Value id, Value flags) {
     FireWinShared* s = w->sh;
     int threaded = fire_winb_threaded(w);
     if (threaded) fire_winb_lock(&s->m);
-    s->styleReq = (int)flags.i & 7;
+    s->styleReq = (int)flags.i & 255;
     if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
     if (threaded) fire_winb_unlock(&s->m);
     return Undef();
@@ -1609,12 +1937,158 @@ static Value fire_win_WinBeginMove(Value id) {
     if (threaded) fire_winb_unlock(&s->m);
     return Undef();
 }
+/* Window.Title = text: the title bar, the task bar and Alt+Tab (the browser: the page's title). The text is kept for a window that opens later (or afresh). */
+static Value fire_win_WinSetTitle(Value id, Value title) {
+    FireWinState* w = fire_winb_windowOf(id);
+    FireWinShared* s = w->sh;
+    int threaded = fire_winb_threaded(w);
+    char* text;
+    if (title.kind != K_String) return Undef();
+    text = fire_winb_toUtf8(title);
+    if (threaded) fire_winb_lock(&s->m);
+    free(s->title);
+    s->title = text;
+    s->titleReq = 1;
+    if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+    if (threaded) fire_winb_unlock(&s->m);
+    return Undef();
+}
+/* Window.WindowClass, Window.WindowHandle, Window.DefaultClass, Window.Owner: op 0 sets the class of the window (`text`, UTF-8; "" the display's default - kept
+ * for a window that opens later or afresh), op 1 is its handle (0 before it is open), op 2 a random number (0 .. 2^31 - 1, `id` not used) for the DefaultClass
+ * of a program whose instances have classes of their own ("windowClass": "instance"), op 3 its owner: `text` "<id of the owner's window>,<modal 0/1>" (id 0:
+ * none) - the display keeps the window above its owner (and, modal, takes the owner's input away: Windows disables it, X11 _NET_WM_STATE_MODAL), op 4 Window.Activate
+ * (the window comes forward and has the keyboard), op 5 Window.IsActive (1, 0; -1: the display does not know). */
+static Value fire_win_WinClass(Value id, Value op, Value text) {
+    FireWinState* w;
+    FireWinShared* s;
+    int threaded;
+    long long handle = 0;
+    int active = -1;
+    if (op.i == 2) {
+        static unsigned long long seed;
+        if (seed == 0) {
+            seed = (unsigned long long)time(NULL) * 6364136223846793005ULL ^ (unsigned long long)(uintptr_t)&seed ^ ((unsigned long long)clock() << 21);
+#if defined(_WIN32)
+            seed ^= (unsigned long long)GetCurrentProcessId() << 32;
+#elif defined(__unix__) || defined(__APPLE__)
+            seed ^= (unsigned long long)getpid() << 32;
+#endif
+            if (seed == 0) seed = 88172645463325252ULL;
+        }
+        seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
+        return Int((int64_t)(seed >> 33));
+    }
+    w = fire_winb_windowOf(id);
+    s = w->sh;
+    threaded = fire_winb_threaded(w);
+    if (threaded) fire_winb_lock(&s->m);
+    if (op.i == 0 && text.kind == K_String) {
+        char* utf8 = fire_winb_toUtf8(text);
+        free(s->cls);
+        s->cls = utf8;
+        s->clsReq = 1;
+        if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+    } else if (op.i == 1) {
+#ifdef FIRE_DISPLAY_CLASS
+        if (!threaded && s->opened && !s->failed) s->handle = fire_display_handle(&s->display);
+#endif
+        handle = s->opened && !s->failed && !s->closed ? s->handle : 0;
+    } else if (op.i == 4) {
+        s->activateReq = 1;
+        if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+    } else if (op.i == 6) {
+        /* Window.TellClosed: the window has closed - it leaves the screen now, not when its object goes (the program may keep that). `failed`: nothing opens it again.
+         * (A manager with a thread of its own has closed it already: fire_winb_detachFrom) */
+        if (!threaded) {
+            if (s->opened && !s->failed) {
+                FIRE_WINB_DISPLAY_BEGIN();
+                if (s->direct) { s->presentFn(s->presentCtx, 0, &s->native, NULL, 0, 0); s->direct = 0; }
+                fire_display_close(&s->display);
+                FIRE_WINB_DISPLAY_END();
+            }
+            s->opened = 1; s->failed = 1; s->closed = 1;
+#if defined(FIRE_RT_IDLE_HOOKS)
+            s->idleHome = NULL;
+#endif
+        }
+    } else if (op.i == 5) {
+        /* Window.IsActive: 1 / 0, -1 when the display does not know */
+#ifdef FIRE_DISPLAY_OWNER
+        active = s->opened && !s->failed && !s->closed ? fire_display_isActive(&s->display) : 0;
+#endif
+    } else if (op.i == 3 && text.kind == K_String) {
+        char* utf8 = fire_winb_toUtf8(text);
+        long long owner = 0, ownerHandle = 0;
+        int modal = 0;
+        if (utf8 != NULL) { if (sscanf(utf8, "%lld,%d", &owner, &modal) < 1) owner = 0; free(utf8); }
+        if (owner > 0 && (fire_gfx_size)owner < g_fireWinCount && g_fireWinList[(fire_gfx_size)owner] != NULL && g_fireWinList[(fire_gfx_size)owner] != w) {
+            FireWinShared* o = g_fireWinList[(fire_gfx_size)owner]->sh;
+            /* (the owner's handle as its thread saw it last; a window of another thread is only read) */
+            ownerHandle = o != NULL && o->opened && !o->failed && !o->closed ? o->handle : 0;
+        }
+        s->ownerHandle = ownerHandle;
+        s->ownerModal = ownerHandle != 0 && modal != 0;
+        s->ownerReq = 1;
+        if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+    }
+    if (threaded) fire_winb_unlock(&s->m);
+    return op.i == 1 ? Int((int64_t)handle) : op.i == 5 ? Int((int64_t)active) : Undef();
+}
+/* Window.SetTitleBarAreas: the parts of a title bar the program draws itself (Window.CustomTitleBar), as text - "kind,x,y,w,h;kind,x,y,w,h;..." (FIRE_CAPTION_*
+ * kinds, framebuffer pixels; at most FIRE_CAPTION_MAX) - for the hit test of the desktop (Windows: moving, snapping, the snap layouts of the maximize button). */
+static Value fire_win_WinSetCaption(Value id, Value areas) {
+    FireWinState* w = fire_winb_windowOf(id);
+    FireWinShared* s = w->sh;
+    int threaded = fire_winb_threaded(w), n = 0, k = 0, v[FIRE_CAPTION_MAX * 5];
+    char* text;
+    const char* c;
+    if (areas.kind != K_String) return Undef();
+    text = fire_winb_toUtf8(areas);
+    if (text == NULL) return Undef();
+    for (c = text; *c != 0 && n < FIRE_CAPTION_MAX; ) {
+        long x = strtol(c, (char**)&c, 10);
+        v[n * 5 + k] = (int)x;
+        k++;
+        if (k == 5) { k = 0; n++; }
+        while (*c == ',' || *c == ';' || *c == ' ') c++;
+        if (*c != 0 && *c != '-' && (*c < '0' || *c > '9')) break;
+    }
+    free(text);
+    if (threaded) fire_winb_lock(&s->m);
+    memcpy(s->caption, v, sizeof(int) * 5 * (size_t)n);
+    s->captionCount = n;
+    s->captionReq = 1;
+    if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+    if (threaded) fire_winb_unlock(&s->m);
+    return Undef();
+}
+/* Window.Minimize/Maximize/Restore/BeginResize and IsMaximized/IsMinimized (a frameless window draws its own buttons): `op` is FIRE_WINOP_* (0: only ask);
+ * the answer is the state the display said last (1 maximized, 2 minimized; a managed window answers with its next cycle). */
+static Value fire_win_WinWindowOp(Value id, Value op) {
+    FireWinState* w = fire_winb_windowOf(id);
+    FireWinShared* s = w->sh;
+    int threaded = fire_winb_threaded(w), v;
+    if (threaded) fire_winb_lock(&s->m);
+    if (op.i > 0) s->winOpReq = (int)op.i;
+    if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+    v = s->winState;
+    if (threaded) fire_winb_unlock(&s->m);
+    return Int(v);
+}
 /* Window.WorkArea(): part `i` (0 x, 1 y, 2 width, 3 height) of the desktop without its panels and task bars, in screen pixels; -1 while it is not known (a managed
- * window answers with its next cycle). */
+ * window answers with its next cycle). Window.PointerWorkArea(): `i` 4..7, the same of the monitor the mouse is on. */
 static Value fire_win_WinWorkArea(Value id, Value i) {
     FireWinState* w = fire_winb_windowOf(id);
     FireWinShared* s = w->sh;
     int threaded = fire_winb_threaded(w), v = -1, k = (int)i.i;
+    if (k >= 4 && k < 8) {
+        /* (4..7: the work area of the monitor under the mouse - asked of the desktop now, without the window: it may not be open yet) */
+#ifdef FIRE_DISPLAY_PLACEMENT
+        int r[4];
+        if (fire_display_pointerWorkArea(r)) v = r[k - 4];
+#endif
+        return Int(v);
+    }
     if (threaded) fire_winb_lock(&s->m);
     if (k == 0) {
         s->workReq = 1;
@@ -1625,20 +2099,28 @@ static Value fire_win_WinWorkArea(Value id, Value i) {
     return Int(v);
 }
 /* Window.Position(): part `i` (0 x, 1 y) of the top left corner of the window on the screen; -1 while it is not known (from the first call on, a managed window
- * says it with every cycle; Wayland never). */
+ * says it with every cycle; Wayland never). Window.Size(): part `i` 2 (width) or 3 (height) of the window on the screen - before it opens the size it opens
+ * with (the display's answer: with the frame where it says it). */
 static Value fire_win_WinPosition(Value id, Value i) {
     FireWinState* w = fire_winb_windowOf(id);
     FireWinShared* s = w->sh;
     int threaded = fire_winb_threaded(w), v = -1, k = (int)i.i;
     if (threaded) fire_winb_lock(&s->m);
-    if (!s->posWatch) {
-        s->posWatch = 1;
-        if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
-    }
+    if (!s->opened && (k == 2 || k == 3)) v = k == 2 ? s->width : s->height;
+    else {
+        if (!s->posWatch) {
+            s->posWatch = 1;
+            if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+        }
 #ifdef FIRE_DISPLAY_PLACEMENT
-    else if (!threaded && s->opened && !s->failed) s->posKnown = fire_display_position(&s->display, s->pos);
+        else if (!threaded && s->opened && !s->failed) {
+            s->posKnown = fire_display_position(&s->display, s->pos);
+            s->sizeKnown = fire_display_frameSize(&s->display, s->size);
+        }
 #endif
-    if (s->posKnown && k >= 0 && k < 2) v = s->pos[k];
+        if (s->posKnown && k >= 0 && k < 2) v = s->pos[k];
+        if (s->sizeKnown && (k == 2 || k == 3)) v = s->size[k - 2];
+    }
     if (threaded) fire_winb_unlock(&s->m);
     return Int(v);
 }
@@ -1704,5 +2186,96 @@ static Value fire_win_WinSystemTheme(OwnList* list) {
 }
 /* The program runs the cycle the manager's thread asked for: the next one may be asked for (also when that cycle does nothing, see RunModal). */
 static Value fire_win_WinMgrServed(Value mgrId) { fire_atomic_store(&fire_winb_mgrOf(mgrId)->pending, 0); return Undef(); }
+
+/* ---- UserRegistry: the registry of the user on Windows (HKEY_CURRENT_USER only - nothing that needs the rights of an administrator), what a program
+ * needs to register its file types (Software\Classes) and to take them out again. `op`: 0 the value (REG_SZ / REG_EXPAND_SZ as written; undefined: not
+ * there), 1 set a REG_SZ value (the key made), 2 delete a value, 3 delete a key with all below it, 4 does the key exist, 5 tell the shell that file
+ * associations changed (SHChangeNotify SHCNE_ASSOCCHANGED), 6 is there a registry (Windows). `name` "" is the default value of the key. Elsewhere every
+ * op is false (0: undefined) - a no-op. */
+#ifdef _WIN32
+#ifdef _MSC_VER
+#pragma comment(lib, "advapi32.lib")
+#endif
+/* a string argument as a UTF-16 string with its 0 (malloc; NULL: not a string) */
+static wchar_t* fire_winb_wide(Value v) {
+    const Str* s;
+    wchar_t* w;
+    if (v.kind != K_String) return NULL;
+    s = strOf(v);
+    w = (wchar_t*)malloc(blockSize(sizeof(wchar_t), s->length, sizeof(wchar_t)));
+    if (w == NULL) fatal("Out of memory.");
+    if (s->length) memcpy(w, s->data, sizeof(wchar_t) * (size_t)s->length);
+    w[s->length] = 0;
+    return w;
+}
+static Value fire_winb_regGet(const wchar_t* key, const wchar_t* name, OwnList* list) {
+    HKEY h;
+    DWORD type = 0, size = 0;
+    wchar_t* data;
+    Str* s;
+    uint32_t n;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, key, 0, KEY_QUERY_VALUE, &h) != ERROR_SUCCESS) return Undef();
+    if (RegQueryValueExW(h, name, NULL, &type, NULL, &size) != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ) || size > 0x100000) { RegCloseKey(h); return Undef(); }
+    data = (wchar_t*)calloc(size / sizeof(wchar_t) + 1, sizeof(wchar_t));
+    if (data == NULL) fatal("Out of memory.");
+    if (RegQueryValueExW(h, name, NULL, &type, (BYTE*)data, &size) != ERROR_SUCCESS) { free(data); RegCloseKey(h); return Undef(); }
+    RegCloseKey(h);
+    n = (uint32_t)(size / sizeof(wchar_t));
+    while (n > 0 && data[n - 1] == 0) n--;
+    s = allocStr(n, list);
+    if (n) memcpy(strChars(s), data, n * sizeof(fire_char16));
+    free(data);
+    return StrV(s);
+}
+static Value fire_win_WinUserRegistry(Value op, Value key, Value name, Value value, OwnList* list) {
+    int o = op.kind == K_Int ? (int)op.i : -1;
+    wchar_t* k;
+    wchar_t* n;
+    wchar_t* v;
+    Value r = Bool(false);
+    HKEY h;
+    if (o == 6) return Bool(true);
+    if (o == 5) {
+        typedef void (WINAPI *ShChangeNotify)(LONG, UINT, LPCVOID, LPCVOID);
+        HMODULE shell = LoadLibraryA("shell32.dll");
+        ShChangeNotify notify = shell ? (ShChangeNotify)(void*)GetProcAddress(shell, "SHChangeNotify") : NULL;
+        if (notify) notify(0x08000000L /* SHCNE_ASSOCCHANGED */, 0x0000 /* SHCNF_IDLIST */, NULL, NULL);
+        return Bool(notify != NULL);
+    }
+    k = fire_winb_wide(key);
+    n = fire_winb_wide(name);
+    if (k == NULL || *k == 0) { free(k); free(n); return o == 0 ? Undef() : Bool(false); }   /* (never the root of HKEY_CURRENT_USER itself) */
+    switch (o) {
+        case 0: r = fire_winb_regGet(k, n && *n ? n : NULL, list); break;
+        case 1:
+            v = fire_winb_wide(value);
+            if (v && RegCreateKeyExW(HKEY_CURRENT_USER, k, 0, NULL, 0, KEY_SET_VALUE, NULL, &h, NULL) == ERROR_SUCCESS) {
+                r = Bool(RegSetValueExW(h, n && *n ? n : NULL, 0, REG_SZ, (const BYTE*)v, (DWORD)((wcslen(v) + 1) * sizeof(wchar_t))) == ERROR_SUCCESS);
+                RegCloseKey(h);
+            }
+            free(v);
+            break;
+        case 2:
+            if (RegOpenKeyExW(HKEY_CURRENT_USER, k, 0, KEY_SET_VALUE, &h) == ERROR_SUCCESS) {
+                r = Bool(RegDeleteValueW(h, n && *n ? n : NULL) == ERROR_SUCCESS);
+                RegCloseKey(h);
+            }
+            break;
+        case 3: r = Bool(RegDeleteTreeW(HKEY_CURRENT_USER, k) == ERROR_SUCCESS && RegDeleteKeyW(HKEY_CURRENT_USER, k) == ERROR_SUCCESS); break;
+        case 4:
+            if (RegOpenKeyExW(HKEY_CURRENT_USER, k, 0, KEY_READ, &h) == ERROR_SUCCESS) { RegCloseKey(h); r = Bool(true); }
+            break;
+        default: break;
+    }
+    free(k);
+    free(n);
+    return r;
+}
+#else
+static Value fire_win_WinUserRegistry(Value op, Value key, Value name, Value value, OwnList* list) {
+    (void)key; (void)name; (void)value; (void)list;
+    return op.kind == K_Int && op.i == 0 ? Undef() : Bool(false);
+}
+#endif
 
 #endif

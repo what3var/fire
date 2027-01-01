@@ -1,11 +1,10 @@
-/* native/forge/build/command.c - the commands of the builder (Phase D 2, commit 6f21d1a4): `forge-c build <file> [options]` (CommandLine.cs / CommandLine.Report.cs:
- * ReportBuildFiles with the engine native - LoadConfig, KeepAll, ToolchainFor, NativeBuilder.BuildSafe, NativeOutcome - and the options it reads) and
- * `forge-c buildplan <options> <file>`, the measure of Phase D 2: what FrontendDump.DumpBuildPlan of the C# forge prints. */
+/* native/forge/build/command.c - the commands of the builder: `forge-c build <file> [options]` for a single file (the options it reads, the configuration, the
+ * toolchain, the build and its text) and `forge-c buildplan <options> <file>`: what the build would run - the commands, the files and the log, as text. */
 
-/* a project or a solution (Phase D 3, project/cli.c): 0 not one, 1 a program (b gets its plan, the names of target and toolchain the project's when not given),
+/* a project or a solution (project/cli.c): 0 not one, 1 a program (b gets its plan, the names of target and toolchain the project's when not given),
  * 2 a library (nothing to build) */
 static int (*nbProjectBuildPlan)(FcCtx* c, const char* path, NbBuild* b, NbConfig* config, const char** targetName, const char** toolchainName);
-/* `buildplan <options> <file>`: the plan of a native build of one file (see FrontendDump.DumpBuildPlan) */
+/* `buildplan <options> <file>`: the plan of a native build of one file (see nbDumpBuildPlan) */
 static void nbDumpBuildPlan(FcCtx* c, const char* options, const char* path, const char* prelude, const char* storeRoot, FcBuf* out) {
     FcList* words = fgSplit(c, options, '+');
     NbConfig* config = nbConfigNew(c);
@@ -26,7 +25,7 @@ static void nbDumpBuildPlan(FcCtx* c, const char* options, const char* path, con
         else if (streq0(w, "performance")) b.mode = 2;
         else if (streq0(w, "split")) config->split = FG_SPLIT_ON;
         else if (streq0(w, "nosplit")) config->split = FG_SPLIT_OFF;
-        else if (streq0(w, "static") || streq0(w, "shared") || streq0(w, "plugin")) config->linkage = w;   /* (FrontendDump.DumpStaticPlan: build/linkage.c; plugin: build/plugin.c) */
+        else if (streq0(w, "static") || streq0(w, "shared") || streq0(w, "plugin")) config->linkage = w;   /* (static, shared: build/linkage.c; plugin: build/plugin.c) */
         else if (streq0(w, "quick")) config->quick = 0;
         else if (streq0(w, "quick1")) config->quick = 1;
         else if (streq0(w, "speed")) { config->optimize = 0; config->optimizeFromCommandLine = true; }
@@ -54,7 +53,7 @@ static void nbDumpBuildPlan(FcCtx* c, const char* options, const char* path, con
     toolchain = nbResolveToolchain(c, config, target, toolchainName, NB_PURPOSE_BUILD);
     /* (the toolchain `files` writes into a temporary folder: `<build>`) */
     {
-        /* (linkage plugin: the library is `<plugin>`, named after `plan-out` - FrontendDump) */
+        /* (linkage plugin: the library is `<plugin>`, named after `plan-out`) */
         const char* folder = config->linkage && streq0(config->linkage, "plugin") ? fcFullPath(c, ".", "plan-out") : fcFmt(c, "%sfire-native-%s", nbTempPath(c), nbGuid(c));
         nbBuild(c, &b, config, target, toolchain, folder);
         if (nbDirExists(folder)) nbDeleteTree(c, folder);
@@ -67,7 +66,7 @@ typedef struct NbArgs {
     const char* file; const char* output; const char* targetName; const char* toolchainName; const char* configFile; const char* linkage;
     const char* host;     /* --host <program>: with --linkage plugin, the program (linkage "shared") the plugin is built for */
     const char* engine;   /* --engine vm|native (NULL: the configuration's, else vm - build/cvm.c) */
-    bool strict;          /* --types strict (Linker.ProcessDefaultTypeChecking; lax is the default) */
+    bool strict;          /* --types strict (lax is the default) */
     int mode, floatWidth, stripping, optimize, quick, split;
     bool keepAll, keep, stats;
 } NbArgs;
@@ -124,6 +123,7 @@ static int nbBuildMain(int argc, char** argv, const char* prelude, const char* s
             const char* v = NB_VALUE();
             if (!v || !(fcAsciiIEq(v, "lax") || fcAsciiIEq(v, "strict"))) { fprintf(stderr, "--types must be followed by lax or strict.\n"); return 2; }
             args.strict = fcAsciiIEq(v, "strict");
+            fcProcessTypes = args.strict ? 1 : 0;
         }
         else if (streq0(a, "--split")) {
             const char* v = NB_VALUE();
@@ -141,6 +141,18 @@ static int nbBuildMain(int argc, char** argv, const char* prelude, const char* s
             const char* v = NB_VALUE();
             if (v && fcAsciiIEq(v, "speed")) optimize = 0; else if (v && fcAsciiIEq(v, "size")) optimize = 1;
             else { fprintf(stderr, "--optimize must be followed by speed or size.\n"); return 2; }
+        }
+        else if (streq0(a, "--stack-guard")) {   /* (process-wide, linker.c fcLinkStackGuard: docs/spec/STACKTRACE.md section 14) */
+            const char* v = NB_VALUE();
+            if (!v || (fcProcessStackGuard = fcStackGuardParse(v)) < 0) { fprintf(stderr, "--stack-guard must be followed by on, off or auto.\n"); return 2; }
+        }
+        else if (streq0(a, "--memory-reserve")) {   /* (process-wide, linker.c fcLinkMemoryReserve) */
+            const char* v = NB_VALUE();
+            if (!v || (fcProcessMemoryReserve = fcMemoryReserveParse(v)) == FC_RESERVE_BAD) { fprintf(stderr, "--memory-reserve must be followed by a size (bytes, or 4KB, 1MB; 0: none) or auto.\n"); return 2; }
+        }
+        else if (streq0(a, "--array-width")) {   /* (process-wide, linker.c fcSetArrayWidth) */
+            const char* v = NB_VALUE();
+            if (!v || (fcProcessArrayWidth = fcArrayWidthParse(v)) == FC_ARRAY_BAD) { fprintf(stderr, "--array-width must be followed by native, 32 or 64.\n"); return 2; }
         }
         else if (streq0(a, "--keep-all")) keepAll = true;
         else if (streq0(a, "--keep")) keep = true;
@@ -208,7 +220,7 @@ static int nbBuildRun(NbArgs* argsIn, const char* prelude, const char* storeRoot
         engine = pjChooseEngine(c, args.engine, config->engine, args.targetName, config, &err);
         if (!engine) result = 2;
         else if (streq0(engine, "vm")) {
-            if (args.floatWidth) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: -f with the engine vm");
+            if (args.floatWidth) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: -f is not supported with the engine vm");
             c->collecting = true;
             result = nvBuildFile(c, args.file, args.output, prelude, storeRoot, args.strict, args.mode, &out, &err);
             c->collecting = false;
@@ -237,7 +249,7 @@ static int nbBuildRun(NbArgs* argsIn, const char* prelude, const char* storeRoot
         for (i = 0; i < c->diags->count; i++) fcDiagLogLine(&err, (const FcDiagnostic*)c->diags->items[i]);
         if (c->err.kind == FC_ERR_NATIVE) { fcBufStr(&err, "error E7001: Not supported by the native backend yet: "); fcOut8(&err, c->err.message); fcBufChar(&err, '\n'); result = 1; }
         else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "native-config: ")) { fcBufFmt(&err, "error E7003: %s\n", c->err.message + 15); result = 2; }
-        else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "unported: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message); result = 2; }
+        else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "failed: ")) { fcBufFmt(&err, "forge-c: %s\n", c->err.message + 8); result = 2; }
         /* (the engine vm: a library of a package that cannot be built - PackageException -, a VM that cannot be had) */
         else if (c->err.kind == FC_ERR_PACKAGE) { fcBufFmt(&err, "%s\n", c->err.message); result = 1; }
         else if (c->err.kind == FC_ERR_INTERNAL && c->err.message && fcStartsWith(c->err.message, "vm: ")) { fcBufFmt(&err, "%s\n", c->err.message + 4); result = 1; }

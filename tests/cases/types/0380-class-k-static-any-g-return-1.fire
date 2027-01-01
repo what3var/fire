@@ -1,4 +1,4 @@
-class K { static any G() { return 1 } }
+class K { public static any G() { return 1 } }
 var v = K.G()
 print(v)
 //# types: strict

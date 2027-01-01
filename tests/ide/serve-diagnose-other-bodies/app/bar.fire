@@ -1,0 +1,8 @@
+#import "ui"
+namespace App {
+    [Markup]
+    class Bar : UI.Button {
+        public int Size { get; set; } = 1
+        public int Twice() { return this.Size * 2 }
+    }
+}

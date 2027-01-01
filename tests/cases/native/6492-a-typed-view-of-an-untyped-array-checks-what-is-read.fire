@@ -1,0 +1,17 @@
+any raw = [1, 2]
+IReadOnlyList<int> e = raw!IReadOnlyList<int>
+print(e[1] + 1)
+raw[1] = "x"
+try { int y = e[1]; print(y) } catch (Exception x) { print(x.Message) }
+try { print(e[1]) } catch (Exception x) { print(x.Message) }
+raw[1] = undefined
+print(e[1])
+class Dog { public string Name() { return "rex" } }
+any dogs = [new Dog(), new Dog()]
+IReadOnlyList<Dog> d = dogs!IReadOnlyList<Dog>
+print(d[0].Name())
+dogs[1] = 5
+try { Dog k = d[1]; print(k) } catch (Exception x) { print(x.Message) }
+IReadOnlyList<int> l = new List<int>([4, 5])
+print(l[1])
+//# name: A typed view (IReadOnlyList<int>) of an array without an element type checks each element where it is read

@@ -1,0 +1,15 @@
+title: Enums ueber die Grenzen der Module - eine Bibliothek, die keinen Wert eines Enums einer anderen macht, bekommt ihn (vom Programm, von der anderen Bibliothek, durch ein Lambda): der Parameter mit dem Enum nimmt ihn, `is of` erkennt ihn (static, shared)
+# (der Test `is of` eines Moduls kannte nur die Enums, deren Werte es selbst macht: `UI.KeyMods mod` in ui.docking wies jeden Wert ab - F12 in spark nativ)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge bytecode All.firesln -p App -o $OUT/app.fbc
+vm $OUT/app.fbc
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage shared -o $OUT/shared/app
+run $OUT/shared/app
+expect $CASE/app.expected

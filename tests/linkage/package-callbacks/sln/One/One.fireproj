@@ -1,0 +1,2 @@
+{ "format": 1, "name": "One", "type": "library", "settings": { "version": "1.0.0" },
+  "native": { "language": "c", "functions": [ { "name": "__one_call", "arguments": 1, "returns": "undefined", "c": "one_call" } ] } }

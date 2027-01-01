@@ -1,0 +1,19 @@
+// A call of a method whose name the class has, with a number of arguments that no overload takes, is a compile error in lax mode too (TC002):
+// on an object, a static method, a method of a base class, `this.M(...)` and `M(...)` inside the class. Arguments with a default value may be
+// left out; overloads count together.
+class Base { public int Id(int x) { return x } }
+class Calc : Base {
+    public int Add(int a, int b = 1) { return a + b }
+    public int Mul(int a) { return a }
+    public int Mul(int a, int b, int c) { return a * b * c }
+    public static int Twice(int x) { return x * 2 }
+    public int Run() { return Add() + this.Mul(1, 2) + Twice() }
+}
+var c = new Calc()
+print(c.Add(1) + c.Add(1, 2) + c.Mul(2) + c.Mul(1, 2, 3) + Calc.Twice(4) + c.Id(5))
+c.Add(1, 2, 3)
+c.Mul(1, 2)
+Calc.Twice()
+c.Id()
+//# modes: Release
+//# name: types: a call with a number of arguments no overload takes is an error (TC002), also in lax mode

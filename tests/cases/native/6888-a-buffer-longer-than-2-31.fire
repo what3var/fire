@@ -1,0 +1,26 @@
+// Longer than 2^31: only a few pages are touched
+int n = 2147483648 + 1000
+var b = new byte[n]
+print(b.length)
+b[n - 1] = 7
+b[0] = 1
+print($"{b[n - 1]} {b[2147483648]} {b[0]}")
+b[n - 3]++
+print(b[n - 3])
+try { b[n] = 1 } catch (Exception e) { print(e.Message) }
+try { print(b[-1]) } catch (Exception e) { print(e.Message) }
+b.WriteInt32(n - 20, 123456)
+print(b.ReadInt32(n - 20))
+var part = b.Slice(n - 20, 20)
+print($"{part.length} {part.ReadInt32(0)} {part[19]}")
+part.CopyTo(b, 2147483640, 0, 20)
+print(b[2147483659])
+print(b.IndexOf(7, 2147483650))
+b.Fill(9, n - 2, 1)
+int sum = 0
+for (int i = n - 5; i < b.length; i++) { sum += b[i] }
+print(sum)
+any x = b
+print($"{x[n - 1]} {x.length}")
+//# name: a byte buffer of more than 2^31 elements (sparse: a few pages are touched): index, checks, Slice, CopyTo, IndexOf, Fill
+//# needs: memory:4 nosanitize

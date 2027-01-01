@@ -1,0 +1,14 @@
+// TYPING 4.2, SPEC 8.10a (phase 3): 'word' and 'int' go into each other only by a cast ('x!word' throws for a negative value, 'x$word' takes the bits);
+// a word goes into a float or a byte only by a cast too. A literal that fits a word needs none, one that does not ('-1') is an error
+int n = 5
+word w1 = 7
+word w2 = n
+int i = w1
+float f = w1
+byte b = w1
+word w3 = -1
+word ws[] = new word[2]
+ws[0] = n
+print(w1 + " " + w2 + " " + i + " " + f + " " + b + " " + w3 + " " + ws[0])
+//# modes: Release
+//# name: types: word and int meet only by a cast, a word into a float or a byte too; a literal that fits a word needs none (TYPING 4.2, SPEC 8.10a)

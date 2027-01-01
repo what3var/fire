@@ -1,0 +1,7 @@
+byte q = 200
+int n = 3
+unsafe { int* p = &n; *p += 4; (*p)++ ; print(n) }
+try { unsafe { byte* p = &q; *p += 100 } } catch (OverflowException e) { print(e.Message) }
+print(q)
+//# modes: Release
+//# name: `*p += 100` checks the width of the type of the pointer

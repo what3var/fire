@@ -1,0 +1,44 @@
+namespace Circuits {
+    /// <summary>A 7-segment display made of LEDs, as the real ones are: the segments a..g (and the point with `point`) and the common pin. `anode`: the common pin is the
+    /// positive side of all. It needs resistors, and several digits can share their segments (multiplexed): each segment is as bright as its current makes it on
+    /// average (Led.Glow).</summary>
+    class LedDisplay : Circuit {
+        List<Circuits.Led> leds
+
+        construct(bool point = false, bool anode = false, any color = "red", defined float ratedCurrent : any = 0.01) : base("display") {
+            this.leds = new List<Circuits.Led>()
+            var names = ["a", "b", "c", "d", "e", "f", "g", "dp"]
+            var count = point ? 8 : 7
+            for (int i = 0; i < count; i++) { this.AddPort(names[i]) }
+            var com = this.AddPort("com")
+            for (int i = 0; i < count; i++) {
+                var led = this.Add(new Circuits.Led(color, ratedCurrent))!Circuits.Led
+                (anode ? led.B : led.A).Connect(this.ports[i])
+                (anode ? led.A : led.B).Connect(com)
+                this.leds.Add(led)
+            }
+        }
+
+        public Port Common { get { return this.ports[this.leds.Count] } }
+        /// <summary>The LED of segment i (0 a .. 6 g, 7 the point).</summary>
+        public Circuits.Led Segment(defined int i) { return this.leds[i] }
+        public defined int Segments { get { return this.leds.Count } }
+
+        /// <summary>The digit the lit segments make (0-9, A-F), -1 for none: a segment is lit from a twentieth of its brightness on.</summary>
+        public defined int Digit {
+            get {
+                var code = 0
+                for (int i = 0; i < 7; i++) {
+                    if (this.leds[i].Glow > 0.05) { code = code + (64 >> i) }
+                }
+                return Circuits.SevenSegment.DigitOf(code)
+            }
+        }
+        // the current of all segments
+        public override defined float CurrentRaw() {
+            var sum = 0.0
+            foreach (l in this.leds) { sum = sum + l.CurrentRaw() }
+            return sum
+        }
+    }
+}

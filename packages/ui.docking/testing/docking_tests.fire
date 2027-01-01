@@ -1,5 +1,5 @@
 // The parts of ui.docking that need no window: `forge test packages/ui.docking/ui.docking.fireproj`. Dragging, drawing and the overflow menu are tested with a fake
-// window in the suite (src/fire.Testing/DockingTests.cs).
+// window in the suite (tests/cases).
 #import "testing"
 
 class PanelTests {
@@ -12,13 +12,13 @@ class PanelTests {
         Testing.Assert.AreEqual(6, panel.RowCount())
         panel.Compact()
         Testing.Assert.AreEqual(3, panel.RowCount())
-        Testing.Assert.AreEqual(1, b.row)
-        Testing.Assert.AreEqual(2, c.row)
+        Testing.Assert.AreEqual(1, b.Row)
+        Testing.Assert.AreEqual(2, c.Row)
         panel.InsertRow(0)
-        Testing.Assert.AreEqual(1, a.row)
+        Testing.Assert.AreEqual(1, a.Row)
         panel.Remove(a)
-        Testing.Assert.AreEqual(2, panel.strips.Count)
-        Testing.Assert.AreEqual(0, b.row)
+        Testing.Assert.AreEqual(2, panel.Strips.Count)
+        Testing.Assert.AreEqual(0, b.Row)
     }
 
     [Test]
@@ -27,8 +27,8 @@ class PanelTests {
         var a = panel.Add(new UI.Docking.ToolStrip("A"), 0, 50)
         var b = panel.Add(new UI.Docking.ToolStrip("B"), 0, 10)
         var row = panel.RowStrips(0)
-        Testing.Assert.AreEqual("B", row[0].text)
-        Testing.Assert.AreEqual("A", row[1].text)
+        Testing.Assert.AreEqual("B", row[0].Text)
+        Testing.Assert.AreEqual("A", row[1].Text)
         Testing.Assert.IsFalse(a.Horizontal)
         Testing.Assert.IsFalse(panel.Horizontal())
     }
@@ -39,7 +39,7 @@ class ItemTests {
     undefined OverflowModes() {
         var strip = new UI.Docking.ToolStrip("T")
         var b = strip.AddButton("Go")
-        b.overflow = UI.Docking.Overflow.Always
+        b.Overflow = UI.Docking.Overflow.Always
         Testing.Assert.AreEqual(UI.Docking.Overflow.Always, UI.Docking.ToolStrip.ModeOf(b))
         Testing.Assert.AreEqual(UI.Docking.Overflow.AsNeeded, UI.Docking.ToolStrip.ModeOf(new UI.Label("x")))
         Testing.Assert.IsTrue(UI.Docking.ToolStrip.SpringOf(strip.AddLabel("s", true)))
@@ -56,7 +56,7 @@ class ItemTests {
         var split = new UI.Docking.ToolStripSplitButton("Run")
         split.AddItem("Debug")
         split.AddItem("Release")
-        Testing.Assert.AreEqual(2, split.items.Count)
+        Testing.Assert.AreEqual(2, split.Items.Count)
     }
 }
 
@@ -67,38 +67,177 @@ class ManagerTests {
         var a = dm.Add(new UI.Docking.ToolWindow("A", new UI.Panel()), UI.Dock.Left)
         var b = dm.AddTabbed(new UI.Docking.ToolWindow("B", new UI.Panel()), a)
         var c = dm.Add(new UI.Docking.ToolWindow("C", new UI.Panel()), UI.Dock.Right)
-        Testing.Assert.AreEqual(1, dm.leftPanes.Count)
-        Testing.Assert.AreEqual(2, a.Pane().windows.Count)
-        Testing.Assert.AreEqual(UI.Dock.Right, c.side)
+        Testing.Assert.AreEqual(1, dm.LeftPanes.Count)
+        Testing.Assert.AreEqual(2, a.Pane().Windows.Count)
+        Testing.Assert.AreEqual(UI.Dock.Right, c.Side)
         b.Close()
-        Testing.Assert.IsTrue(b.isHidden)
-        Testing.Assert.AreEqual(1, dm.hidden.Count)
+        Testing.Assert.IsTrue(b.IsHidden)
+        Testing.Assert.AreEqual(1, dm.Hidden.Count)
         b.Show()
         Testing.Assert.IsTrue(b.Pane() == a.Pane())
         c.Float(10, 20)
-        Testing.Assert.IsTrue(c.isFloating)
-        Testing.Assert.AreEqual(0, dm.rightPanes.Count)
+        Testing.Assert.IsTrue(c.IsFloating)
+        Testing.Assert.AreEqual(0, dm.RightPanes.Count)
         Testing.Assert.AreEqual(3, dm.ToolWindows().Count)
         c.Hide()
         c.Show()
-        Testing.Assert.IsTrue(c.isFloating)
+        Testing.Assert.IsTrue(c.IsFloating)
         c.DockTo(UI.Dock.Bottom)
-        Testing.Assert.AreEqual(UI.Dock.Bottom, c.side)
-        Testing.Assert.AreEqual(0, dm.floats.Count)
+        Testing.Assert.AreEqual(UI.Dock.Bottom, c.Side)
+        Testing.Assert.AreEqual(0, dm.Floats.Count)
     }
 
     [Test]
     undefined StripsMoveBetweenEdges() {
         var dm = new UI.Docking.DockManager()
         var s = dm.AddToolStrip(new UI.Docking.ToolStrip("S"))
-        Testing.Assert.AreEqual(1, dm.topStrips.strips.Count)
+        Testing.Assert.AreEqual(1, dm.TopStrips.Strips.Count)
         dm.FloatToolStrip(s, 30, 40)
-        Testing.Assert.IsTrue(s.floating)
-        Testing.Assert.AreEqual(0, dm.topStrips.strips.Count)
+        Testing.Assert.IsTrue(s.Floating)
+        Testing.Assert.AreEqual(0, dm.TopStrips.Strips.Count)
         dm.AddToolStrip(s, UI.Dock.Right)
-        Testing.Assert.IsFalse(s.floating)
+        Testing.Assert.IsFalse(s.Floating)
         Testing.Assert.IsFalse(s.Horizontal)
-        Testing.Assert.AreEqual(0, dm.floats.Count)
+        Testing.Assert.AreEqual(0, dm.Floats.Count)
         Testing.Assert.AreEqual(1, dm.ToolStrips().Count)
+    }
+}
+
+// A row of strips that is wider than its panel: the strips are laid out one after the other from the start and the last ones are shortened, down to their
+// MinLength (ToolStripPanel.ArrangeCore asks every strip for it). A window that is not maximized gets there at once; the error that this had (MinLength was
+// private) came out of Root.Update in every cycle, so nothing was painted any more.
+class CrowdedRowTests {
+    static UI.Docking.ToolStrip Strip(string name, defined int buttons, bool overflow) {
+        var strip = new UI.Docking.ToolStrip(name)
+        strip.CanOverflow = overflow
+        for (var i = 0; i < buttons; i = i + 1) { strip.AddButton(name + " button " + (i + 1)) }
+        return strip
+    }
+
+    static undefined Check(UI.Dock side, defined int width, defined int height, bool overflow) {
+        var root = DockShots.Root(width, height)
+        // the manager gives the panel at its edge the size of the window: the strips are wider (5 buttons each) and do not fit into it
+        var dm = new UI.Docking.DockManager()
+        var a = dm.AddToolStrip(CrowdedRowTests.Strip("A", 5, overflow), side, 0)
+        var b = dm.AddToolStrip(CrowdedRowTests.Strip("B", 5, overflow), side, 0)
+        var c = dm.AddToolStrip(CrowdedRowTests.Strip("C", 5, overflow), side, 0)
+        var panel = a.Parent!UI.Docking.ToolStripPanel
+        root.Add(dm)
+        // no OnFault: an exception of the layout or of the painting ends the test
+        root.Draw()
+        root.Draw()
+        var length = width
+        if (!panel.Horizontal()) { length = height }
+        var strips = panel.RowStrips(0)
+        Testing.Assert.AreEqual(3, strips.Count)
+        defined int sum = 0
+        defined int next = 0
+        for (var i = 0; i < strips.Count; i = i + 1) {
+            // (not typed: a private MinLength would then fail the build of the test, not the layout)
+            any s = strips[i]
+            defined int along = s.ActualWidth
+            defined int start = s.Rx
+            if (!panel.Horizontal()) {
+                along = s.ActualHeight
+                start = s.Ry
+            }
+            // one after the other from the start, none shorter than it can be
+            Testing.Assert.AreEqual(next, start, "start of strip " + s.Text)
+            Testing.Assert.IsTrue(along >= s.MinLength(), "strip " + s.Text + " is " + along + " long, its minimum is " + s.MinLength())
+            next = start + along
+            sum = sum + along
+        }
+        // it is wider than the panel: the strips take what is there, as far as their minimum allows
+        any first = a
+        any second = b
+        any third = c
+        Testing.Assert.IsTrue(first.MinLength() > 0 && second.MinLength() > 0 && third.MinLength() > 0)
+        if (overflow) { Testing.Assert.AreEqual(length, sum, "the strips fill the panel exactly") }
+        else { Testing.Assert.IsTrue(sum > length, "strips without overflow keep their length") }
+    }
+
+    [Test "too little room in a horizontal row: the last strips are shortened, not below MinLength, and layout and painting throw nothing"]
+    undefined HorizontalRow() {
+        CrowdedRowTests.Check(UI.Dock.Top, 360, 80, true)
+    }
+
+    [Test "the same in a vertical row (a panel at the side)"]
+    undefined VerticalRow() {
+        CrowdedRowTests.Check(UI.Dock.Left, 120, 200, true)
+    }
+
+    [Test "strips that cannot overflow keep their length; nothing throws"]
+    undefined StripsWithoutOverflow() {
+        CrowdedRowTests.Check(UI.Dock.Top, 360, 80, false)
+        CrowdedRowTests.Check(UI.Dock.Right, 120, 200, false)
+    }
+
+    [Test "a floating strip: DockManager.ToolStrips lists docked and floating strips"]
+    undefined FloatingStripsAreListed() {
+        var root = DockShots.Root(500, 300)
+        var dm = new UI.Docking.DockManager()
+        root.Add(dm)
+        var docked = CrowdedRowTests.Strip("D", 2, true)
+        dm.TopStrips.Add(docked, 0)
+        var loose = CrowdedRowTests.Strip("F", 2, true)
+        dm.TopStrips.Add(loose, 1)
+        root.Draw()
+        Testing.Assert.AreEqual(2, dm.ToolStrips().Count)
+        dm.FloatToolStrip(loose, 100, 100)
+        root.Draw()
+        Testing.Assert.AreEqual(2, dm.ToolStrips().Count)
+        root.Draw()
+    }
+}
+
+// The menu of the items that do not fit into a strip (the button at its end): it opens with a row per item - button, separator, label -, a click on a row
+// runs the button and closes the menu. The error that this had (RowWidth of the items was private: the menu asks every item for it) came out of
+// Root.Update when the menu opened, so the menu was never laid out or painted.
+class OverflowMenuTests {
+    [Test "the menu of a strip that is too short: a row per item that does not fit, as wide as the widest; a click on a row runs its button and closes the menu"]
+    undefined OpensAndRuns() {
+        var root = DockShots.Root(220, 300)
+        var strip = new UI.Docking.ToolStrip("")
+        strip.ShowGrip = false
+        strip.Dock = UI.Dock.Top
+        var clicks = new List<string>()
+        strip.AddButton("first", func () on clicks => { this.Add("first") })
+        strip.AddButton("second", func () on clicks => { this.Add("second") })
+        strip.AddSeparator()
+        strip.AddLabel("a label")
+        strip.AddButton("a button with a long name", func () on clicks => { this.Add("long") })
+        var toggle = strip.AddButton("switch", func () on clicks => { this.Add("switch") })
+        toggle.Checkable = true
+        var panel = new UI.DockPanel(0, 0, 120, 300)
+        panel.Add(strip)
+        panel.Add(new UI.Label("what the strip belongs to"))
+        root.Add(panel)
+        // no OnFault: an exception of the layout or of the painting ends the test
+        root.Draw()
+        Testing.Assert.IsTrue(strip.OverflowItems.Count >= 3, "items that do not fit: " + strip.OverflowItems.Count + " strip " + strip.ActualWidth + " panel " + panel.ActualWidth)
+        Testing.Assert.IsTrue(toggle.InOverflow)
+        // a click on the button at the end opens the menu
+        var mx = strip.Ax + strip.ActualWidth - 5
+        var my = strip.Ay + strip.ActualHeight / 2
+        root.MouseDown(1, mx, my)
+        root.MouseUp(1, mx, my)
+        Testing.Assert.AreEqual(1, root.Popups.Count)
+        root.Draw()
+        root.Draw()
+        UI.Element menu = root.Popups[0]
+        Testing.Assert.IsTrue(menu.ActualWidth >= 120 && menu.ActualHeight > 40, "the menu is laid out: " + menu.ActualWidth + "x" + menu.ActualHeight)
+        foreach (item in strip.OverflowItems) {
+            Testing.Assert.IsTrue(item.ActualWidth == menu.ActualWidth - 4 && item.ActualHeight > 0, "a row fills the menu")
+        }
+        // a click on the row of the switch: it runs, is checked, and the menu closes
+        var rx = menu.Rx + toggle.Rx + toggle.ActualWidth / 2
+        var ry = menu.Ry + toggle.Ry + toggle.ActualHeight / 2
+        Testing.Assert.IsTrue(ry > strip.Ay + strip.ActualHeight, "the row is below the strip: " + ry + " menu " + menu.Rx + "," + menu.Ry + " " + menu.ActualWidth + "x" + menu.ActualHeight + " row " + toggle.Rx + "," + toggle.Ry + " strip " + strip.Ay + "+" + strip.ActualHeight)
+        root.MouseDown(1, rx, ry)
+        root.MouseUp(1, rx, ry)
+        Testing.Assert.AreEqual("switch", ",".Join(clicks))
+        Testing.Assert.IsTrue(toggle.IsChecked)
+        Testing.Assert.AreEqual(0, root.Popups.Count)
+        root.Draw()
     }
 }

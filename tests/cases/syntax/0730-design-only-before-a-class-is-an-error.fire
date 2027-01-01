@@ -1,0 +1,6 @@
+[DesignOnly]
+class A {
+    public int x = 1
+}
+//# modes: Release
+//# name: syntax: [DesignOnly] stands before a method (not a class)

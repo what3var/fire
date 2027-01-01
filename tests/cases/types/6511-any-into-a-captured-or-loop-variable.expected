@@ -1,0 +1,5 @@
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+-1 does not fit 'word' (0 to 18446744073709551615) - '!' checks the value; 'x$word' cuts it.
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+Variable 'x' is a string and never undefined.
+300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.

@@ -1,0 +1,8 @@
+<Window Class="Absolute4865" Title="Absolute" Width="200" Height="100">
+  <Canvas Name="area" Width="200" Height="100">
+    <Canvas Name="fill" Left="10" Top="10" Width="80" Height="40" Anchor="Top, Bottom, Left, Right"/>
+    <Canvas Name="corner" Left="150" Top="70" Width="40" Height="20" Anchor="bottom|right" ZIndex="3"/>
+    <Canvas Name="middle" Left="90" Top="40" Width="20" Height="20" Anchor="None" ZIndex="-1"/>
+    <Canvas Name="plain" Left="5" Top="5" Width="10" Height="10"/>
+  </Canvas>
+</Window>

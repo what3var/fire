@@ -1,0 +1,26 @@
+// `foreach` over a List<int> parameter, a field and a return value: the loop variable is checked like `int v = element` (one test of the kind
+// per element, the exception otherwise), so the sum is a C number - no generic `+`
+class Holder {
+    public List<int> nums
+    construct(List<int> n) { this.nums = try take n }
+    public int Sum() { int t = 0; foreach (v in this.nums) { t = t + v } return t }
+}
+class B {
+    public static List<int> Ints(int n) { List<int> l = new List<int>(); for (int i = 0; i < n; i++) { l.Add(i) } return l }
+    public static int Sum(List<int> l) {
+        int total = 0
+        foreach (v in l) { total = total + v }
+        return total
+    }
+    public static int SumBack(int n) {
+        int total = 0
+        foreach (v in B.Ints(n)) { total = total + v }
+        return total
+    }
+}
+List<int> l = B.Ints(10)
+print(B.Sum(l))
+Holder h = new Holder(B.Ints(5))
+print(h.Sum())
+print(B.SumBack(4))
+//# name: foreach over a List<int> parameter, field or return value adds C numbers: the element is checked like `int v = element`, the sum a FireInt

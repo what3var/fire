@@ -2,8 +2,8 @@
   <DockPanel Width="480" Height="260">
     <MenuBar Name="menu" DockPanel.Dock="Top">
       <Menu Header="File">
-        <MenuItem Header="New" Shortcut="Ctrl+N" OnClick="NewFile"/>
-        <MenuItem Header="Open..." Shortcut="Ctrl+O" OnClick="OpenFile"/>
+        <MenuItem Header="New" Icon="File" Shortcut="Ctrl+N" OnClick="NewFile"/>
+        <MenuItem Header="Open..." Icon="Folder" Shortcut="Ctrl+O" OnClick="OpenFile"/>
         <MenuItem Header="Recent">
           <MenuItem Header="notes.txt"/>
           <MenuItem Header="todo.md"/>
@@ -12,7 +12,7 @@
         <MenuItem Header="Word wrap" Checkable="true" IsChecked="true" OnClick="ToggleWrap"/>
         <MenuItem Header="Print" Enabled="false"/>
         <MenuSeparator/>
-        <MenuItem Header="Exit" OnClick="Quit"/>
+        <MenuItem Header="Exit" Icon="Close" OnClick="Quit"/>
       </Menu>
       <Menu Header="Edit">
         <MenuItem Header="Undo" Shortcut="Ctrl+Z"/>

@@ -1,0 +1,17 @@
+// `generic X`: a List with whatever type arguments (DECISIONS Nachtrag 21.12.2026 (7), the owner: "x is generic List" / "Überall erlauben").
+// Every X<...> fits it without a cast; out of it into an X<int> wants a cast, like `any` (lax: a warning, the run time checks).
+class Box<T> { public T Value; construct(T v) { this.Value = v } }
+class U {
+    public static int Count(generic List l) { return l.Count }
+    public static undefined TakeInts(List<int> l) { print(l.Count) }
+}
+List<int> ints = new List<int>()
+ints.Add(1)
+generic List g = ints
+List<int> back = g
+List<int> cast = g!List<int>
+try { List<string> wrong = g; print(wrong.Count) } catch (Exception e) { print(e.Message) }
+print(U.Count(ints))
+print(U.Count(new List<string>()))
+U.TakeInts(g)
+//# name: types: generic X takes every X<...>; out of it a cast is wanted like for any

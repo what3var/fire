@@ -1,0 +1,1 @@
+3125-a-cut-of-an-array-is-an-error.fire(3): error E3180: '$' cuts a single number - a whole array is cut by a typed copy ('copy$int[8][] x')

@@ -1,0 +1,15 @@
+title: the links of docs/ and README.MD are good - tools/docs/linkcheck.py finds no missing file and no missing anchor (docs/README.md "About these pages"); and it does find them (a small tree with four broken links)
+needs: python3
+env ROOT=$CASE/../../..
+# the documentation of the repository: every relative link goes to a file that is there and, into a markdown file, to a heading of it
+sh python3 -I $ROOT/tools/docs/linkcheck.py --root $ROOT
+contains "files, 0 broken"
+lacks "missing"
+# the checker itself: missing files and headings are found, a repeated heading is Target-1, links in code are none, the web is not looked at
+sh cp -r $CASE/broken $OUT/broken
+sh=1 python3 -I $ROOT/tools/docs/linkcheck.py --root $OUT/broken
+contains "docs/a.md:5: missing file nothing.md"
+contains "docs/a.md:5: missing anchor b.md#nothing"
+contains "docs/a.md:5: missing anchor #nope"
+contains "docs/a.md:13: missing file missing-reference.md"
+contains "2 files, 4 broken"

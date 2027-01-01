@@ -1,0 +1,22 @@
+#import "Widgets"
+#import "reflection"
+namespace Ed {
+    class Editor {
+        public any V
+        construct() { this.V = new Widgets.View(4) }
+        public undefined Load(bool broken) {
+            try { this.V.Flag = broken } catch (MissingMemberException e) { print("any: " + e.Message) }
+            try { Reflect.Set(this.V, "Flag", broken) } catch (e) { print("Reflect.Set: " + e.Message) }
+        }
+        public int Look() {
+            try { return Reflect.Get(this.V, "Mode") } catch (e) { print("Reflect.Get: " + e.Message) }
+            return -1
+        }
+        public int Grow() { return 0 }
+        public string Pad() { return "" }
+        public int Count() { return 0 }
+        public int Base() { return 0 }
+        public string Kind() { return "" }
+        public bool Try() { return true }
+    }
+}

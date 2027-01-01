@@ -1,0 +1,9 @@
+namespace App {
+    [Markup]
+    class Lamp : UI.Element {
+        public bool Lit
+        public defined bool Warm = true
+        public string Text = ""
+        construct() : base() { }
+    }
+}

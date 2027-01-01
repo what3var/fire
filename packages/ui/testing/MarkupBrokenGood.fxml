@@ -1,0 +1,9 @@
+<!-- Binding="strict": paths that are right, and an undefined on the way (allowed in both modes). -->
+<Window Class="MarkupBrokenGood" Binding="strict" Title="Strict" Width="200" Height="150">
+  <Stack>
+    <Label Name="a" Text="{Binding Name}"/>
+    <Label Name="b" Text="{Binding Inner.Name}"/>
+    <Label Name="c" Text="{Binding Missing.Name}"/>
+    <Label Name="d" Text="{Binding Text, ElementName=a}"/>
+  </Stack>
+</Window>

@@ -14,10 +14,10 @@ class Point {
 }
 
 class Person {
-    string name
-    int age
-    Person friend
-    List<Point> path
+    public string Name
+    public int Age
+    public Person Friend
+    public List<Point> Path
     [NonSerialized]
     int secret
     [JsonName "nick"]
@@ -26,21 +26,21 @@ class Person {
 }
 
 var ann = new Person()
-ann.name = "Ann"
-ann.age = 41
-ann.path = new List<Point>()
-ann.path.Add(new Point(1.5cm, 2cm))
+ann.Name = "Ann"
+ann.Age = 41
+ann.Path = new List<Point>()
+ann.Path.Add(new Point(1.5cm, 2cm))
 var bob = new Person()
-bob.name = "Bob"
-bob.friend = ann
-ann.friend = bob
+bob.Name = "Bob"
+bob.Friend = ann
+ann.Friend = bob
 
 string text = Json.Serialize(ann)
-// {"$type":"Person","$id":1,"name":"Ann","age":41,"friend":{"name":"Bob","age":null,"friend":{"$ref":1},"path":null,"nick":null},
-//  "path":[{"x":1.5,"y":2.0}],"nick":null}
+// {"$type":"Person","$id":1,"Name":"Ann","Age":41,"Friend":{"Name":"Bob","Age":null,"Friend":{"$ref":1},"Path":null,"nick":null},
+//  "Path":[{"x":1.5,"y":2.0}],"nick":null}
 
 Person back = Json.Deserialize<Person>(text)
-print(back.friend.friend == back)   // True: the cycle is back
+print(back.Friend.Friend == back)   // True: the cycle is back
 ```
 
 ## The API
@@ -48,14 +48,14 @@ print(back.friend.friend == back)   // True: the cycle is back
 | | |
 |---|---|
 | `Json.Serialize(value)` | the value as JSON text on one line |
-| `Json.Serialize(value, options)` | with `JsonOptions`: `indented` (line breaks, two spaces per level), `typeNames` (default `true`; `false` leaves out every `"$type"`) |
+| `Json.Serialize(value, options)` | with `JsonOptions`: `Indented` (line breaks, two spaces per level), `TypeNames` (default `true`; `false` leaves out every `"$type"`) |
 | `Json.Deserialize<T>(text)` | reads the text into a value of type `T` (`Json.Deserialize<Person>(text)`, `Json.Deserialize<List<Point>>(text)`) |
 | `Json.Deserialize(text, typeName)` | the same with the type given by its name (`"Person"`, `"Box<int>"`) |
 | `Json.Parse(text)` | JSON without classes: objects become `JsonObject`s, arrays arrays, the rest numbers, strings, `bool` and `undefined` (`null`) |
 | `Json.Parse(text, options)`, `Json.Deserialize<T>(text, options)` | with `JsonReadOptions` (below): comments and trailing commas |
 | `JsonNode` | JSON as a tree, read strictly or leniently and written in a fixed format (below) |
 | `JsonObject` | `Get(key)`, `Set(key, value)`, `Has(key)`, `Remove(key)`, `Keys()`, `Count` - members in the order of the text |
-| `JsonException` | a text that cannot be read (with line and column: `Expected ',' or ']' in an array (line 1, column 6).`) or a value that does not fit its type (`$.age: expected a whole number, found 1.5.`) |
+| `JsonException` | a text that cannot be read (with line and column: `Expected ',' or ']' in an array (line 1, column 6).`) or a value that does not fit its type (`$.Age: expected a whole number, found 1.5.`) |
 
 `new JsonOptions(true)` is the indented form.
 
@@ -69,33 +69,33 @@ System.Text.Json, byte for byte (ember writes its `package.json`, lock file and 
 #import "json"
 
 var text = "{ // the package\n  \"name\": \"kit\", \"tags\": [\"a\", \"b\",], }"
-try { JsonNode.Parse(text) } catch (JsonException e) { print(e.message) }
-// '/' is an invalid start of a property name. Expected a '"'. LineNumber: 0 | BytePositionInLine: 2.
+try { JsonNode.Parse(text) } catch (JsonException e) { print(e.Message) }
+// '/' stands where the name of a member in '"' or a '}' is expected (line 1, column 3).
 var node = JsonNode.Parse(text, new JsonReadOptions(true))     // comments and trailing commas allowed
 print(node.Get("name").AsString())                              // kit
 node.Put("version", JsonNode.MakeText("1.0.0"))
 print(node.ToJson())                                            // {"name":"kit","tags":["a","b"],"version":"1.0.0"}
-print(node.ToJson(new JsonWriteOptions(true)))                  // indented: two spaces, "name": value, one member per line
+print(node.ToJson(new JsonWriteOptions(true)))                  // (indented: two spaces, "name": value, one member per line)
 ```
 
 | | |
 |---|---|
 | `JsonNode.Parse(text)` | strict JSON (RFC 8259, the default of System.Text.Json): a comment or a trailing comma is a `JsonException` |
-| `JsonNode.Parse(text, options)` | with `JsonReadOptions`: `comments` (`//` and `/* */`, System.Text.Json's `ReadCommentHandling.Skip`), `trailingCommas` (`AllowTrailingCommas`), `maxDepth` (64); `new JsonReadOptions(true)` sets both |
+| `JsonNode.Parse(text, options)` | with `JsonReadOptions`: `Comments` (`//` and `/* */`, System.Text.Json's `ReadCommentHandling.Skip`), `TrailingCommas` (`AllowTrailingCommas`), `MaxDepth` (64); `new JsonReadOptions(true)` sets both |
 | `node.ToJson()` | compact: one line, no spaces (`{"a":1,"b":[true]}`) |
-| `node.ToJson(options)` | with `JsonWriteOptions`: `indented` (System.Text.Json's `WriteIndented`: a member or element per line, `"name": value`, `[]` and `{}` for empty ones), `indent` (default two spaces), `newLine` (default `"\n"`), `escaping` |
+| `node.ToJson(options)` | with `JsonWriteOptions`: `Indented` (System.Text.Json's `WriteIndented`: a member or element per line, `"name": value`, `[]` and `{}` for empty ones), `Indent` (default two spaces), `NewLine` (default `"\n"`), `Escaping` |
 | `JsonEscaping.Default` | the default encoder of System.Text.Json: `"` as `\u0022`, everything outside of ASCII and `& ' + < > `` ` `` as `\uXXXX` |
 | `JsonEscaping.Relaxed` | `UnsafeRelaxedJsonEscaping`: only `"` (`\"`), `\` and the control characters are escaped |
-| `node.kind` | a `JsonKind`: `Null`, `Bool`, `Number`, `String`, `Array`, `Object`, `Raw` (`IsNull`, `IsObject`, `IsArray`, `IsString`, `IsNumber`, `IsBool`) |
+| `Kind` | a `JsonKind`: `Null`, `Bool`, `Number`, `String`, `Array`, `Object`, `Raw` (`IsNull`, `IsObject`, `IsArray`, `IsString`, `IsNumber`, `IsBool`) |
 | `Get(key)`, `GetIgnoreCase(key)`, `Has(key)` | a member of an object (the last of several of that name, as System.Text.Json reads them), undefined when there is none |
-| `Put(key, node)`, `Set(key, node)`, `Push(node)` | add a member (in order), replace or add one, add an element - the node is taken (it belongs to the tree) |
-| `Count`, `At(i)`, `KeyAt(i)`, `items`, `keys` | the elements, or the members in the order of the text |
-| `AsString()`, `AsInt()`, `AsFloat()`, `AsBool()`, `text` | the value (undefined for `null`, a `JsonException` for another kind); a number keeps its text (`1.50` stays `1.50`) |
-| `JsonNode.MakeNull()`, `MakeBool(b)`, `MakeInt(n)`, `MakeNumber(text)`, `MakeText(s)`, `MakeArray()`, `MakeObject()`, `Strings(list)` | new nodes |
+| `Put(key, value)`, `Set(key, value)`, `Push(value)` | add a member (in order), replace or add one, add an element - the node is taken (it belongs to the tree) |
+| `Count`, `At(i)`, `KeyAt(i)`, `Items`, `Keys` | the elements, or the members in the order of the text |
+| `AsString()`, `AsInt()`, `AsFloat()`, `AsBool()`, `Text` | the value (undefined for `null`, a `JsonException` for another kind); a number keeps its text (`1.50` stays `1.50`) |
+| `JsonNode.MakeNull()`, `MakeBool(b)`, `MakeInt(v)`, `MakeNumber(text)`, `MakeText(s)`, `MakeArray()`, `MakeObject()`, `Strings(list)` | new nodes |
 | `JsonNode.MakeRaw(json)` | a piece of JSON written as it is (`WriteRawValue`; in an indented array it follows the comma on the same line, as in System.Text.Json) |
 
-The messages of a text that cannot be read are those of System.Text.Json, with the line and the position in the line counted from 0
-(`Expected either ',' or ']' after a value. LineNumber: 0 | BytePositionInLine: 5.`); positions count characters, not UTF-8 bytes.
+The message of a text that cannot be read says what is wrong and where, with the line and the column counted from 1
+(`',' or ']' is expected after an element (line 1, column 6).`); a column counts characters, not UTF-8 bytes.
 
 **Lenient reading for objects:** `Json.Parse(text, options)` and `Json.Deserialize<T>(text, options)` take the same `JsonReadOptions`: the comments and trailing
 commas they allow are blanked out (lines and columns stay) before the reader of the runtime runs, so its messages keep pointing at the right place. Without
@@ -105,19 +105,26 @@ options both stay strict.
 
 - **Objects**: a JSON object with the fields in declaration order (base class first). Static fields, lambdas and pointers are left out. Properties are not written:
   their fields are.
-- **`[NonSerialized]`** before a field leaves it out; **`[JsonName "x"]`** gives it another name in the text. Reading accepts the name in any case (`"Name"` for
-  `name`) when there is no exact match; members the class does not have are ignored.
+- **`[NonSerialized]`** before a field leaves it out; **`[JsonName "x"]`** gives it another name in the text. Reading accepts the name in any case (`"name"` for
+  `Name`) when there is no exact match; members the class does not have are ignored.
 - **`"$type"`** names the class where the declared type of the slot does not tell it: the root value, a field declared `any`, an object of a derived class in a slot
-  of its base class, and a generic object in a slot that does not give its type arguments (`{"$type":"Box<int>","value":42}`). `typeNames = false` never writes it;
+  of its base class, and a generic object in a slot that does not give its type arguments (`{"$type":"Box<int>","Value":42}`). `TypeNames = false` never writes it;
   reading such text needs the classes from the declared types.
 - **Shared objects and cycles**: an object, array or buffer that is reached more than once gets `"$id": n` where it is written out and is `{"$ref": n}` everywhere
   else - like `copy`, the graph comes back with the same sharing. It is written out at its owner when its owner is part of the text, otherwise where it occurs
   first. A shared array is `{"$id": n, "$values": [...]}`.
 - **`List`** is a JSON array (`{"$type": ..., "$values": [...]}` when it needs a type or an id).
+- A **`Dictionary`** is an object of its entries: `{"a": 5, "b": 6}` is what `Json.Deserialize<Dictionary<string, int>>` reads and `Json.Serialize` writes (with
+  `"$type"` where the slot does not tell it), nested as deep as you like: `Dictionary<string, List<Point>>`, a list of dictionaries, a field. Every entry is
+  checked against the declared type, a name that comes twice gives its last value. The names of a JSON object are texts: a dictionary with other keys (`int`, an enum), or with a key that
+  starts with `$`, is `{"$entries": [[key, value], ...]}`, and an object of names read into a `Dictionary<int, ...>` is a `JsonException` that says so. A text written before
+  December 2026 (the fields of the table: `keys`, `vals`, `buckets`, ...) is still read.
 - **Numbers** keep their kind: an `int` is written without a point, a `float` always with a `.` or an exponent (`2.0`, `1E+30`); `NaN` and the infinities are the
-  strings `"NaN"`, `"Infinity"`, `"-Infinity"`.
+  strings `"NaN"`, `"Infinity"`, `"-Infinity"`. Reading checks the width of the slot: `300` for a `byte Size` is a `JsonException` (`$.Size: expected 'byte', found 300.`),
+  also for an element (`List<byte>`, `int[16] a[]`); a number for a `float[32]` is rounded to it.
 - **Units**: a number in a field declared with its unit is a plain number (`"x": 1.5` for `float x : cm`); anywhere else a number with a unit is
-  `{"$value": 5, "$unit": "m"}`.
+  `{"$value": 5, "$unit": "m"}`. Reading checks the unit like an assignment to the field, the element or the type argument: `5m` becomes `500cm` in an
+  `int v : cm` and in a `Box<int:cm>`; in an `int v` and a `Box<int>` it is a `JsonException` (`$.v: expected 'int', found 'int:m'.`). `: any` takes every unit.
 - **`char`** is a one-character string in a field declared `char`, `{"$char": "c"}` in an untyped slot; a **buffer** (`byte data[]`) is base64 text in a field
   declared `byte[]`, `{"$buffer": "..."}` otherwise. Reading also takes a byte array written as numbers (`[1, 2, 3]`).
 - An **enum** is its number. Reading takes the number or the member's name (`"Green"`; a flag enum also `"Read, Exec"`) wherever the field, the
@@ -135,18 +142,23 @@ options both stay strict.
 [NotSerializable]
 class Session { int token = 42 }
 class AdminSession : Session { }      // excluded as well
-try { Json.Serialize(new AdminSession()) } catch (ArgumentException e) { print(e.message) }
+try { Json.Serialize(new AdminSession()) } catch (ArgumentException e) { print(e.Message) }
 ```
 
 ## Reading
 
 `Json.Deserialize<T>` makes the objects without running their constructors: every field the text does not mention stays `undefined`. A `List` it makes
-is an ordinary list (its inner state as after `new List()`: `Add` and `Insert` work). A class with a method
+is an ordinary list (its inner state as after `new List<T>()`: `Add` and `Insert` work). A class with a method
 `OnDeserialized()` gets it called once the whole text is read (inner objects first), so it can fill in what it computes. The objects belong to the caller
 (the root to its scope, the rest to the object or array that contains them), as if the code had made them with `new`.
 
 The class of an object comes from `"$type"`, else from the declared type of the slot. An object without either (an `any` field, `Json.Parse`) becomes a
-`JsonObject`. An interface or an abstract base without `"$type"` cannot be made: `$.shape: unknown class 'IShape'.`
+`JsonObject`. An interface or an abstract base without `"$type"` cannot be made: `$.shape: unknown class 'IShape'.` What is read must fit the declared
+type of its slot (the root, a field, an element; [TYPING](../spec/TYPING.md) phase 4): a `"$type"` of another class or list is a `JsonException`
+(`$.d: expected 'Dog', found 'Cat'.`, `$.xs: expected 'List<int>', found 'List<string>'.`), and so is an object where a list or a number is declared
+(`$: expected 'List<int>', found an object.`) - the VM and native builds alike. In a generic class the type parameters stand for the type arguments of the
+object, however deep: a field `List<T> Items`, `List<T> Rows[]` or `Dictionary<string, List<T>> Groups` of a `Box<Dog>` is read as one of `Dog`, and so is
+such a field of a base class (`class Kennel : Box<Dog>`).
 
 ## Native builds
 
@@ -162,6 +174,7 @@ A native build only keeps the classes the program can reach ([Natives Backend (A
   (`Json.Deserialize(text, "Box<int>")`) - every class of the program is kept.
 - Classes that are not serializable are never added.
 
-So a `"$type"` that names a class outside the declared types (a class that is no subclass of the slot's type) is `unknown class 'X'` in a native build, while the
-VM makes it (`"$type"` is data of the run: a name in it is not kept like a literal given to reflection). The stripping levels 0-2 (`"stripping"` in
+So a `"$type"` that names a class outside the declared types (a class that is no subclass of the slot's type) is `unknown class 'X'` in a native build when
+the class is not kept, while the VM, which knows it, says that it does not fit (`expected 'Dog', found 'Cat'`); both refuse it (`"$type"` is data of the run: a
+name in it is not kept like a literal given to reflection). The stripping levels 0-2 (`"stripping"` in
 `fire.native.json`, `--stripping`, `--keep-all` for 0) keep every class.

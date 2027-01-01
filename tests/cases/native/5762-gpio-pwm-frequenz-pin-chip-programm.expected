@@ -1,0 +1,17 @@
+start 200Hz 200Hz
+pins 200Hz 50Hz
+program 500Hz 50Hz 500Hz 500Hz
+chip 1000Hz 50Hz 1000Hz 500Hz
+late 1000Hz
+taken back 1000Hz
+own 250Hz
+chip back 250Hz 500Hz 500Hz
+program back 250Hz 200Hz 200Hz
+duties 0.5 0.5
+port 300Hz 300Hz 300Hz
+port back 200Hz
+fraction 1.5Hz
+The PWM frequency is 1 to 5000 Hz, not 0.
+The PWM frequency is 1 to 5000 Hz, not 5001.
+no chip 3
+unchanged 200Hz

@@ -1,18 +1,19 @@
-class Box { int n; string s; construct() { this.n = 1; this.s = "a" } }
+class Box { public any n; public any s; construct() { this.n = 1; this.s = "a" } }
 class U {
-    static Swap(ref a, ref b) { var t = a; a = b; b = t }
-    static Inc(ref int x) { x++; x = x + 10 }
-    static Twice(ref int x) { U.Inc(x); U.Inc(x) }
-    static Append(ref string s, string t) { s = s + t }
-    static Plain(int x) { x = 99 }
-    static int Sum(ref int a, int b) { return a + b }
+    public static Swap<T>(ref T a, ref T b) { var t = a; a = b; b = t }
+    public static Inc(ref int x) { x++; x = x + 10 }
+    public static IncByte(ref byte x) { x++; x = (x + 10)!byte }
+    public static Twice(ref int x) { U.Inc(x); U.Inc(x) }
+    public static Append(ref string s, string t) { s = s + t }
+    public static Plain(int x) { x = 99 }
+    public static int Sum(ref int a, int b) { return a + b }
 }
 class Counter {
-    int total
+    public int total
     construct(ref int seed) { this.total = seed; seed = 100 }
-    Add(ref int v) { v = v + this.total }
-    Bump(ref int v) { this.total = this.total + 1; v = this.total }
-    Self() { this.Bump(total) }
+    public Add(ref int v) { v = v + this.total }
+    public Bump(ref int v) { this.total = this.total + 1; v = this.total }
+    public Self() { this.Bump(total) }
 }
 var x = 1
 var y = 2
@@ -36,7 +37,7 @@ U.Inc(arr[1])
 U.Swap(arr[0], arr[2])
 print(arr[0] + " " + arr[1] + " " + arr[2])
 var buf = new byte[2]
-U.Inc(buf[1])
+U.IncByte(buf[1])
 print(buf[1])
 var seed = 7
 var c = new Counter(seed)
@@ -54,5 +55,5 @@ print(f(5))
     U.Inc(loc)
     print(loc)
 }
-try { U.Inc(arr[9]) } catch (e) { print("oob " + e.message) }
+try { U.Inc(arr[9]) } catch (e) { print("oob " + e.Message) }
 //# name: ref-Parameter: Variablen, Felder, Array-Elemente, Puffer, Konstruktor, Weitergabe

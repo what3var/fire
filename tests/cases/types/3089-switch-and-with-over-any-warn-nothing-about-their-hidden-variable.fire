@@ -1,0 +1,21 @@
+// `switch` and `with` keep their subject in a variable the compiler makes (`__switchN__`, `__withN__`): over a value of type 'any' or over
+// `undefined` that variable is no TC019/TC020 - the program did not write it, and every use of the subject is checked where it is written.
+class P { public int x }
+any a = 2
+switch (a) {
+    case 1: print("one")
+    case 2, 3: print("two or three")
+    case default: print("other")
+}
+any s = "x"
+switch (s) {
+    case "x": print("x")
+}
+switch (undefined) {
+    case 1: print("one")
+    case default: print("undefined")
+}
+any p = new P()
+with p { .x = 3 }
+print(p.x)
+//# name: types: switch and with over 'any' or undefined - no warning about the compiler's variable that holds the subject

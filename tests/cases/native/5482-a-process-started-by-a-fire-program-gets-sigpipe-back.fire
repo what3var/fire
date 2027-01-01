@@ -1,0 +1,11 @@
+#import "process"
+// SIGPIPE is ignored by a fire program (DECISIONS 14.12.2026 (6)), not by the processes it starts: `yes | head` ends quietly (yes ends on SIGPIPE - with the
+// signal ignored it would report "Broken pipe" and exit 1), and the child's mask of ignored signals does not hold SIGPIPE (13: the bit 0x1000)
+var r = Process.Run("sh", ["-c", "yes | head -n 2; echo \"status $?\""])
+print(r.Output.Trim())
+print("[" + r.Error.Trim() + "]")
+var s = Process.Run("sh", ["-c", "mask=$(awk '/^SigIgn/ { print $2 }' /proc/self/status); if [ $(( 0x$mask & 0x1000 )) -eq 0 ]; then echo default; else echo ignored; fi"])
+print("SIGPIPE in the child: " + s.Output.Trim())
+//# needs: linux
+//# windows: not run - sh, yes and /proc are Linux's
+//# name: SIGPIPE is ignored by a fire program, a process it starts gets the default back (yes | head ends quietly)

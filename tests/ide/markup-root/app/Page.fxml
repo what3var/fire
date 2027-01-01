@@ -1,0 +1,4 @@
+<View Class="Page" namespace="App" Width="200" Height="100">
+  <local:Title/>
+  <local:SearchBar Name="search"/>
+</View>

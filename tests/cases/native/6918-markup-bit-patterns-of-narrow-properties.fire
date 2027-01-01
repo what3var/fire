@@ -1,0 +1,8 @@
+namespace Mine { [Markup] class Swatch : UI.Element { public int[32] Tint { get; set } 
+  public int[8] Small { get; set }
+  public int Mask { get; set } } }
+#include "markup/Bits6918.fxml"
+class Win : Bits6918Base { }
+var w = new Win()
+print(w.a.Tint + " " + w.a.Small + " " + w.a.Mask + " " + w.b.Tint + " " + w.b.Small + " " + w.b.Mask)
+//# name: Markup: properties of the type int[32] and int[8] take whole numbers and bit patterns

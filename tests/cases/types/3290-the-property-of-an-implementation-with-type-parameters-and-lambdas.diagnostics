@@ -1,0 +1,6 @@
+error TC041: The property 'Value' of 'B1' is 'string', but the interface 'IBox<int>' declares it as 'int': an implementation has the same type - or, as the interface's only has 'get', a class derived from it (line 4)
+error TC041: The property 'All' of 'B1' is 'List<string>', but the interface 'IBox<int>' declares it as 'List<int>': an implementation has the same type (line 4)
+error TC041: The property 'F' of 'Wrong' is 'string lambda<int>', but the interface 'I' declares it as 'int lambda<int>': an implementation has the same type - or, as the interface's only has 'get', a class derived from it (line 9)
+error TC041: The property 'A' of 'Wrong' is 'int[]', but the interface 'I' declares it as 'byte[]': an implementation has the same type - or, as the interface's only has 'get', a class derived from it (line 10)
+error TC041: The property 'E' of 'Wrong' is 'List<string>', but the interface 'I' declares it as 'IEnumerable<int>': an implementation has the same type - or, as the interface's only has 'get', a class derived from it (line 11)
+error TC041: The property 'Value' of 'Derived' is 'string', but the interface 'IBox<int>' declares it as 'int': an implementation has the same type - or, as the interface's only has 'get', a class derived from it (line 17)

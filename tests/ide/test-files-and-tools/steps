@@ -1,0 +1,22 @@
+title: forge test - a project with several test files: the stack trace of a failing assertion names the file it is in (testing/b_tests.fire, not the file before it), in the VM and natively, also for a single file; the test program gets FIRE_FORGE (this forge) unless it is set, a FIRE_VM that is set stays
+sh cp -r $CASE/proj $OUT/proj
+cd $OUT/proj
+unenv FIRE_FORGE
+env FIRE_VM=/given/fire
+forge! test proj.fireproj
+contains "  ok      ATests.twice of two"
+contains "  FAILED  BTests.a wrong expectation\n          expected 11, got 10\n             at BTests.Wrong (testing/b_tests.fire:7)"
+lacks "a_tests.fire:7"
+contains "  ok      ToolsTests.FIRE_FORGE names the forge that runs the tests"
+contains "  ok      ToolsTests.FIRE_VM that is set stays"
+contains "5 tests: 4 passed, 1 failed, 0 errors"
+forge! test proj.fireproj --engine native
+contains "  FAILED  BTests.a wrong expectation\n          expected 11, got 10\n             at BTests.Wrong (testing/b_tests.fire:7)"
+contains "  ok      ToolsTests.FIRE_FORGE names the forge that runs the tests"
+contains "  ok      ToolsTests.FIRE_VM that is set stays"
+contains "5 tests: 4 passed, 1 failed, 0 errors"
+# a single file: its own name and line (not the driver's)
+sh cat lib.fire testing/b_tests.fire > $OUT/single.fire
+cd $OUT
+forge! test single.fire
+contains "             at BTests.Wrong (single.fire:10)"

@@ -1,0 +1,14 @@
+// DECISIONS Nachtrag 21.12.2026 (4), TYPING 3.3: lambda types are '<in P..., out R>' - a declaration 'lambda<any>' passes every value, so a lambda
+// whose parameter is typed ('int', 'string', a class) does not fit: a known false relation, an error in lax mode too (TC002, TC038 for a method).
+class Animal { }
+class Tools {
+    public static int Twice(int x) { return x * 2 }
+    public static any Run(any lambda<any> f, any v) { return f(v) }
+}
+any lambda<any> f = (int x) => x * 2
+any lambda<any> m = Tools.Twice
+print(Tools.Run((string s) => s + "!", "a"))
+undefined lambda<any> feed = (Animal a) => print("fed")
+any lambda<string, any> two = (string s, int n) => s
+//# modes: Release
+//# name: types: a typed lambda or method into 'lambda<any>' is an error (DECISIONS 21.12.2026 (4))

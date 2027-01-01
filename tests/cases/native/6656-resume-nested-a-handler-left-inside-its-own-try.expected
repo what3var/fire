@@ -1,0 +1,28 @@
+  ~catch f
+  ~catch g
+  ~catch g, second
+resumed
+behind
+end of the catch
+--
+  ~deep
+  ~catch f
+  ~catch g
+  ~catch h, three
+resumed
+  ~inside
+behind
+end of the catch
+--
+  ~catch f
+  ~catch g
+  ~catch g, second
+resumed
+behind
+end of the catch
+  ~catch f
+  ~catch g
+  ~catch g, second
+resumed
+behind
+end of the catch

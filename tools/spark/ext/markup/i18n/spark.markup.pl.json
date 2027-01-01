@@ -1,0 +1,118 @@
+{
+  "title": "Znaczniki",
+  "editor": "Projektant znaczników",
+  "setting": {
+    "mode": "Jak otwierają się pliki znaczników",
+    "split": "Widok projektu i tekst: jeden nad drugim lub obok siebie",
+    "fit": "Widok projektu przyjmuje rozmiar swojego panelu",
+    "designSeconds": "Ile sekund klasa projektu może działać w widoku projektu",
+    "grid": "Siatka kontenerów absolutnych w widoku projektu (piksele; 0: brak; z wciśniętym Alt: brak)",
+    "dots": "Siatka punktów w kontenerach absolutnych widoku projektu",
+    "guides": "Linie pomocnicze (przyciągania) przy przesuwaniu lub zmianie rozmiaru w kontenerze absolutnym (z Alt: brak)"
+  },
+  "tool": {
+    "mode": "Widok",
+    "insert": "Wstaw element",
+    "fit": "Dopasuj",
+    "fit.tip": "Widok projektu przyjmuje rozmiar swojego panelu (wyłączone: Width i Height ze znaczników)",
+    "refresh": "Odśwież",
+    "refresh.tip": "Narysuj widok projektu ponownie",
+    "script": "Skrypt",
+    "script.tip": "Kod fire, który forge tworzy ze znaczników (tylko do odczytu)",
+    "split": "Układ",
+    "split.stacked": "Widok projektu nad tekstem (kliknięcie: obok siebie)",
+    "split.side": "Tekst po lewej stronie widoku projektu (kliknięcie: jeden nad drugim)",
+    "dots": "Siatka",
+    "dots.tip": "Pokaż siatkę kontenerów absolutnych jako punkty (ustawienie markup.grid podaje jej rozmiar)"
+  },
+  "mode": {
+    "text": "Tekst",
+    "split": "Tekst i projekt",
+    "design": "Projekt"
+  },
+  "insert": {
+    "choose": "Wstaw..."
+  },
+  "design": {
+    "noForge": "Widok projektu potrzebuje forge (forge serve nie działa).",
+    "failed": "Nie udało się narysować widoku projektu: {reason}",
+    "waiting": "Znaczniki zawierają błędy: widok projektu pokazuje ostatni obraz, który udało się narysować.",
+    "hung": "nie zakończyła się (zatrzymana po {seconds} s)",
+    "hungPlain": "Widok projektu nie zakończył się w ciągu {seconds} s i został zatrzymany.",
+    "place": "Umieść {tag}: kliknij w widoku projektu lub przeciągnij (Esc przerywa)"
+  },
+  "props": {
+    "none": "Brak elementu",
+    "hint": "Umieść kursor w elemencie albo kliknij element w widoku projektu.",
+    "unknown": "'{tag}' nie jest elementem biblioteki ui.",
+    "several": "{count} elementów"
+  },
+  "category": {
+    "element": "Element",
+    "layout": "Układ",
+    "events": "Zdarzenia",
+    "other": "Inne"
+  },
+  "problem": {
+    "line": "wiersz {line}: {text}",
+    "place": "wiersz {line}, kolumna {column}: {text}"
+  },
+  "script": {
+    "none": "Znaczniki zawierają błędy: nie ma skryptu."
+  },
+  "status": {
+    "format.formatted": "Dokument został sformatowany.",
+    "format.same": "Nie ma nic do sformatowania.",
+    "format.left": "Nie sformatowano: {reason} (wiersz {line})",
+    "format.stale": "Tekst zmienił się w międzyczasie: nie sformatowano.",
+    "format.failed": "Formatowanie nie powiodło się: {reason}",
+    "design": "Projekt",
+    "position": "Wrs {line}, Kol {column}"
+  },
+  "toolbox": {
+    "title": "Przybornik",
+    "none": "Otwórz plik znaczników (.fxml): jego elementy umieszcza się stąd.",
+    "filter": "Filtr",
+    "pointer": "Wskaźnik",
+    "containers": "Kontenery",
+    "controls": "Kontrolki",
+    "project": "Projekt"
+  },
+  "menu": {
+    "fill": "Wypełnij",
+    "events": "Zdarzenia",
+    "events.wait": "(pytanie do forge ...)",
+    "goto": "Przejdź do znacznika",
+    "selectAll": "Zaznacz wszystko",
+    "selectChildren": "Zaznacz podrzędne",
+    "cut": "Wytnij",
+    "copy": "Kopiuj",
+    "paste": "Wklej",
+    "delete": "Usuń",
+    "front": "Przesuń na wierzch",
+    "back": "Przesuń na spód",
+    "forward": "Przesuń do przodu",
+    "backward": "Przesuń do tyłu",
+    "parent": "Zaznacz nadrzędny",
+    "properties": "Właściwości",
+    "align": "Wyrównaj",
+    "align.left": "Do lewej",
+    "align.center": "Środki w poziomie",
+    "align.right": "Do prawej",
+    "align.top": "Do góry",
+    "align.middle": "Środki w pionie",
+    "align.bottom": "Do dołu",
+    "size": "Ujednolić rozmiar",
+    "size.width": "Szerokość",
+    "size.height": "Wysokość",
+    "size.size": "Oba",
+    "spread": "Rozmieść",
+    "spread.hspace": "W poziomie",
+    "spread.vspace": "W pionie",
+    "toggleComment": "Przełącz komentarz",
+    "formatDocument": "Formatuj dokument",
+    "formatSelection": "Formatuj zaznaczenie",
+    "codeBehind": "Przejdź do kodu zaplecza",
+    "script": "Pokaż wygenerowany skrypt"
+  }
+}

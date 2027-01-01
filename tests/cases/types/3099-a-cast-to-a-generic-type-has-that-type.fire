@@ -1,0 +1,5 @@
+// `x!List<int>` has the type List<int> for the checker: a string into it is an error, as for a declared List<int>
+any raw = new List<int>()
+var c = raw!List<int>
+c.Add("s")
+//# name: types: x!List<int> has the type List<int> - a string into it is TC002

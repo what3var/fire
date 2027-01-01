@@ -1,0 +1,10 @@
+#import "Api"
+#import "reflection"
+foreach (name in ["FIRE_TEST_NARROW", "FIRE_TEST_FLOAT", "FIRE_TEST_SAME"]) {
+    try {
+        var lib = Library.Load(Environment.Get(name))
+        var part = Reflect.New("Kit.Bolt", [])!Api.IPart
+        print(part.Product(300, 300))
+        lib.Unload()
+    } catch (LibraryException e) { print(e.Message) }
+}

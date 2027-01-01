@@ -1,0 +1,6 @@
+#!/bin/sh
+# zenity for the test: writes its arguments to $FAKE_ZENITY_LOG, answers a question with $FAKE_ZENITY_ANSWER (0: Save, 1: Don't save)
+for a in "$@"; do printf '%s\n' "$a" >> "$FAKE_ZENITY_LOG"; done
+printf '%s\n' '--end--' >> "$FAKE_ZENITY_LOG"
+case "$1" in --question) exit "${FAKE_ZENITY_ANSWER:-0}";; esac
+exit 0

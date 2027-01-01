@@ -1,0 +1,80 @@
+// A body that is written in parts (NATIVE_BACKEND.md "Teilfunktionen"): a part has more places to leave it than 32, and stubs of a resume
+class Runner {
+    public static int calls = 0
+    public string Path = "p"
+    public undefined Run(string what, string name) { Runner.calls = Runner.calls + 1; if (what == "bad") { throw new Exception("no " + name) } }
+}
+class Menu {
+    Runner runner = new Runner()
+    public Runner Of(string value) { if (value == "") { return undefined }; return this.runner }
+    public undefined Do(string id, string value) {
+        var project = this.Of(value)
+        var other = this.Of(value)
+        if (id == "a") { this.runner.Run("a", value) }
+        else if (id == "x0" && project != undefined && other != undefined) { project.Run("x0", project.Path) }
+        else if (id == "x1") { var o1 = this.Of(value); if (o1 != undefined && o1.Path != "") { o1.Run(id, o1.Path) } }
+        else if (id == "x2") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x3" && project != undefined && other != undefined) { project.Run("x3", project.Path) }
+        else if (id == "x4") { var o4 = this.Of(value); if (o4 != undefined && o4.Path != "") { o4.Run(id, o4.Path) } }
+        else if (id == "x5") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x6" && project != undefined && other != undefined) { project.Run("x6", project.Path) }
+        else if (id == "x7") { var o7 = this.Of(value); if (o7 != undefined && o7.Path != "") { o7.Run(id, o7.Path) } }
+        else if (id == "x8") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x9" && project != undefined && other != undefined) { project.Run("x9", project.Path) }
+        else if (id == "x10") { var o10 = this.Of(value); if (o10 != undefined && o10.Path != "") { o10.Run(id, o10.Path) } }
+        else if (id == "x11") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x12" && project != undefined && other != undefined) { project.Run("x12", project.Path) }
+        else if (id == "x13") { var o13 = this.Of(value); if (o13 != undefined && o13.Path != "") { o13.Run(id, o13.Path) } }
+        else if (id == "x14") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x15" && project != undefined && other != undefined) { project.Run("x15", project.Path) }
+        else if (id == "x16") { var o16 = this.Of(value); if (o16 != undefined && o16.Path != "") { o16.Run(id, o16.Path) } }
+        else if (id == "x17") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x18" && project != undefined && other != undefined) { project.Run("x18", project.Path) }
+        else if (id == "x19") { var o19 = this.Of(value); if (o19 != undefined && o19.Path != "") { o19.Run(id, o19.Path) } }
+        else if (id == "x20") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x21" && project != undefined && other != undefined) { project.Run("x21", project.Path) }
+        else if (id == "x22") { var o22 = this.Of(value); if (o22 != undefined && o22.Path != "") { o22.Run(id, o22.Path) } }
+        else if (id == "x23") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x24" && project != undefined && other != undefined) { project.Run("x24", project.Path) }
+        else if (id == "x25") { var o25 = this.Of(value); if (o25 != undefined && o25.Path != "") { o25.Run(id, o25.Path) } }
+        else if (id == "x26") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x27" && project != undefined && other != undefined) { project.Run("x27", project.Path) }
+        else if (id == "x28") { var o28 = this.Of(value); if (o28 != undefined && o28.Path != "") { o28.Run(id, o28.Path) } }
+        else if (id == "x29") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x30" && project != undefined && other != undefined) { project.Run("x30", project.Path) }
+        else if (id == "x31") { var o31 = this.Of(value); if (o31 != undefined && o31.Path != "") { o31.Run(id, o31.Path) } }
+        else if (id == "x32") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x33" && project != undefined && other != undefined) { project.Run("x33", project.Path) }
+        else if (id == "x34") { var o34 = this.Of(value); if (o34 != undefined && o34.Path != "") { o34.Run(id, o34.Path) } }
+        else if (id == "x35") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x36" && project != undefined && other != undefined) { project.Run("x36", project.Path) }
+        else if (id == "x37") { var o37 = this.Of(value); if (o37 != undefined && o37.Path != "") { o37.Run(id, o37.Path) } }
+        else if (id == "x38") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x39" && project != undefined && other != undefined) { project.Run("x39", project.Path) }
+        else if (id == "x40") { var o40 = this.Of(value); if (o40 != undefined && o40.Path != "") { o40.Run(id, o40.Path) } }
+        else if (id == "x41") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x42" && project != undefined && other != undefined) { project.Run("x42", project.Path) }
+        else if (id == "x43") { var o43 = this.Of(value); if (o43 != undefined && o43.Path != "") { o43.Run(id, o43.Path) } }
+        else if (id == "x44") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x45" && project != undefined && other != undefined) { project.Run("x45", project.Path) }
+        else if (id == "x46") { var o46 = this.Of(value); if (o46 != undefined && o46.Path != "") { o46.Run(id, o46.Path) } }
+        else if (id == "x47") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x48" && project != undefined && other != undefined) { project.Run("x48", project.Path) }
+        else if (id == "x49") { var o49 = this.Of(value); if (o49 != undefined && o49.Path != "") { o49.Run(id, o49.Path) } }
+        else if (id == "x50") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x51" && project != undefined && other != undefined) { project.Run("x51", project.Path) }
+        else if (id == "x52") { var o52 = this.Of(value); if (o52 != undefined && o52.Path != "") { o52.Run(id, o52.Path) } }
+        else if (id == "x53") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x54" && project != undefined && other != undefined) { project.Run("x54", project.Path) }
+        else if (id == "x55") { var o55 = this.Of(value); if (o55 != undefined && o55.Path != "") { o55.Run(id, o55.Path) } }
+        else if (id == "x56") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+        else if (id == "x57" && project != undefined && other != undefined) { project.Run("x57", project.Path) }
+        else if (id == "x58") { var o58 = this.Of(value); if (o58 != undefined && o58.Path != "") { o58.Run(id, o58.Path) } }
+        else if (id == "x59") { this.Of(this.Of(value).Path).Run(id == "x59" ? "bad" : id, value + id) }
+    }
+}
+var menu = new Menu()
+for (var i = 0; i < 59; i++) { menu.Do("x" + i, "v") }
+print(Runner.calls)
+try { menu.Do("x59", "v"); print("went on") } catch (Exception e) { print("caught: " + e.Message); e.resume() }
+print("end")

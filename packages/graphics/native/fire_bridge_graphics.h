@@ -3,9 +3,9 @@
  * `__GRPH...` functions do (the generator calls `__GRPHName` as fire_gfx_Name). The drawing itself is in fire_gfx*.h (it needs no operating system).
  * A window that shows a framebuffer is the `windows` bridge.
  *
- * C99, part of the generated program (after the runtime) when the program imports "graphics"; in the virtual machine these natives are C#. Image files are read through the file
- * system of the platform (fire_fs_* of the io package - "uses": [ "io" ] -, restricted by FIRE_IO_POLICY like the IO bridge). Differences to the VM: an unknown or destroyed resource id ends
- * the program with an error (the VM throws a .NET exception); the renderer uses the 8x14 font. The message of the last failed function is g_gfxError (per thread). */
+ * C99, part of the generated program (after the runtime) when the program imports "graphics"; the virtual machine runs it in a shared library built from it. Image files are read through the file
+ * system of the platform (fire_fs_* of the io package - "uses": [ "io" ] -, restricted by FIRE_IO_POLICY like the IO bridge). An unknown or destroyed resource id ends
+ * the program with an error (in the library of the VM: an exception of the call); the renderer uses the 8x14 font. The message of the last failed function is g_gfxError (per thread). */
 #ifndef FIRE_BRIDGE_GRAPHICS_H
 #define FIRE_BRIDGE_GRAPHICS_H
 
@@ -20,13 +20,26 @@
 #include "fire_gfx_fx.h"
 #include "fire_gfx_gpu.h"
 
-/* The framebuffers, renderers, brushes and pens by id (ids start at 1 and are not used again, like the VM's IdManager). */
+/* The ids of the brushes and the pens are used again once the object is destroyed (the interface makes a brush or a pen for a thing it draws, and a window that is
+ * painted all day would grow the table by 8 bytes for each): the table keeps the slots that are free in a stack, and an id is the slot (22 bits) with a generation (9
+ * bits, the number of times the slot was given away and taken back) above it - an id that was kept past the destruction of its object is the generation before the slot's,
+ * `fire_gfxb_slotOf` does not find it, and the object that got the slot is not touched by a second `Destroy`. The first id of a slot has generation 0, so the ids
+ * of a program that destroys nothing are 1, 2, 3, ... as before; a slot that has been used 511 times is never given again (an id is never valid for two objects). */
+#define FIRE_GFXB_SLOT_BITS 22
+#define FIRE_GFXB_SLOT_MASK 0x3FFFFFL
+#define FIRE_GFXB_GEN_MAX 511
+typedef struct FireGfxIdPool {
+    uint16_t* gen; fire_gfx_size genCap;      /* the generation of each slot of the table */
+    fire_gfx_size* freed; fire_gfx_size freedCount, freedCap;   /* the slots that can be given again (last in, first out) */
+} FireGfxIdPool;
+
+/* The framebuffers, renderers, brushes and pens by id (ids start at 1 and are not used again, like the VM's IdManager: those of the brushes and pens are, see above). */
 typedef struct FireGfxTables {
     fire_gfx_int ready;
     FireGfxFramebuffer** framebuffers; fire_gfx_size fbCount, fbCap;
     FireGfxRenderer** renderers; fire_gfx_size rndCount, rndCap;
-    FireGfxBrush** brushes; fire_gfx_size bshCount, bshCap;
-    FireGfxPen** pens; fire_gfx_size penCount, penCap;
+    FireGfxBrush** brushes; fire_gfx_size bshCount, bshCap; FireGfxIdPool bshPool;
+    FireGfxPen** pens; fire_gfx_size penCount, penCap; FireGfxIdPool penPool;
     FireGfxFontTable fonts;
 } FireGfxTables;
 static FireGfxTables g_fireGfxTables;
@@ -37,6 +50,60 @@ static int64_t fire_gfxb_push(void*** items, fire_gfx_size* count, fire_gfx_size
     (*items)[(*count)++] = item;
     return (int64_t)*count - 1;
 }
+/* Gives an item a slot of a table with a pool of free ones: its id, -1 without memory (or when the table is full). */
+static int64_t fire_gfxb_pushPooled(void*** items, fire_gfx_size* count, fire_gfx_size* cap, FireGfxIdPool* pool, void* item) {
+    fire_gfx_size slot;
+    if (pool->freedCount > 0) {
+        slot = pool->freed[--pool->freedCount];
+        (*items)[slot] = item;
+        return ((int64_t)pool->gen[slot] << FIRE_GFXB_SLOT_BITS) | (int64_t)slot;
+    }
+    if (*count >= (fire_gfx_size)FIRE_GFXB_SLOT_MASK) return -1;
+    if (!fire_gfx_grow((void**)items, cap, *count, sizeof(void*))) return -1;
+    if (pool->genCap < *cap) {
+        uint16_t* g = (uint16_t*)fire_gfx_realloc(pool->gen, pool->genCap * sizeof(uint16_t), *cap * sizeof(uint16_t));
+        if (g == NULL) return -1;
+        pool->gen = g;
+        pool->genCap = *cap;
+    }
+    slot = (*count)++;
+    pool->gen[slot] = 0;
+    (*items)[slot] = item;
+    return (int64_t)slot;
+}
+/* The slot of an id (> 0, a live item of the generation the id was given with), 0: none. */
+static fire_gfx_size fire_gfxb_slotOf(void** items, fire_gfx_size count, const FireGfxIdPool* pool, int64_t id) {
+    fire_gfx_size slot;
+    if (id <= 0) return 0;
+    slot = (fire_gfx_size)(id & FIRE_GFXB_SLOT_MASK);
+    if (slot == 0 || slot >= count || items == NULL || items[slot] == NULL) return 0;
+    if ((int64_t)pool->gen[slot] != (id >> FIRE_GFXB_SLOT_BITS)) return 0;
+    return slot;
+}
+/* Takes the item of an id out of its table (the caller frees it), the slot goes to the free ones; NULL: no such item (an id that is not valid any more is the
+ * same as one that never was). */
+static void* fire_gfxb_unpush(void** items, fire_gfx_size count, FireGfxIdPool* pool, int64_t id) {
+    fire_gfx_size slot = fire_gfxb_slotOf(items, count, pool, id);
+    void* item;
+    if (slot == 0) return NULL;
+    item = items[slot];
+    items[slot] = NULL;
+    if (pool->gen[slot] < FIRE_GFXB_GEN_MAX) {
+        if (pool->freedCount >= pool->freedCap) {
+            fire_gfx_size cap = pool->freedCap == 0 ? 64 : pool->freedCap * 2;
+            fire_gfx_size* f = (fire_gfx_size*)fire_gfx_realloc(pool->freed, pool->freedCap * sizeof(fire_gfx_size), cap * sizeof(fire_gfx_size));
+            if (f == NULL) return item;   /* (the slot stays unused: not worth failing for) */
+            pool->freed = f;
+            pool->freedCap = cap;
+        }
+        pool->gen[slot]++;
+        pool->freed[pool->freedCount++] = slot;
+    }
+    return item;
+}
+/* The pool of an emptied table (the program ended: the host frees the items and sets the count back to 1). */
+static void fire_gfxb_poolReset(FireGfxIdPool* pool) { pool->freedCount = 0; if (pool->gen != NULL) memset(pool->gen, 0, (size_t)pool->genCap * sizeof(uint16_t)); }
+
 static FireGfxTables* fire_gfxb_tables(void) {
     FireGfxTables* t = &g_fireGfxTables;
     if (!t->ready) {
@@ -90,14 +157,16 @@ static FireGfxRenderer* fire_gfxb_rendererOf(Value id) {
 static FireGfxBrush* fire_gfxb_brushOf(Value id) {
     int64_t i = (int32_t)id.i;
     FireGfxTables* t = fire_gfxb_tables();
-    if (i > 0 && (fire_gfx_size)i < t->bshCount && t->brushes[(fire_gfx_size)i]) return t->brushes[(fire_gfx_size)i];
+    fire_gfx_size slot = fire_gfxb_slotOf((void**)t->brushes, t->bshCount, &t->bshPool, i);
+    if (slot != 0) return t->brushes[slot];
     fire_gfxb_noResource(i);
     return NULL;
 }
 static FireGfxPen* fire_gfxb_penOf(Value id) {
     int64_t i = (int32_t)id.i;
     FireGfxTables* t = fire_gfxb_tables();
-    if (i > 0 && (fire_gfx_size)i < t->penCount && t->pens[(fire_gfx_size)i]) return t->pens[(fire_gfx_size)i];
+    fire_gfx_size slot = fire_gfxb_slotOf((void**)t->pens, t->penCount, &t->penPool, i);
+    if (slot != 0) return t->pens[slot];
     fire_gfxb_noResource(i);
     return NULL;
 }
@@ -122,7 +191,7 @@ static void fire_gfxb_clearError(void) { g_gfxError.code = 0; g_gfxError.message
 
 static Value fire_gfxb_strOf8(const char* text, OwnList* list) {
     fire_gfx_size n = strlen(text), i;
-    Str* s = allocStr((uint32_t)n, list);
+    Str* s = allocStr((FireLen)n, list);
     /* UTF-8 messages are plain ASCII here except for paths: widen what is ASCII, the rest as is */
     fire_char16* out = strChars(s);
     for (i = 0; i < n; i++) out[i] = (unsigned char)text[i];
@@ -132,9 +201,9 @@ static Value fire_gfxb_strOf8(const char* text, OwnList* list) {
 /* A script string (UTF-16) as UTF-8 (malloc; the caller frees it). */
 static char* fire_gfxb_utf8Of(Value text) {
     const Str* s = strOf(text);
-    char* out = (char*)fire_gfx_malloc((fire_gfx_size)s->length * 3 + 1);
+    char* out = (char*)fire_gfx_malloc(blockSize(1, s->length, 3));
     fire_gfx_size n = 0;
-    uint32_t i;
+    FireLen i;
     if (out == NULL) fire_gfxb_outOfMemory();
     for (i = 0; i < s->length; i++) {
         uint32_t c = s->data[i];
@@ -169,7 +238,7 @@ static Value fire_gfxb_strFromUtf8(const char* text, OwnList* list) {
         if (c >= 0x10000) { c -= 0x10000; units[count++] = (fire_char16)(0xD800 + (c >> 10)); units[count++] = (fire_char16)(0xDC00 + (c & 0x3FF)); }
         else units[count++] = (fire_char16)c;
     }
-    r = allocStr((uint32_t)count, list);
+    r = allocStr((FireLen)count, list);
     if (count) fire_gfx_copy(strChars(r), units, count * sizeof(fire_char16));
     fire_gfx_free(units);
     return StrV(r);
@@ -241,7 +310,7 @@ static Value fire_gfx_FbWriteByte(Value id, Value offset, Value value) {
 static Value fire_gfx_FbReadBytes(Value id, OwnList* list) {
     FireGfxFramebuffer* fb = fire_gfxb_fbOf(id);
     fire_gfx_size n = fire_gfx_fbByteCount(fb), i, count;
-    Buf* b = allocBuf((uint32_t)n, list);
+    Buf* b = allocBuf((FireLen)n, list);
     uint8_t* bytes = bufBytes(b);
     fire_gfx_fbCpu(fb, 0);
     if (fb->indices) { if (n) fire_gfx_copy(bytes, fb->indices, n); }
@@ -270,7 +339,7 @@ static Value fire_gfx_FbToPng(Value id, OwnList* list) {
     Buf* b;
     fire_gfx_free(rgba);
     if (png == NULL || size > 0x7FFFFFFFu) { fire_gfx_free(png); fire_gfxb_outOfMemory(); }
-    b = allocBuf((uint32_t)size, list);
+    b = allocBuf((FireLen)size, list);
     fire_gfx_copy(bufBytes(b), png, size);
     fire_gfx_free(png);
     return BufV(b);
@@ -286,7 +355,7 @@ static Value fire_gfx_FbWriteBytes(Value id, Value data) {
     expected = fire_gfx_fbByteCount(fb);
     if (b.length != expected) {
         char text[128];
-        snprintf(text, sizeof text, "Expected exactly %llu bytes, got %lu.", (unsigned long long)expected, (unsigned long)b.length);
+        snprintf(text, sizeof text, "Expected exactly %llu bytes, got %llu.", (unsigned long long)expected, (unsigned long long)b.length);
         fire_gfxb_setError(text);
         return Bool(false);
     }
@@ -307,22 +376,25 @@ static fire_gfx_int fire_gfxb_checkPaletteIndex(int64_t index) {
     }
     return 1;
 }
-/* The colors of the palette are uint32_t values (r + g*256 + b*65536 + a*16777216); -1 for an invalid index. */
+/* A color goes to the script as an int[32]: its 32 bits, an opaque one is a negative number. */
+static Value fire_gfxb_color(uint32_t rgba) { return Int((int64_t)(int32_t)rgba); }
+/* The colors of the palette: r + g*256 + b*65536 + a*16777216; undefined for an invalid index. */
 static Value fire_gfx_FbGetPaletteColor(Value id, Value index) {
     fire_gfxb_clearError();
-    if (!fire_gfxb_checkPaletteIndex(fire_gfxb_I(index))) return Int(-1);
-    return Int((int64_t)fire_gfx_paletteGet(&fire_gfxb_fbOf(id)->palette, (uint8_t)fire_gfxb_I(index)));
+    if (!fire_gfxb_checkPaletteIndex(fire_gfxb_I(index))) return Undef();
+    return fire_gfxb_color(fire_gfx_paletteGet(&fire_gfxb_fbOf(id)->palette, (uint8_t)fire_gfxb_I(index)));
 }
 static Value fire_gfx_FbSetPaletteColor(Value id, Value index, Value color) {
     fire_gfxb_clearError();
     if (!fire_gfxb_checkPaletteIndex(fire_gfxb_I(index))) return Bool(false);
     fire_gfx_paletteSet(&fire_gfxb_fbOf(id)->palette, (uint8_t)fire_gfxb_I(index), (uint32_t)fire_gfxb_I(color));
+    fire_gfxb_fbOf(id)->changes++;
     return Bool(true);
 }
 static Value fire_gfx_FbReadPalette(Value id, Value withAlpha, OwnList* list) {
     const FireGfxPalette* p = &fire_gfxb_fbOf(id)->palette;
     fire_gfx_int stride = withAlpha.i ? 4 : 3, i;
-    Buf* b = allocBuf((uint32_t)(256 * stride), list);
+    Buf* b = allocBuf((FireLen)(256 * stride), list);
     uint8_t* bytes = bufBytes(b);
     for (i = 0; i < 256; i++) {
         uint32_t c = p->entries[i];
@@ -344,6 +416,7 @@ static fire_gfx_int fire_gfxb_writePalette(FireGfxFramebuffer* fb, const uint8_t
     for (i = 0; i < 256; i++)
         colors[i] = data[i * stride] | ((uint32_t)data[i * stride + 1] << 8) | ((uint32_t)data[i * stride + 2] << 16) | ((stride == 4 ? (uint32_t)data[i * stride + 3] : 255u) << 24);
     fire_gfx_paletteSetAll(&fb->palette, colors, 256);
+    fb->changes++;
     return 1;
 }
 static Value fire_gfx_FbWritePalette(Value id, Value data) {
@@ -352,7 +425,7 @@ static Value fire_gfx_FbWritePalette(Value id, Value data) {
     if (!bytesArg(data, "Framebuffer.WritePalette", &b)) return Undef();
     fire_gfxb_clearError();
     fb = fire_gfxb_fbOf(id);
-    return Bool(fire_gfxb_writePalette(fb, b.data, b.length) != 0);
+    return Bool(fire_gfxb_writePalette(fb, b.data, (fire_gfx_size)b.length) != 0);
 }
 
 /* A new framebuffer from decoded image data: the id, or -1 with the message in LastError. */
@@ -372,14 +445,14 @@ static Value fire_gfx_FbLoadImage(Value data, Value mode) {
     FireBytes b;
     if (!bytesArg(data, "Framebuffer.FromImage", &b)) return Undef();
     fire_gfxb_clearError();
-    return fire_gfxb_fromImage(b.data, b.length, mode.i < 0 ? -1 : fire_gfxb_I(mode));
+    return fire_gfxb_fromImage(b.data, (fire_gfx_size)b.length, mode.i < 0 ? -1 : fire_gfxb_I(mode));
 }
 static Value fire_gfx_FbLoadFile(Value path, Value mode) {
     const Str* s;
     char* raw;
     char* full;
     fire_gfx_size n = 0;
-    uint32_t i;
+    FireLen i;
     FireFsStatus status;
     FILE* f;
     uint8_t* bytes = NULL;
@@ -388,7 +461,7 @@ static Value fire_gfx_FbLoadFile(Value path, Value mode) {
     Value result;
     fire_gfxb_clearError();
     s = strOf(path);
-    raw = (char*)fire_gfx_malloc((fire_gfx_size)s->length * 3 + 1);
+    raw = (char*)fire_gfx_malloc(blockSize(1, s->length, 3));
     if (raw == NULL) fire_gfxb_outOfMemory();
     for (i = 0; i < s->length; i++) {
         uint32_t c = s->data[i];
@@ -460,15 +533,27 @@ static Value fire_gfx_FbFromPixels(Value w, Value h, Value pixels, Value mode, V
     width = fire_gfxb_I(w); height = fire_gfxb_I(h); m = fire_gfxb_I(mode);
     fb = fire_gfx_fbNew();
     if (fb == NULL) fire_gfxb_outOfMemory();
-    if (width <= 0 || height <= 0) { fire_gfx_fbDelete(fb); fire_gfxb_setError("The framebuffer size must be positive. (Parameter 'width')"); return Int(-1); }
-    if (m != FIRE_GFX_RGBA && m != FIRE_GFX_INDEXED) { fire_gfx_fbDelete(fb); fire_gfxb_setError("Unknown color mode. (Parameter 'mode')"); return Int(-1); }
+    if (width <= 0 || height <= 0) {
+        char text[96];
+        fire_gfx_fbDelete(fb);
+        snprintf(text, sizeof text, "A framebuffer has at least 1 x 1 pixels, not %ld x %ld.", (long)width, (long)height);
+        fire_gfxb_setError(text);
+        return Int(-1);
+    }
+    if (m != FIRE_GFX_RGBA && m != FIRE_GFX_INDEXED) {
+        char text[96];
+        fire_gfx_fbDelete(fb);
+        snprintf(text, sizeof text, "%ld is no ColorMode (Rgba, Palette).", (long)m);
+        fire_gfxb_setError(text);
+        return Int(-1);
+    }
     if (!fire_gfx_fbCreate(fb, width, height, m)) { fire_gfx_fbDelete(fb); fire_gfxb_setError("Not enough memory for the image."); return Int(-1); }
     expected = fire_gfx_fbByteCount(fb);
     if (b.length != expected) {
         char text[256];
         fire_gfx_fbDelete(fb);
-        snprintf(text, sizeof text, "Expected exactly %llu bytes (%ldx%ld, %s per pixel), got %lu. (Parameter 'pixels')",
-                 (unsigned long long)expected, (long)width, (long)height, m == FIRE_GFX_INDEXED ? "1 byte" : "4 bytes", (unsigned long)b.length);
+        snprintf(text, sizeof text, "'pixels' has %llu bytes, expected are %llu (%ld x %ld pixels, %s each).",
+                 (unsigned long long)b.length, (unsigned long long)expected, (long)width, (long)height, m == FIRE_GFX_INDEXED ? "1 byte" : "4 bytes");
         fire_gfxb_setError(text);
         return Int(-1);
     }
@@ -477,12 +562,8 @@ static Value fire_gfx_FbFromPixels(Value w, Value h, Value pixels, Value mode, V
     else for (i = 0, count = fire_gfx_fbPixelCount(fb); i < count; i++)
         fb->pixels[i] = bytes[i * 4] | ((uint32_t)bytes[i * 4 + 1] << 8) | ((uint32_t)bytes[i * 4 + 2] << 16) | ((uint32_t)bytes[i * 4 + 3] << 24);
     if (palette.kind == K_Buffer || palette.kind == K_Array) {
-        if (!fire_gfxb_writePalette(fb, pb.data, pb.length)) {
-            char text[sizeof g_gfxError.message + 32];
-            fire_gfx_fbDelete(fb);
-            g_gfxError.message[sizeof g_gfxError.message - 1] = 0;
-            snprintf(text, sizeof text, "%s (Parameter 'data')", g_gfxError.message);
-            fire_gfxb_setError(text);
+        if (!fire_gfxb_writePalette(fb, pb.data, (fire_gfx_size)pb.length)) {
+            fire_gfx_fbDelete(fb);   /* (writePalette has set the text) */
             return Int(-1);
         }
     }
@@ -493,6 +574,38 @@ static Value fire_gfx_FbGetTransparentIndex(Value id) { return Int(fire_gfxb_fbO
 static Value fire_gfx_FbSetTransparentIndex(Value id, Value index) {
     fire_gfxb_fbOf(id)->transparentIndex = (fire_gfx_int)fire_gfx_lmax(-1, fire_gfx_lmin(255, fire_gfxb_I(index)));
     return Undef();
+}
+/* The afterglow of a screen (Framebuffer.Afterglow): fb = max(fb * keep, fresh), channel by channel, where the two overlap. A byte that only loses a little per
+ * picture would stay for ever (rounded) or go far too fast (cut off): what is lost of the fraction changes from pixel to pixel and from picture to picture, so
+ * that it is right on average. */
+static Value fire_gfx_FbAfterglow(Value id, Value freshId, Value keepV) {
+    FireGfxFramebuffer* fb = fire_gfxb_fbOf(id);
+    FireGfxFramebuffer* fresh = fire_gfxb_fbOf(freshId);
+    double keep = fire_gfxb_D(keepV);
+    uint32_t k = !(keep > 0) ? 0u : keep >= 1 ? 65536u : (uint32_t)(keep * 65536.0);
+    fire_gfx_int w = fire_gfx_imin(fb->width, fresh->width), h = fire_gfx_imin(fb->height, fresh->height), x, y;
+    uint32_t noise;
+    if (fb->indices || fresh->indices || fb == fresh) return Bool(false);
+    fire_gfx_fbCpu(fresh, 0);
+    fire_gfx_fbCpu(fb, 1);
+    noise = fb->changes * 0x9E3779B9u; /* (another start for every picture) */
+    for (y = 0; y < h; y++) {
+        uint32_t* d = fb->pixels + (fire_gfx_size)y * (fire_gfx_size)fb->width;
+        const uint32_t* s = fresh->pixels + (fire_gfx_size)y * (fire_gfx_size)fresh->width;
+        for (x = 0; x < w; x++) {
+            uint32_t a = d[x], b = s[x], f, c0, c1, c2, c3;
+            if (a == b) continue; /* (most of a picture: the ground) */
+            noise = noise * 1664525u + 1013904223u;
+            f = k == 65536u ? 0u : noise >> 16;
+            c0 = ((a & 255u) * k + f) >> 16; c1 = ((a >> 8 & 255u) * k + f) >> 16; c2 = ((a >> 16 & 255u) * k + f) >> 16; c3 = ((a >> 24) * k + f) >> 16;
+            if (c0 < (b & 255u)) c0 = b & 255u;
+            if (c1 < (b >> 8 & 255u)) c1 = b >> 8 & 255u;
+            if (c2 < (b >> 16 & 255u)) c2 = b >> 16 & 255u;
+            if (c3 < b >> 24) c3 = b >> 24;
+            d[x] = c0 | c1 << 8 | c2 << 16 | c3 << 24;
+        }
+    }
+    return Bool(true);
 }
 static Value fire_gfx_FbToMask(Value id, Value threshold, Value darkIsRemoved, Value alphaThreshold) {
     FireGfxFramebuffer* src;
@@ -527,15 +640,20 @@ static Value fire_gfx_SlcSlice(Value id, Value lineWidth, Value pixelSize, Value
     s.lineWidth = fire_gfxb_D(lineWidth); s.pixelSize = fire_gfxb_D(pixelSize); s.overlap = fire_gfxb_D(overlap); s.strategy = fire_gfxb_I(strategy); s.flipY = flipY.i != 0;
     tolerance_ = fire_gfxb_D(tolerance);
     s.simplifyTolerance = tolerance_ < 0 ? NAN : tolerance_;
-    if (s.lineWidth <= 0) { fire_gfxb_setError("Specified argument was out of the range of valid values."); return Int(-1); }
+    if (s.lineWidth <= 0) {
+        char text[96];
+        snprintf(text, sizeof text, "The line width must be greater than 0, not %g.", s.lineWidth);
+        fire_gfxb_setError(text);
+        return Int(-1);
+    }
     fire_gfx_slice(&s, t->framebuffers[(fire_gfx_size)i], &paths);
     if (paths.failed) { fire_gfx_pathsFree(&paths); fire_gfxb_outOfMemory(); }
-    outer = allocArr((uint32_t)paths.count, list);
+    outer = allocArr((FireLen)paths.count, list);
     /* the VM hands out plain arrays that live as long as something refers to them (the prelude puts the points into objects that outlive the call): here they
      * belong to the global scope (in the library for the VM there is none: they are copied to the VM with the result, the call's list keeps them until then) */
     for (k = 0; k < paths.count; k++) {
         Arr* entry = allocArr(3, g_globalOwn != NULL ? g_globalOwn : list);
-        Arr* points = allocArr((uint32_t)paths.items[k].count * 2, g_globalOwn != NULL ? g_globalOwn : list);
+        Arr* points = allocArr((FireLen)paths.items[k].count * 2, g_globalOwn != NULL ? g_globalOwn : list);
         for (j = 0; j < paths.items[k].count; j++) { arrItems(points)[2 * j] = Float((Real)paths.items[k].points[j].x); arrItems(points)[2 * j + 1] = Float((Real)paths.items[k].points[j].y); }
         arrItems(entry)[0] = Int(paths.items[k].kind);
         arrItems(entry)[1] = Bool(paths.items[k].closed != 0);
@@ -564,7 +682,13 @@ static Value fire_gfx_RndDestroy(Value id) {
     if (i > 0 && (fire_gfx_size)i < t->rndCount && t->renderers[(fire_gfx_size)i]) { fire_gfx_rendererDelete(t->renderers[(fire_gfx_size)i]); t->renderers[(fire_gfx_size)i] = NULL; return Bool(true); }
     return Bool(false);
 }
-static Value fire_gfx_RndPrint(Value id, Value text) { const Str* s = strOf(text); fire_gfx_rendererPrint(fire_gfxb_rendererOf(id), s->data, s->length); return Undef(); }
+/* The text functions of the engine count characters in 32 bits (and pixels too): a longer line is an ArgumentException, never a part of it. True: it is thrown. */
+static bool fire_gfxb_tooLong(const Str* s) {
+    if (s->length <= 0x7FFFFFFF) return false;
+    fireError("ArgumentException", "A text to draw or to measure has at most 2147483647 characters.");
+    return true;
+}
+static Value fire_gfx_RndPrint(Value id, Value text) { const Str* s = strOf(text); if (fire_gfxb_tooLong(s)) return Undef(); fire_gfx_rendererPrint(fire_gfxb_rendererOf(id), s->data, (uint32_t)s->length); return Undef(); }
 static Value fire_gfx_RndLocate(Value id, Value row, Value column) { fire_gfx_rendererLocate(fire_gfxb_rendererOf(id), fire_gfxb_I(row), fire_gfxb_I(column)); return Undef(); }
 static Value fire_gfx_RndClear(Value id) { fire_gfx_rendererClear(fire_gfxb_rendererOf(id)); return Undef(); }
 static Value fire_gfx_RndClearTo(Value id, Value color) { fire_gfx_rendererClearTo(fire_gfxb_rendererOf(id), fire_gfx_paintArgument(fire_gfxb_I(color))); return Undef(); }
@@ -596,15 +720,16 @@ static fire_gfx_int fire_gfxb_gpuText(FireGfxRenderer* r, FireGfxTextFont* font,
     fire_gfx_int clip[4];
     if (r->target->gpu == NULL) return 0;
     clip[0] = r->clipLeft; clip[1] = r->clipTop; clip[2] = r->clipRight; clip[3] = r->clipBottom;
-    return fire_gfx_gpuText(r->target, clip, !r->alphaBlending, font, r->smallFont, r->cellWidth, r->cellHeight, size, x, y, s->data, s->length,
-                            fire_gfxb_rgbaOfPaint(r->target, fg->color), bg != NULL, bg != NULL ? fire_gfxb_rgbaOfPaint(r->target, bg->color) : 0);
+    return fire_gfx_gpuText(r->target, clip, !r->alphaBlending, font, r->smallFont, r->cellWidth, r->cellHeight, size, x, y, s->data, (uint32_t)s->length,
+                            fire_gfxb_rgbaOfPaint(r->target, fg->color), bg != NULL, bg != NULL ? fire_gfxb_rgbaOfPaint(r->target, bg->color) : 0, r->textFlags, r->textContrast);
 }
 
 static Value fire_gfx_RndDrawText(Value id, Value x, Value y, Value text, Value fg, Value bg) {
     FireGfxRenderer* r = fire_gfxb_rendererOf(id);
     const Str* s = strOf(text);
+    if (fire_gfxb_tooLong(s)) return Undef();
     if (fire_gfxb_gpuText(r, NULL, 0, fire_gfxb_I(x), fire_gfxb_I(y), s, fire_gfxb_brushOf(fg), fire_gfxb_I(bg) == 0 ? NULL : fire_gfxb_brushOf(bg))) return Undef();
-    fire_gfx_rendererDrawText(r, fire_gfxb_I(x), fire_gfxb_I(y), s->data, s->length, fire_gfxb_brushOf(fg), fire_gfxb_I(bg) == 0 ? NULL : fire_gfxb_brushOf(bg));
+    fire_gfx_rendererDrawText(r, fire_gfxb_I(x), fire_gfxb_I(y), s->data, (uint32_t)s->length, fire_gfxb_brushOf(fg), fire_gfxb_I(bg) == 0 ? NULL : fire_gfxb_brushOf(bg));
     return Undef();
 }
 
@@ -614,26 +739,27 @@ static Value fire_gfx_RndDrawTextFont(Value id, Value x, Value y, Value text, Va
     int64_t f = (int32_t)font.i;
     FireGfxTextFont* tf = f == 0 ? NULL : fire_gfx_fontTableGet(&fire_gfxb_tables()->fonts, f);
     if (f != 0 && !tf) fire_gfxb_noResource(f);
+    if (fire_gfxb_tooLong(s)) return Undef();
     if (fire_gfxb_gpuText(r, tf, fire_gfxb_I(size), fire_gfxb_I(x), fire_gfxb_I(y), s, fire_gfxb_brushOf(fg), fire_gfxb_I(bg) == 0 ? NULL : fire_gfxb_brushOf(bg))) return Undef();
-    fire_gfx_drawTextIn(r, tf, fire_gfxb_I(size), fire_gfxb_I(x), fire_gfxb_I(y), s->data, s->length, fire_gfxb_brushOf(fg), fire_gfxb_I(bg) == 0 ? NULL : fire_gfxb_brushOf(bg));
+    fire_gfx_drawTextIn(r, tf, fire_gfxb_I(size), fire_gfxb_I(x), fire_gfxb_I(y), s->data, (uint32_t)s->length, fire_gfxb_brushOf(fg), fire_gfxb_I(bg) == 0 ? NULL : fire_gfxb_brushOf(bg));
     return Undef();
 }
 
 /* The points of a polygon from a script array `[x0, y0, x1, y1, ...]`: floats are cut off, an odd last element does not count. malloc'd (*count numbers). */
 static fire_gfx_int* fire_gfxb_readPoints(Value array, fire_gfx_size* count) {
     Arr* a;
-    uint32_t n, i;
+    FireLen n, i;
     fire_gfx_int* points;
     if (array.kind != K_Array) fatal("A polygon needs an array of coordinates.");
     a = arrOf(array);
     n = a->length - a->length % 2;
-    points = (fire_gfx_int*)fire_gfx_malloc(sizeof(fire_gfx_int) * (n ? n : 1));
+    points = (fire_gfx_int*)fire_gfx_malloc(blockSize(0, n ? n : 1, sizeof(fire_gfx_int)));
     if (points == NULL) fire_gfxb_outOfMemory();
     for (i = 0; i < n; i++) {
         Value v = arrItems(a)[i];
         points[i] = v.kind == K_Float ? (fire_gfx_int)v.f : (fire_gfx_int)v.i;
     }
-    *count = n;
+    *count = (fire_gfx_size)n;
     return points;
 }
 
@@ -816,10 +942,10 @@ static Value fire_gfx_RndBlit(Value id, Value src, Value sx, Value sy, Value sw,
 }
 
 /* The colour as a script gives it: a palette index 0-255 or the direct value. */
-/* (a color as the script set it: uint32_t, 0xAABBGGRR - as UI.Color.Rgb makes it) */
-static Value fire_gfxb_colorNumber(FireGfxPaint p) { return Int(fire_gfx_paintIsIndex(p) ? (int64_t)p.index : (int64_t)p.rgba); }
+/* (a color as the script set it: 0xAABBGGRR - as UI.Color.Rgb makes it) */
+static Value fire_gfxb_colorNumber(FireGfxPaint p) { return fire_gfxb_color(fire_gfx_paintIsIndex(p) ? (uint32_t)p.index : p.rgba); }
 
-/* fonts (ID 0 = the font of the renderer, 1 and 2 = the built-in bitmap fonts, -1 = none) */
+/* fonts (ID 0 = the font of the renderer, 1 to 4 = the built-in bitmap fonts, -1 = none) */
 static FireGfxTextFont* fire_gfxb_fontOf(Value id) {
     int64_t i = (int32_t)id.i;
     FireGfxTextFont* f = fire_gfx_fontTableGet(&fire_gfxb_tables()->fonts, i);
@@ -829,7 +955,12 @@ static FireGfxTextFont* fire_gfxb_fontOf(Value id) {
 static Value fire_gfx_FntLoad(Value data) {
     FireBytes b;
     if (!bytesArg(data, "Font.Load", &b)) return Undef();
-    return Int(fire_gfx_fontTableLoad(&fire_gfxb_tables()->fonts, b.data, b.length));
+    {
+        FireGfxFontTable* t = &fire_gfxb_tables()->fonts;
+        fire_gfx_int id = fire_gfx_fontTableLoad(t, b.data, (fire_gfx_size)b.length);
+        if (id > 0) { t->fonts[(fire_gfx_size)id]->added = 1; if (t->fallbackKeys) { fire_gfx_set(t->fallbackKeys, 0xFF, FIRE_GFX_FALLBACK_CACHE * 2 * sizeof(uint32_t)); t->fallbackUsed = 0; } }
+        return Int(id);
+    }
 }
 static Value fire_gfx_FntAdd(Value data, Value alias) {
     FireBytes b;
@@ -837,7 +968,7 @@ static Value fire_gfx_FntAdd(Value data, Value alias) {
     fire_gfx_int id;
     if (!bytesArg(data, "Font.Add", &b)) return Undef();
     name = fire_gfxb_utf8Of(alias);
-    id = fire_gfx_fontTableAdd(&fire_gfxb_tables()->fonts, b.data, b.length, name);
+    id = fire_gfx_fontTableAdd(&fire_gfxb_tables()->fonts, b.data, (fire_gfx_size)b.length, name);
     fire_gfx_free(name);
     return Int(id);
 }
@@ -852,7 +983,79 @@ static Value fire_gfx_FntName(Value id, OwnList* list) { const FireGfxTextFont* 
 static Value fire_gfx_FntIsBitmap(Value id) { return Bool(fire_gfxb_fontOf(id)->bitmap != 0); }
 static Value fire_gfx_FntAscent(Value id, Value size) { return Int(fire_gfx_fontAscent(fire_gfxb_fontOf(id), fire_gfxb_I(size))); }
 static Value fire_gfx_FntHeight(Value id, Value size) { return Int(fire_gfx_fontLineHeight(fire_gfxb_fontOf(id), fire_gfxb_I(size))); }
-static Value fire_gfx_FntMeasure(Value id, Value size, Value text) { const Str* s = strOf(text); return Int(fire_gfx_fontMeasure(fire_gfxb_fontOf(id), s->data, s->length, fire_gfxb_I(size))); }
+static Value fire_gfx_FntMeasure(Value id, Value size, Value text) { const Str* s = strOf(text); if (fire_gfxb_tooLong(s)) return Undef(); return Int(fire_gfx_fontMeasure(fire_gfxb_fontOf(id), s->data, (uint32_t)s->length, fire_gfxb_I(size))); }
+
+/* the options of TrueType text of a renderer (FIRE_GFX_TEXT_*), the contrast for small sizes (0..100) */
+static Value fire_gfx_RndSetTextOptions(Value id, Value flags, Value contrast) {
+    FireGfxRenderer* r = fire_gfxb_rendererOf(id);
+    fire_gfx_int c = fire_gfxb_I(contrast);
+    r->textFlags = fire_gfxb_I(flags) & 127;
+    r->textContrast = c < 0 ? 0 : c > 100 ? 100 : c;
+    return Undef();
+}
+static Value fire_gfx_FntMeasureWith(Value id, Value size, Value text, Value flags) {
+    const Str* s = strOf(text);
+    if (fire_gfxb_tooLong(s)) return Undef();
+    return Int(fire_gfx_fontMeasureWith(fire_gfxb_fontOf(id), s->data, (uint32_t)s->length, fire_gfxb_I(size), fire_gfxb_I(flags) & 127));
+}
+/* the chain of fallback fonts: names separated by ';' ("" the default list), whether any system font may serve, whether there is fallback at all */
+static Value fire_gfx_FntSetFallback(Value names, Value system, Value enabled) {
+    char* text = fire_gfxb_utf8Of(names);
+    fire_gfx_fontTableSetFallback(&fire_gfxb_tables()->fonts, text, system.i != 0, enabled.i == 0);
+    fire_gfx_free(text);
+    return Undef();
+}
+/* The name of the font that draws the first character of `text` in font `id` (the font itself, a fallback, or "" when none has it). */
+static Value fire_gfx_FntFontFor(Value id, Value text, OwnList* list) {
+    FireGfxTextFont* f = fire_gfxb_fontOf(id);
+    const Str* s = strOf(text);
+    uint32_t i = 0, cp;
+    FireGfxTextFont* other;
+    if (s->length == 0 || f->bitmap) return fire_gfxb_strFromUtf8(f->name ? f->name : "", list);
+    cp = fire_gfx_nextCodePoint(s->data, s->length > 2 ? 2 : (uint32_t)s->length, &i);
+    if (fire_gfx_fontGlyphOf(f, cp) != 0) return fire_gfxb_strFromUtf8(f->name ? f->name : "", list);
+    other = fire_gfx_fallback(f->table, cp);
+    return fire_gfxb_strFromUtf8(other != NULL && other->name ? other->name : "", list);
+}
+/* The glyphs of a laid out line, for tests: "glyph@cluster:x,y" in 1/64 pixel, separated by ";"; a glyph of a fallback font as "name/glyph@...". */
+static Value fire_gfx_FntShape(Value id, Value size, Value text, Value flags, OwnList* list) {
+    FireGfxTextFont* f = fire_gfxb_fontOf(id);
+    const Str* s = strOf(text);
+    FireGfxLine line;
+    char* out;
+    fire_gfx_size cap, n = 0;
+    uint32_t i;
+    Value v;
+    if (f->bitmap) return fire_gfxb_strFromUtf8("", list);
+    if (fire_gfxb_tooLong(s)) return Undef();
+    fire_gfx_layoutLine(f, s->data, (uint32_t)s->length, fire_gfx_clampFontSize(fire_gfxb_I(size)), fire_gfxb_I(flags) & 127, &line);
+    cap = (fire_gfx_size)line.n * 96 + 32;
+    out = (char*)fire_gfx_malloc(cap);
+    if (out == NULL) { fire_gfx_lineFree(&line); return fire_gfxb_strFromUtf8("", list); }
+    out[0] = 0;
+    for (i = 0; i < line.n; i++) {
+        const FireGfxPlaced* p = &line.g[i];
+        char prefix[48];
+        prefix[0] = 0;
+        if (p->font != f) snprintf(prefix, sizeof prefix, "%.40s/", p->font->name ? p->font->name : "?");
+        n += (fire_gfx_size)snprintf(out + n, cap - n, "%s%s%lu@%lu:%ld,%ld", i ? ";" : "", prefix, (unsigned long)p->glyph, (unsigned long)p->cluster,
+                                     (long)floor(p->x * 64 + 0.5), (long)floor(p->y * 64 + 0.5));
+        if (n >= cap) { n = cap - 1; break; }
+    }
+    fire_gfx_lineFree(&line);
+    v = fire_gfxb_strFromUtf8(out, list);
+    fire_gfx_free(out);
+    return v;
+}
+/* Grapheme clusters: the next boundary after `index` (forward) or the one before it. */
+static Value fire_gfx_TxtCluster(Value text, Value index, Value forward) {
+    const Str* s = strOf(text);
+    int64_t i = index.i;
+    if (i < 0) i = 0;
+    if (fire_gfxb_tooLong(s)) return Undef();
+    if (i > (int64_t)s->length) i = (int64_t)s->length;
+    return Int(forward.i ? (int64_t)fire_uni_nextCluster(s->data, (uint32_t)s->length, (uint32_t)i) : (int64_t)fire_uni_previousCluster(s->data, (uint32_t)s->length, (uint32_t)i));
+}
 
 /* brushes */
 static Value fire_gfx_BshCreateSolid(Value color) {
@@ -861,14 +1064,15 @@ static Value fire_gfx_BshCreateSolid(Value color) {
     int64_t id;
     if (b == NULL) fire_gfxb_outOfMemory();
     b->color = fire_gfx_paintArgument(fire_gfxb_I(color));
-    id = fire_gfxb_push((void***)&t->brushes, &t->bshCount, &t->bshCap, b);
+    id = fire_gfxb_pushPooled((void***)&t->brushes, &t->bshCount, &t->bshCap, &t->bshPool, b);
     if (id < 0) fire_gfxb_outOfMemory();
     return Int(id);
 }
 static Value fire_gfx_BshDestroy(Value id) {
     int64_t i = (int32_t)id.i;
     FireGfxTables* t = fire_gfxb_tables();
-    if (i > 0 && (fire_gfx_size)i < t->bshCount && t->brushes[(fire_gfx_size)i]) { fire_gfx_free(t->brushes[(fire_gfx_size)i]); t->brushes[(fire_gfx_size)i] = NULL; return Bool(true); }
+    void* b = fire_gfxb_unpush((void**)t->brushes, t->bshCount, &t->bshPool, i);
+    if (b != NULL) { fire_gfx_free(b); return Bool(true); }
     return Bool(false);
 }
 static Value fire_gfx_BshGetColor(Value id) { return fire_gfxb_colorNumber(fire_gfxb_brushOf(id)->color); }
@@ -881,14 +1085,15 @@ static Value fire_gfx_PenCreate(Value color, Value width, Value shape) {
     int64_t id;
     if (p == NULL) fire_gfxb_outOfMemory();
     fire_gfx_penInit(p, fire_gfx_paintArgument(fire_gfxb_I(color)), fire_gfxb_I(width), fire_gfxb_I(shape));
-    id = fire_gfxb_push((void***)&t->pens, &t->penCount, &t->penCap, p);
+    id = fire_gfxb_pushPooled((void***)&t->pens, &t->penCount, &t->penCap, &t->penPool, p);
     if (id < 0) fire_gfxb_outOfMemory();
     return Int(id);
 }
 static Value fire_gfx_PenDestroy(Value id) {
     int64_t i = (int32_t)id.i;
     FireGfxTables* t = fire_gfxb_tables();
-    if (i > 0 && (fire_gfx_size)i < t->penCount && t->pens[(fire_gfx_size)i]) { fire_gfx_free(t->pens[(fire_gfx_size)i]); t->pens[(fire_gfx_size)i] = NULL; return Bool(true); }
+    void* p = fire_gfxb_unpush((void**)t->pens, t->penCount, &t->penPool, i);
+    if (p != NULL) { fire_gfx_free(p); return Bool(true); }
     return Bool(false);
 }
 static Value fire_gfx_PenGetColor(Value id) { return fire_gfxb_colorNumber(fire_gfxb_penOf(id)->color); }

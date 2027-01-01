@@ -1,5 +1,5 @@
 class Mk {
-    static float[] Make(int n) { return new float[n] }
+    public static float[] Make(int n) { return new float[n] }
 }
 var ch = new Channel<float[]>()
 ch.Send(new float[3])

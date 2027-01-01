@@ -1,4 +1,4 @@
-class G { int v; construct() { this.v = 1 } destruct() { print("~G " + this.v) } }
+class G { public int v; construct() { this.v = 1 } destruct() { print("~G " + this.v) } }
 var g = new G()
 fire { g.v = 9 }
 print("ende")

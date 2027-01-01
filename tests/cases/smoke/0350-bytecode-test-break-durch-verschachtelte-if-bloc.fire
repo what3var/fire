@@ -9,5 +9,5 @@ while (k < 100) {
     print(k)
 }
 print("if-nested done")
-//# note: what the test program said to expect (for a reader, it was not checked): 1 / 2 / if-nested done
+//# note: what to expect, for a reader (not checked): 1 / 2 / if-nested done
 //# name: Bytecode-Test: break durch verschachtelte if-Blöcke hindurch (Scope-Unwind)

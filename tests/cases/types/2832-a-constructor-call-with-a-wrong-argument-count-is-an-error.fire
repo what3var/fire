@@ -1,0 +1,18 @@
+// `new` with a number of arguments that no constructor of the class takes is a compile error in lax mode too (TC002). A class without a
+// constructor has the empty one, and constructors are not inherited: `new Leaf(1)` does not reach the constructor of Node.
+class Animation {
+    construct() { }
+    construct(int frames) { }
+    construct(int frames, float fps = 25.0) { }
+}
+class Node { construct(int id) { } }
+class Leaf : Node { }
+class Plain { }
+var a = new Animation(1, 2.0)
+var b = new Animation(1, 2.0, true)
+var n = new Node()
+var l = new Leaf(1)
+var p = new Plain(1)
+var ok = new Plain()
+//# modes: Release
+//# name: types: a constructor call with a wrong number of arguments is an error (TC002), also in lax mode

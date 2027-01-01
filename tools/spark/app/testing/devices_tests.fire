@@ -1,0 +1,666 @@
+// The Devices panel and menu of spark (Devices.fire, ROADMAP_IDE F5): the simulated loopback device end to end - shown, found, connected, the terminal
+// sends and gets the echo, the default device kept with the settings, the packet trace written, saved and opened as a .fplog, a program run from spark
+// (Ctrl+F5 and F5) that talks to it through the device host - and pictures of the panel: the second line of a simulated device (No Messages, a text, bytes
+// in hex, the pins of a GPIO port with a gap); the default device of a project and the question when it would change (Overwrite, Ignore, Cancel); the
+// drivers of packages (Reload Package Drivers; a library with simulated and real-like drivers), a real device with a second line only while connected.
+// Headless (FIRE_DISPLAY=headless); FIRE_UPDATE_REFERENCES=1 writes the pictures anew.
+#import "testing"
+#import "devices"
+#import "filesystem"
+
+// A simulated GPIO port with a gap in its pins (0..3, 8, 9, 17): Read gives the levels.
+class PanelGpioPort : Device, Spark.Services.IPinDevice {
+    public defined int Levels = 0
+    bool open = false
+    construct(Driver driver) : base(driver, "sim") { }
+    public List<int> Pins() { return new List<int>([0, 1, 2, 3, 8, 9, 17]) }
+    public override bool Connected() { return this.open }
+    public override bool Connect() {
+        this.open = true
+        return true
+    }
+    public override undefined Disconnect() { this.open = false }
+    public override defined int Availability() { return 2 }
+    public override any Read() { return this.Levels }
+}
+
+class PanelGpioDriver : Driver {
+    construct() : base("gpio") { }
+    public override undefined Refresh(bool fastScan = true) {
+        if (this.Find("sim") == undefined) { this.Add(new PanelGpioPort(this)) }
+    }
+}
+
+// A library project with device drivers (its `drivers`, as a package has them): a simulated echo device, a real-like one, a class that is not there.
+class DevLib {
+    public static string Make(string dir) {
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        var s = new List<string>()
+        s.Add("#import \"devices\"")
+        s.Add("class PanelEchoPort : Device {")
+        s.Add("    bool open = false")
+        s.Add("    List<int> queue")
+        s.Add("    construct(Driver driver, string name) : base(driver, name) { this.queue = new List<int>() }")
+        s.Add("    public override bool Connected() { return this.open }")
+        s.Add("    public override bool Connect() {")
+        s.Add("        this.open = true")
+        s.Add("        return true")
+        s.Add("    }")
+        s.Add("    public override undefined Disconnect() { this.open = false }")
+        s.Add("    public override bool Write(any data) {")
+        s.Add("        for (var i = 0; i < data.length; i = i + 1) { this.queue.Add(data[i]!int & 255) }")
+        s.Add("        return true")
+        s.Add("    }")
+        s.Add("    public override any Read() {")
+        s.Add("        var data = new byte[this.queue.Count]")
+        s.Add("        for (var i = 0; i < data.length; i = i + 1) { data[i] = this.queue[i]!byte }")
+        s.Add("        this.queue.Clear()")
+        s.Add("        return data")
+        s.Add("    }")
+        s.Add("}")
+        s.Add("class PanelSimDriver : Driver {")
+        s.Add("    construct() : base(\"testsim\") { }")
+        s.Add("    public override undefined Refresh(bool fastScan = true) { if (this.Find(\"echosim\") == undefined) { this.Add(new PanelEchoPort(this, \"echosim\")) } }")
+        s.Add("}")
+        s.Add("class PanelRealDriver : Driver {")
+        s.Add("    construct() : base(\"testreal\") { }")
+        s.Add("    public override undefined Refresh(bool fastScan = true) { if (this.Find(\"ttyTEST0\") == undefined) { this.Add(new PanelEchoPort(this, \"ttyTEST0\")) } }")
+        s.Add("}")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "paneldrivers.fire"), "\n".Join(s) + "\n")
+        var project = IO.Path.Combine(dir, "paneldrivers.fireproj")
+        IO.File.WriteAllText(project, "{ \"format\": 1, \"name\": \"fire-paneldrivers\", \"type\": \"library\", \"import\": \"paneldrivers\", \"drivers\": [ \"PanelSimDriver\", \"PanelRealDriver\", \"NoSuchDriver\" ] }\n")
+        return project
+    }
+}
+
+class DevShots {
+    // The window with the Devices panel in front and only the devices of the tests (the serial ports of this machine are left out: the pictures are
+    // the same everywhere).
+    public static SparkApp.MainWindow Make(string name, string culture = "en") {
+        var w = SparkShots.Make(name, culture)
+        SparkShots.BeginFull(w)
+        w.Services.Devices.RemoveDriver("serial")
+        w.Devices.Fill()
+        w.ShowDevices()
+        SparkShots.Settle(w)
+        return w
+    }
+
+    public static bool Has(string text, string part) { return text.IndexOf(part) >= 0 }
+
+    // The rows of the panel as text: "driver:Title", "device:id:state[*]", "state:id:message" (GPIO: the levels).
+    public static string Rows(SparkApp.MainWindow w) {
+        var parts = new List<string>()
+        foreach (r in w.Devices.View.Entries) {
+            if (r.Kind == "driver") { parts.Add("driver:" + r.Text) }
+            else if (r.Kind == "device") { parts.Add("device:" + r.Identifier + ":" + r.State + (r.IsDefault ? "*" : "")) }
+            else if (r.Kind == "state") { parts.Add("state:" + r.Identifier + ":" + (r.Gpio ? "#" + r.Levels : (r.HasMessage ? (r.Sent ? ">" : "<") + r.Text : "-"))) }
+            else { parts.Add(r.Kind) }
+        }
+        return "|".Join(parts)
+    }
+
+    // The boxes of the pins as they are in the framebuffer: "widths|colours" - the widths (device pixels) of all runs of a pin colour in the rows of
+    // pixels, each width once, and the colours of the boxes of the first such row from left to right (0x9A1B33 = 10099507, 0xC2334F = 12727119, the greys of the dark theme 0x4A4A4A = 4868682, 0x626262 = 6447714). Neighbours never have the same colour, so
+    // a run is one box.
+    public static string PinBoxes(SparkApp.MainWindow w) {
+        var root = w.UIRoot
+        var fb = root.Framebuffer
+        var r = new Renderer(fb)
+        var dark = root.Dark
+        var known = [SparkApp.DeviceView.PinColor(0, false, dark), SparkApp.DeviceView.PinColor(1, false, dark), SparkApp.DeviceView.PinColor(0, true, dark), SparkApp.DeviceView.PinColor(1, true, dark)]
+        var widths = new List<int>()
+        var colours = new List<string>()
+        var rows = 0
+        for (var y = 0; y < fb.Height(); y = y + 1) {
+            var run = 0
+            var last = -1
+            var found = false
+            for (var x = 0; x <= fb.Width(); x = x + 1) {
+                // (a pixel is 0xAABBGGRR, a colour of the theme 0xRRGGBB)
+                var px = x < fb.Width() ? r.GetPixel(x, y) : 0
+                var c = x < fb.Width() ? (((px & 0xFF) << 16) | (px & 0xFF00) | ((px >> 16) & 0xFF)) : -1
+                var pin = c == known[0] || c == known[1] || c == known[2] || c == known[3]
+                if (pin && c == last) { run = run + 1 }
+                else {
+                    if (run > 0) {
+                        if (!widths.Contains(run)) { widths.Add(run) }
+                        if (rows == 0) { colours.Add("" + last) }
+                        found = true
+                    }
+                    run = pin ? 1 : 0
+                    last = pin ? c : -1
+                }
+            }
+            if (found) { rows = rows + 1 }
+        }
+        var w2 = new List<string>()
+        foreach (n in widths) { w2.Add("" + n) }
+        return ",".Join(w2) + "|" + ",".Join(colours) + "|" + rows
+    }
+
+    // The picture of the Devices panel (its strip and its list) against testing/references/<name>.png.
+    public static undefined Check(SparkApp.MainWindow w, string name) {
+        SparkShots.Settle(w)
+        var pane = w.panelDevices
+        var root = w.UIRoot
+        var width = pane.ActualWidth
+        var height = pane.ActualHeight
+        Testing.Assert.IsTrue(width > 50 && height > 50, "the panel is shown: " + width + " x " + height)
+        var fb = new Framebuffer(width, height)
+        var r = new Renderer(fb)
+        r.BlitRegion(root.Framebuffer, pane.Ax, pane.Ay, width, height, 0, 0)
+        var cwd = IO.Directory.GetCurrentDirectory()
+        var folder = IO.Path.Combine(cwd, "tools/spark/app/testing/references")
+        if (!IO.Directory.Exists(folder)) { folder = IO.Path.Combine(cwd, "testing/references") }
+        var path = IO.Path.Combine(folder, name + ".png")
+        if (Environment.Get("FIRE_UPDATE_REFERENCES") == "1" || !IO.File.Exists(path)) {
+            IO.File.WriteAllBytes(path, fb.ToPng())
+            print("wrote " + path)
+            return
+        }
+        var want = Framebuffer.FromFile(path)
+        Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
+        Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
+        var a = new Renderer(want)
+        var differ = 0
+        for (var y = 0; y < height; y = y + 1) {
+            for (var x = 0; x < width; x = x + 1) {
+                if (a.GetPixel(x, y) != r.GetPixel(x, y)) { differ = differ + 1 }
+            }
+        }
+        if (differ > 0) { IO.File.WriteAllBytes(IO.Path.Combine(folder, name + ".actual.png"), fb.ToPng()) }
+        Testing.Assert.AreEqual(0, differ, name + ": pixels that differ")
+    }
+
+    // The program that uses the default device (through the device host of spark).
+    public static string Program() {
+        return "#import \"devices\"\nprint(\"shared \" + DeviceManager.IsShared())\nvar dev = Device.Default\nprint(\"default \" + dev.Identifier())\nprint(\"connected \" + dev.Connect())\ndev.WriteString(\"ping\\n\")\nprint(\"echo \" + dev.WaitForString(\"ping\", 5000))\nprint(\"command \" + dev.DoCommand(\"two\"))\nprint(\"echo2 \" + dev.WaitForString(\"two\", 5000))\n"
+    }
+}
+
+class DevicesTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "Devices menu: every row has a command and a tooltip (none says 'not yet'); the loopback device is shown, found, connected, made the default device - kept with the settings of spark"]
+    undefined MenuAndDefault() {
+        var w = DevShots.Make("devices-menu")
+        var d = w.Services.Devices
+        var rows = 0
+        foreach (r in w.menuDevices.Items) {
+            if (r.IsSeparator) { continue }
+            rows = rows + 1
+            Testing.Assert.IsTrue(r.ToolTip != "" && r.ToolTip != undefined, r.Header)
+        }
+        Testing.Assert.AreEqual(10, rows)
+        Testing.Assert.AreEqual("none", DevShots.Rows(w))
+        // nothing chosen: Connect says so in the status bar
+        w.DevicesConnect(w)
+        Testing.Assert.AreEqual(I18n.Text("spark", "devices.status.choose"), w.statusText.Text)
+        // Devices > Show Simulated Loopback Device
+        w.menuDevicesLoopback.IsChecked = true
+        w.DevicesLoopback(w)
+        Testing.Assert.IsTrue(d.Loopback)
+        Testing.Assert.AreEqual("loopback:echo", w.Devices.Selected)
+        // Devices > Search for Devices
+        w.DevicesSearch(w)
+        Testing.Assert.AreEqual("1 device(s) found.", w.statusText.Text)
+        Testing.Assert.AreEqual("driver:Simulation (loopback)|device:loopback:echo:available|state:loopback:echo:-", DevShots.Rows(w))
+        Testing.Assert.IsTrue(w.menuDevicesConnect.Enabled)
+        Testing.Assert.IsFalse(w.menuDevicesDisconnect.Enabled)
+        w.DevicesConnect(w)
+        Testing.Assert.AreEqual("Connected: loopback:echo", w.statusText.Text)
+        Testing.Assert.IsTrue(d.Find("loopback:echo").Connected)
+        Testing.Assert.IsFalse(w.menuDevicesConnect.Enabled)
+        Testing.Assert.IsTrue(w.menuDevicesDisconnect.Enabled)
+        // the default device: the star, the selector of the strip, the settings
+        w.DevicesSetDefault(w)
+        Testing.Assert.AreEqual("loopback:echo", d.DefaultIdentifier)
+        Testing.Assert.AreEqual("driver:Simulation (loopback)|device:loopback:echo:connected*|state:loopback:echo:-", DevShots.Rows(w))
+        Testing.Assert.AreEqual("loopback:echo", w.Devices.Tools.Find("devices.default").SelectedText())
+        Testing.Assert.IsTrue(w.menuDevicesClearDefault.Enabled)
+        Testing.Assert.IsFalse(w.menuDevicesSetDefault.Enabled)
+        // the second line of the device belongs to it: a click on it chooses the device, the keys go past it
+        w.Devices.View.Select(2)
+        Testing.Assert.AreEqual(1, w.Devices.View.SelectedIndex)
+        w.DevicesDisconnect(w)
+        Testing.Assert.IsFalse(d.Find("loopback:echo").Connected)
+        // another window with the same settings: the default device and the loopback device are there again
+        var home = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-tests-devices-menu")
+        var settings = IO.File.ReadAllText(IO.Path.Combine(home, "settings.json"))
+        Testing.Assert.IsTrue(DevShots.Has(settings, "loopback:echo"), settings)
+        var w2 = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        w2.AskFirstStart = false
+        Testing.Assert.AreEqual("loopback:echo", w2.Services.Devices.DefaultIdentifier)
+        Testing.Assert.IsTrue(w2.Services.Devices.Loopback)
+        Testing.Assert.IsTrue(w2.menuDevicesLoopback.IsChecked)
+        Testing.Assert.IsTrue(w2.Services.Devices.Find("loopback:echo") != undefined)
+        w2.Services.Shutdown()
+        // Clear Default Device, the loopback device removed
+        w.DevicesClearDefault(w)
+        Testing.Assert.AreEqual("", d.DefaultIdentifier)
+        Testing.Assert.AreEqual("No default device.", w.statusText.Text)
+        w.menuDevicesLoopback.IsChecked = false
+        w.DevicesLoopback(w)
+        Testing.Assert.IsFalse(d.Loopback)
+        Testing.Assert.AreEqual("none", DevShots.Rows(w))
+        w.Services.Shutdown()
+    }
+
+    [Test "a default device saved under a name that no driver has (gpio:gpiosim, the old name of the simulated GPIO): the start asks and says nothing, the name stays the default without a device, another one can be chosen"]
+    undefined SavedDefaultIsGone() {
+        var home = SparkShots.Home("devices-gone")
+        IO.File.WriteAllText(IO.Path.Combine(home, "settings.json"), "{ \"devices\": { \"default\": \"gpio:gpiosim\", \"loopback\": true } }\n")
+        var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        w.AskFirstStart = false
+        SparkShots.Settle(w)
+        var d = w.Services.Devices
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual("gpio:gpiosim", d.DefaultIdentifier)
+        Testing.Assert.IsTrue(d.Find("gpio:gpiosim") == undefined)
+        w.Devices.Selected = "loopback:echo"
+        w.DevicesSetDefault(w)
+        Testing.Assert.AreEqual("loopback:echo", d.DefaultIdentifier)
+        w.Services.Shutdown()
+    }
+
+    [Test "the terminal of the loopback device sends text and hex and shows the echo (ASCII and a hex dump); the packet trace grows, is saved as a .fplog and opens in the packet viewer"]
+    undefined TerminalAndTrace() {
+        var w = DevShots.Make("devices-terminal")
+        var d = w.Services.Devices
+        w.Devices.SetLoopback(true)
+        Testing.Assert.IsTrue(w.Devices.Select("loopback:echo"))
+        // the trace first (it records what comes after it)
+        w.DevicesTrace(w)
+        Testing.Assert.AreEqual(1, w.Devices.Traces.Count)
+        var trace = w.Devices.Traces[0]
+        Testing.Assert.AreEqual("Packets loopback_echo.fplog", trace.Shown.Doc.Title)
+        Testing.Assert.IsTrue(trace.Shown.Editor is of SparkPackets.PacketView)
+        SparkPackets.PacketView view = trace.Shown.Editor!SparkPackets.PacketView
+        Testing.Assert.IsTrue(view.Live)
+        Testing.Assert.IsTrue(view.Tools().Find("packets.record").Visible)
+        // the same trace again: no second document
+        w.DevicesTrace(w)
+        Testing.Assert.AreEqual(1, w.Devices.Traces.Count)
+        // the terminal: Send connects the device first
+        var t = w.Devices.Terminal()
+        Testing.Assert.IsTrue(t != undefined && t.IsOpen)
+        Testing.Assert.IsTrue(t.Window.IsFloating)
+        t.Input.Text = "hello"
+        Testing.Assert.IsTrue(t.Send())
+        Testing.Assert.AreEqual("", t.Input.Text)
+        Testing.Assert.IsTrue(d.Find("loopback:echo").Connected)
+        Testing.Assert.IsTrue(F1.Until(w, func () on t => { return this.Output.Text == ">> hello\n<< hello\n" }, 5000), t.Output.Text)
+        // hex: a hex dump of the blocks
+        t.SendMode.SelectedIndex = 1
+        t.Input.Text = "01 02 0xFF 41"
+        Testing.Assert.IsTrue(t.Send())
+        t.Display.SelectedIndex = 1
+        t.ShowSent.IsChecked = false
+        t.Render()
+        Testing.Assert.IsTrue(F1.Until(w, func () on t => { return DevShots.Has(this.Output.Text, "0000  01 02 FF 41") && DevShots.Has(this.Output.Text, "4 bytes") }, 5000), t.Output.Text)
+        Testing.Assert.IsFalse(DevShots.Has(t.Output.Text, ">>"), t.Output.Text)
+        // not hex: the terminal says why, nothing is sent
+        t.Input.Text = "zz"
+        Testing.Assert.IsFalse(t.Send())
+        Testing.Assert.IsTrue(DevShots.Has(t.Output.Text, "! 'zz' is not hex."), t.Output.Text)
+        // the trace: four packets (two out, two back)
+        Testing.Assert.IsTrue(F1.Until(w, func () on trace => { return this.Written >= 4 }, 5000), "written: " + trace.Written)
+        var text = trace.Shown.Doc.Text()
+        Testing.Assert.IsTrue(text.StartsWith("# fire-packetlog 1\n"), text)
+        Testing.Assert.IsTrue(DevShots.Has(text, "\tH2D\tloopback:echo\t68 65 6C 6C 6F 0A"), text)
+        Testing.Assert.IsTrue(DevShots.Has(text, "\tD2H\tloopback:echo\t01 02 FF 41"), text)
+        Testing.Assert.AreEqual(4, view.Log.Packets.Count)
+        Testing.Assert.IsTrue(trace.Shown.Doc.IsDirty)
+        // Record off: nothing more comes into the trace
+        view.Tools().Find("packets.record").Run()
+        Testing.Assert.IsFalse(view.Recording)
+        d.SendCommand(d.Find("loopback:echo"), "more")
+        F1.Idle(w, 300)
+        Testing.Assert.AreEqual(4, view.Log.Packets.Count)
+        // saved as a .fplog: read back by the packet log of spark and opened in the packet viewer of another window
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-devices-trace")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        var file = IO.Path.Combine(dir, "echo.fplog")
+        w.Answer = file
+        Testing.Assert.IsTrue(w.SaveDocument(trace.Shown, false))
+        w.Answer = undefined
+        Testing.Assert.AreEqual("fplog|*.fplog|fire|*.fire|Markdown|*.md|*|*.*", w.SaveFilter)
+        var back = Spark.Services.PacketLog.Parse(IO.File.ReadAllText(file))
+        Testing.Assert.AreEqual("", back.Problem)
+        Testing.Assert.AreEqual(4, back.Packets.Count)
+        var w2 = SparkShots.Make("devices-terminal-open")
+        w2.Begin(new string[0])
+        Testing.Assert.IsTrue(w2.OpenPath(file))
+        Testing.Assert.IsTrue(w2.ActiveDocument.Editor is of SparkPackets.PacketView)
+        SparkPackets.PacketView opened = w2.ActiveDocument.Editor!SparkPackets.PacketView
+        Testing.Assert.AreEqual(4, opened.Log.Packets.Count)
+        Testing.Assert.IsFalse(opened.Tools().Find("packets.record").Visible)
+        w2.Services.Shutdown()
+        // the terminal closed: it stops listening, opened again it is empty
+        t.Window.Close()
+        w.Cycle()
+        Testing.Assert.IsFalse(t.IsOpen)
+        var again = w.Devices.TerminalOf("loopback:echo")
+        Testing.Assert.IsTrue(again == t && t.IsOpen)
+        Testing.Assert.AreEqual("", t.Output.Text)
+        // the trace's document closed: the trace ends
+        w.dock.Documents().Close(trace.Shown.Tab)
+        w.Cycle()
+        Testing.Assert.AreEqual(0, w.Devices.Traces.Count)
+        IO.Directory.Delete(dir, true)
+        w.Services.Shutdown()
+    }
+
+    [Test "the second line of a simulated device: No Messages, the last message as text, as hex when it is not printable, the pins of a GPIO port with a gap - pictures; the panel is not redrawn for every packet"]
+    undefined SecondLine() {
+        var w = DevShots.Make("devices-panel")
+        var d = w.Services.Devices
+        w.Devices.SetLoopback(true)
+        w.Devices.Select("loopback:echo")
+        w.Devices.Connect()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("driver:Simulation (loopback)|device:loopback:echo:connected|state:loopback:echo:-", DevShots.Rows(w))
+        Testing.Assert.AreEqual("No message yet: what goes to the device or comes from it shows here.", w.Devices.View.TipOf(2))
+        DevShots.Check(w, "devices-loopback-none")
+        var s = d.Find("loopback:echo")
+        d.Write(s, IO.Utf8.GetBytes("Hello, device!\r\n"))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Rows(this) == "driver:Simulation (loopback)|device:loopback:echo:connected|state:loopback:echo:<Hello, device!" }, 5000), DevShots.Rows(w))
+        Testing.Assert.AreEqual("The last message, received from the device (16 bytes): Hello, device!", w.Devices.View.TipOf(2))
+        DevShots.Check(w, "devices-loopback-text")
+        var bytes = new byte[6]
+        bytes[0] = 0
+        bytes[1] = 1
+        bytes[2] = 0x7F
+        bytes[3] = 0xFF
+        bytes[4] = 0x41
+        bytes[5] = 0x0A
+        d.Write(s, bytes)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Has(DevShots.Rows(this), "state:loopback:echo:<00 01 7F FF 41 0A") }, 5000), DevShots.Rows(w))
+        DevShots.Check(w, "devices-loopback-hex")
+        // a long message: cut with an ellipsis at the edge of the panel
+        Testing.Assert.AreEqual("abc…", w.Devices.View.Fit(w.UIRoot, "abcdefghijklmnopqrstuvwxyz", w.Devices.View.TextWidth(w.UIRoot, "abc…")))
+        // a GPIO port with a gap in its pins (0..3, 8, 9, 17): 0, 2, 8 and 17 high
+        d.AddDriver(new PanelGpioDriver())
+        w.Devices.Search()
+        Testing.Assert.AreEqual("", d.Connect("gpio:sim"))
+        any port = d.Find("gpio:sim").Device
+        port.Levels = 0b100000000100000101
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Has(DevShots.Rows(this), "state:gpio:sim:#131333") }, 5000), DevShots.Rows(w))
+        var at = w.Devices.View.IndexOf("gpio:sim")
+        Testing.Assert.AreEqual("Pins (pin=level): 0=1, 1=0, 2=1, 3=0, 8=1, 9=0, 17=1", w.Devices.View.TipOf(at + 1))
+        DevShots.Check(w, "devices-gpio")
+        // the boxes of the pins: each 8 wide and 12 high, grey for 0 and wine red for 1, the two shades of each take turns with the number of the pin
+        // (pins 0..3, 8, 9, 17 with 0, 2, 8, 17 high)
+        Testing.Assert.AreEqual(8, SparkApp.DeviceView.PinBox())
+        Testing.Assert.IsTrue(w.UIRoot.Dark, "the pictures are of the dark theme")
+        Testing.Assert.AreEqual("8|10099507,6447714,10099507,6447714,10099507,6447714,12727119|12", DevShots.PinBoxes(w), "boxes")
+        Testing.Assert.IsTrue(SparkApp.DeviceView.PinColor(4, false, true) != SparkApp.DeviceView.PinColor(5, false, true), "the greys of a dark theme take turns, too")
+        Testing.Assert.IsTrue(SparkApp.DeviceView.PinColor(4, false, true) != SparkApp.DeviceView.PinColor(4, false, false))
+        Testing.Assert.AreEqual(SparkApp.DeviceView.PinColor(4, true, true), SparkApp.DeviceView.PinColor(4, true, false))
+        // chosen, its second line is drawn chosen with it (the boxes keep their colours)
+        Testing.Assert.IsTrue(w.Devices.Select("gpio:sim"))
+        DevShots.Check(w, "devices-gpio-chosen")
+        Testing.Assert.AreEqual("8|10099507,6447714,10099507,6447714,10099507,6447714,12727119|12", DevShots.PinBoxes(w), "boxes")
+        // two neighbours that are both 1 or both 0 are told apart by their shade (0, 1, 8, 9 high; 2, 3, 17 low)
+        port.Levels = 0b000000001100000011
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Has(DevShots.Rows(this), "state:gpio:sim:#771") }, 5000), DevShots.Rows(w))
+        DevShots.Check(w, "devices-gpio-shades")
+        Testing.Assert.AreEqual("8|10099507,12727119,4868682,6447714,10099507,12727119,6447714|12", DevShots.PinBoxes(w), "boxes")
+        // software PWM of a program: the duty of a line stands behind its box and in the tooltip (the lines 1 and 17); the boxes stay as they are
+        d.Report("gpio:sim", true, IO.Utf8.GetBytes("#131074 1=25% 17=7.5%"))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Has(DevShots.Rows(this), "state:gpio:sim:#131074") }, 5000), DevShots.Rows(w))
+        at = w.Devices.View.IndexOf("gpio:sim")
+        Testing.Assert.AreEqual("Pins (pin=level): 0=0, 1=25%, 2=0, 3=0, 8=0, 9=0, 17=7.5%", w.Devices.View.TipOf(at + 1))
+        DevShots.Check(w, "devices-gpio-pwm")
+        Testing.Assert.AreEqual("8|4868682,12727119,4868682,6447714,4868682,6447714,12727119|12", DevShots.PinBoxes(w), "boxes")
+        // the program ends: the levels of spark's own port are back, without duties
+        d.EndReports()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Has(DevShots.Rows(this), "state:gpio:sim:#771") }, 5000), DevShots.Rows(w))
+        Testing.Assert.AreEqual("Pins (pin=level): 0=1, 1=1, 2=0, 3=0, 8=1, 9=1, 17=0", w.Devices.View.TipOf(w.Devices.View.IndexOf("gpio:sim") + 1))
+        // scaled (125 %, 150 %, 175 %, 200 %): every box is still as wide as the next one - 8 times the scale is a whole number of pixels
+        var scaled = new List<string>()
+        foreach (scale in [1.25, 1.5, 1.75, 2.0]) {
+            w.UIRoot.SetScale(scale)
+            SparkShots.Settle(w)
+            scaled.Add(DevShots.PinBoxes(w).Split("|")[0])
+        }
+        w.UIRoot.SetScale(1.0)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("10 12 14 16", " ".Join(scaled))
+        Testing.Assert.AreEqual("8", DevShots.PinBoxes(w).Split("|")[0])
+        // many packets at once: the panel is made anew a few times, not once per packet
+        var before = w.Devices.Fills
+        for (var i = 0; i < 40; i = i + 1) { d.SendCommand(s, "n" + i) }
+        F1.Idle(w, 300)
+        Testing.Assert.IsTrue(d.Captured >= 80, "captured " + d.Captured)
+        Testing.Assert.IsTrue(w.Devices.Fills - before <= 4, "fills: " + (w.Devices.Fills - before))
+        Testing.Assert.IsTrue(DevShots.Has(DevShots.Rows(w), "state:loopback:echo:<n39"), DevShots.Rows(w))
+        w.Services.Shutdown()
+    }
+
+    [Test "the texts of the Devices panel in the six languages of spark; the German panel says Keine Nachrichten"]
+    undefined Languages() {
+        var keys = ["devices.noMessages", "devices.empty", "devices.search.tip", "devices.terminal.title", "devices.status.found", "menu.devices.loopback.tip", "menu.devices.trace.tip",
+                    "menu.devices.reload", "menu.devices.reload.tip", "menu.devices.setProjectDefault.tip", "menu.devices.clearProjectDefault.tip", "devices.reload",
+                    "devices.question.text", "devices.question.overwrite.tip", "devices.question.ignore.tip", "devices.question.cancel.tip", "devices.tip.defaultProject",
+                    "devices.tip.defaultGlobal", "devices.tip.defaultIgnored", "devices.status.drivers", "devices.status.driversFailed", "devices.status.defaultIgnored"]
+        foreach (culture in ["en", "de", "fr", "es", "pl", "ru"]) {
+            I18n.Culture = culture
+            foreach (k in keys) {
+                var text = I18n.Text("spark", k)
+                Testing.Assert.IsTrue(text != "" && text != k, culture + ": " + k)
+            }
+        }
+        I18n.Culture = "en"
+        var w = DevShots.Make("devices-de", "de")
+        w.Devices.SetLoopback(true)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("Keine Nachrichten", I18n.Text("spark", "devices.noMessages"))
+        // the question when the default device of a project would change
+        Testing.Assert.AreEqual("Überschreiben|Ignorieren|Abbrechen", I18n.Text("spark", "devices.question.overwrite") + "|" + I18n.Text("spark", "devices.question.ignore") + "|" + I18n.Text("spark", "devices.question.cancel"))
+        Testing.Assert.AreEqual("Noch keine Nachricht: was zum Gerät geht oder von ihm kommt, steht hier.", w.Devices.View.TipOf(2))
+        w.Services.Shutdown()
+        I18n.Culture = "en"
+    }
+
+    [Test "a program run from spark (Ctrl+F5, then F5 under the debugger) uses the default device of spark - the loopback device - through the device host"]
+    undefined ProgramUsesTheDevice() {
+        var w = SparkShots.Make("devices-run")
+        var d = w.Services.Devices
+        w.Devices.SetLoopback(true)
+        d.DefaultIdentifier = "loopback:echo"
+        var path = SparkShots.Sample("devices-run.fire", DevShots.Program())
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        SparkShots.Key(w.UIRoot, 1073741886, 0x40)   // Ctrl+F5
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.State == "ended" || this.Runner.State == "failed" }, 120000), "Ctrl+F5: " + w.Runner.State + " " + w.output.Text)
+        var out = w.output.Text
+        foreach (line in ["shared True", "default loopback:echo", "connected True", "echo True", "command True", "echo2 True"]) { Testing.Assert.IsTrue(DevShots.Has(out, line), line + " in " + out) }
+        Testing.Assert.IsTrue(d.Find("loopback:echo").Connected, "the device stays connected (it is spark's)")
+        Testing.Assert.AreEqual(1, w.Services.DeviceHost.ConnectionsSoFar)
+        // the panel saw the traffic of the program
+        F1.Idle(w, 300)
+        Testing.Assert.IsTrue(DevShots.Has(DevShots.Rows(w), "state:loopback:echo:<two"), DevShots.Rows(w))
+        // F5: the same under the debugger
+        d.Disconnect("loopback:echo")
+        w.output.SetText("")
+        SparkShots.Key(w.UIRoot, 1073741886)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.State == "ended" || this.Runner.State == "failed" }, 120000), "F5: " + w.Runner.State + " " + w.output.Text)
+        out = w.output.Text
+        Testing.Assert.IsTrue(DevShots.Has(out, "default loopback:echo") && DevShots.Has(out, "echo2 True"), out)
+        // (under the debugger a second one of the program: the link of its pins to the simulation)
+        Testing.Assert.AreEqual(3, w.Services.DeviceHost.ConnectionsSoFar)
+        w.Services.Shutdown()
+    }
+
+    [Test "the default device of a project: set for the project (it overrides the global one, star and tooltip say which), the question when it would change - Cancel, Overwrite, Ignore (until the project is opened again) -, cleared; a program gets the one that counts"]
+    undefined ProjectDefault() {
+        var w = DevShots.Make("devices-project")
+        var d = w.Services.Devices
+        w.Devices.SetLoopback(true)
+        d.AddDriver(new PanelGpioDriver())
+        w.Devices.Search()
+        Testing.Assert.IsTrue(w.Devices.Select("loopback:echo"))
+        w.DevicesSetDefault(w)
+        Testing.Assert.AreEqual("loopback:echo", d.DefaultIdentifier)
+        var at = w.Devices.View.IndexOf("loopback:echo")
+        Testing.Assert.IsTrue(DevShots.Has(w.Devices.View.TipOf(at), "The global default device"), w.Devices.View.TipOf(at))
+        // no project open: nothing to set for it
+        Testing.Assert.IsFalse(w.menuDevicesSetProjectDefault.Enabled)
+        w.DevicesSetProjectDefault(w)
+        Testing.Assert.AreEqual("Open a project or a solution first.", w.statusText.Text)
+        // a project
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-devices-project")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(\"p\")\n")
+        var proj = IO.Path.Combine(dir, "P.fireproj")
+        // (a comment and settings of its own: they stay when spark writes the default device into the file)
+        var original = "{\n  // the project\n  \"format\": 1,\n  \"name\": \"P\",\n  \"entry\": \"main.fire\",\n  \"settings\": { \"mode\": \"debug\" }\n}\n"
+        IO.File.WriteAllText(proj, original)
+        w.Explorer.Open(proj)
+        // opened, chosen, nothing set for the project: the file stays as it is
+        Testing.Assert.AreEqual(original, IO.File.ReadAllText(proj))
+        Testing.Assert.AreEqual(IO.Path.GetFullPath(proj), w.Devices.Workspace)
+        Testing.Assert.IsTrue(w.Devices.Select("gpio:sim"))
+        Testing.Assert.IsTrue(w.menuDevicesSetProjectDefault.Enabled)
+        Testing.Assert.IsFalse(w.menuDevicesClearProjectDefault.Enabled)
+        w.DevicesSetProjectDefault(w)
+        Testing.Assert.AreEqual("Default device of this project: gpio:sim", w.statusText.Text)
+        Testing.Assert.AreEqual("gpio:sim", d.DefaultIdentifier)
+        Testing.Assert.AreEqual("loopback:echo", d.GlobalDefault)
+        Testing.Assert.IsTrue(DevShots.Has(DevShots.Rows(w), "device:gpio:sim:available*"), DevShots.Rows(w))
+        Testing.Assert.IsFalse(DevShots.Has(DevShots.Rows(w), "device:loopback:echo:available*"), DevShots.Rows(w))
+        at = w.Devices.View.IndexOf("gpio:sim")
+        Testing.Assert.IsTrue(DevShots.Has(w.Devices.View.TipOf(at), "The default device of this project"), w.Devices.View.TipOf(at))
+        Testing.Assert.IsTrue(w.menuDevicesClearProjectDefault.Enabled)
+        // in the project file (settings.defaultDevice; its comment and its other settings stay), not in spark's settings
+        var text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(DevShots.Has(text, "\"defaultDevice\": \"gpio:sim\"") && DevShots.Has(text, "\"mode\": \"debug\"") && DevShots.Has(text, "// the project"), text)
+        var settings = IO.File.ReadAllText(IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-tests-devices-project"), "settings.json"))
+        Testing.Assert.IsFalse(DevShots.Has(settings, "\"projects\"") || DevShots.Has(settings, "gpio:sim"), settings)
+        // forge reads the project with the new setting (and leaves it alone)
+        var plan = w.Services.Plans.LoadNow(proj)
+        Testing.Assert.IsTrue(plan != undefined, "forge plan")
+        Testing.Assert.AreEqual("P", plan.Projects[0].Name)
+        Testing.Assert.AreEqual(0, plan.AllProblems().Count, "|".Join(plan.AllProblems()))
+        // a program gets the one that counts (with the host, and without it: FIRE_DEFAULT_DEVICE)
+        var vars = new Dictionary<string, string>()
+        w.Services.DeviceVariables(vars)
+        Testing.Assert.AreEqual("gpio:sim", vars["FIRE_DEFAULT_DEVICE"])
+        // (the drivers a program has without the host, as far as spark has them: the tests of the panel leave out the serial ports)
+        Testing.Assert.AreEqual("loopback", vars["FIRE_DEVICES"])
+        // the default changes while the project's counts: the question - Cancel changes nothing
+        Testing.Assert.IsTrue(w.Devices.Select("loopback:echo"))
+        w.DevicesSetDefault(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.DeviceDefaultDialog, "the question")
+        SparkApp.DeviceDefaultDialog q = w.OpenDialog!SparkApp.DeviceDefaultDialog
+        Testing.Assert.IsTrue(DevShots.Has(q.Text, "P.fireproj") && DevShots.Has(q.Text, "(gpio:sim)") && DevShots.Has(q.Text, "Save loopback:echo"), q.Text)
+        q.Press("cancel")
+        Testing.Assert.AreEqual("gpio:sim", d.DefaultIdentifier)
+        Testing.Assert.AreEqual("loopback:echo", d.GlobalDefault)
+        Testing.Assert.AreEqual(text, IO.File.ReadAllText(proj))
+        // Overwrite: the project's becomes the new one (here: none, by Clear Default Device), the global one stays
+        w.DevicesClearDefault(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.DeviceDefaultDialog, "the question again")
+        w.OpenDialog.Press("overwrite")
+        Testing.Assert.AreEqual("", d.DefaultIdentifier)
+        Testing.Assert.AreEqual("", d.ProjectDefault)
+        Testing.Assert.AreEqual("loopback:echo", d.GlobalDefault)
+        Testing.Assert.IsFalse(DevShots.Has(DevShots.Rows(w), "*"), DevShots.Rows(w))
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(DevShots.Has(text, "\"defaultDevice\": \"\""), text)
+        // Ignore (answered without the dialog: Answer): the global one changes and counts until the project is opened again
+        w.Devices.Answer = "ignore"
+        Testing.Assert.IsTrue(w.Devices.Select("gpio:sim"))
+        w.DevicesSetDefault(w)
+        w.Devices.Answer = undefined
+        Testing.Assert.AreEqual("gpio:sim", d.DefaultIdentifier)
+        Testing.Assert.AreEqual("gpio:sim", d.GlobalDefault)
+        Testing.Assert.IsTrue(d.ProjectIgnored)
+        Testing.Assert.AreEqual("Default device: gpio:sim (the project's is ignored until the project is opened again)", w.statusText.Text)
+        at = w.Devices.View.IndexOf("gpio:sim")
+        Testing.Assert.IsTrue(DevShots.Has(w.Devices.View.TipOf(at), "the project's ((none)) is ignored"), w.Devices.View.TipOf(at))
+        // ignored: another change asks nothing
+        Testing.Assert.IsTrue(w.Devices.Select("loopback:echo"))
+        w.DevicesSetDefault(w)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "no question while the project's is ignored")
+        Testing.Assert.AreEqual("loopback:echo", d.DefaultIdentifier)
+        // Ignore writes nothing into the project
+        Testing.Assert.AreEqual(text, IO.File.ReadAllText(proj))
+        // opened again: the project's counts again
+        w.Explorer.Close()
+        Testing.Assert.AreEqual("loopback:echo", d.DefaultIdentifier)
+        w.Explorer.Open(proj)
+        Testing.Assert.IsFalse(d.ProjectIgnored)
+        Testing.Assert.AreEqual("", d.DefaultIdentifier)
+        // another spark with settings of its own (a fresh folder) and the project: the project's default device comes with the project
+        var w2 = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home("devices-project-fresh")))
+        w2.AskFirstStart = false
+        w2.Explorer.Open(proj)
+        Testing.Assert.AreEqual("", w2.Services.Devices.ProjectDefault)
+        Testing.Assert.AreEqual("", w2.Services.Devices.DefaultIdentifier)
+        Testing.Assert.IsTrue(w2.Services.Devices.ProjectOverrides)
+        w2.Services.Shutdown()
+        // Clear Project Default: the global one counts
+        w.DevicesClearProjectDefault(w)
+        Testing.Assert.AreEqual("This project has no default device of its own any more: the global one counts.", w.statusText.Text)
+        Testing.Assert.IsTrue(d.ProjectDefault == undefined)
+        Testing.Assert.AreEqual("loopback:echo", d.DefaultIdentifier)
+        Testing.Assert.IsFalse(w.menuDevicesClearProjectDefault.Enabled)
+        // ... out of the file again; its comment and its other settings stay
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(!DevShots.Has(text, "defaultDevice") && DevShots.Has(text, "\"mode\": \"debug\"") && DevShots.Has(text, "// the project"), text)
+        w.Explorer.Close()
+        w.Services.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "Reload Package Drivers: the drivers of a library come from a driver agent - their devices in the panel, a real-like one with a second line only while connected, a driver that does not compile in the Output panel; Devices > Reload Package Drivers loads those of the installed packages"]
+    undefined PackageDrivers() {
+        var w = DevShots.Make("devices-drivers")
+        var d = w.Services.Devices
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-devices-drivers")
+        var lib = DevLib.Make(dir)
+        w.Devices.LoadDrivers(Spark.Services.PackageDriver.InProject(lib))
+        Testing.Assert.AreEqual("Loading the device drivers of the packages...", w.statusText.Text)
+        Testing.Assert.IsFalse(w.menuDevicesReload.Enabled, "while they load")
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.PackageDriverState != "loading" }, 180000), d.PackageDriverState)
+        Testing.Assert.AreEqual("ready", d.PackageDriverState, d.PackageDriverProblem)
+        F1.Idle(w, 300)
+        Testing.Assert.AreEqual("Device drivers of the packages: testsim, testreal - 1 driver(s) could not be made (see the Output panel)", w.statusText.Text)
+        Testing.Assert.IsTrue(DevShots.Has(w.output.Text, "The driver NoSuchDriver of fire-paneldrivers could not be made"), w.output.Text)
+        Testing.Assert.IsTrue(w.menuDevicesReload.Enabled)
+        Testing.Assert.AreEqual("driver:testsim|device:testsim:echosim:available|state:testsim:echosim:-|driver:testreal|device:testreal:ttyTEST0:available", DevShots.Rows(w))
+        // the real-like device: a second line while it is connected
+        Testing.Assert.IsTrue(w.Devices.Select("testreal:ttyTEST0"))
+        w.DevicesConnect(w)
+        Testing.Assert.AreEqual("Connected: testreal:ttyTEST0", w.statusText.Text)
+        d.SendCommand(d.Find("testreal:ttyTEST0"), "hello")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Has(DevShots.Rows(this), "device:testreal:ttyTEST0:connected|state:testreal:ttyTEST0:<hello") }, 5000), DevShots.Rows(w))
+        w.DevicesDisconnect(w)
+        F1.Idle(w, 300)
+        Testing.Assert.AreEqual("driver:testsim|device:testsim:echosim:available|state:testsim:echosim:-|driver:testreal|device:testreal:ttyTEST0:available", DevShots.Rows(w))
+        // Devices > Reload Package Drivers: the drivers of the installed packages (the standard ones list gpio, i2c, spi, usb)
+        w.DevicesReload(w)
+        Testing.Assert.AreEqual("Loading the device drivers of the packages...", w.statusText.Text)
+        Testing.Assert.IsTrue(d.Find("testsim:echosim") == undefined, "the drivers loaded before went")
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return this.PackageDriverState != "loading" }, 300000), d.PackageDriverState)
+        Testing.Assert.AreEqual("ready", d.PackageDriverState, d.PackageDriverProblem + " " + w.output.Text)
+        Testing.Assert.IsTrue(d.PackageDriverNames().Contains("gpio"), ",".Join(d.PackageDriverNames()))
+        Testing.Assert.IsTrue(DevShots.Has(w.statusText.Text, "Device drivers of the packages: gpio"), w.statusText.Text)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Has(DevShots.Rows(this), "|device:gpio:sim:") }, 5000), DevShots.Rows(w) + " / " + ",".Join(d.DriverNames()) + " / " + w.output.Text)
+        // the simulated GPIO port of the agent: connected, its levels come
+        Testing.Assert.AreEqual("", d.Connect("gpio:sim"))
+        Testing.Assert.IsTrue(d.Write(d.Find("gpio:sim"), 5))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return DevShots.Has(DevShots.Rows(this), "state:gpio:sim:#5") }, 5000), DevShots.Rows(w))
+        w.Services.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+}

@@ -1,0 +1,7 @@
+// a library that adds the driver for the programs that use it
+#import "i2c"
+namespace Adds {
+    class Setup {
+        public static undefined I2c() { DeviceManager.AddDriver(new I2cDriver()) }
+    }
+}

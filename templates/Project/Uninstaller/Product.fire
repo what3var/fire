@@ -1,0 +1,13 @@
+// What is removed. The id must be the one of the installer; the version, the files and everything that was set up are in the manifest that the installer wrote.
+#import "platform"
+
+namespace Uninstaller {
+    class Product {
+        public static Platform.Product Describe() {
+            var p = new Platform.Product("com.example.shop", "Shop")
+            // Files that stay unless the user says "my settings too".
+            p.KeepExisting.Add("settings.ini")
+            return p
+        }
+    }
+}

@@ -4,8 +4,8 @@ byte d = 7
 d = x
 int[8] i8 = x
 print(c + " " + d + " " + x!byte + " " + i8 + " " + (c + 1))
-class R { byte v
- static string Show(byte p) { return "" + p } }
+class R { public byte v
+ public static string Show(byte p) { return "" + p } }
 var r = new R()
 r.v = x
 print(r.v + " " + R.Show(x))

@@ -1,5 +1,5 @@
 class C {
-    static int Value() {
+    public static int Value() {
         int v = throw new Exception("missing")
         return v
     }
@@ -9,7 +9,7 @@ try {
     print(C.Value())
 } catch (e) {
     kept = e
-    e.resume(42)
+    e.resume()
 }
 print(kept.StackTrace)
 try { throw kept } catch (e) { print(e.StackTrace) }

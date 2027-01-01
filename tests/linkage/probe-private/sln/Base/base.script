@@ -1,0 +1,11 @@
+namespace Base {
+    class Tabs {
+        // (packed fields - `defined int` - whose old value a probe reads through the getter of this module)
+        defined int hot = 0
+        protected defined int count = 0
+        construct() { }
+        public undefined Hover(int n) { this.hot = n; this.count = this.count + 1 }
+        public undefined Remove() { this.hot = -1 }
+        public string Show() { return this.hot + " " + this.count }
+    }
+}

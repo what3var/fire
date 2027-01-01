@@ -1,8 +1,8 @@
 class Point {
-    int x
-    int y
+    public int x
+    public int y
     construct(int x, int y) { this.x = x; this.y = y }
-    int Sum() { return x + y }
+    public int Sum() { return x + y }
 }
 class Point3 : Point {
     int z = 7
@@ -10,19 +10,19 @@ class Point3 : Point {
 }
 class Other { int x = 99 }
 class Node {
-    int value
-    Node next
+    public int value
+    public Node next
     construct(int v) { value = v }
 }
-class Holder { static Point origin }
+class Holder { public static Point origin }
 class M {
-    static int Dist(Point a, Point b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) }
-    static int SumOf(Point p) { return p.Sum() }
-    static string Describe(Point p) {
+    public static int Dist(Point a, Point b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) }
+    public static int SumOf(Point p) { return p.Sum() }
+    public static string Describe(Point p) {
         if (p == undefined) return "nothing"
         return "(" + p.x + ", " + p.y + ")"
     }
-    static int Walk(Node start, int times) {
+    public static int Walk(Node start, int times) {
         int sum = 0
         for (int i = 0; i < times; i++) {
             Node k = start
@@ -35,23 +35,23 @@ Point a = new Point(1, 2)
 Point3 b = new Point3(4, 6)
 print(M.Dist(a, b) + " " + M.SumOf(b) + " " + M.Describe(undefined) + " " + M.Describe(b))
 any o = new Other()
-try { print(M.Dist(a, o)) } catch (ArgumentException e) { print(e.message) }
+try { print(M.Dist(a, o)) } catch (ArgumentException e) { print(e.Message) }
 any s = "text"
-try { M.SumOf(s) } catch (ArgumentException e) { print(e.message) }
-try { print(M.SumOf(undefined)) } catch (Exception e) { print("caught: " + e.message) }
-try { print(M.Dist(undefined, a)) } catch (Exception e) { print("caught: " + e.message) }
+try { M.SumOf(s) } catch (ArgumentException e) { print(e.Message) }
+try { print(M.SumOf(undefined)) } catch (Exception e) { print("caught: " + e.Message) }
+try { print(M.Dist(undefined, a)) } catch (Exception e) { print("caught: " + e.Message) }
 Node head = new Node(1)
 head.next = new Node(2)
 head.next.next = new Node(3)
 print(M.Walk(head, 10))
-try { head.next = o } catch (ArgumentException e) { print(e.message) }
+try { head.next = o } catch (ArgumentException e) { print(e.Message) }
 print(head.next.value)
 head.next.next = undefined
 print(M.Walk(head, 1) + " " + (head.next.next == undefined))
 Holder.origin = a
-try { Holder.origin = o } catch (ArgumentException e) { print(e.message) }
+try { Holder.origin = o } catch (ArgumentException e) { print(e.Message) }
 print(Holder.origin.y)
 any u = undefined
-try { print(u.x) } catch (ArgumentException e) { print(e.message) }
-try { u.x = 3 } catch (ArgumentException e) { print(e.message) }
+try { print(u.x) } catch (ArgumentException e) { print(e.Message) }
+try { u.x = 3 } catch (ArgumentException e) { print(e.Message) }
 //# name: Parameter und Felder mit Klassentyp: undefined oder ein Objekt der Klasse (Guard), direkte Felder auch bei undefined-faehigen Objekten

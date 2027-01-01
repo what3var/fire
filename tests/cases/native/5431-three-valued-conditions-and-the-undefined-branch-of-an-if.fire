@@ -1,0 +1,71 @@
+// A condition is true, false or undefined (SPEC 5.10.1; DECISIONS Nachtrag 14.12.2026 (5)) - VM and native alike. `&&` and `||` are three-valued
+// (Kleene) and keep their short circuit: `false && x` is false, `true || x` true, x not run; with undefined on the left x runs and decides where it
+// can (`undefined && false` is false, `undefined || true` true), otherwise the result is undefined. `!undefined` is undefined. `if` runs its then
+// only for true; `else` takes false and undefined; `undefined { }` takes undefined, before or after the `else`, and in an `else if` chain it belongs
+// to the nearest `if` (an outer undefined without a branch of its own goes to its `else`). `while`, `do`, `for` end on undefined; `c ? a : b` is
+// undefined for c undefined, neither side runs. Two kinds that are never equal (`"1" == 1`) are such an undefined.
+class K {
+    public static int evaluated = 0
+    public static bool Rhs(bool v) { K.evaluated++; return v }
+    public static string N(any v) { if (v == undefined) return "U"; if (v == true) return "T"; if (v == false) return "F"; return "?" + v }
+    public static string Side(string s) { print("side " + s); return s }
+    public static undefined Branch(bool c) {
+        string s = ""
+        if (c) { s += "A" } undefined { s += "U" } else { s += "E" }
+        s += "|"
+        if (c) { s += "A" } else { s += "E" } undefined { s += "U" }
+        s += "|"
+        if (c) { s += "A" } else { s += "E" }
+        s += "|"
+        if (c) { s += "A" } undefined { s += "U" }
+        s += "|"
+        if (c) { s += "A" }
+        print(K.N(c) + ": " + s)
+    }
+    public static undefined Chain(bool a, bool b) {
+        string s = ""
+        if (a) { s += "A" } else if (b) { s += "B" } undefined { s += "Ub" } else { s += "E" }
+        s += "|"
+        if (a) { s += "A" } undefined { s += "Ua" } else if (b) { s += "B" } else { s += "E" }
+        s += "|"
+        if (a) { s += "A" } else if (b) { s += "B" } else { s += "E" } undefined { s += "Ub" }
+        s += "|"
+        if (a) { s += "A" } else if (b) { s += "B" } else { s += "E" }
+        print(K.N(a) + K.N(b) + ": " + s)
+    }
+}
+bool vs[] = [true, false, undefined]
+foreach (a in vs) {
+    foreach (b in vs) {
+        K.evaluated = 0
+        bool r = a && K.Rhs(b)
+        string e1 = K.evaluated == 0 ? " (b not run)" : ""
+        K.evaluated = 0
+        bool q = a || K.Rhs(b)
+        string e2 = K.evaluated == 0 ? " (b not run)" : ""
+        print(K.N(a) + " && " + K.N(b) + " = " + K.N(r) + e1 + ";  " + K.N(a) + " || " + K.N(b) + " = " + K.N(q) + e2)
+    }
+}
+foreach (a in vs) print("!" + K.N(a) + " = " + K.N(!a))
+bool t = true
+bool f = false
+bool u = undefined
+print(K.N(t && u) + " " + K.N(u && t) + " " + K.N(u && f) + " " + K.N(f && u) + " " + K.N(u || t) + " " + K.N(t || u) + " " + K.N(u || f) + " " + K.N(f || u) + " " + K.N(!u))
+print(K.N(u && u) + " " + K.N(u || u) + " " + K.N(!(u && t)) + " " + K.N(t && t && u) + " " + K.N(u || f || t))
+foreach (c in vs) K.Branch(c)
+foreach (a in vs) foreach (b in vs) K.Chain(a, b)
+int n = 0
+while (u) { n++; break }
+print("while: " + n)
+do { n++ } while (u)
+print("do: " + n)
+for (int i = 0; u; i++) { n++; break }
+print("for: " + n)
+any r = u ? K.Side("a") : K.Side("b")
+print("?: " + K.N(r))
+print("?: " + (t ? 1 : 2) + " " + (f ? 1 : 2) + " " + K.N(u ? 1 : 2))
+any s = "1"
+any one = 1
+if (s == one) { print("then") } else { print("else") }
+if (s == one) { print("then") } undefined { print("never equal: undefined") }
+//# name: native: three-valued conditions - && || ! with undefined (Kleene, short circuit), the undefined branch of an if in either order and in else-if chains, loops and ?: on undefined (VM and native alike)

@@ -1,0 +1,8 @@
+<!-- One thing the scripts of a project want beyond their frame (TrustView.fxml): what, with the program or folder it means, and below it why. -->
+<DockPanel Class="TrustNeedRow" namespace="SparkApp">
+  <local:SymbolView Name="mark" DockPanel.Dock="Left" Symbol="Info" Tone="dim" Size="18" Margin="0,2,10,0" VerticalAlign="Start"/>
+  <StackPanel Spacing="1">
+    <Label Name="what" WordWrap="true"/>
+    <local:HintLabel Name="detail" FontSize="12"/>
+  </StackPanel>
+</DockPanel>

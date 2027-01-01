@@ -41,10 +41,10 @@ static char* fire_audiob_utf8(Value v) {
     const Str* s;
     char* out;
     size_t n = 0;
-    uint32_t i;
+    FireLen i;
     if (v.kind != K_String) { out = (char*)malloc(1); if (out) out[0] = 0; return out; }
     s = strOf(v);
-    out = (char*)malloc((size_t)s->length * 3 + 1);
+    out = (char*)malloc(blockSize(1, s->length, 3));
     if (out == NULL) return NULL;
     for (i = 0; i < s->length; i++) {
         uint32_t c = s->data[i];
@@ -61,7 +61,7 @@ static char* fire_audiob_utf8(Value v) {
 /* (device names and messages are ASCII or UTF-8 from the system; a byte above 127 becomes the Latin-1 character of the same number) */
 static Value fire_audiob_str8(const char* text, OwnList* list) {
     size_t n = strlen(text), i;
-    Str* s = allocStr((uint32_t)n, list);
+    Str* s = allocStr((FireLen)n, list);
     for (i = 0; i < n; i++) strChars(s)[i] = (fire_char16)(uint8_t)text[i];
     return StrV(s);
 }
@@ -212,7 +212,7 @@ static int fire_audiob_checkRange(int64_t length, int64_t offset, int64_t count)
 }
 /* A list of names as a fire array: "sim" first, then `hardware`. */
 static Value fire_audiob_names(const FireAudioList* hardware, OwnList* list) {
-    Arr* a = allocArr((uint32_t)(hardware->count + 1), list);
+    Arr* a = allocArr((FireLen)(hardware->count + 1), list);
     size_t i;
     arrItems(a)[0] = fire_audiob_str8("sim", list);
     retain(arrItems(a)[0]);
@@ -333,7 +333,7 @@ static Value fire_audio_Write(Value h, Value buffer, Value offset, Value count) 
     } else {
         int accepted = 0;
         FireAudioStatus st;
-        if (!fire_audio_write(o->out, bytes, (int)(count.i > 0x7FFFFFFF ? 0x7FFFFFFF : count.i), &accepted, &st)) return Int(fire_audiob_failStatus(&st));
+        if (!fire_audio_write(o->out, bytes, bytesStep(count.i) - bytesStep(count.i) % o->frameBytes, &accepted, &st)) return Int(fire_audiob_failStatus(&st));
         taken = accepted;
     }
     fire_audiob_ok();
@@ -453,7 +453,8 @@ static Value fire_audio_InRead(Value h, Value buffer, Value offset, Value count)
     i = fire_audiob_findInput(h);
     if (i == NULL) return Int(-1);
     if (!fire_audiob_checkRange(b->length, offset.i, count.i)) return Int(-1);
-    want = count.i - count.i % i->frameBytes;
+    want = bytesStep(count.i);
+    want -= want % i->frameBytes;
     bytes = b->data + offset.i;
     if (i->isSim) {
         FireAudiobSim* s = &g_audioSim;
@@ -468,7 +469,7 @@ static Value fire_audio_InRead(Value h, Value buffer, Value offset, Value count)
         got = (int)n;
     } else {
         FireAudioStatus st;
-        if (!fire_audio_read(i->in, bytes, (int)(want > 0x7FFFFFFF ? 0x7FFFFFFF : want), &got, &st)) return Int(fire_audiob_failStatus(&st));
+        if (!fire_audio_read(i->in, bytes, (int)want, &got, &st)) return Int(fire_audiob_failStatus(&st));
     }
     fire_audiob_ok();
     return Int(got);
@@ -515,7 +516,7 @@ static Value fire_audio_Wave(Value buffer, Value offset, Value frames, Value kin
         return Int(fire_audiob_fail(FIRE_AUDIOB_INVALID_ARGUMENT, text));
     }
     frameBytes = (int)(2 * channels.i);
-    if (!fire_audiob_checkRange(b->length, offset.i, frames.i * frameBytes)) return Int(-1);
+    if (!fire_audiob_checkRange((int64_t)b->length, offset.i, frames.i > (int64_t)b->length ? frames.i : frames.i * frameBytes)) return Int(-1);
     bytes = b->data + offset.i;
     p = (uint32_t)phase.i;
     increment = (uint32_t)(hz / (double)rate.i * 4294967296.0);
@@ -524,7 +525,7 @@ static Value fire_audio_Wave(Value buffer, Value offset, Value frames, Value kin
         double v;   /* -1 .. +1 */
         int32_t s;
         int c;
-        switch (kind.i) {
+        switch ((int)kind.i) {
             case 0: v = sin(twoPi * ((double)p / 4294967296.0)); break;
             case 1: v = p < 0x80000000u ? 1.0 : -1.0; break;
             case 2: { double t = (double)p / 4294967296.0; v = t < 0.5 ? 4.0 * t - 1.0 : 3.0 - 4.0 * t; break; }
@@ -576,7 +577,7 @@ static Value fire_audio_SimFeed(Value buffer, Value offset, Value count) {
  * input still has, 5 the bytes it handed over. */
 static Value fire_audio_SimInfo(Value what) {
     fire_audiob_ok();
-    switch (what.i) {
+    switch ((int)what.i) {
         case 0: return Int(g_audioSim.played);
         case 1: return Int(g_audioSim.rate);
         case 2: return Int(g_audioSim.channels);
@@ -588,7 +589,7 @@ static Value fire_audio_SimInfo(Value what) {
 }
 /* The bytes that were played (a buffer; at most 16 MB are recorded). */
 static Value fire_audio_SimData(OwnList* list) {
-    Buf* b = allocBuf((uint32_t)g_audioSim.data.size, list);
+    Buf* b = allocBuf((FireLen)g_audioSim.data.size, list);
     if (g_audioSim.data.size > 0) memcpy(b->data, g_audioSim.data.data, g_audioSim.data.size);
     fire_audiob_ok();
     return BufV(b);

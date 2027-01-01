@@ -11,11 +11,13 @@
     "description": "The standard library 'scene3d' of fire: prelude and C sources (the software renderer and the hardware renderer, Vulkan)."
   },
   "native": {
+    "capability": "none",
     "sources": [
       "native/s3d_engine.h",
       "native/s3d_lean.h",
       "native/s3d_model.h",
       "native/s3d_effects.h",
+      "native/s3d_simplify.h",
       "native/s3d_physics.h",
       "native/s3d_shaders.h",
       "native/s3d_gpu_vk.h",
@@ -145,6 +147,20 @@
         "c": "fire_s3dL_TexFilter"
       },
       {
+        "name": "__S3DTexMips",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_s3dL_TexMips",
+        "parameters": ["int[32]"]
+      },
+      {
+        "name": "__S3DTexSetMips",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_s3dL_TexSetMips",
+        "parameters": ["int[32]", "bool"]
+      },
+      {
         "name": "__S3DTexSetFilter",
         "returns": "bool",
         "arguments": 2,
@@ -161,6 +177,47 @@
         "returns": "bool",
         "arguments": 1,
         "c": "fire_s3dL_Free"
+      },
+      {
+        "name": "__S3DObjParent",
+        "returns": "int",
+        "arguments": 2,
+        "c": "fire_s3dL_ObjParent"
+      },
+      {
+        "name": "__S3DObjIsPart",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_s3dL_ObjIsPart",
+        "parameters": ["int[32]"]
+      },
+      {
+        "name": "__S3DObjLod",
+        "returns": "bool",
+        "arguments": 3,
+        "c": "fire_s3dL_ObjLod",
+        "parameters": ["int[32]", "float", "int[32]"]
+      },
+      {
+        "name": "__S3DObjLodLevel",
+        "returns": "int[32]",
+        "arguments": 1,
+        "c": "fire_s3dL_ObjLodLevel",
+        "parameters": ["int[32]"]
+      },
+      {
+        "name": "__S3DMeshSimplify",
+        "returns": "int[32]",
+        "arguments": 2,
+        "c": "fire_s3dL_MeshSimplify",
+        "parameters": ["int[32]", "float"]
+      },
+      {
+        "name": "__S3DObjWorld",
+        "returns": "float",
+        "arguments": 2,
+        "c": "fire_s3dL_ObjWorld",
+        "parameters": ["int[32]", "int[32]"]
       },
       {
         "name": "__S3DGetF",
@@ -476,6 +533,12 @@
         "returns": "int",
         "arguments": 8,
         "c": "fire_s3dL_Raycast"
+      },
+      {
+        "name": "__S3DPick",
+        "returns": "int",
+        "arguments": 6,
+        "c": "fire_s3dL_Pick"
       },
       {
         "name": "__S3DRayInfo",

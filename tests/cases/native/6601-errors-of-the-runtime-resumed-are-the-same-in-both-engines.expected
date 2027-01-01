@@ -1,0 +1,80 @@
+1: Invalid array size -1.
+1 True
+2 t
+2 e
+2 x
+2 t
+2 end
+3: 'GetEnumerator' (0 argument(s)) is not a known built-in method on a value of type Int.
+3 end
+4: Method 'GetEnumerator' not found on 'P'.
+4 end
+5: Parameter 'x' is of type T (int), not String.
+5 undefined
+6: Method 'GetIndex' not found on 'NoIdx'.
+7: Method 'SetIndex' not found on 'NoIdx'.
+7
+8: get 1
+8 undefined
+9: set 1
+9
+10: An element of an array of int must be an int (or undefined), not String.
+10 2
+11: An element of an array of int must be an int (or undefined), not String.
+11 2
+12: An element of an array of int must be an int (or undefined), not String.
+12 2
+13: An element of an array of P must be of type P (or undefined), not String.
+13 True
+14: An element of an array of P must be of type P (or undefined), not String.
+14 True
+15: Access to a destroyed object.
+15 True
+16: Access to a destroyed object.
+16
+17: Access to a destroyed object.
+18: Access to a destroyed object.
+19: Access to a destroyed object.
+19 0
+20: 'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+20 undefined
+21: co
+21 undefined
+22: Field access on a value of type Undefined which is not an object.
+22
+23: Field access on a value of type Undefined which is not an object.
+23
+24: Array index 9 out of range (length 3).
+24 2
+25: Array index 9 out of range (length 3).
+25 2
+26: Array index 9 out of range (length 3).
+26 undefined
+27: Cannot convert a value of type 'P' to 'List<int>'.
+27 True
+28: Cannot convert a value of type 'P' to 'int[]'.
+28 True
+29: Cannot coerce type String to Int.
+29 undefined
+30: Cannot coerce type String to Int.
+31: String index 9 out of range (length 3).
+31 undefined
+32: Type String is not numeric.
+33: Type String is not numeric.
+34: Type String is not numeric.
+35: Field access on a value of type Undefined which is not an object.
+35 undefined
+36: An index must be an int, not String.
+37: Index access ('[]') on a value of type Int is not possible (neither an array nor a class with a 'GetIndex' method).
+38: Index assignment ('[]=') on a value of type Int is not possible (neither an array nor a class with a 'SetIndex' method).
+38
+39: 'x' is not a whole number.
+39 0
+40: Invalid array size -1.
+40 True
+41: Parameter 'x' is of type U (int), not String.
+41 1
+42: Cannot convert a value of type 'String' to 'P'.
+43: Invalid byte buffer size -1 (must be >= 0).
+43 True
+end

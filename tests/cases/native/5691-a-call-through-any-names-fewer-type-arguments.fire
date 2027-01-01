@@ -1,0 +1,19 @@
+// a call through `any` that names fewer type arguments than the method has: the others are not known
+class Animal { }
+class F {
+    public string Two<A, B>(A a, B b) {
+        B c = b
+        return "two " + (B is of string)
+    }
+    public string Cond<A, B>(A a, B b) where B is of Animal { return "cond" }
+    public string Six<A, B, C, D, E, G>(A a, G g) {
+        G c = g
+        return "six"
+    }
+}
+any f = new F()
+print(f.Two<int>(1, "b"))
+print(f.Six<int>(1, "b"))
+print(f.Two<int, string>(1, "b"))
+print(f.Cond<int>(1, new Animal()))
+try { print(f.Cond<int>(1, "b")) } catch (ArgumentException e) { print(e.Message) }

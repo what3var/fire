@@ -1,0 +1,8 @@
+class K {
+    public static int:s AtLeast(int:s w) { if (w < 1s) { w = 1min } return w }
+    public static undefined F(int:m p) { print(p); p = 150cm; print(p) }
+}
+print(K.AtLeast(5s))
+K.F(1m)
+//# modes: Release
+//# name: a parameter with a unit that is assigned a value of another unit keeps its unit

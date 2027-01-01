@@ -1,0 +1,18 @@
+{
+  "find.hint": "Buscar",
+  "find.matchCase": "Coincidir mayúsculas y minúsculas (Alt+C)",
+  "find.wholeWord": "Palabra completa (Alt+W)",
+  "find.regex": "Expresión regular (Alt+R)",
+  "find.previous": "Anterior (Mayús+Entrar)",
+  "find.next": "Siguiente (Entrar)",
+  "find.close": "Cerrar (Esc)",
+  "find.error": "Error",
+  "find.none": "Sin resultados",
+  "find.position": "{current} de {total}",
+  "find.found.one": "{count} encontrado",
+  "find.found.other": "{count} encontrados",
+  "replace.hint": "Reemplazar",
+  "replace.one": "Reemplazar",
+  "replace.all": "Todo",
+  "replace.allTip": "Reemplazar todo (Ctrl+Alt+Entrar)"
+}

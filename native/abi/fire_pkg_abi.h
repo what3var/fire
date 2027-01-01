@@ -1,4 +1,4 @@
-/* fire package ABI (version 1): the C interface between the fire virtual machine (C#) and the natives of a package.
+/* fire package ABI (version 2): the C interface between the fire virtual machine (native/vm) and the natives of a package.
  *
  * A package that brings natives as C++ source (the way they are written for the native backend, see docs/packages/natives.md) is built by the compiler into a shared
  * library (.dll, .so, .dylib) with a generated wrapper around the functions. The wrapper exports the functions below; the virtual machine loads the library and calls
@@ -38,11 +38,13 @@ enum {
 
 typedef struct fire_val {
     int32_t kind;
-    int32_t length;
+    int32_t reserved;   /* 0 */
+    int64_t length;     /* (64 bits since version 2: an array, a buffer or a text may have more than 2147483647 elements) */
     union { int64_t i; double f; const void* p; } v;
 } fire_val;
 
-#define FIRE_PKG_ABI_VERSION 1
+/* The version a library must speak (fire_pkg_abi_version): the host refuses one of another version instead of misreading its values. 2: `length` of fire_val has 64 bits. */
+#define FIRE_PKG_ABI_VERSION 2
 
 /* A window that a package draws into itself (the scene3d package: a camera's pictures straight from the GPU, docs/graphics/3d.md "DirectDrawing"). The host (or, in a native build, the
  * windows bridge) gives the package the native handles of the window: what Vulkan (or another API) needs to make a surface for it. */
@@ -118,7 +120,49 @@ typedef struct fire_host {
     void (*request_service)(void);
     /* From any thread: adds (negative: removes) holds on the end of the program - it waits at its end, serving what is posted to it, until they are gone. */
     void (*hold)(int32_t delta);
+    /* The link of a program that is debugged to the simulation of the editor (native/abi/fire_sim_link.h): puts a record of FIRE_SIM_RECORD bytes on its way, never waits; the
+     * host writes the time into it. 1: taken; 0: there is no link (count 0 only asks). Any thread. */
+    int32_t (*sim_send)(const uint8_t* record, int32_t count);
+    /* ... and the other way: the next record the simulation has sent for the device `device` (FIRE_SIM_GPIO, FIRE_SIM_I2C, FIRE_SIM_SPI), FIRE_SIM_RECORD bytes: 1 there was one, 0 none.
+     * sim_now: the time of the program in microseconds, as the records have it. Any thread. */
+    int32_t (*sim_take)(int32_t device, uint8_t* record, int32_t size);
+    int64_t (*sim_now)(void);
+    /* A linked input is read: in lockstep (FIRE_SIM_STEP) this waits until the circuits have reached this moment, a quarter of a second at most, and what they did with the input is
+     * there to take. 1: they have; 0: there is no lockstep, or they did not come in time. Any thread. */
+    int32_t (*sim_reach)(void);
+    /* The callback of an event (a window's) that nobody waits for: like call_lambda, on the VM's thread only, but when the lambda waits (Sleep, await) the call returns
+     * and the lambda goes on later - at a wait of the program or at group_run, the switch point of a loop that runs again and again (Tick). -1: the VM does not
+     * do it here (another thread, inside a callback of this kind): call_lambda then. */
+    int32_t (*group_call)(int64_t handle, const fire_val* args, int32_t argc);
+    void (*group_run)(void);
+    /* A wait of a native on the VM's thread (the pacing of a window's frames): up to `ms` milliseconds or until `pred(ctx)` is not 0 (NULL: only the time), and the
+     * other threads of the program run meanwhile. The library must not hold its lock. 0: not here (another thread, or nobody
+     * else to run): the native waits its own way. With `ms` 0 it only asks whether this is the main program. */
+    int32_t (*wait)(int32_t (*pred)(void*), void* ctx, int64_t ms);
 } fire_host;
+
+/* A record of the simulation link, little-endian: 0 kind (FIRE_SIM_*), 1 device, 2 line, 3 how the line is set up (0 not, 1 input, 2 output, 3 output with an open drain,
+ * 4 output with PWM), 4 bit 0: what the program drives, bit 1: the level on the line, 5 pull of the program (0 none, 1 up, 2 down), 6 bit 0: changes before it were left
+ * out, 7 -, 8 i64 the time of the program in microseconds (without the time it stood in the debugger), 16 u32 PWM frequency in mHz, 20 u32 duty in 1e-9. The records of
+ * the time (TIME, HALT, GO, END) have at 16 the i64 clock of the machine in microseconds (monotonic) instead.
+ * The simulation sends back what its circuits do with a line that is linked: INPUT - 4 bit 0 the level, bit 1: nothing outside of the chip holds the line (its own pull
+ * resistor decides), bit 2: the circuit works against the output (the line has the level of bit 0 all the same), bit 3: the line is not linked any more -, and VALUE, what a
+ * converter on the simulated I2C bus measures: 2 its address, 3 the channel, 4 its bits, 16 u32 the number. 8 is the time of the program at which it was so.
+ * The buses: the program sends REGISTER - it wrote a register of a device on the simulated I2C bus: 2 the address, 3 the register, 4 the byte - and BYTES - a transfer to the
+ * simulated SPI device: 16 u32 the last four bytes sent since the start, the last one lowest, as a chain of shift registers holds them. The lines of an INPUT for the SPI device
+ * are the bits of its answer: 0 to 7 the first byte of a transfer, 8 to 15 the second one, ... THERE says what the circuits have at a bus: 2 the address, 3: 0 a device answers
+ * there, 1 one will as soon as its first number (of the SPI device: its first INPUT) has come, 2 it is gone; the address 255: that was all; 4: 1 a device without registers (a port:
+ * the expander of a text display), of which the program sends WRITTEN - every byte of a transfer to it: 2 the address, 3 how many, 4 bit 0: the first ones of a transfer, bit 1: the last
+ * ones, 16 up to eight of them. For the SPI device it does so too when the circuits say THERE with the address 0 and 4: 1 (a display that hears it), besides BYTES.
+ * Lockstep, off unless the simulation says STEP (4: 1 on, 0 off): the program sends ASK when it reads a linked input - 4 bit 0: it did not wait for the answer before this one any
+ * longer, 16 u32 a number - and waits for REACHED, which has the same number, 4: 1 the circuits have reached the time of the ASK, 0 they could not; what they did comes before it. */
+enum { FIRE_SIM_RECORD = 24 };
+enum { FIRE_SIM_LINE = 1, FIRE_SIM_TIME = 2, FIRE_SIM_HALT = 3, FIRE_SIM_GO = 4, FIRE_SIM_END = 5, FIRE_SIM_INPUT = 6, FIRE_SIM_VALUE = 7,
+       FIRE_SIM_REGISTER = 8, FIRE_SIM_BYTES = 9, FIRE_SIM_THERE = 10, FIRE_SIM_WRITTEN = 11,
+       FIRE_SIM_ASK = 12, FIRE_SIM_REACHED = 13, FIRE_SIM_STEP = 14 };
+enum { FIRE_SIM_HIGH = 1, FIRE_SIM_OPEN = 2, FIRE_SIM_AGAINST = 4, FIRE_SIM_GONE = 8 };
+enum { FIRE_SIM_FIRST = 1, FIRE_SIM_LAST = 2 };
+enum { FIRE_SIM_GPIO = 0, FIRE_SIM_I2C = 1, FIRE_SIM_SPI = 2 };
 
 /* The entry points of a package library. A library (FIRE_LIBRARY, the wrapper forge generates) declares them as it defines them: exported from its DLL
  * (MSVC refuses a definition with __declspec(dllexport) after a declaration without it - C2375). */

@@ -1,0 +1,15 @@
+title: Probes auf einem Objekt einer Klasse eines anderen Moduls: die Klasse schreibt ihr privates (gepacktes) Feld, der Probe liest den alten Wert mit dem Zugriff des Schreibers (static, shared)
+# (der alte Wert wurde ohne Aufrufer gelesen: "Field 'hotTab' of 'UI.TabControl' is private" - eine DocumentGroup von ui.docking, ein Probe darauf, in spark nativ)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge bytecode All.firesln -p App -o $OUT/app.fbc
+vm $OUT/app.fbc
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage shared -o $OUT/shared/app
+run $OUT/shared/app
+expect $CASE/app.expected

@@ -1,0 +1,8 @@
+#using UI
+namespace App {
+    class Main : WinBase {
+        construct() : base() { }
+    }
+}
+var w = new App.Main()
+print("bar " + w.bar.Caption + " " + w.bar.Count)

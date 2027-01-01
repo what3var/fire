@@ -1,0 +1,53 @@
+// An int literal that does not fit the program's int is an int[64] wherever it stands (SPEC 8.2.2, "A literal is whole")
+#intwidth 16
+class P {
+    public T Id<T>(T v) { return v }
+    public int[64] Big = 3000000000
+    public static readonly int[64] K = 3000000000
+    public int[64] Prop { get { return 3000000000 } }
+    public int[64] F(int[64] x = 3000000000) { return x }
+    public int[64] G() { return 3000000000 }
+    public int[64] H(any a) { return a ?? 3000000000 }
+}
+    P p = new P()
+    print(3000000000)
+    print(-3000000000)
+    print(p.Big + " " + P.K + " " + p.Prop + " " + p.F() + " " + p.F(4000000000) + " " + p.G() + " " + p.H(undefined))
+    List<int[64]> l = new List<int[64]>()
+    l.Add(3000000000)
+    print(l[0])
+    var v = 3000000000
+    v = v + 1
+    print(v)
+    any a = 3000000000
+    print(a)
+    print(p.Id(3000000000))
+    print(5 < 3000000000)
+    int five = 5
+    print(five + 3000000000)
+    print(five < 3000000000)
+    print(true ? 3000000000 : 1)
+    print($"x {3000000000}")
+    int[64] e[] = [3000000000, 1]
+    print(e[0])
+    var arr = [3000000000, 2]
+    print(arr[0])
+    switch (v) { case 3000000001: print("case"); case default: print("no") }
+    int m = -32768
+    print(m)
+    print(-32768 - 1)
+    print(3000000000$int)
+    print(3000000000m)
+    print(3000000km)
+    int[64]:m w = 3000000km
+    print(w)
+    print(0xFFFFFFFF)
+    print(five & 0xFFFFFFFF)
+    print(-1 & 0xFFFFFFFF)
+    try { int q = a; print(q) } catch (Exception x) { print(x.Message) }
+    float f = 3000000000
+    print(f)
+    word wd = 3000000000
+    print(wd)
+    print(1.5 + 3000000000)
+//# name: #intwidth 16: a literal that does not fit is whole wherever it stands

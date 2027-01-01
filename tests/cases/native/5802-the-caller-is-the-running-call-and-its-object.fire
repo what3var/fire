@@ -1,0 +1,45 @@
+// SPEC 2.2 "What belongs to the caller": in an instance method (a getter, a setter, an operator, a constructor, a destructor, an extension method too) the caller
+// is the running call - its scopes - and the object; `try delete`, `try take` and `try x.TakeTo(...)` all ask that. A static method has no object.
+// `is from this` asks the object alone, `is from local` the scopes alone.
+class P { public string n; construct(string n) { this.n = n } destruct() { print("~" + this.n) } }
+class Box { public any kept }
+interface IDrop { bool Nothing() }
+class Q : IDrop {
+    public P f
+    public P g
+    construct() { this.f = new P("f"); this.g = new P("g") }
+    construct(Box to) { this.f = new P("f0"); print("constructor " + (try this.f.TakeTo(to))); this.g = new P("g0"); print("constructor " + (try delete this.g)) }
+    public bool Nothing() { return false }
+    public undefined Give(Box to) { print("method " + (try this.f.TakeTo(to))) }
+    public undefined Take(Box to) { to.kept = try take this.f; print("take " + (to.kept is alive) + " " + (this.f is from this)) }
+    public string Late { get { return "getter " + (try delete this.g) } }
+    public Box Into { set { print("setter " + (try this.f.TakeTo(value))) } }
+    public static undefined Steal(Q q, Box to) { print("static " + (try q.f.TakeTo(to)) + " " + (try delete q.g)) }
+    public undefined Other(Q q) { print("of another " + (try delete q.f) + " " + (try q.f.TakeTo(this)) + " " + (q.f is from this)) }
+    public undefined Both() {
+        var local = new P("local")
+        print("tests " + (local is from this) + (local is from local) + (this.f is from this) + (this.f is from local))
+        print("both " + (try delete local) + (try delete this.f))
+    }
+    public undefined Nested() { { var inner = new P("inner"); { print("outer scope " + (try delete inner)) } } }
+    Q operator+(Q other) { print("operator " + (try delete this.f) + (try delete other.f)); return this }
+    destruct() { print("destructor " + (try delete this.g)) }
+}
+class extends Q { public undefined Ext(Box to) { print("extension " + (try this.f.TakeTo(to))) } }
+class Main {
+    public static undefined Go() {
+        var to = new Box()
+        { var a = new Q(to) }
+        { var b = new Q(); b.Give(to); print(b.Late) }
+        { var c = new Q(); c.Take(to) }
+        { var d = new Q(); d.Into = to }
+        { var e = new Q(); Q.Steal(e, to); new Q().Other(e) }
+        { var h = new Q(); h.Both(); h.Nested() }
+        { var i = new Q(); var j = new Q(); i + j }
+        { var k = new Q(); k.Ext(to) }
+        { var m = new Q(); undefined lambda<Box> ref = m.Give; ref(to) }
+        print("the box goes")
+    }
+}
+Main.Go()
+//# name: Ownership: the caller is the running call and, in an instance method, its object

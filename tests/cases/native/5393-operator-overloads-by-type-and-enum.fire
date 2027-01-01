@@ -1,0 +1,61 @@
+// The operators of a class overloaded by the type of the right operand (SPEC 5.11, 5.4.3): an enum is a type of its own (`operator*(int)` beside
+// `operator*(Color)` and `operator*(Shade)`), comparisons, `operator[]` for reading and writing by type, a compound assignment (`b *= Color.Red` is
+// `b = b * Color.Red`), the values deciding through `any`, and a subclass of List whose `operator[]` has an overload beside the override that
+// `foreach` uses - the same choice in the VM and in native code.
+enum Color { Red, Green }
+enum Shade { Dark, Light }
+class Box {
+    public int n
+    construct(int n) { this.n = n }
+    Box operator*(int k) { return new Box(this.n * k) }
+    Box operator*(Color c) { return new Box(this.n + 100) }
+    Box operator*(Shade s) { return new Box(this.n + 1000) }
+    string operator+(int k) { return "int " + k }
+    string operator+(Color c) { return "color " + Color.Name(c) }
+    string operator+(string s) { return "string " + s }
+    bool operator==(int k) { return this.n == k }
+    bool operator==(Color c) { return c == Color.Green }
+    bool operator<(Box o) { return this.n < o.n }
+    bool operator<(int k) { return this.n < k }
+    string operator[](int i) { return "int " + i }
+    string operator[](Color c) { return "color " + Color.Name(c) }
+    string operator[](string s) { return "string " + s }
+    undefined operator[](int i, string v) { print("set int " + i + " " + v) }
+    undefined operator[](Color c, string v) { print("set color " + Color.Name(c) + " " + v) }
+}
+class Tagged : List<int> {
+    override int operator[](int i) { return 10 * i }
+    string operator[](Color c) { return "tag " + Color.Name(c) }
+}
+Box b = new Box(2)
+print((b * 3).n + " " + (b * Color.Red).n + " " + (b * Shade.Dark).n)
+print(b + 1)
+print(b + Color.Green)
+print(b + "x")
+print((b == 2) + " " + (b == 3) + " " + (b == Color.Green) + " " + (b == Color.Red))
+print((b < new Box(5)) + " " + (b < 1))
+print(b[1] + " / " + b[Color.Green] + " / " + b["k"])
+b[3] = "x"
+b[Color.Red] = "y"
+b *= Color.Green
+print(b.n)
+b *= 2
+print(b.n)
+any light = Shade.Light
+any green = Color.Green
+any seven = 7
+print((b * light).n + " " + (b * green).n + " " + (b * seven).n)
+print(b[green] + " / " + b[seven])
+b[green] = "z"
+any bb = b
+bb *= Shade.Dark
+print(bb.n)
+var k = 0
+while (b < 2000) { b *= Shade.Dark; k++ }
+print(k + " " + b.n)
+var t = new Tagged()
+t.Add(1); t.Add(2); t.Add(3)
+var seen = ""
+foreach (x in t) { seen = seen + x + ";" }
+print(seen + " " + t[Color.Green] + " " + t[1])
+//# name: native: operator overloads by type and by enum, comparisons, operator[], compound assignment and any (VM and native alike)

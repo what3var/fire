@@ -1,0 +1,5 @@
+1True2.5 3
+Cannot convert an array to 'string[]': its element 0 is of type 'Int', not 'string'.
+21
+0.5
+int[] string[] bool[] float[] string[] float[]

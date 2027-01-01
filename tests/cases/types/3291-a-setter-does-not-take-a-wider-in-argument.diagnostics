@@ -1,0 +1,1 @@
+error E4066: Property 'W' of class 'Y' is 'IS<Animal>', interface 'IW' declares it as 'IS<Dog>' (line 6)

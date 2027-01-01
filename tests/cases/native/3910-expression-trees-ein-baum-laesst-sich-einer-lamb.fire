@@ -1,8 +1,8 @@
-class P { int age; construct(int a) { this.age = a } }
-class Probe<T> { LambdaExpression Keep(lambda expression<T> e) { return e } }
+class P { public int age; construct(int a) { this.age = a } }
+class Probe<T> { public LambdaExpression Keep(lambda expression<T> e) { return e } }
 class U {
-    static bool Call(bool lambda<P> f, P p) { return f(p) }
-    static bool lambda<P> Back(LambdaExpression t) { return t }
+    public static bool Call(bool lambda<P> f, P p) { return f(p) }
+    public static bool lambda<P> Back(LambdaExpression t) { return t }
 }
 var t = new Probe<P>().Keep(p => p.age > 3)
 bool lambda<P> f = t

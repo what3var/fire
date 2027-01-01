@@ -1,6 +1,6 @@
-/* native/forge/build/tools.c - the commands of the builder's tools (Phase D 2, commit de45e7e4): `forge-c pkglib` (the libraries of packages for the VM,
- * build/pkglib.c) and the measures that FrontendDump of the C# forge prints the same way - `pkglibplan <import>`, `bootimage <exe>` (AfterLink of bios16),
- * `peres <file.fire>` (the PE resources), `toolchaintest <toolchain>` (TestToolchain). Returns -1 when argv is none of them. */
+/* native/forge/build/tools.c - the commands of the builder's tools: `forge-c pkglib` (the libraries of packages for the VM, build/pkglib.c),
+ * `pkglibplan <import>`, `bootimage <exe>` (the image of a bios16 program), `peres <file.fire>` (the PE resources), `toolchaintest <toolchain>`.
+ * Returns -1 when argv is none of them. */
 static int nbToolsMain(int argc, char** argv, const char* prelude, const char* storeRoot) {
     FcCtx ctx;
     FcCtx* c = &ctx;

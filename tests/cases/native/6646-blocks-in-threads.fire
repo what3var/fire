@@ -1,0 +1,24 @@
+// The body of a thread has blocks too, and so have the functions it calls; the loops of the main program run on beside it
+class D { public string n; construct(string n) { this.n = n } destruct() { G.Log.Add("~" + this.n) } }
+class G { public static List<string> Log = new List<string>() }
+class W {
+    public static int Sum(int n) { int s = 0; for (int i = 0; i < n; i++) { int k = i; if (k % 3 == 0) { int z = k; s += z } } return s }
+}
+var results = new Channel<string>()
+var count = 0
+for (var t = 0; t < 3; t++) {
+    var id = t
+    fire taking id {
+        var sum = 0
+        for (var i = 0; i < 200; i++) { var k = i * id; if (k % 2 == 0) { var z = k; sum += z } }
+        while (sum > 1000) { var less = sum - 1000; { var again = less; sum = again } }
+        sync global { count = count + 1 }
+        results.Send(id + ":" + sum + ":" + W.Sum(50))
+    }
+}
+var texts = new List<string>()
+for (var t = 0; t < 3; t++) { var r = results.Receive(); texts.Add(r) }
+texts.Sort()
+foreach (x in texts) { print(x) }
+print(count)
+//# name: Blocks: loops in the bodies of threads and in the functions they call

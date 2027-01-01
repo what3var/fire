@@ -1,0 +1,29 @@
+#import "process"
+#import "time"
+// The memory of `fire` threads. A thread that has ended leaves nothing behind: 20,000 threads that run one after the other may not grow the resident memory of the
+// process by more than 8 MB - before, every thread of the VM kept 64 KB for the stack of its crash handler (1.2 GB for these 20,000), and so did every `fire dedicated`
+// of a program without tasks. The same for `fire dedicated`, a system thread of its own. (What a thread that lives costs - 6 to 15 KB in the VM and natively, before
+// 330 to 450 KB in the VM - is measured in docs/DECISIONS.md, 17.12.2026 (3); starting hundreds of waiting threads takes too long for a test.)
+int done = 0
+class Run {
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+    public static undefined After(bool dedicated, int count) {
+        for (var i = 0; i < count; i++) {
+            if (dedicated) { fire dedicated { sync global { done++ } } }
+            else { fire { sync global { done++ } } }
+            while (done < i + 1) { Sleep(0) }
+        }
+        done = 0
+    }
+    public static undefined Ended(string what, bool dedicated, int count) {
+        Run.After(dedicated, count / 10)
+        var before = Run.Rss()
+        Run.After(dedicated, count)
+        var grown = Run.Rss() - before
+        if (before < 0 || grown < 8 * 1024 * 1024) { print(what + ": ok") }
+        else { print(what + ": the memory grew by " + (grown / 1024) + " KB") }
+    }
+}
+Run.Ended("fire, ended", false, 20000)
+Run.Ended("fire dedicated, ended", true, 2000)
+//# name: Threads: threads that have ended leave nothing behind (20,000 one after the other, the resident memory of the process does not grow)

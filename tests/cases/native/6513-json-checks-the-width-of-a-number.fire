@@ -1,0 +1,18 @@
+#import "json"
+class P { public int[16] a; public byte b; public float[32] f; public int[16] c[]; public List<int[16]> l; public List<float[32]> m; public int[8] d : cm; public float[32] e[] }
+class Q { public static undefined T(string s) { try { var p = Json.Deserialize<P>(s); print(p.a); print(p.b); print(p.f); print(p.l??.Count); print(p.m??.Count);print(p.d) } catch (e) { print(e.Message) } } }
+Q.T("{\"a\": 70000}")
+Q.T("{\"b\": 300}")
+Q.T("{\"b\": -1}")
+Q.T("{\"f\": 0.1}")
+Q.T("{\"c\": [1, 70000]}")
+Q.T("{\"l\": [1, 70000]}")
+Q.T("{\"l\": [1, 700]}")
+Q.T("{\"m\": [1, 0.1]}")
+Q.T("{\"e\": [1, 0.1]}")
+Q.T("{\"d\": 256}")
+Q.T("{\"d\": {\"$value\": 3, \"$unit\": \"m\"}}")
+Q.T("{\"a\": 99999999999999999999}")
+print(3m)
+//# modes: Release
+//# name: JSON: a number must fit the width of its field or element, a float is rounded to it

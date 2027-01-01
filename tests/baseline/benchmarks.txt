@@ -1,0 +1,73 @@
+# benchmarks of tests/bench/compare (run.sh), the state of the last commit that touches tests/baseline/
+# machine: Intel Xeon @ 2.10 GHz, 4 vCPU (virtual machine), Linux 6.18; load average 1.0 during the runs (quiet; the one job is the benchmark itself)
+# toolchains: C gcc 13.3 -O2 (the reference of every factor); fire-native: forge build --engine native -m RELEASE with --toolchain gcc (-O2), gcc-O0 (tests/bench/compare/gcc-O0.native.json: the same C at -O0), tcc (TinyCC 0.9.27); fire-vm: forge bytecode -m RELEASE + fire
+# runs: CPU time user+sys incl. start-up, minimum of 5 runs; ms. fire-vm: 1 run; list, listint, listfn, listparam measured in Teil 5 (Dec 19), the rest carried over from Teil 3 (Dec 18) - the VM changed in Teil 5 only for foreach over a List<T>
+# sizes (tests/bench/compare/sizes.conf, N M): fib 40; loop 2e8; float 4e7; array 1e5 x 2000; list 1e6 x 80; alloc 3e7; method 1e8; lambda 1e8; string 2e7, 20000; listint, listfn, listparam as list; arrayfn as array; lambdafn as lambda
+# extra benchmarks (not in the default run of run.sh, sources in tests/bench/compare/src/fire, fire only): listint = list with List<int>, listfn = the same inside a static method, listparam = the sum by foreach in a static method that gets the List<int> as a parameter (Teil 5), arrayfn = array with int locals in a static method, lambdafn = a typed lambda in a method; no C, the factor is against C of list/array/lambda
+# noise (Teil 5): the times of this session vary more than those of Teil 4 - fib with gcc -O0, the same C to the instruction, 1013 ms before and 1469 ms after; compare the instructions
+# instructions: callgrind Ir at the small sizes of the column 'small' (N M), in millions (deterministic; compare these, not the times) - for every fire-native column, each with its own C compiler
+# 26 Dec 2026 (Teil 10): the rows c, fire-native and fire-vm of the nine programs measured again (5 runs, VM 2); on this day the machine runs about 1.3 times slower than for the older rows (C: fib 179 instead of 138), so compare the factors. -O0, tcc and the rows list*/arrayfn/lambdafn are the old ones
+# <benchmark> <column> <cpu ms> <factor against C> [<callgrind M Ir> <small N M>]
+fib       c                   179    1.0
+fib       fire-native         496    2.8
+fib       fire-native-O0     1469   10.6 35.48 27 0
+fib       fire-native-tcc    1026    7.4 35.60 27 0
+fib       fire-vm           28860  161.2
+loop      c                   183    1.0
+loop      fire-native         183    1.0
+loop      fire-native-O0      697    4.9 103.48 2000000 0
+loop      fire-native-tcc     559    4.0 107.59 2000000 0
+loop      fire-vm           11905   65.1
+float     c                   236    1.0
+float     fire-native         235    1.0
+float     fire-native-O0      416    2.3 21.88 400000 0
+float     fire-native-tcc     413    2.3 23.19 400000 0
+float     fire-vm            3289   13.9
+array     c                   118    1.0
+array     fire-native         434    3.7
+array     fire-native-O0     1742   19.8 378.58 100000 20
+array     fire-native-tcc    6875   78.1 529.40 100000 20
+array     fire-vm           26399  223.7
+list      c                    86    1.0
+list      fire-native        1270   14.8
+list      fire-native-O0    13253  167.8 1875.51 100000 8
+list      fire-native-tcc   29816  377.4 2983.74 100000 8
+list      fire-vm           10547  122.6
+alloc     c                   291    1.0
+alloc     fire-native         724    2.5
+alloc     fire-native-O0     2196   10.5 390.58 300000 0
+alloc     fire-native-tcc    4192   20.1 533.79 300000 0
+alloc     fire-vm            9380   32.2
+method    c                   216    1.0
+method    fire-native         218    1.0
+method    fire-native-O0     1302    8.0 168.48 1000000 0
+method    fire-native-tcc    2757   17.0 268.59 1000000 0
+method    fire-vm           14363   66.5
+lambda    c                   151    1.0
+lambda    fire-native         176    1.2
+lambda    fire-native-O0     3154   29.2 589.48 1000000 0
+lambda    fire-native-tcc    6656   61.6 841.59 1000000 0
+lambda    fire-vm           11280   74.7
+string    c                   381    1.0
+string    fire-native        1127    3.0
+string    fire-native-O0     2975   10.5 544.72 200000 2000
+string    fire-native-tcc    5774   20.3 663.04 200000 2000
+string    fire-vm            5612   14.7
+listint   fire-native        2260   28.6 304.86 100000 8
+listint   fire-native-O0     6651   84.2 970.66 100000 8
+listint   fire-native-tcc   15793  199.9 1506.79 100000 8
+listint   fire-vm           33140  419.5
+listfn    fire-native        2331   29.5 320.86 100000 8
+listfn    fire-native-O0     6676   84.5 967.46 100000 8
+listfn    fire-native-tcc   15215  192.6 1503.59 100000 8
+listfn    fire-vm           33174  419.9
+listparam fire-native        2252   28.5 329.66 100000 8
+listparam fire-native-O0     7604   96.3 1093.86 100000 8
+listparam fire-native-tcc   15583  197.3 1610.79 100000 8
+listparam fire-vm           33954  429.8
+arrayfn   fire-native         384    4.4 75.87 100000 20
+arrayfn   fire-native-O0     1696   19.3 370.58 100000 20
+arrayfn   fire-native-tcc    6871   78.1 521.40 100000 20
+lambdafn  fire-native         875    8.1 140.47 1000000 0
+lambdafn  fire-native-O0     2751   25.5 390.48 1000000 0
+lambdafn  fire-native-tcc    4474   41.4 605.60 1000000 0

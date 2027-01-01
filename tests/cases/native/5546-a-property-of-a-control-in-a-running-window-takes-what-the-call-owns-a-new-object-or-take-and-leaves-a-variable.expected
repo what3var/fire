@@ -1,0 +1,29 @@
+ok: before the first picture: ListBox, a new list is shown and belongs to the box
+ok: before the first picture: ListBox, the next list replaces it and the first one is gone
+ok: before the first picture: ListBox, the list of a variable is shown and stays the program's
+ok: before the first picture: ListBox, a list given with take belongs to the box
+ok: before the first picture: ListBox, undefined shows the own list again
+ok: before the first picture: ComboBox, a new list belongs to the box
+ok: before the first picture: ComboBox, the list of a variable stays the program's, the one before is gone
+ok: before the first picture: Stepper, a new list belongs to the stepper
+ok: before the first picture: Stepper, the list of a variable stays the program's
+ok: before the first picture: DataGrid, a new list belongs to the grid
+ok: before the first picture: DataGrid, the list of a variable stays the program's
+ok: after the first picture: ListBox, a new list is shown and belongs to the box
+ok: after the first picture: ListBox, the next list replaces it and the first one is gone
+ok: after the first picture: ListBox, the list of a variable is shown and stays the program's
+ok: after the first picture: ListBox, a list given with take belongs to the box
+ok: after the first picture: ListBox, undefined shows the own list again
+ok: after the first picture: ComboBox, a new list belongs to the box
+ok: after the first picture: ComboBox, the list of a variable stays the program's, the one before is gone
+ok: after the first picture: Stepper, a new list belongs to the stepper
+ok: after the first picture: Stepper, the list of a variable stays the program's
+ok: after the first picture: DataGrid, a new list belongs to the grid
+ok: after the first picture: DataGrid, the list of a variable stays the program's
+ok: editor, a new lexer belongs to the editor
+ok: editor, a variable stays the program's, the lexer before is gone
+ok: editor, take: the editor owns it, the program's variable is untouched
+ok: editor, a new lexer replaces the one given with take
+ok: editor, a new lexer after another picture
+ok: editor, undefined gives a lexer that colours nothing
+done

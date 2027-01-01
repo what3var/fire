@@ -1,9 +1,12 @@
 int a[] = [1, 2, 3]
-try { a[0] = "x" } catch (ArgumentException e) { print("A") }
-try { int whole = a } catch (ArgumentException e) { }
+any s = "x"
+try { a[0] = s } catch (ArgumentException e) { print("A") }
+any arr = a
+try { any wholeA = arr; int whole = wholeA } catch (ArgumentException e) { }
 var b = new float[3]
-bool flag = b[0]
-foreach (x in a) { try { bool q = x } catch (ArgumentException e) { } }
+any b0 = b[0]
+bool flag = b0
+foreach (x in a) { try { any qA = x; bool q = qA } catch (ArgumentException e) { } }
 int n = a.length + "abc".Length
 float f[] = [1, 2.5]
 print(n)

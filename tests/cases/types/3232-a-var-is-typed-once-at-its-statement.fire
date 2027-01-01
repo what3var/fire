@@ -1,0 +1,46 @@
+// docs/spec/DEFINED_LITERALS.md section 7 (DECISIONS Nachtrag 22.12.2026: "ab dem var statement klar ... Da soll nichts kippen"): a `var` that is
+// assigned undefined, or a value that is not certainly defined, anywhere in its scope is "may be undefined" from its statement on - TC022 at every
+// use that needs a defined value, also before the assignment and in a loop. A `var` that never is stays defined. Lax mode.
+class S {
+    public static int Maybe() { return undefined }
+    public static undefined Wants(defined int n) { print(n) }
+    public static defined int Early() {
+        var x = 1
+        defined int first = x
+        S.Wants(x)
+        x = undefined
+        return first
+    }
+    public static undefined Loop() {
+        var count = 0
+        for (int i = 0; i < 3; i++) {
+            S.Wants(count)
+            count = S.Maybe()
+        }
+    }
+    public static undefined Stays() {
+        var n = 1
+        S.Wants(n)
+        n = n + 1
+        S.Wants(n)
+    }
+    public static undefined Follows() {
+        var first = 1
+        var second = first
+        S.Wants(second)
+        first = undefined
+    }
+    public static undefined Branch(bool flag) {
+        var size = 4
+        if (flag) { size = S.Maybe() }
+        S.Wants(size)
+    }
+}
+S.Stays()
+// the literal of a `var`: the elements are defined values, unless something else is stored through the variable
+var a = [1, 2]
+defined int one = a[0]
+var u = [1, 2]
+defined int two = u[0]
+u[1] = undefined
+print(one)

@@ -1,15 +1,15 @@
-class Node { string name
+class Node { public string name
     construct(string n) { this.name = n } }
 class Key : IEquatable { int a
     construct(int a) { this.a = a }
-    bool Equals(any o) { return o is of Key && o.a % 10 == this.a % 10 }
-    int GetHashCode() { return this.a % 10 + 4000000000 } }
+    public bool Equals(any o) { return o is of Key && o.a % 10 == this.a % 10 }
+    public int GetHashCode() { return this.a % 10 + 4000000000 } }
 class Probe<K, V> : Dictionary<K, V> {
     construct() : base() { }
-    string KeysTyped() { any old = this.keys[0]
-        try { this.keys[0] = "x"; this.keys[0] = old; return "untyped" } catch (ArgumentException e) { return "typed" } }
-    string ValsTyped() { any old = this.vals[0]
-        try { this.vals[0] = "x"; this.vals[0] = old; return "untyped" } catch (ArgumentException e) { return "typed" } }
+    public string KeysTyped() { any old = this.keys[0]
+        try { any x = "x"; this.keys[0] = x; this.keys[0] = old; return "untyped" } catch (ArgumentException e) { return "typed" } }
+    public string ValsTyped() { any old = this.vals[0]
+        try { any x = "x"; this.vals[0] = x; this.vals[0] = old; return "untyped" } catch (ArgumentException e) { return "typed" } }
 }
 var d = new Dictionary<int, float>()
 for (int i = 0; i < 100; i++) { d[i * 7] = i * 0.5 }
@@ -51,7 +51,7 @@ pi[1] = true
 var ps = new Probe<string, Node>()
 ps["x"] = new Node("n")
 print(pi.KeysTyped() + " " + pi.ValsTyped() + " " + ps.KeysTyped() + " " + pi[1])
-var raw = new Dictionary()
+var raw = new Dictionary<any, any>()
 raw[1] = "a"
 raw["b"] = 2
 print(raw[1] + raw["b"])

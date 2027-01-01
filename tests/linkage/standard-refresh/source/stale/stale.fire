@@ -1,0 +1,6 @@
+namespace Stale {
+    class Native {
+        // the version of the C the library was built from
+        public static int Version() { return __StaleVersion() }
+    }
+}

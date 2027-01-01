@@ -1,0 +1,27 @@
+title: Numbers go in and out of a library as C numbers (the entry `_x` of a method): declared kinds, units, words, a byte, defaults, exceptions; lists of core filled and read at the place of the call; private fields of a class of a library; methods the program overrides
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/source $OUT/static $OUT/shared && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge bytecode All.firesln -p App -o $OUT/app.fbc
+vm $OUT/app.fbc
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage source -o $OUT/source/app
+run $OUT/source/app
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage shared -o $OUT/shared/app
+run $OUT/shared/app
+expect $CASE/app.expected
+sh for f in $(find $OUT/cache -name mBase.c); do grep -q "^FireInt fx_mBase_Base__N__Add_0_x(FireInt P0, FireInt P1) {" $f || exit 1; done
+forge bytecode All.firesln -p Unsafe -o $OUT/unsafe.fbc
+vm $OUT/unsafe.fbc
+expect $CASE/unsafe.expected
+forge build All.firesln -p Unsafe --engine native --toolchain gcc --linkage static -o $OUT/static/unsafe
+run $OUT/static/unsafe
+expect $CASE/unsafe.expected
+forge build All.firesln -p Unsafe --engine native --toolchain gcc --linkage shared -o $OUT/shared/unsafe
+run $OUT/shared/unsafe
+expect $CASE/unsafe.expected

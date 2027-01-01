@@ -1,0 +1,27 @@
+#extern "libc.so.6"
+extern int malloc(int size)
+extern int getrlimit(int resource, int limit)
+extern int setrlimit(int resource, int limit)
+extern int sscanf(string text, string format, int out)
+class T {
+  public static undefined Work(string kind) {
+    for (int round = 1; round <= 2; round++) {
+      int n = 0
+      try {
+        if (kind == "tstrings") { var l = new List<string>(); while (true) { l.Add("text " + n); n++ } }
+        else { var l = new List<int[]>(); while (true) { l.Add(new int[16]); n++ } }
+      } catch (OutOfMemoryException e) { print("caught") }
+    }
+  }
+}
+// RLIMIT_AS (9 on Linux): the address space of the process at most 200 MB
+var lim = malloc(16)
+getrlimit(9, lim)
+sscanf("200000000", "%ld", lim)
+print(setrlimit(9, lim))
+fire { T.Work("tstrings") }
+fire { T.Work("tarrays") }
+//# note: the limit of the address space comes from setrlimit of the C library of Linux; a sanitizer has its own allocator (it ends the program)
+//# needs: linux nosanitize
+//# windows: not run - setrlimit of libc.so.6, a name of Linux
+//# name: two threads that run out of memory at the same time each catch their OutOfMemoryException, twice

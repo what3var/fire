@@ -1,0 +1,44 @@
+#strict
+// Where the type of `==`/`!=` stays 'any': a class that can be the object declares the operator (the operator may return anything). The classes are
+// found up front, in every source of the run: the interface and the base class of the class that declares it, and a class derived from the one the
+// operand is typed with; `==` and `!=` are two operators. `undefined` on a side is no exception - the class's operator is called with it (SPEC 5.11).
+// A condition of type 'any' is TC001 (a warning in lax mode, an error in strict mode); a 'bool' says nothing.
+interface IShape { int Area() }
+interface ITag { int Tag() }
+class Circle : IShape {
+    public int Area() { return 3 }
+    bool operator==(any o) { print("  Circle.operator== is asked"); return o is of Circle }
+}
+class Square : IShape {
+    public int Area() { return 4 }
+}
+class Tagged : ITag {
+    public int Tag() { return 1 }
+}
+class Base { }
+class Mid : Base { }
+class Leaf : Mid {
+    bool operator!=(any o) { print("  Leaf.operator!= is asked"); return false }
+}
+IShape s = new Circle()
+IShape q = new Square()
+ITag t = new Tagged()
+Base b = new Leaf()
+Mid m = new Mid()
+Leaf l = new Leaf()
+Circle c = new Circle()
+any a = t
+if (s == undefined) { print("1 s == undefined") } else { print("1 else") }          // 'any': Circle declares operator==
+if (q == undefined) { print("2 q == undefined") } else { print("2 else") }          // the same type IShape
+if (s != undefined) { print("3 s != undefined") } else { print("3 else") }          // 'bool': nothing declares operator!= for an IShape
+if (t == undefined) { print("4 t == undefined") } else { print("4 else") }          // 'bool': no class that implements ITag declares one
+if (b != undefined) { print("5 b != undefined") } else { print("5 else") }          // 'any': Leaf, derived from Base, declares operator!=
+if (b == undefined) { print("6 b == undefined") } else { print("6 else") }          // 'bool'
+if (m != undefined) { print("7 m != undefined") } else { print("7 else") }          // 'any': Leaf is derived from Mid
+if (l != undefined) { print("8 l != undefined") } else { print("8 else") }          // 'bool': the operator of Leaf itself says so
+if (c == undefined) { print("9 c == undefined") } else { print("9 else") }          // 'bool': the operator of Circle itself
+if (a == t) { print("10 a == t") } else { print("10 else") }                         // 'any': an 'any' may be a Circle
+if (a != t) { print("11 a != t") } else { print("11 else") }                         // 'any': Leaf declares operator!=
+if (s == t) { print("12 s == t") } else { print("12 else") }                         // 'any'
+if (t == s) { print("13 t == s") } else { print("13 else") }                         // 'bool': the left operand decides, an ITag has no operator
+//# name: types: == and != stay 'any' where an operator of a class that can be the object exists - TC001 an error as a condition (strict)

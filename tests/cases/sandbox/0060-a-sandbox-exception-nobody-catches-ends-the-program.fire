@@ -1,0 +1,6 @@
+#import "time"
+print("before")
+Sleep(10)
+print("not reached")
+//# name: sandbox: a SandboxException nobody catches is an unhandled exception that names the category and the native
+//# sandbox: -sleep

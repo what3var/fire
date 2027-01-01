@@ -1,8 +1,7 @@
-/* native/forge/unitv.c - the unit as a value of the type checker: src/fire/Values/Unit.cs (commit c7f13d97) - Parse with the name of the unit
- * (ParseWith, ParseCombined, the names of combined units: TermsOfText, MergeTerms, SimplifyTerms, RenderTerms, CombinedName), Multiply, Divide,
- * Equals, IsCompatibleWith, IsLinear, ConversionFactorTo, ToString, DemandText. The dimensions, the factor and the conversions are a FcUnit of
- * units.c; Unit.Unitless is fcUnitlessU (the same object every time, as in C#). Not ported: DecodeDemand (a demand text is no source text), the
- * caches of the last product and quotient (they only save work). */
+/* native/forge/unitv.c - the unit as a value of the type checker: parsing with the name of the unit
+ * (the names of combined units are sorted out and written as terms), multiplying, dividing,
+ * comparing, whether two are compatible or linear, the factor between them, the text of a unit and of a demand. The dimensions, the factor and the
+ * conversions are a FcUnit of units.c; no unit is fcUnitlessU (always the same object). */
 
 typedef struct FcTerm { const char* sym; int exp; } FcTerm;
 typedef struct FcTerms { FcTerm* items; int count, cap; } FcTerms;
@@ -194,7 +193,9 @@ static const char* fcRenderTerms(FcCtx* c, const FcTerms* terms) {
 /* Terms(): of the name, or of the dimensions when the factor is 1 */
 static const FcTerms* fcUTerms(FcCtx* c, const FcU* uc) {
     FcU* u = (FcU*)uc;
+    int was;
     if (u->termsKnown) return u->terms;
+    was = fcScratchPause(c, u);   /* (made once, where the unit lives) */
     if (u->display) u->terms = fcTermsOfText(c, u->display);
     else if (fabs(u->u.scale - 1.0) <= 1e-12) {
         int order[FC_MAX_DIMS], i;
@@ -203,6 +204,7 @@ static const FcTerms* fcUTerms(FcCtx* c, const FcU* uc) {
         for (i = 0; i < u->u.dimCount; i++) fcTermsAdd(c, u->terms, u->u.dimSym[order[i]], u->u.dimExp[order[i]]);
     } else u->terms = NULL;
     u->termsKnown = true;
+    fcScratchResume(c, was);
     return u->terms;
 }
 static const char* fcCombinedName(FcCtx* c, const FcU* a, const FcU* b, int sign) {
@@ -306,7 +308,7 @@ static const FcU* fcUParse(FcCtx* c, const char* symbol) {
     return fcUParseWith(c, fcCaretExponents(c, symbol));
 }
 
-/* .NET's shortest round-trip text of a double ("R", and "G" since .NET Core 3): the fewest digits that read back as the value, in plain notation
+/* The shortest round-trip text of a double: the fewest digits that read back as the value, in plain notation
  * for a decimal exponent from -5 to 14, otherwise as d.dddE+xx */
 static const char* fcDoubleR(FcCtx* c, double v) {
     char t[64], digits[32];
@@ -369,6 +371,10 @@ static double fcUConversionFactorTo(const FcU* from, const FcU* to) {
     if (from == to) return 1.0;
     return fcNiceFactor(from->u.scale / to->u.scale);
 }
+
+/* the unit two whole numbers of one dimension are added in: the finer one (fire_rt.h alignUnits; a scale with an offset or conversion functions, `C` and `F`:
+ * the left one) - the type of `1m + 50cm` and of the literal `[1m, 50cm]` */
+static const FcU* fcUFiner(const FcU* l, const FcU* r) { return !fcUIsLinear(l) || !fcUIsLinear(r) || l->u.scale <= r->u.scale ? l : r; }
 
 /* Unit.DemandText (the text of a declaration's unit as the compiled program keeps it) */
 static const char* fcUnitDemandText(FcCtx* c, const char* unitText) {

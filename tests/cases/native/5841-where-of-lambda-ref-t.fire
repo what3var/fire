@@ -1,0 +1,17 @@
+class Animal { }
+class Dog : Animal { }
+class W<T> where T is of Animal { public T V }
+class U {
+    public static undefined Each<T>(undefined lambda<ref T> f) where T is of Animal { print("ok") }
+    public static undefined Num<T>(undefined lambda<ref T> f) where T is of int { print("num") }
+}
+class T { public static undefined Try(string w, undefined lambda<> f) { try { f() } catch (e) { print(w + ": " + e.Message) } } }
+U.Each((ref Dog d) => { })
+U.Num((ref int d) => { })
+any u = (ref Dog d) => { }
+any s = (ref string d) => { }
+any cls = new U()
+T.Try("a", () => { U.Each(u) })
+T.Try("b", () => { U.Each(s) })
+T.Try("c", () => { U.Num(u) })
+//# name: where conditions of lambda<ref T>

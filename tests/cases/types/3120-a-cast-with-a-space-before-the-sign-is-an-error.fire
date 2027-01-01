@@ -1,0 +1,4 @@
+int x = 3
+float y = x ! float
+//# modes: Release
+//# name: types: x ! float - '!' never stands alone (E3178)

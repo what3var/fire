@@ -1,0 +1,46 @@
+namespace Circuits {
+    /// <summary>An analog switch: A and B are connected (`onResistance`) while Control is at or above `threshold` (below it when `inverting`), else
+    /// `offResistance` lies between them. Control takes no current.</summary>
+    class AnalogSwitch : Part {
+        defined float ron
+        defined float roff
+        defined float threshold
+        bool inverting
+        defined int index = -1
+
+        construct(defined float threshold : any = 2.5, bool inverting = false, defined float onResistance : any = 20, defined float offResistance : any = 10000000000) : base("SW") {
+            this.threshold = Circuits.Units.Volts(threshold)
+            this.inverting = inverting
+            this.ron = Circuits.Units.Ohms(onResistance)
+            this.roff = Circuits.Units.Ohms(offResistance)
+            this.AddPort("a")
+            this.AddPort("b")
+            this.AddPort("control")
+        }
+
+        public Port A { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
+        public Port Control { get { return this.ports[2] } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            var inv = 0.0
+            if (this.inverting) { inv = 1.0 }
+            this.index = solver.AddNonlinear(11, this.A, this.B, this.Control, this.ron, this.roff, this.threshold, inv)
+            return true
+        }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+
+        public bool IsOn {
+            get {
+                var plan = this.Plan()
+                if (plan == undefined) { return false }
+                return plan.NlState(this.index, 4) != 0.0
+            }
+        }
+        public override defined float CurrentRaw() {
+            var plan = this.Plan()
+            if (plan == undefined) { return 0.0 }
+            return plan.NlState(this.index, 0)
+        }
+    }
+}

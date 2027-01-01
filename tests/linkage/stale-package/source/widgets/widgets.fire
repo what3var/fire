@@ -1,0 +1,8 @@
+namespace Widgets {
+    class View {
+        public bool readOnly = false
+        public int Hits = 0
+        construct() { }
+        public bool Edit() { if (this.readOnly) { return false } this.Hits = this.Hits + 1; return true }
+    }
+}

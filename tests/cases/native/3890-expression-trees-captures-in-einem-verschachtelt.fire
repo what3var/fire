@@ -1,13 +1,13 @@
 #import "linq"
-class Filter { int minTotal; construct(int m) { this.minTotal = m } }
-class Order { int total; construct(int t) { this.total = t } }
+class Filter { public int minTotal; construct(int m) { this.minTotal = m } }
+class Order { public int total; construct(int t) { this.total = t } }
 class Person {
-    List<Order> orders = new List<Order>()
-    int bonus
+    public List<Order> orders = new List<Order>()
+    public int bonus
     construct(int b) { this.bonus = b }
 }
 class Probe<T> {
-    LambdaExpression Keep(lambda expression<T> e) { return e }
+    public LambdaExpression Keep(lambda expression<T> e) { return e }
 }
 var pr = new Probe<Person>()
 int min = 10

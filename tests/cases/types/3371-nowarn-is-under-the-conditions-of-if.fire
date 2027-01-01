@@ -1,0 +1,11 @@
+// #nowarn in a branch that is not taken does nothing, in one that is taken it counts
+bool a = false
+if (a = true) print("a")
+#if nothing
+#nowarn TC009
+#endif
+class Old { public undefined Run() { warn 204: "Run is obsolete" } }
+new Old().Run()
+#if !nothing
+#nowarn W204
+#endif

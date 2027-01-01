@@ -14,37 +14,37 @@
 namespace AI {
     // A tool the agent may call: its name, what it does, its parameters (all text) and what runs.
     class AgentTool {
-        string Name
-        string Description
-        List parameters = new List()
-        List descriptions = new List()
-        string schema = ""
-        string lambda<JsonObject> handler
+        public string Name
+        public string Description
+        public List<string> Parameters = new List<string>()
+        public List<string> Descriptions = new List<string>()
+        public string Schema = ""
+        public string lambda<JsonObject> Handler
 
         // The tool as the models expect it (OpenAI style JSON: name, description, parameters as a JSON schema).
-        string Json() {
+        public string Json() {
             var opts = new JsonOptions()
-            opts.typeNames = false
+            opts.TypeNames = false
             // (the objects are owned by this method until the text is made: JsonObject.Set does not take them, and a block would end them before)
             var fn = new JsonObject()
             var ps = new JsonObject()
             var props = new JsonObject()
-            var required = new List()
-            var items = new List()
+            var required = new List<any>()
+            var items = new List<any>()
             any parsed = undefined
             fn.Set("name", this.Name)
             fn.Set("description", this.Description)
-            if (this.schema != "") {
-                parsed = Json.Parse(this.schema)
+            if (this.Schema != "") {
+                parsed = Json.Parse(this.Schema)
                 fn.Set("parameters", parsed)
             }
             else {
-                for (var i = 0; i < this.parameters.Count; i++) {
+                for (var i = 0; i < this.Parameters.Count; i++) {
                     var p = new JsonObject()
                     p.Set("type", "string")
-                    p.Set("description", this.descriptions[i])
-                    props.Set(this.parameters[i], p)
-                    required.Add(this.parameters[i])
+                    p.Set("description", this.Descriptions[i])
+                    props.Set(this.Parameters[i], p)
+                    required.Add(this.Parameters[i])
                     items.Add(take p)
                 }
                 ps.Set("type", "object")
@@ -58,9 +58,9 @@ namespace AI {
 
     // A call of a tool the model asked for, and what the tool answered.
     class AgentCall {
-        string Name
-        JsonObject Arguments
-        string Result = ""
+        public string Name
+        public JsonObject Arguments
+        public string Result = ""
     }
 
     // An agent: a model, its instructions and tools, and the conversation so far. The conversation is kept as the model has read it (the cache of the
@@ -69,30 +69,30 @@ namespace AI {
         AI.Model model
         AI.Session session
         bool ownsModel = false
-        string Instructions = ""
+        public string Instructions = ""
         // How the answers are written (Exact: the most likely words, always the same; the default writes a little freer).
-        AI.Settings Settings
+        public AI.Settings Settings
         // The rounds of tool calls of one question at most.
-        int MaxSteps = 6
+        public int MaxSteps = 6
         // Let the model think first (Qwen 3.5, LFM 3): better for hard questions, slower; the thinking is not shown.
-        bool Thinking = false
+        public bool Thinking = false
         // The tokens it may think (per round): then its thinking is closed and it has to answer (a small model may think on and on otherwise).
-        int ThinkingBudget = 384
+        public int ThinkingBudget = 384
         // A tool's answer longer than this (characters) is cut (a long file must not fill the context: the question would go, or the prompt not fit).
-        int MaxResultLength = 3000
-        List tools = new List()
+        public int MaxResultLength = 3000
+        List<AI.AgentTool> tools = new List<AI.AgentTool>()
         // the conversation: the turns as the model read them, and as messages
-        List turns = new List()
-        List roles = new List()
-        List texts = new List()
+        List<any> turns = new List<any>()
+        List<string> roles = new List<string>()
+        List<string> texts = new List<string>()
         int contextTokens
         // the job: what the model wrote of the turn so far, what of it was shown
         string raw = ""
         int shown = 0
         int steps = 0
         bool running = false
-        List calls = new List()
-        List callKeys = new List()
+        List<any> calls = new List<any>()
+        List<any> callKeys = new List<any>()
         // the turn of the question that is answered (older turns may go when the context is full, this one and those after it stay)
         int questionTurn = 0
         // the tokens written for the question in the rounds before this one; its thinking was closed by the budget
@@ -104,9 +104,9 @@ namespace AI {
         bool preparing = false
         bool finalRound = false
         // What the model wrote last, as it wrote it (with the calls of tools and the thinking) - for finding out why it did what it did.
-        string LastOutput = ""
+        public string LastOutput = ""
         // Called with each call of a tool before it runs (a user interface shows "reading notes.txt ..."); undefined: none.
-        any OnToolCall = undefined
+        public any OnToolCall = undefined
 
         // An agent on the model file `path` (GGUF: Qwen3.5-0.8B, LFM3-1.7B, Qwen2.5 ...).
         construct(string path, string instructions = "", int context = 4096) {
@@ -132,52 +132,52 @@ namespace AI {
 
         destruct() { this.Close() }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.session != undefined) { this.session.Close() }
             if (this.ownsModel && this.model != undefined) { this.model.Close() }
         }
 
-        AI.Model Model { get { return this.model } }
+        public AI.Model Model { get { return this.model } }
 
         // A tool with parameters of text: each "name: what it is" (all are required). The handler gets them as a JsonObject and returns its answer as text.
-        undefined Tool(string name, string description, string parameters[], string lambda<JsonObject> handler) {
+        public undefined Tool(string name, string description, string parameters[], string lambda<JsonObject> handler) {
             var t = new AI.AgentTool()
             t.Name = name
             t.Description = description
             foreach (p in parameters) {
                 int at = p.IndexOf(":")
-                if (at < 0) { t.parameters.Add(p.Trim()); t.descriptions.Add("") }
-                else { t.parameters.Add(p.Substring(0, at).Trim()); t.descriptions.Add(p.Substring(at + 1).Trim()) }
+                if (at < 0) { t.Parameters.Add(p.Trim()); t.Descriptions.Add("") }
+                else { t.Parameters.Add(p.Substring(0, at).Trim()); t.Descriptions.Add(p.Substring(at + 1).Trim()) }
             }
-            t.handler = take handler
+            t.Handler = try take handler
             this.tools.Add(take t)
         }
 
         // A tool with the parameters as a JSON schema (numbers, choices, optional ones; the tools of an MCP server come this way).
-        undefined ToolWithSchema(string name, string description, string schemaJson, string lambda<JsonObject> handler) {
+        public undefined ToolWithSchema(string name, string description, string schemaJson, string lambda<JsonObject> handler) {
             var t = new AI.AgentTool()
             t.Name = name
             t.Description = description
-            t.schema = schemaJson
-            t.handler = take handler
+            t.Schema = schemaJson
+            t.Handler = try take handler
             this.tools.Add(take t)
         }
 
-        undefined RemoveTool(string name) {
+        public undefined RemoveTool(string name) {
             for (var i = 0; i < this.tools.Count; i++) {
                 AI.AgentTool t = this.tools[i]
                 if (t.Name == name) { this.tools.RemoveAt(i); return }
             }
         }
 
-        int ToolCount { get { return this.tools.Count } }
+        public int ToolCount { get { return this.tools.Count } }
 
         // ---- the prompt ----
 
-        string Family { get { return this.model.Architecture } }
+        public string Family { get { return this.model.Architecture } }
 
         // The system message the model reads: the instructions and the tools in the format of the model.
-        string SystemPrompt { get { return this.SystemText() } }
+        public string SystemPrompt { get { return this.SystemText() } }
 
         string SystemText() {
             string text = this.Instructions
@@ -259,7 +259,7 @@ namespace AI {
         // ---- asking ----
 
         // The answer to `text`: the model may call tools first (MaxSteps rounds at most). Waits for it.
-        string Ask(string text) {
+        public string Ask(string text) {
             this.Start(text)
             string answer = ""
             while (this.Running) {
@@ -269,11 +269,12 @@ namespace AI {
             return answer.Trim()
         }
 
-        // Starts the answer to `text` (a question of the user); Update gives it while it comes.
-        undefined Start(string text) {
+        // Starts the answer to `text` (a question of the user); Update gives it while it comes. `context`: what the model is told with the question and the history
+        // does not show (what the program has open now) - unlike the Instructions it can change with every question without the prompt being read again.
+        public undefined Start(string text, string context = "") {
             if (this.running) { this.Cancel() }
             this.questionTurn = this.turns.Count
-            this.turns.Add("<|im_start|>user\n" + text + "<|im_end|>\n")
+            this.turns.Add("<|im_start|>user\n" + (context == "" ? "" : context + "\n\n") + text + "<|im_end|>\n")
             this.roles.Add("user")
             this.texts.Add(text)
             this.raw = ""
@@ -291,7 +292,7 @@ namespace AI {
 
         // Reads the instructions and tools now, in the background (they are most of every prompt: on a slow or busy machine minutes), so the first
         // question does not wait for them. A question that comes earlier goes on from where it got.
-        undefined Prepare() {
+        public undefined Prepare() {
             if (this.running || this.session.Busy) { return }
             string begin = this.Begin()
             if (begin == "") { return }
@@ -327,20 +328,20 @@ namespace AI {
         // ---- what it is doing (a user interface shows it while the answer does not come) ----
 
         // The session that computes (its numbers: PromptDone, Generated, TokensPerSecond ...).
-        AI.Session Session { get { return this.session } }
+        public AI.Session Session { get { return this.session } }
         // Whether it reads the prompt (its instructions, the conversation, what the tools said) - before it writes.
-        bool Reading { get { return this.running && this.session.State == AI.State.Prompt } }
+        public bool Reading { get { return this.running && this.session.State == AI.State.Prompt } }
         // The tokens of the prompt read so far, and of all of it (without those it still had from before).
-        int ReadDone { get { return this.session.PromptDone - this.session.PromptReused } }
-        int ReadTotal { get { return this.session.PromptTokens - this.session.PromptReused } }
+        public int ReadDone { get { return this.session.PromptDone - this.session.PromptReused } }
+        public int ReadTotal { get { return this.session.PromptTokens - this.session.PromptReused } }
         // The tokens written for the question so far (also the thinking and the calls of tools; all rounds).
-        int Written { get { return this.generatedBefore + this.session.Generated } }
+        public int Written { get { return this.generatedBefore + this.session.Generated } }
         // Whether it is thinking now (the thinking is not shown).
-        bool InThought { get { return this.running && AI.Agent.ThinkingOpen(this.raw, this.OpensThinking()) } }
+        public bool InThought { get { return this.running && AI.Agent.ThinkingOpen(this.raw, this.OpensThinking()) } }
         // How the last answer ended: Model (complete), MaxTokens (cut at Settings.MaxTokens), Context (the context was full), Cancelled.
-        AI.End LastEnd = AI.End.Model
+        public AI.End LastEnd = AI.End.Model
         // The thinking of the last answer was closed at ThinkingBudget.
-        bool ThinkingCut { get { return this.thinkingCut } }
+        public bool ThinkingCut { get { return this.thinkingCut } }
 
         // Whether the prompt opens the thinking (Thinking, and a model that thinks first).
         bool OpensThinking() {
@@ -355,10 +356,10 @@ namespace AI {
         }
 
         // Whether the agent is still at work (writing, or calling tools).
-        bool Running { get { return this.running } }
+        public bool Running { get { return this.running } }
 
         // The text of the answer that came since the last call ("" when nothing came). Runs the tools when the model asked for them and goes on.
-        string Update() {
+        public string Update() {
             if (!this.running) { return "" }
             if (this.afterPrepare) {
                 if (this.session.Busy) { return "" }
@@ -392,7 +393,7 @@ namespace AI {
                 // the model asked for tools: run them, give it the answers, let it go on - after MaxSteps rounds it gets no more answers but the request to
                 // answer with what it has (a small model goes on searching otherwise, and the question stays without an answer)
                 this.raw += "</tool_call>"
-                List results = new List()
+                List<any> results = new List<any>()
                 if (this.steps < this.MaxSteps) { results = this.RunTools(this.raw.Substring(call)) }
                 else { results.Add("No more tools now: answer the question with what you found so far.") }
                 this.turns.Add(this.AssistantStart() + this.raw + "<|im_end|>\n")
@@ -450,8 +451,8 @@ namespace AI {
 
         // The calls in `text` (<tool_call><function=name><parameter=p>value</parameter></function></tool_call>, or the JSON of Qwen 2.5:
         // <tool_call>{"name": ..., "arguments": {...}}</tool_call>), each run; their answers.
-        List RunTools(string text) {
-            var results = new List()
+        List<any> RunTools(string text) {
+            var results = new List<any>()
             string rest = text
             int at = rest.IndexOf("<tool_call>")
             while (at >= 0) {
@@ -479,7 +480,7 @@ namespace AI {
                     call.Name = o.Get("name")
                     any args = o.Get("arguments")
                     if (args is of string) { args = Json.Parse(args) }
-                    if (args != undefined) { call.Arguments = args }
+                    if (args != undefined) { call.Arguments = args!JsonObject }
                     return call
                 } catch (Exception e) { return undefined }
             }
@@ -520,7 +521,7 @@ namespace AI {
             any parsed = undefined
             try { parsed = Json.Parse(schema) } catch (Exception e) { return }
             if (!(parsed is of JsonObject) || !parsed.Has("properties")) { return }
-            JsonObject props = parsed.Get("properties")
+            JsonObject props = parsed.Get("properties")!JsonObject
             foreach (k in args.Keys()) {
                 string key = k
                 if (!props.Has(key)) { continue }
@@ -566,18 +567,19 @@ namespace AI {
                 AI.AgentTool t = this.tools[i]
                 if (t.Name == call.Name) { tool = t }
             }
-            if (this.OnToolCall != undefined) { this.OnToolCall(call.Name, call.Arguments) }
+            var onToolCall = Handler.Live(this.OnToolCall)
+            if (onToolCall != undefined) { onToolCall(call.Name, call.Arguments) }
             string result = ""
             if (tool == undefined) { result = "Error: there is no tool '" + call.Name + "'." }
             else {
-                if (tool.schema != "") { AI.Agent.Coerce(call.Arguments, tool.schema) }
+                if (tool.Schema != "") { AI.Agent.Coerce(call.Arguments, tool.Schema) }
                 // the same call again (a small model may ask for the same thing round after round): no new answer
                 string key = call.Name + " " + Json.Serialize(call.Arguments)
                 if (this.callKeys.Contains(key)) { result = "You called " + call.Name + " with these arguments already: its answer is above. Use it, or answer now." }
                 else {
                     this.callKeys.Add(key)
-                    try { result = tool.handler(call.Arguments) }
-                    catch (Exception e) { result = "Error: " + e.message }
+                    try { result = tool.Handler(call.Arguments) }
+                    catch (Exception e) { result = "Error: " + e.Message }
                 }
             }
             if (this.MaxResultLength > 0 && result.Length > this.MaxResultLength) {
@@ -588,7 +590,7 @@ namespace AI {
             return result
         }
 
-        string ToolTurn(List results) {
+        string ToolTurn(generic List results) {
             string role = "user"
             if (this.Family == "lfm3") { role = "tool" }
             string b = "<|im_start|>" + role + "\n"
@@ -600,10 +602,10 @@ namespace AI {
         }
 
         // The calls of tools of the last question (name, arguments, result).
-        List Calls { get { return this.calls } }
+        public generic List Calls { get { return this.calls } }
 
         // Stops the answer (what came so far stays in the conversation).
-        undefined Cancel() {
+        public undefined Cancel() {
             if (!this.running) { return }
             // (the answer still waits for Prepare: that goes on - the instructions are read for the next question)
             if (this.afterPrepare) { this.afterPrepare = false }
@@ -623,12 +625,12 @@ namespace AI {
         // ---- the conversation ----
 
         // The messages so far ("user" / "assistant" and the text) - not shown by default, only for those who want to see them.
-        int HistoryCount { get { return this.roles.Count } }
-        string HistoryRole(int i) { return this.roles[i] }
-        string HistoryText(int i) { return this.texts[i] }
+        public int HistoryCount { get { return this.roles.Count } }
+        public string HistoryRole(int i) { return this.roles[i] }
+        public string HistoryText(int i) { return this.texts[i] }
 
         // Takes a message into the conversation without an answer of the model - a conversation that was saved goes on ("user" or "assistant").
-        undefined Remember(string role, string text) {
+        public undefined Remember(string role, string text) {
             if (this.running) { this.Cancel() }
             if (role == "assistant") { this.turns.Add(this.AssistantStart() + text + "<|im_end|>\n") }
             else { this.turns.Add("<|im_start|>user\n" + text + "<|im_end|>\n") }
@@ -637,7 +639,7 @@ namespace AI {
         }
 
         // A new topic: the conversation is forgotten (the instructions and tools stay).
-        undefined Forget() {
+        public undefined Forget() {
             if (this.running) { this.Cancel() }
             this.questionTurn = 0
             this.turns.Clear()
@@ -649,7 +651,7 @@ namespace AI {
 
         // The index of the most likely of `options` as the answer to `question` (the model reads the options and the start of the answer and weighs
         // each option; it does not write). The conversation is not changed.
-        int Choose(string question, string options[]) {
+        public int Choose(string question, string options[]) {
             if (!this.running && this.session.Busy) { this.session.Cancel() }   // (a Prepare)
             this.preparing = false
             string q = question + "\n\nOptions:\n"
@@ -667,7 +669,7 @@ namespace AI {
         }
 
         // The answer to `question` alone, outside the conversation (nothing is remembered, no tools).
-        string Once(string question) {
+        public string Once(string question) {
             if (!this.running && this.session.Busy) { this.session.Cancel() }   // (a Prepare)
             this.preparing = false
             var s = copy this.Settings

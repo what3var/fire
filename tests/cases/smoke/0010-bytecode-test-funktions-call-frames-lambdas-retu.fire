@@ -16,5 +16,5 @@ print(factorial(5))
 
 var noReturn = func () => { var x = 1 }
 print(noReturn())
-//# note: what the test program said to expect (for a reader, it was not checked): 26 / 120 / undefined
+//# note: what to expect, for a reader (not checked): 26 / 120 / undefined
 //# name: Bytecode-Test: Funktions-/Call-Frames (Lambdas, return)

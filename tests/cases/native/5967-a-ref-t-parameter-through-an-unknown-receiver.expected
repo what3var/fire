@@ -1,0 +1,15 @@
+int: int int8 any
+string: string any
+float: float any
+Dog: Dog
+Animal: Animal
+Side: Side
+int[]: int[]
+List<int>: List<int>
+any: int int8 int:mm string float Dog Animal Side int[] List<int> any
+Sub: int int8 any
+Parameter 'x' is declared 'ref string': a variable declared 'int' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'y' is declared 'ref int': a variable declared 'string' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+1 boxed
+Parameter 'x' is declared 'ref int[]': a variable declared 'float[]' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+5 1.5

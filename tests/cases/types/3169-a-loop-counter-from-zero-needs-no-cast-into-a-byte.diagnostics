@@ -1,0 +1,2 @@
+error TC001: Cannot assign a value of type 'int' to an element of type 'byte': an 'int' is not proven to fit a 'byte' (0 to 255) - write 'm!byte' (throws if it does not fit) or 'm$byte' (cuts it) (line 14)
+error TC001: Cannot assign a value of type 'int' to an element of type 'byte': an 'int' is not proven to fit a 'byte' (0 to 255) - write 'd!byte' (throws if it does not fit) or 'd$byte' (cuts it) (line 16)

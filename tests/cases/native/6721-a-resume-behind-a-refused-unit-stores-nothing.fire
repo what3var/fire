@@ -1,0 +1,54 @@
+//# name: A resume behind a refused unit or width stores nothing, for a typed receiver, an any, a variable and an element
+class A {
+    public int[8]:cm w = 1cm
+    public float[16]:m l = 1m
+    public int[8]:cm p { get; set; } = 1cm
+    public int[8]:cm e[] = [1cm]
+    public int[16]:cm h[] = [1cm]
+    public int[8] n[] = [1]
+    public int:cm i[] = [1cm]
+    public static int[8]:cm s = 1cm
+    public undefined This(any v) { w = v }
+}
+class T {
+    public static int count = 0
+    public static undefined Try(string name, any body) {
+        count = 0
+        try { body(); print(name + " " + count) } catch (Exception e) {
+            count++
+            if (count == 1) print("  " + e.Message)
+            if (count > 1) print("  again: " + e.Message)
+            e.resume() } }
+    public static undefined Go(any v) {
+        print("- " + v + " resumed")
+        Try("typed", () => { A a = new A(); any o = a; a.w = v; print(a.w) })
+        Try("any", () => { A a = new A(); any o = a; o.w = v; print(a.w) })
+        Try("this", () => { A a = new A(); any o = a; a.This(v); print(a.w) })
+        Try("static", () => { A a = new A(); any o = a; A.s = v; print(A.s) })
+        Try("property", () => { A a = new A(); any o = a; a.p = v; print(a.p) })
+        Try("property of an any", () => { A a = new A(); any o = a; o.p = v; print(a.p) })
+        Try("float", () => { A a = new A(); any o = a; a.l = v; print(a.l) })
+        Try("with", () => { A a = new A(); A c = copy a with { .w = v }; print(c.w) })
+        Try("variable", () => { int[8]:cm x = 1cm; x = v; print(x) })
+        Try("element", () => { A a = new A(); any o = a; a.e[0] = v; print(a.e[0]) })
+        Try("element of an any", () => { A a = new A(); any o = a; any q = a.e; q[0] = v; print(a.e[0]) })
+        Try("element of 16 bits", () => { A a = new A(); any o = a; any q = a.h; q[0] = v; print(a.h[0]) })
+        Try("element without a width", () => { A a = new A(); any o = a; any q = a.i; q[0] = v; print(a.i[0]) }) } }
+T.Go(3)
+T.Go(3s)
+T.Go(200cm)
+class P { public any h = 0
+    public undefined Defined(defined int[8]:cm x) { h = x }
+    public undefined Plain(int[8]:cm x) { h = x } }
+T.Try("no unit", () => { A b = new A(); any q = b.n; q[0] = 300; print(b.n[0]) })
+T.Try("parameter", () => { P p = new P(); any v = 200cm; p.Defined(v); print(p.h) })
+T.Try("parameter", () => { P p = new P(); any v = 3s; p.Plain(v); print(p.h) })
+class Q { public static undefined Twice(any v) {
+    P p = new P()
+    try { p.Defined(v); print("defined " + p.h) } catch (Exception e) { print("  " + e.Message); e.resume() } } }
+Q.Twice(200cm)
+Q.Twice(3s)
+A c = new A()
+int m = 0
+any three = 3s
+try { A.s = three; print(A.s) } catch (Exception e) { e.resume() }

@@ -1,0 +1,8 @@
+error E4000: Method 'A' with 1 parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types). (line 5)
+error E4000: Method 'B' with 1 parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types). (line 7)
+error E4000: Method 'C' with 1 parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types). (line 9)
+error E4000: Method 'D' with 1 parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types). (line 11)
+error E4000: Method 'E' with 1 parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types). (line 13)
+error E4000: Method 'F' with 1 parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types). (line 15)
+error E4000: Method 'G' with 1 parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types). (line 17)
+error E4000: A constructor with 1 parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types). (line 33)

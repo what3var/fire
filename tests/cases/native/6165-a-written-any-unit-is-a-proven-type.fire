@@ -1,0 +1,54 @@
+#lax
+// DECISIONS Nachtrag 25.12.2026 (5): a result, a variable, an element declared `int : any` makes the type argument `int : any`; only an unknown unit comes from the value
+#import "linq"
+#import "json"
+class U {
+	public static List<T> ListOf<T>(T x) {
+		var l = new List<T>()
+		l.Add(x)
+		return l
+	}
+	public static List<R> Map<R>(string a[], R lambda<string> f) {
+		var l = new List<R>()
+		foreach (s in a) l.Add(f(s))
+		return l
+	}
+	public static int:any Own(string s) { return s.ToInt() }
+	public static undefined Go(any p) {
+		foreach (x in ["3cm", "4kg", "5"].Select(s => s.ToInt())) print(x)
+		foreach (x in U.Map(["3cm", "4"], s => s.ToInt())) print(x)
+		foreach (x in U.Map(["3cm", "4"], s => U.Own(s))) print(x)
+		foreach (x in U.Map(["3cm", "4"], s => {
+			return s.ToFloat()
+		})) print(x)
+		var l = U.ListOf("3cm".ToInt())
+		l.Add(5kg)
+		print(Json.Serialize(l))
+		int:any y = 5cm
+		var l2 = U.ListOf(y)
+		l2.Add(5kg)
+		print(Json.Serialize(l2))
+		var v = "3cm".ToInt()
+		var l3 = U.ListOf(v)
+		l3.Add(5kg)
+		print(Json.Serialize(l3))
+		any w = v
+		var l4 = U.ListOf(w!int)
+		l4.Add(5kg)
+		print(Json.Serialize(l4))
+		var l5 = U.ListOf(p!int)
+		print(Json.Serialize(l5))
+		List<int:any> l6 = U.ListOf("3cm".ToInt())
+		List<int:any> l7 = [p].Select((any x) => x!int).ToList()
+		print(l7[0])
+		var l8 = U.ListOf([y])
+		l8.Add([5kg, 3])
+		print(Json.Serialize(l8))
+		try {
+			l5.Add("5kg".ToInt())
+			print("bad")
+		} catch (e) { print(e.Message) }
+	}
+}
+U.Go(7cm)
+//# name: Units: `int : any` is a type of its own, proven where it is written

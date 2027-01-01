@@ -1,0 +1,26 @@
+// DECISIONS Nachtrag 21.12.2026 (6), points 3 and 7, in strict mode: a value of type 'any' passed to 'base(...)' or to a parameter typed by a type
+// parameter bound to a lambda type without a cast is an error (TC002), as at every other call, and so is one passed to 'base.M(...)' (a string where
+// an int is declared is that error in lax mode too); with the cast ('x!lambda': the type of the parameter) it is fine.
+class Button {
+    public undefined lambda<string> onClick
+    construct(string text, undefined lambda<string> onClick) { this.onClick = onClick }
+    public undefined Count(int n) { }
+}
+class LinkButton : Button {
+    construct(string text, any onClick) : base(text, onClick) { }
+}
+class CastButton : Button {
+    construct(string text, any onClick) : base(text, onClick!lambda) { }
+    public undefined Again(any n) {
+        base.Count(n)
+        base.Count(n!int)
+        base.Count("three")
+    }
+}
+any raw = (string s) => { print("clicked " + s) }
+var l = new List<undefined lambda<string>>()
+l.Add(raw)
+l.Add(raw!lambda)
+//# types: strict
+//# modes: Release
+//# name: types: strict - any into base(...) and a type parameter bound to a lambda type without a cast is an error (DECISIONS 21.12.2026 (6))

@@ -1,0 +1,16 @@
+Element 0 of the array is 400 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+An element of a byte buffer must be an int from 0 to 255, not 400 (element 0) - 'copy$byte[] x' cuts the elements.
+Element 0 of the array is 400 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+An element of a word buffer must be an int from 0 to the largest word, not -1 (element 0) - 'copy$word[] x' cuts the elements.
+Expected unit 'm', got: (no unit).
+100
+1
+An array of int cannot be stored where an array of int[8] is declared.
+Element 0 of the array is 400 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+Element 0 of the array is 400 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+Element 0 of the array is 400 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+Cannot convert an array without an element type to 'int[8][]' (its elements have no width - 'copy!int[8][] x' converts them).
+Element 0 of the array is 400 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+Element 0 of the array is 400 - it does not fit 'int[8]' (-128 to 127); 'copy$int[8][] x' cuts the elements.
+An element of an array of int[8] must be an int (or undefined), not Float.
+400 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.

@@ -1,0 +1,299 @@
+// The way back (docs/spec/SIM_OUTPUT.md, stage S4): what the circuit does with a pin reaches the program, "Connect LED" and "Connect Button" at a pin, the marks in the Devices panel,
+// names that change. Headless.
+#import "testing"
+#import "filesystem"
+
+class SimInputs {
+    static string Text = ""
+    public static bool Lit = false
+    // when the program wrote GPIO 17 last, on the clock of the machine in seconds, and the difference to the time of the program
+    public static defined float Wrote = 0.0
+    static defined float offset = 0.0
+    static defined float Micros(any d, defined int at) {
+        defined float t = 0.0
+        for (var i = 7; i >= 0; i = i - 1) { t = t * 256.0 + (d[at + i] & 255) }
+        return t / 1000000.0
+    }
+    public static undefined Look(any d, defined int count) {
+        for (var at = 0; at < count; at = at + 24) {
+            if ((d[at] & 255) == 2 || (d[at] & 255) == 4) { SimInputs.offset = SimInputs.Micros(d, at + 16) - SimInputs.Micros(d, at + 8) }
+            if ((d[at] & 255) == 1 && (d[at + 2] & 255) == 17) { SimInputs.Wrote = SimInputs.Micros(d, at + 8) + SimInputs.offset }
+        }
+    }
+    // A button to ground at Key (with a resistor to the supply at Held), a knob at Level.
+    public static string Board() {
+        var c = new Circuits.Circuit("board")
+        var s = c.Schematic
+        s.Add("Switch", 0, 0, 0, 8, "momentary=true", "S1")
+        s.Add("Ground", 0, 8, 0, 12)
+        s.AddPortDefinition("Key", "output", "S1.1")
+        s.Add("Potentiometer", 24, 0, 24, 8, "", "P1")
+        s.Add("Rail", 24, 0, 24, -4, "voltage=3.3")
+        s.Add("Ground", 24, 8, 24, 12)
+        s.AddPortDefinition("Level", "output", "P1.3")
+        s.Add("Resistor", 48, 0, 56, 0, "resistance=330", "R1")
+        s.Add("Led", 56, 0, 56, 8, "color=red", "Lamp")
+        s.Add("Ground", 56, 8, 56, 12)
+        s.AddPortDefinition("Light", "input", "R1.1")
+        return s.ToText()
+    }
+    public static string Project(string name, string links) {
+        var dir = SimFixture.Project(name)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "automation", "Board.biscuit"), SimInputs.Board())
+        IO.File.WriteAllText(SimFixture.File(dir), "{\n  \"format\": 1,\n  \"circuits\": [\n    { \"name\": \"Board\", \"file\": \"Board.biscuit\" }\n  ],\n  \"links\": [\n" + links +
+            "\n  ],\n  \"objects\": [\n    { \"show\": \"Board.S1\", \"at\": [ 24, 24 ] },\n    { \"show\": \"Board.P1\", \"at\": [ 160, 24 ] },\n    { \"show\": \"Board.Lamp\", \"at\": [ 320, 24 ] }\n  ]\n}\n")
+        return dir
+    }
+    // a hand at a part
+    public static undefined Hand(Circuits.Schematic s, string name, string value) { Testing.Assert.IsTrue(s.Operate(s.Find(name), value), name) }
+    public static undefined Go(SparkApp.MainWindow w, FakeProgram p, defined int rounds) {
+        for (var i = 0; i < rounds; i = i + 1) {
+            p.Send()
+            SimLinks.Pause(w, 20)
+        }
+    }
+    public static string Wait(SparkApp.MainWindow w, string text, defined int ms) {
+        SimInputs.Text = text
+        F1.Until(w, func () on w => {
+            UIRoot.Update()
+            return this.output.Text.Contains(SimInputs.Text)
+        }, ms)
+        return w.output.Text
+    }
+}
+
+class SimulationInputTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "a program reads the circuit: a button at a pull-up, an edge it waits for, the number of a knob over I2C; from the hand to the program in less than 40 ms"]
+    undefined Program() { this.Reads(0) }
+
+    [Test "the same with a native program of gcc"]
+    undefined ProgramNative() { this.Reads(1, Process.Which("gcc") != undefined ? "gcc" : "") }
+
+    [Test "the same with a native program of TinyCC"]
+    undefined ProgramTcc() { if (Process.Which("tcc") != undefined) { this.Reads(1, "tcc") } }
+
+    undefined Reads(defined int engine, string toolchain = "") {
+        var dir = SimInputs.Project("reads" + engine + toolchain, "    { \"pin\": \"gpio:sim/5\", \"port\": \"Board.Key\" },\n    { \"pin\": \"i2c:sim/0x48/In0\", \"port\": \"Board.Level\" },\n    { \"pin\": \"gpio:sim/17\", \"port\": \"Board.Light\" }")
+        var main = IO.Path.Combine(dir, "main.fire")
+        IO.File.WriteAllText(main, "#import \"gpio\"\n#import \"i2c\"\nvar key = new Gpio.Pin(\"sim\", 5)\nkey.Input(Gpio.Pull.Up, Gpio.Edge.Both)\nvar lamp = new Gpio.Pin(\"sim\", 17)\nlamp.Output(false)\nvar adc = new I2c.Bus(\"sim\")\n" +
+            "print(\"ready \" + key.Read())\nwhile (true) {\n    var e = key.WaitEdge(200)\n    if (e == Gpio.Edge.None) { continue }\n    lamp.Write(e == Gpio.Edge.Falling)\n    print(\"key \" + key.Read() + \" knob \" + adc.ReadRegister(0x48, 0))\n}\n")
+        if (toolchain != "") {
+            var project = IO.Path.Combine(dir, "Lamps.fireproj")
+            IO.File.WriteAllText(project, IO.File.ReadAllText(project).Replace("\"format\": 1,", "\"format\": 1, \"toolchain\": \"" + toolchain + "\","))
+        }
+        var w = Fixture.Opened("simreads" + engine + toolchain, IO.Path.Combine(dir, "Lamps.fireproj"))
+        Testing.Assert.IsTrue(w.OpenPath(main))
+        SparkShots.Settle(w)
+        var watch = w.Services.Devices.Simulation.Watch(func (any d, int count, float age) => { SimInputs.Look(d, count!int) })
+        w.Bar.ChooseLocal(engine)
+        SparkShots.Key(w.UIRoot, 1073741886)
+        Testing.Assert.IsTrue(SimInputs.Wait(w, "ready", 180000).Contains("ready True"), w.output.Text)
+        SimLinks.Pause(w, 500)
+        SparkSimulation.SimEditor e = w.ActiveDocument.Editor!SparkSimulation.SimEditor
+        var c = e.Circuits[0].Circuit
+        var pins = w.Services.Devices.Simulation
+        SimInputs.Hand(c.Schematic, "P1", "0.25")
+        SimLinks.Pause(w, 200)
+        var times = new List<float>()
+        var there = new List<float>()
+        for (var i = 0; i < 20; i = i + 1) {
+            var down = i % 2 == 0
+            SimInputs.Lit = down
+            defined float from = Circuits.PinLink.Clock()
+            SimInputs.Hand(c.Schematic, "S1", down ? "true" : "false")
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => {
+                UIRoot.Update()
+                return this.Services.Devices.Simulation.Lines[17].Out == SimInputs.Lit
+            }, 5000), "press " + i + " " + w.output.Text + SimLinks.State(e, 0))
+            there.Add((SimInputs.Wrote - from) * 1000.0)
+            times.Add((Circuits.PinLink.Clock() - from) * 1000.0)
+            SimLinks.Pause(w, 60 + i * 3)
+        }
+        w.Services.Devices.Simulation.Unwatch(watch)
+        times.Sort()
+        there.Sort()
+        var folder = Environment.Get("FIRE_SIM_NUMBERS")
+        if (folder != undefined && folder != "") { IO.File.AppendAllText(folder, (engine == 1 ? "native " + toolchain : "VM") + ": hand to program, ms: median " + there[10] + ", most " + there[19] + ", least " + there[0] + "; and back to spark: median " + times[10] + ", most " + times[19] + ", least " + times[0] + "\n") }
+        Testing.Assert.IsTrue(there[10] < 40.0, "median " + there[10] + " ms")
+        var text = SimInputs.Wait(w, "key True knob 191", 2000)
+        Testing.Assert.IsTrue(text.Contains("key False knob 191") && text.Contains("key True knob 191"), text)
+        Testing.Assert.IsTrue(SimLinks.State(e, 0).StartsWith(":Level:1:input"), SimLinks.State(e, 0))
+        Testing.Assert.IsTrue(SimLinks.State(e, 1).StartsWith(":Analog:2.47 V = 191:"), SimLinks.State(e, 1))
+        w.Services.Shutdown()
+    }
+
+    [Test "a pin nothing holds is told as floating, a pull of the program or the button takes that away; a button that leads where the pull does is told; an output held down too"]
+    undefined Floating() {
+        var w = Ext.Window("simfloats")
+        var dir = SimInputs.Project("floats", "    { \"pin\": \"gpio:sim/5\", \"port\": \"Board.Key\" }")
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        e.ShowLinks(true)
+        var program = new FakeProgram(w)
+        program.Begin()
+        program.Pin(1000, 5, 1)
+        SimInputs.Go(w, program, 40)
+        Testing.Assert.AreEqual("warn:Level:0:Floating: a pull or a resistor is missing (the program reads 0)", SimLinks.State(e, 0))
+        Testing.Assert.IsTrue(w.Services.Devices.Simulation.Lines[5].Floating)
+        Testing.Assert.AreEqual("Board.Key", w.ProgramDevices.LinkOf("gpio:sim/5"))
+        program.Pin(900000, 5, 1, 0, 1)
+        SimInputs.Go(w, program, 20)
+        Testing.Assert.AreEqual(":Level:1:input, pull-up", SimLinks.State(e, 0))
+        Testing.Assert.IsFalse(w.Services.Devices.Simulation.Lines[5].Floating)
+        SimInputs.Hand(e.Circuits[0].Circuit.Schematic, "S1", "true")
+        SimInputs.Go(w, program, 10)
+        Testing.Assert.AreEqual(":Level:0:input, pull-up", SimLinks.State(e, 0))
+        SimInputs.Hand(e.Circuits[0].Circuit.Schematic, "S1", "false")
+        program.Pin(1500000, 5, 1, 0, 2)
+        SimInputs.Go(w, program, 20)
+        Testing.Assert.IsTrue(SimLinks.State(e, 0).StartsWith("warn:Level:0:The button leads to ground"), SimLinks.State(e, 0))
+        w.CloseDocument(w)
+        Testing.Assert.AreEqual("", w.ProgramDevices.LinkOf("gpio:sim/5"))
+    }
+
+    [Test "connect an LED or a button at a pin of the Devices panel: the circuit that fits its mode and its pull, link and object in one step of undo, which takes the file away again; the pin is underlined"]
+    undefined Quick() {
+        var w = Ext.Window("simquick")
+        var dir = SimInputs.Project("quick", "    { \"pin\": \"gpio:sim/5\", \"port\": \"Board.Key\" }")
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        var before = e.Text()
+        var file = IO.Path.Combine(dir, "automation", "Pins.biscuit")
+        var program = new FakeProgram(w)
+        program.Begin()
+        program.Pin(0, 17, 2, 3)
+        program.Pin(0, 18, 3)
+        program.Pin(0, 6, 1, 0, 1)
+        program.Pin(0, 7, 1, 0, 2)
+        program.Pin(0, 8, 1)
+        SimInputs.Go(w, program, 3)
+        // an LED at an input: a word, nothing else
+        e.Quick("led", "gpio:sim/6")
+        Testing.Assert.IsFalse(IO.File.Exists(file))
+        // (as the menu of the Devices panel does it)
+        Testing.Assert.IsTrue(e.Reveal("led:gpio:sim/17"))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("Pins.Pin17", e.Links[1].Port)
+        Testing.Assert.AreEqual("LED 17", e.Items[3].Face.Caption)
+        Testing.Assert.AreEqual(1, w.ActiveDocument.Doc.Undo.Count)
+        foreach (n in [18, 6, 7, 8]) { e.Quick(n == 18 ? "led" : "button", "gpio:sim/" + n) }
+        SimInputs.Go(w, program, 30)
+        var states = new List<string>()
+        for (var i = 1; i < 6; i = i + 1) { states.Add(e.Links[i].Port + " " + SimLinks.State(e, i)) }
+        Testing.Assert.AreEqual("Pins.Pin17 :Level:1:output\nPins.Pin18 :Level:0:open drain\nPins.Pin6 :Level:1:input, pull-up\nPins.Pin7 :Level:0:input, pull-down\nPins.Pin8 :Level:1:input", "\n".Join(states))
+        var c = e.Circuits[1].Circuit.Schematic
+        Testing.Assert.IsTrue(Math.Abs(c.Find("Led17").PinVoltage(0)) > 1.4 && Math.Abs(c.Find("Led18").PinVoltage(0) - c.Find("Led18").PinVoltage(1)) > 1.4)
+        foreach (n in [6, 7, 8]) { SimInputs.Hand(c, "Button" + n, "true") }
+        SimInputs.Go(w, program, 10)
+        Testing.Assert.AreEqual("010", SimLinks.State(e, 3).Split(":")[2] + SimLinks.State(e, 4).Split(":")[2] + SimLinks.State(e, 5).Split(":")[2])
+        // an output: it asks first
+        e.Quick("button", "gpio:sim/17")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.OpenDialog != undefined)
+        Testing.Assert.AreEqual(6, e.Links.Count)
+        SimFixture.Key(w, UI.Keys.Escape)
+        // one step each, and the file is gone again
+        for (var i = 0; i < 5; i = i + 1) { w.Undo(w) }
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(before, e.Text())
+        Testing.Assert.IsFalse(IO.File.Exists(file))
+        w.Redo(w)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(IO.File.Exists(file))
+        Testing.Assert.AreEqual("Pins.Pin17", w.ProgramDevices.LinkOf("gpio:sim/17"))
+        w.Undo(w)
+        SparkShots.Settle(w)
+        w.CloseDocument(w)
+    }
+
+    [Test "the Devices panel: a linked pin has a line below its box and says where it leads, one that floats is said; the menu of a pin offers an LED and a button, the LED not at an input"]
+    undefined Panel() {
+        var dir = SimInputs.Project("panel", "    { \"pin\": \"gpio:sim/8\", \"port\": \"Board.Key\" },\n    { \"pin\": \"gpio:sim/17\", \"port\": \"Board.Light\" }")
+        var w = DevShots.Make("simpanel")
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        w.ShowDevices()
+        w.Services.Devices.AddDriver(new PanelGpioDriver())
+        w.Devices.Search()
+        Testing.Assert.AreEqual("", w.Services.Devices.Connect("gpio:sim"))
+        any port = w.Services.Devices.Find("gpio:sim").Device
+        port.Levels = 0b100000001000000000
+        var program = new FakeProgram(w)
+        program.Begin()
+        program.Pin(0, 8, 1)
+        program.Pin(0, 9, 1, 0, 1)
+        program.Pin(0, 17, 2, 3)
+        SimInputs.Go(w, program, 40)
+        var view = w.Devices.View
+        var row = view.Entries[view.IndexOf("gpio:sim") + 1]
+        Testing.Assert.AreEqual("Board.Key", row.Links[row.Pins.IndexOf(8)])
+        Testing.Assert.IsTrue(row.Floating[row.Pins.IndexOf(8)] && !row.Floating[row.Pins.IndexOf(9)])
+        Testing.Assert.AreEqual("", row.Links[row.Pins.IndexOf(9)])
+        // (the middle of the box of a pin)
+        var y = view.Ay + 1
+        while (y < view.Ay + view.ActualHeight && view.TargetAt(w.UIRoot, row.BoxLeft[row.BoxPin.IndexOf(8)] + 4, y) != "gpio:sim/8") { y = y + 1 }
+        y = y + 6
+        Testing.Assert.AreEqual("Pin 8 is connected to Board.Key\nPin 8 floats: a pull or a resistor is missing", view.PinTip(w.UIRoot, row.BoxLeft[row.BoxPin.IndexOf(8)] + 4, y))
+        Testing.Assert.AreEqual("", view.PinTip(w.UIRoot, row.BoxLeft[row.BoxPin.IndexOf(9)] + 4, y))
+        var folder = Environment.Get("FIRE_REPO_SHOTS") ?? ""
+        foreach (pin in [9, 17]) {
+            var x = row.BoxLeft[row.BoxPin.IndexOf(pin)] + 4
+            w.UIRoot.MouseMove(x, y)
+            w.UIRoot.MouseDown(2, x, y)
+            w.UIRoot.MouseUp(2, x, y)
+            SparkShots.Settle(w)
+            Testing.Assert.AreEqual("gpio:sim/" + pin, view.MenuTarget)
+            Testing.Assert.AreEqual(pin == 17, w.Devices.menuLed.Enabled ?? false)
+            Testing.Assert.IsTrue(w.Devices.menuButton.Enabled)
+            if (folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "devices-" + pin + ".png"), w.UIRoot.Framebuffer.ToPng()) }
+            SimFixture.Key(w, UI.Keys.Escape)
+        }
+        w.Devices.View.MenuTarget = "gpio:sim/9"
+        w.Devices.ConnectPart("button")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("Pins.Pin9", e.Links[2].Port)
+        SimInputs.Go(w, program, 10)
+        if (folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "devices-after.png"), w.UIRoot.Framebuffer.ToPng()) }
+        w.Undo(w)
+        SparkShots.Settle(w)
+        w.CloseDocument(w)
+    }
+
+    [Test "names that change: an input renamed in the circuit editor, a circuit file that is renamed or moved - the simulation follows, open or not"]
+    undefined Renamed() {
+        var dir = SimInputs.Project("renamed", "    { \"pin\": \"gpio:sim/5\", \"port\": \"Board.Key\" }")
+        var w = Fixture.Opened("simrenamed", IO.Path.Combine(dir, "Lamps.fireproj"))
+        var board = IO.Path.Combine(dir, "automation", "Board.biscuit")
+        // not open: the circuit editor writes it when the circuit is saved
+        w.OpenPath(board)
+        SparkShots.Settle(w)
+        SparkCircuit.CircuitEditor c = w.ActiveDocument.Editor!SparkCircuit.CircuitEditor
+        c.Circuit.Schematic.SetPortDefinition(0, "name", "Request")
+        w.ActiveDocument.Doc.MarkChanged()
+        w.SaveDocument(w.ActiveDocument, false)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(SimFixture.File(dir)).Contains("\"port\": \"Board.Request\""), IO.File.ReadAllText(SimFixture.File(dir)))
+        // open: it is a step of its undo
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        IO.File.WriteAllText(board, IO.File.ReadAllText(board).Replace("Request", "Walk").Replace("Lamp", "Stop"))
+        e.ReadCircuits()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("Board.Walk", e.Links[0].Port)
+        Testing.Assert.AreEqual("Board.Stop", e.Items[2].Object.Show)
+        Testing.Assert.AreEqual(1, w.ActiveDocument.Doc.Undo.Count)
+        w.SaveDocument(w.ActiveDocument, false)
+        // the file: renamed, then moved
+        var other = IO.Path.Combine(dir, "automation", "Street.biscuit")
+        IO.File.Move(board, other)
+        w.Renamed(board, other)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(SimFixture.File(dir)).Contains("\"file\": \"Street.biscuit\""), IO.File.ReadAllText(SimFixture.File(dir)))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "parts"))
+        IO.File.Move(other, IO.Path.Combine(dir, "parts", "Street.biscuit"))
+        w.Renamed(other, IO.Path.Combine(dir, "parts", "Street.biscuit"))
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(SimFixture.File(dir)).Contains("\"file\": \"../parts/Street.biscuit\""), IO.File.ReadAllText(SimFixture.File(dir)))
+        e = w.ActiveDocument.Editor!SparkSimulation.SimEditor
+        Testing.Assert.AreEqual("", e.Circuits[0].Error)
+        w.CloseDocument(w)
+    }
+}

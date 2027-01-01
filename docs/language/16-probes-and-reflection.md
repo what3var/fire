@@ -7,18 +7,18 @@ import is needed.
 
 ```fire
 class Config {
-    int volume = 10
-    int Double { get { return this.volume * 2 } }
+    public int Volume = 10
+    int Double { get { return this.Volume * 2 } }
 }
 var cfg = new Config()
 
-int h = probe cfg.volume changed { print(name + ": " + old + " -> " + value) }
-probe cfg.volume changing (int old, int nv) => nv <= 100     // false stops the write
+any h = probe cfg.Volume changed { print(name + ": " + old + " -> " + value) }
+probe cfg.Volume changing (int old, int nv) => nv <= 100     // false stops the write
 
-cfg.volume = 20             // volume: 10 -> 20
-cfg.volume = 500            // refused by the changing probe
-print(cfg.volume)           // 20
-cfg.volume++                // volume: 20 -> 21
+cfg.Volume = 20             // Volume: 10 -> 20
+cfg.Volume = 500            // refused by the changing probe
+print(cfg.Volume)           // 20
+cfg.Volume++                // Volume: 20 -> 21
 
 silence h                   // remove this one probe
 silence cfg                 // remove all probes of the object
@@ -35,6 +35,7 @@ silence cfg                 // remove all probes of the object
   an array element) are not writes to the member.
 - On a property the probe runs around the setter. On a **computed property** (only `get`), a `changed` probe follows the fields the getter reads and
   fires when the result changes.
+- When a `changing` probe refuses a new object (`c.item = new Item()`, `c.item = take x`), the object is destroyed right after the statement: nobody owns it.
 - Probes run in the thread of the writer, in the order they were registered. A handler that writes the same member does not trigger itself again.
 
 ### Handlers
@@ -64,10 +65,10 @@ Reflection describes classes at run time and uses members by their **name**.
 #import "reflection"
 class Shape { string label = "shape" }
 class Circle : Shape {
-    float radius
-    construct(float r) { this.radius = r }
-    float Diameter { get { return this.radius * 2 } set { this.radius = value / 2 } }
-    float Scale(float f) { this.radius *= f; return this.radius }
+    public float Radius
+    construct(float r) { this.Radius = r }
+    public float Diameter { get { return this.Radius * 2 } set { this.Radius = value / 2 } }
+    public float Scale(float f) { this.Radius *= f; return this.Radius }
 }
 
 var c = new Circle(5.0)
@@ -76,23 +77,23 @@ print(t.Name + " : " + t.Base.Name)             // Circle : Shape
 foreach (m in t.All) {
     print(m.Kind + " " + m.Access + " " + m.TypeName + " " + m.Name)
 }
-print(Reflect.Get(c, "radius"))                 // 5
+print(Reflect.Get(c, "Radius"))                 // 5
 Reflect.Set(c, "Diameter", 20.0)
-print(c.radius)                                 // 10
+print(c.Radius)                                 // 10
 print(Reflect.Call(c, "Scale", [2.0]))          // 20
-Circle c2 = Reflect.New("Circle", [1.5])                 // Reflect gives `any`: the declaration checks it
+Circle c2 = Reflect.New("Circle", [1.5])!Circle          // Reflect gives `any`: the cast checks it
 print(Reflect.Has(c, "Area"))                   // False
 try {
     Reflect.Get(c, "nope")
 } catch (ReflectionException e) {
-    print(e.message)
+    print(e.Message)
 }
 ```
 
 A program that uses reflection (or reads JSON into objects) gets no derived `defined` fields and parameters, because a member can be reached by its
 name past what the compiler sees - except in a class marked `[InferDefined]` (see [Types](02-types.md#defined-never-undefined)).
 
-`Reflect.Set(obj, name, value)` owns like `obj.name = value`: what belongs to the call - a fresh value (`new List<Item>()`, an array literal),
+`Reflect.Set(obj, name, value)` checks the value like an assignment (300 into a `byte` field is an `OverflowException`) and owns like `obj.name = value`: what belongs to the call - a fresh value (`new List<Item>()`, an array literal),
 `copy x`, `take x` - belongs to `obj` from then on; an object of someone else stays theirs (the field refers to it). The same in the VM and natively.
 
 | Class | Members |
@@ -152,7 +153,7 @@ in the settings of a project, `--stripping` on the command line; a number or a n
 
 | level | what stays |
 |---|---|
-| `0` `none` | everything, as in the VM (`--keep-all`; a debug build always) |
+| `0` `none` | everything, as in the VM (`--keep-all`; a debug build strips like a release build unless it says so) |
 | `1` `protected` | every class and every public member; a private or protected member only when the program uses it |
 | `2` `methods` | every class with its constructors, fields and properties (getters and setters); a method only when the program uses it |
 | `3` `all` (the default) | only what the program reaches: also a class the program never makes or uses is left out |
@@ -178,34 +179,34 @@ Member 'Dog.Wag' was left out of the build (stripping 2). Add [Keep] to 'Dog.Wag
 (a `ReflectionException`; for a private member the advice is stripping 0). `Type.Names()` lists the classes that are there, `Reflect.Has(obj, name)` is false for a
 method that was left out. The JSON `"$type"` is data of the run as well: at level 3 it can only name the classes reading can make (JSON (`docs/stdlib/json.md`)).
 
-```fire
+```fire norun
 #import "reflection"
 [Keep]
 class Plugin { construct() { } }          // made only by a name that comes at run time
 any p = Reflect.New(Environment.Args[0], [])  // works natively because of [Keep]
-Plugin q = Reflect.New("Plugin", [])          // a literal: works without [Keep] as well
+Plugin q = Reflect.New("Plugin", [])!Plugin          // a literal: works without [Keep] as well
 ```
 
 ### Selectors
 
-A parameter of a selector type takes a lambda that **selects a member** (`c => c.radius`); inside the method the parameter is a `Selector` that
+A parameter of a selector type takes a lambda that **selects a member** (`c => c.Radius`); inside the method the parameter is a `Selector` that
 describes that member:
 
 ```fire
 #import "reflection"
 class Circle {
-    float radius
-    construct(float r) { this.radius = r }
+    public float Radius
+    construct(float r) { this.Radius = r }
 }
 class Watch {
-    static undefined Show(lambda member<Circle> sel, Circle target) {
-        print(sel.Name + " = " + sel.Get(target))       // radius = 5
+    public static undefined Show(lambda member<Circle> sel, Circle target) {
+        print(sel.Name + " = " + sel.Get(target))       // Radius = 5
         sel.Set(target, 3.0)
     }
 }
 var c = new Circle(5.0)
-Watch.Show(x => x.radius, c)
-print(c.radius)                                         // 3
+Watch.Show(x => x.Radius, c)
+print(c.Radius)                                         // 3
 ```
 
 | Type | The lambda may select |

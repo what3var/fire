@@ -1,0 +1,48 @@
+// An element of a plain array may be undefined (owner, 23.12.2026), as a field `int f` and the result of `int F()` may: where a defined value is
+// needed it is TC022 - read directly, through a `var`, through a declared plain variable, by foreach. The run time throws.
+class Box {
+    public int Nums[]
+    public defined int Sure[]
+    construct() { this.Nums = new int[2]; this.Sure = new int[2] }
+    public static defined int Twice(defined int v) { return v * 2 }
+    public static undefined Try(string what, any lambda<> f) { try { print(what + " " + f()) } catch (ArgumentException e) { print(what + ": " + e.Message) } }
+}
+
+int x[] = new int[2]
+var n = x[0]
+int f = x[1]
+Box.Try("var", func () => { defined int d = n; return d })
+Box.Try("declared", func () => { defined int d = f; return d })
+Box.Try("direct", func () => { defined int d = x[0]; return d })
+Box.Try("argument", func () => { return Box.Twice(x[1]) })
+Box.Try("foreach", func () => { foreach (e in x) { defined int d = e } return 0 })
+var box = new Box()
+Box.Try("field", func () => { defined int d = box.Nums[0]; return d })
+bool flags[] = new bool[1]
+Box.Try("bool", func () => { defined bool b = flags[0]; return b })
+float grid[][] = new float[1][1]
+Box.Try("two dimensions", func () => { defined float g = grid[0][0]; return g })
+
+// what stays defined, without a message: a defined array, the literal of a `var`, a buffer
+defined int sure[] = new int[2]
+defined int a = sure[0]
+defined int b = box.Sure[1]
+var lit = [4, 5]
+defined int c = lit[1]
+var bytes = new byte[2]
+defined int by = bytes[0]
+foreach (e in lit) { defined int d = e }
+print(a + b + c + by)
+
+// the literal of a `var` that gets an undefined somewhere is a plain array: its elements too
+var open = [1, 2]
+defined int o = open[0]
+open[1] = undefined
+print(o)
+
+// the ways out: ??, trust after a check, an operator (it throws on undefined itself)
+defined int w = x[0] ?? 7
+x[1] = 3
+defined int t = x[1] != undefined ? trust x[1] : 0
+defined int s = x[1] + 1
+print(w + " " + t + " " + s)

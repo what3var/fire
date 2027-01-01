@@ -1,0 +1,844 @@
+namespace UI {
+    // What the cells of a DataGrid column hold: Auto - the kind of the value that is there (a whole number, a number, a truth value, a text); the others fix it
+    // (the text of an edit becomes a value of that kind; Bool shows check boxes).
+    enum ColumnKind { Auto = 0, Text = 1, Number = 2, Integer = 3, Bool = 4 }
+
+    // A column of a DataGrid: the header, the member of the rows it shows and edits (a path "a.b"; "" the row itself), its width (the user drags the line at
+    // its right end; not below MinWidth), ReadOnly, Sortable, and `Format` (lambda<any> -> string: the text of a value; undefined: the value as text). A
+    // column whose values are truth values shows a check mark; a click (or Space) on it toggles it. `Icon` (lambda<any> -> UI.Geometry: the symbol of a value,
+    // undefined: the cell shows its text) makes a column of symbols - a glyph of a font of icons, drawn 16 px big and centred in the colour `IconBrush` (lambda<any>
+    // -> Brush; undefined: the colour of the text); the column still sorts by the values (`Member`).
+    [Markup]
+    class DataGridColumn {
+        public string Header = ""
+        public string Member = ""
+        public defined int Width = 100
+        public defined int MinWidth = 24
+        public bool ReadOnly = false
+        public bool Sortable = true
+        [Markup "Type"]
+        public UI.ColumnKind Kind = UI.ColumnKind.Auto
+        public string lambda<any> Format
+        [NoMarkup]
+        public UI.Geometry lambda<any> Icon
+        [NoMarkup]
+        public Brush lambda<any> IconBrush
+
+        construct(string header = "", string member = "", defined int width = 100) {
+            this.Header = header
+            this.Member = member
+            this.Width = width
+        }
+    }
+
+    // A table that can be edited: rows (`Add`, or `ItemsSource` - a list that stays its owner's) and columns (`AddColumn`). Only the rows that can be seen are
+    // drawn (a fixed row height), so a table of a hundred thousand rows scrolls like one of ten. The user resizes a column by the line at the right of its
+    // header, sorts by a click on the header (again: the other way) - by the values of the column, or by the program with `OnSort` (lambda<UI.DataGridColumn,
+    // bool descending>: it puts its list in order itself; the rows are shown as the list has them) - and edits a cell in place: F2, Enter or a double click
+    // opens a text field over it, Enter (or leaving it) takes the text, Escape drops it. The text becomes a value of the kind the cell had (a whole number,
+    // a number, true/false, a text); `OnCommit` (lambda<any row, UI.DataGridColumn, any value> -> bool) may refuse it, `OnCellEdited` (lambda<any row,
+    // UI.DataGridColumn>) hears of every change. The keys: Up/Down/Page Up/Page Down/Home/End go through the rows, Left/Right through the cells of a row.
+    [Markup]
+    class DataGrid : Element {
+        generic List items
+        // the own list of the grid (it goes with the grid): `ItemsSource = undefined` shows it again
+        generic List homeItems
+        [NoMarkup]
+        public List<DataGridColumn> Columns
+        // display row -> index in items (sorted); the column it is sorted by (-1: as the list has them)
+        defined int order[]
+        defined int sortColumn = -1
+        public bool SortDescending = false
+        bool sorted = false
+        defined int seenCount = -1
+        // the selected row (as shown) and the current column
+        public defined int SelectedIndex = -1
+        public defined int CurrentColumn = 0
+        [NoMarkup]
+        public Scroller Vbar
+        Scroller hbar
+        public defined int RowHeight = -1
+        [Names "column", "descending"]
+        public undefined lambda<UI.DataGridColumn, bool> OnSort
+        [Names "row", "column", "value"]
+        public bool lambda<any, UI.DataGridColumn, any> OnCommit
+        [Names "row", "column"]
+        public undefined lambda<any, UI.DataGridColumn> OnCellEdited
+        public undefined lambda OnSelect
+        // the layout: the visible part of the rows
+        defined int viewW = 0
+        defined int viewH = 0
+        [NoMarkup]
+        public bool ShowV = false
+        bool showH = false
+        // the mouse: a column being resized (and its width when the press came), a press on a header
+        defined int resizing = -1
+        defined int resizeStart = 0
+        defined int pressX = 0
+        defined int pressHeader = -1
+        defined int hotHeader = -1
+        // the cell being edited
+        [NoMarkup]
+        public UI.TextBox Editor
+        defined int editRow = -1
+        defined int editColumn = -1
+        // how many rows were drawn the last time (the test of the virtual rows looks at it)
+        [NoMarkup]
+        public defined int DrawnRows = 0
+
+        construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
+            this.items = new List<any>()
+            this.homeItems = this.items
+            this.Columns = new List<DataGridColumn>()
+            this.order = new int[0]
+            this.Vbar = new Scroller(false)
+            this.Vbar.Owner = this
+            this.hbar = new Scroller(true)
+            this.hbar.Owner = this
+        }
+
+        public override string StyleKey() { return "DataGrid" }
+
+        public override bool Focusable() { return true }
+
+        // ---- rows and columns ----
+
+        [NoMarkup]
+        public defined int Count { get { return this.items.Count } }
+
+        // Appends a row; the list owns what it is given with `take` or as a new object (`grid.Add(new Row())`), a row that the caller keeps is only referred to.
+        public any Add(any item) {
+            this.items.Add(item)
+            if (UI.M.IsObject(item)) { try item.TakeTo(this.items) }
+            this.Invalidate()
+            return item
+        }
+
+        // The rows: a list of the program (it stays its owner's; changes in it show by themselves); `Add` then works on that list. `undefined` shows the own list of the
+        // grid again (the one it began with, with its rows).
+        public generic List ItemsSource {
+            get { return this.items }
+            set {
+                this.CancelEdit()
+                var prev = this.items
+                if (value == undefined) { this.items = this.homeItems }
+                else { this.items = try take value }   // (a list that the call owns - new, `take` - belongs to the grid; the list of somebody else is only shown)
+                if (prev != this.items && prev != this.homeItems && prev is alive && prev is from this) { delete prev }
+                this.seenCount = -1
+                this.SelectedIndex = -1
+                this.Vbar.Set(0)
+                this.Invalidate()
+            }
+        }
+
+        public UI.DataGridColumn AddColumn(string header, string member = "", defined int width = 100) {
+            var column = new UI.DataGridColumn(header, member, width)
+            column.TakeTo(this)
+            this.Columns.Add(column)
+            this.Invalidate()
+            return column
+        }
+
+        // Adds a column made elsewhere (the markup's <DataGridColumn>); it belongs to the table.
+        [Content]
+        public UI.DataGridColumn InsertColumn(UI.DataGridColumn column) {
+            column.TakeTo(this)
+            this.Columns.Add(column)
+            this.Invalidate()
+            return column
+        }
+
+        // Does the column show check boxes for this value?
+        public static bool IsCheck(UI.DataGridColumn column, any value) {
+            if (column.Format != undefined || column.Icon != undefined) { return false }
+            if (column.Kind == UI.ColumnKind.Bool) { return true }
+            return column.Kind == UI.ColumnKind.Auto && value is of bool
+        }
+
+        // The text of an edit as a value of the column's kind (Auto: of the kind of `like`, the value that was there).
+        static any ParseFor(UI.DataGridColumn column, any like, string text) {
+            if (column.Kind == UI.ColumnKind.Text) { return text }
+            if (column.Kind == UI.ColumnKind.Integer) { return UI.DataGrid.ParseLike(0, text) }
+            if (column.Kind == UI.ColumnKind.Number) { return UI.DataGrid.ParseLike(0.5, text) }
+            if (column.Kind == UI.ColumnKind.Bool) { return UI.DataGrid.ParseLike(false, text) }
+            return UI.DataGrid.ParseLike(like, text)
+        }
+
+        public UI.DataGridColumn Column(defined int index) {
+            if (index < 0 || index >= this.Columns.Count) { return undefined }
+            return this.Columns[index]
+        }
+
+        // The row shown at `display` (undefined: none).
+        public any RowAt(defined int display) {
+            this.EnsureOrder()
+            if (display < 0 || display >= this.order.length) { return undefined }
+            return this.items[this.order[display]]
+        }
+
+        [NoMarkup]
+        public any SelectedItem { get { return this.RowAt(this.SelectedIndex) } }
+
+        // The value of a cell and its text.
+        public any CellValue(any row, UI.DataGridColumn column) { return UI.M.PathGet(row, column.Member) }
+
+        public string CellText(any row, UI.DataGridColumn column) {
+            any value = this.CellValue(row, column)
+            var format = column.Format
+            if (format != undefined) { return format(value) }
+            return UI.M.Text(value)
+        }
+
+        // After a change in the rows themselves: sorted anew.
+        public undefined Refresh() {
+            this.seenCount = -1
+            this.Invalidate()
+        }
+
+        // ---- order and sorting ----
+
+        // The index of the column the rows are sorted by (-1: as the list has them); SortDescending says which way.
+        [NoMarkup]
+        public defined int SortedColumn { get { return (this.sorted ?? false) ? this.sortColumn : -1 } }
+
+        // The order of the rows, made anew when their number changed.
+        undefined EnsureOrder() {
+            var n = this.items.Count
+            if (n == this.seenCount && this.order.length == n) { return }
+            defined int selected = -1
+            if (this.SelectedIndex >= 0 && this.SelectedIndex < this.order.length && this.seenCount == this.order.length && this.order[this.SelectedIndex] < n) { selected = this.order[this.SelectedIndex] }
+            this.seenCount = n
+            replace this.order = new int[n]
+            for (var i = 0; i < n; i = i + 1) { this.order[i] = i }
+            if (this.sorted && this.sortColumn >= 0 && this.OnSort == undefined) { this.SortOrder() }
+            if (selected >= 0) { this.SelectedIndex = this.DisplayOf(selected) }
+            else if (this.SelectedIndex >= n) { this.SelectedIndex = n - 1 }
+        }
+
+        defined int DisplayOf(defined int itemIndex) {
+            for (var i = 0; i < this.order.length; i = i + 1) {
+                if (this.order[i] == itemIndex) { return i }
+            }
+            return -1
+        }
+
+        // Sorts by the column (a click on its header): the first time up, then the other way. With OnSort the program sorts its list.
+        public undefined Sort(defined int columnIndex, any descending = undefined) {
+            var column = this.Column(columnIndex)
+            if (column == undefined || !column.Sortable) { return }
+            this.CommitEdit()
+            if (descending == undefined) {
+                if (this.sortColumn == columnIndex && this.sorted) { this.SortDescending = !this.SortDescending } else { this.SortDescending = false }
+            } else { this.SortDescending = descending }
+            this.sortColumn = columnIndex
+            this.sorted = true
+            any selected = this.SelectedItem
+            var hook = Handler.Live(this.OnSort)
+            if (hook != undefined) {
+                hook(column, this.SortDescending)
+                this.seenCount = -1
+                this.EnsureOrder()
+            } else {
+                this.EnsureOrder()
+                this.SortOrder()
+            }
+            if (selected != undefined) { this.SelectedIndex = this.DisplayOf(this.items.IndexOf(selected)) }
+            this.Invalidate()
+        }
+
+        // A stable merge sort of `order` by the values of the sort column.
+        undefined SortOrder() {
+            var column = this.Column(this.sortColumn)
+            if (column == undefined) { return }
+            var n = this.order.length
+            defined int work[] = new int[n]
+            var width = 1
+            while (width < n) {
+                var lo = 0
+                while (lo < n) {
+                    var mid = UI.M.Min(lo + width, n)
+                    var hi = UI.M.Min(lo + 2 * width, n)
+                    var a = lo
+                    var b = mid
+                    var k = lo
+                    while (a < mid && b < hi) {
+                        var c = UI.M.Compare(this.CellValue(this.items[this.order[a]], column), this.CellValue(this.items[this.order[b]], column))
+                        if (this.SortDescending) { c = -c }
+                        if (c <= 0) {
+                            work[k] = this.order[a]
+                            a = a + 1
+                        } else {
+                            work[k] = this.order[b]
+                            b = b + 1
+                        }
+                        k = k + 1
+                    }
+                    while (a < mid) {
+                        work[k] = this.order[a]
+                        a = a + 1
+                        k = k + 1
+                    }
+                    while (b < hi) {
+                        work[k] = this.order[b]
+                        b = b + 1
+                        k = k + 1
+                    }
+                    lo = hi
+                }
+                for (var i = 0; i < n; i = i + 1) { this.order[i] = work[i] }
+                width = width * 2
+            }
+        }
+
+        // ---- geometry ----
+
+        defined int RowPixels(Root root) {
+            if (this.RowHeight > 0) { return this.RowHeight }
+            return this.TextHeight(root) + 6
+        }
+
+        defined int HeaderPixels(Root root) { return this.TextHeight(root) + 8 }
+
+        defined int TotalWidth() {
+            defined int w = 0
+            for (var i = 0; i < this.Columns.Count; i = i + 1) { UI.DataGridColumn c = this.Columns[i]; w = w + c.Width }
+            return w
+        }
+
+        // The left edge of a column relative to the grid (scrolled).
+        defined int ColumnLeft(defined int index) {
+            defined int x = -this.hbar.Offset
+            for (var i = 0; i < index; i = i + 1) { UI.DataGridColumn c = this.Columns[i]; x = x + c.Width }
+            return x
+        }
+
+        // The column at x relative to the grid (-1: none).
+        defined int ColumnAtX(defined int x) {
+            var left = -this.hbar.Offset
+            for (var i = 0; i < this.Columns.Count; i = i + 1) {
+                UI.DataGridColumn c = this.Columns[i]
+                var w = c.Width
+                if (x >= left && x < left + w) { return i }
+                left = left + w
+            }
+            return -1
+        }
+
+        // The column whose right edge is at x relative to the grid, within 3 pixels (-1: none).
+        defined int EdgeAtX(defined int x) {
+            var right = -this.hbar.Offset
+            for (var i = 0; i < this.Columns.Count; i = i + 1) {
+                right = right + this.Columns[i].Width
+                if (UI.M.Abs(x - right) <= 3) { return i }
+            }
+            return -1
+        }
+
+        // OnContextMenu(row, holder): a right click on a row (the display index: RowAt) - it is selected first, the program adds the rows of the menu to
+        // `holder` (holder.Add(new UI.MenuItem(...))); no rows: no menu. Without it the grid has no menu of its own.
+        public undefined lambda<int, UI.MenuItem> OnContextMenu
+
+        public override List<MenuItem> BuiltInMenu(Root root) {
+            var callback = Handler.Live(this.OnContextMenu)
+            var row = this.RowAtY(root, root.MouseY - this.Ay)
+            if (callback == undefined || row < 0) { return undefined }
+            this.CommitEdit()
+            this.Select(row)
+            this.Invalidate()
+            var holder = new UI.MenuItem("")
+            callback(row, holder)
+            if (holder.Items.Count == 0) { return undefined }
+            return this.KeepMenu(holder)
+        }
+
+        // The display row at y relative to the grid (-1: the header or none).
+        defined int RowAtY(Root root, defined int y) {
+            var header = this.HeaderPixels(root)
+            if (y < header || y >= header + this.viewH) { return -1 }
+            var row = (y - header + this.Vbar.Offset) / this.RowPixels(root)
+            if (row >= this.items.Count) { return -1 }
+            return row
+        }
+
+        // ---- layout ----
+
+        public override undefined Poll(Root root) {
+            base.Poll(root)
+            if (this.items.Count != this.seenCount) {
+                this.EnsureOrder()
+                this.Invalidate()
+            }
+            var e = this.Editor
+            if (e != undefined) {
+                e.Poll(root)
+                if (e.TakeEntered()) { this.CommitEdit() }
+                else if (!e.Focused && !this.Focused) { this.CommitEdit() }
+            }
+        }
+
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+            this.Cw = UI.M.Min(this.TotalWidth() + this.Vbar.Size, 400)
+            this.Ch = this.HeaderPixels(root) + this.RowPixels(root) * UI.M.Min(this.items.Count, 8)
+        }
+
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
+            this.EnsureOrder()
+            var header = this.HeaderPixels(root)
+            var rows = this.items.Count * this.RowPixels(root)
+            var total = this.TotalWidth()
+            var bar = this.Vbar.Size
+            this.ShowV = rows > h - header
+            this.showH = total > w - (this.ShowV ? bar : 0)
+            if (this.showH && !this.ShowV) { this.ShowV = rows > h - header - bar }
+            this.viewW = UI.M.Max(0, w - (this.ShowV ? bar : 0))
+            this.viewH = UI.M.Max(0, h - header - (this.showH ? bar : 0))
+            this.Vbar.Extent = rows
+            this.Vbar.Viewport = this.viewH
+            this.Vbar.Set(this.Vbar.Offset)
+            this.hbar.Extent = total
+            this.hbar.Viewport = this.viewW
+            this.hbar.Set(this.hbar.Offset)
+            var e = this.Editor
+            if (e != undefined) {
+                var rh = this.RowPixels(root)
+                var y = header + this.editRow * rh - this.Vbar.Offset
+                var x = this.ColumnLeft(this.editColumn)
+                UI.DataGridColumn edited = this.Columns[this.editColumn]
+                var cw = edited.Width
+                e.Measure(root, cw, rh)
+                e.Arrange(root, x, y, cw, rh)
+            }
+        }
+
+        // ---- drawing ----
+
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
+            this.Ax = ax
+            this.Ay = ay
+            var theme = root.Theme
+            var r = root.Renderer
+            var w = this.ActualWidth
+            var h = this.ActualHeight
+            var header = this.HeaderPixels(root)
+            var rh = this.RowPixels(root)
+            if (root.Needs(ax, ay, w, h)) {
+                this.EnsureOrder()
+                var back = this.Background
+                if (back == undefined) { back = theme.InputBack }
+                r.FillRect(ax, ay, w, h, back)
+                // the rows that can be seen
+                root.PushClip(ax, ay + header, this.viewW, this.viewH)
+                var first = this.Vbar.Offset / rh
+                var last = UI.M.Min(this.items.Count - 1, (this.Vbar.Offset + this.viewH) / rh)
+                this.DrawnRows = 0
+                for (var row = first; row <= last; row = row + 1) {
+                    this.DrawRow(root, row, ay + header + row * rh - this.Vbar.Offset, rh)
+                    this.DrawnRows = this.DrawnRows + 1
+                }
+                root.PopClip()
+                // the header
+                root.PushClip(ax, ay, this.viewW, header)
+                r.FillRect(ax, ay, w, header, theme.Face)
+                for (var i = 0; i < this.Columns.Count; i = i + 1) {
+                    UI.DataGridColumn column = this.Columns[i]
+                    var x = ax + this.ColumnLeft(i)
+                    if (i == this.hotHeader && this.resizing < 0) { r.FillRect(x, ay, column.Width, header, theme.FaceHover) }
+                    var room = column.Width - 8
+                    if (i == this.sortColumn && this.sorted) { room = room - 12 }
+                    root.PushClip(x, ay, UI.M.Max(0, room + 4), header)
+                    this.DrawString(root, x + 5, ay + (header - this.TextHeight(root)) / 2, column.Header, theme.Text)
+                    root.PopClip()
+                    if (i == this.sortColumn && this.sorted) {
+                        var cx = x + column.Width - 10
+                        var cy = ay + header / 2
+                        if (this.SortDescending) { r.FillTriangle(cx - 4, cy - 2, cx + 4, cy - 2, cx, cy + 3, theme.Text) }
+                        else { r.FillTriangle(cx - 4, cy + 2, cx + 4, cy + 2, cx, cy - 3, theme.Text) }
+                    }
+                    r.DrawLine(x + column.Width - 1, ay + 3, x + column.Width - 1, ay + header - 4, theme.Border)
+                }
+                r.DrawLine(ax, ay + header - 1, ax + w - 1, ay + header - 1, theme.Border)
+                root.PopClip()
+                if (this.ShowV) { this.Vbar.Draw(root, ax + this.viewW, ay + header, this.viewH) }
+                if (this.showH) { this.hbar.Draw(root, ax, ay + header + this.viewH, this.viewW) }
+                if (this.ShowV && this.showH) { r.FillRect(ax + this.viewW, ay + header + this.viewH, this.Vbar.Size, this.hbar.Size, theme.ScrollTrack) }
+                var pen = this.Pen
+                if (pen == undefined) { pen = theme.Border }
+                if (this.Focused) { pen = theme.BorderFocus }
+                root.Frame(ax, ay, w, h, pen, 0)
+            }
+            var e = this.Editor
+            if (e != undefined && e.Visible) {
+                root.PushClip(ax, ay + header, this.viewW, this.viewH)
+                root.DrawChild(e, ax + e.Rx, ay + e.Ry)
+                root.PopClip()
+            }
+        }
+
+        undefined DrawRow(Root root, defined int row, defined int y, defined int rh) {
+            var theme = root.Theme
+            var r = root.Renderer
+            any item = this.items[this.order[row]]
+            var selected = row == this.SelectedIndex
+            var text = theme.Text
+            if (selected) {
+                r.FillRect(this.Ax, y, this.viewW, rh, theme.Selection)
+                text = theme.SelectionText
+            }
+            for (var i = 0; i < this.Columns.Count; i = i + 1) {
+                UI.DataGridColumn column = this.Columns[i]
+                var x = this.Ax + this.ColumnLeft(i)
+                if (x >= this.Ax + this.viewW || x + column.Width <= this.Ax) { continue }
+                any value = this.CellValue(item, column)
+                if (UI.DataGrid.IsCheck(column, value)) {
+                    // a check box
+                    var bx = x + (column.Width - 12) / 2
+                    var by = y + (rh - 12) / 2
+                    root.Box(bx, by, 12, 12, theme.InputBack, theme.Border, UI.M.Min(theme.Radius, 3))
+                    if (value == true) { root.Box(bx + 3, by + 3, 6, 6, theme.Accent, undefined, 1) }
+                } else {
+                    root.PushClip(x, y, UI.M.Max(0, column.Width - 4), rh)
+                    UI.Geometry symbol = undefined
+                    var iconOf = column.Icon
+                    if (iconOf != undefined) { symbol = iconOf(value) }
+                    if (symbol != undefined) {
+                        Brush brush = text
+                        var brushOf = column.IconBrush
+                        if (brushOf != undefined && !selected) {
+                            Brush own = brushOf(value)
+                            if (own != undefined) { brush = own }
+                        }
+                        symbol.DrawSymbol(root, x + (column.Width - 16) / 2, y + (rh - 16) / 2, 16, brush)
+                    } else {
+                        this.DrawString(root, x + 5, y + (rh - this.TextHeight(root)) / 2, this.CellText(item, column), text)
+                    }
+                    root.PopClip()
+                }
+                if (selected && i == this.CurrentColumn && this.Focused) { r.DrawRect(x, y, column.Width, rh, theme.BorderFocus) }
+                r.DrawLine(x + column.Width - 1, y, x + column.Width - 1, y + rh - 1, theme.Border)
+            }
+            r.DrawLine(this.Ax, y + rh - 1, this.Ax + this.viewW - 1, y + rh - 1, theme.Border)
+        }
+
+        // ---- editing ----
+
+        // Opens the text field over the cell (display row, column); false if it cannot be edited.
+        public bool BeginEdit(defined int row, defined int columnIndex) {
+            this.CommitEdit()
+            var column = this.Column(columnIndex)
+            any item = this.RowAt(row)
+            if (column == undefined || item == undefined || column.ReadOnly) { return false }
+            if (column.Member == "" && UI.M.IsPlain(item)) { return false }
+            if (!UI.M.PathHas(item, column.Member)) { return false }
+            this.Select(row)
+            this.CurrentColumn = columnIndex
+            this.ScrollToRow(row)
+            var box = new UI.TextBox(UI.M.Text(this.CellValue(item, column)), 0, 0, -1, -1)
+            box.SelectAll()
+            box.TakeTo(this)
+            box.Parent = this
+            box.SetOwnDataContext(item)   // (the editor of a cell: its context is the item of the row, like a row of a list)
+            this.Editor = box
+            this.editRow = row
+            this.editColumn = columnIndex
+            var root = this.Host
+            if (root != undefined) { root.SetFocus(box) }
+            this.Invalidate()
+            return true
+        }
+
+        [NoMarkup]
+        public bool IsEditing { get { return this.Editor != undefined } }
+
+        // The cell that is being edited (-1: none).
+        [NoMarkup]
+        public defined int EditRow { get { return this.editRow } }
+        [NoMarkup]
+        public defined int EditColumn { get { return this.editColumn } }
+
+        // The text of the field as the value of the cell (a value of the kind the cell had); OnCommit may refuse it (the field closes all the same).
+        public undefined CommitEdit() {
+            var e = this.Editor
+            if (e == undefined) { return }
+            any item = this.RowAt(this.editRow)
+            var column = this.Column(this.editColumn)
+            string text = e.Text
+            this.CloseEditor()
+            if (item == undefined || column == undefined) { return }
+            any old = this.CellValue(item, column)
+            any value = UI.DataGrid.ParseFor(column, old, text)
+            if (value == undefined) { return }
+            if (UI.M.Text(old) == UI.M.Text(value) && (old is of string) == (value is of string)) { return }
+            var check = Handler.Live(this.OnCommit)
+            if (check != undefined) {
+                var allowed = check(item, column, value)
+                if (allowed == false) { return }
+            }
+            UI.M.PathSet(item, column.Member, value)
+            if (this.sorted && this.sortColumn == this.Columns.IndexOf(column) && this.OnSort == undefined) {
+                // (the edited value may belong elsewhere now: sorted anew, the selection follows the row)
+                var index = this.items.IndexOf(item)
+                this.SortOrder()
+                this.SelectedIndex = this.DisplayOf(index)
+            }
+            var done = Handler.Live(this.OnCellEdited)
+            if (done != undefined) { done(item, column) }
+            this.Invalidate()
+        }
+
+        // Closes the field without taking its text.
+        public undefined CancelEdit() { this.CloseEditor() }
+
+        undefined CloseEditor() {
+            var e = this.Editor
+            if (e == undefined) { return }
+            this.Editor = undefined
+            this.editRow = -1
+            this.editColumn = -1
+            var root = this.Host
+            if (root != undefined) {
+                var hadFocus = root.Holds(root.FocusedElement, e)
+                root.Forget(e)
+                if (hadFocus) { root.SetFocus(this) }
+            }
+            e.Parent = undefined
+            delete e
+            this.Invalidate()
+        }
+
+        // A text as a value of the kind of `like`: a whole number, a number, true/false, else the text (undefined: it is none of the kind).
+        static any ParseLike(any like, string text) {
+            if (like is of int) { return text.Trim().TryToInt() }
+            if (like is of float) {
+                var f = text.Trim().TryToFloat()
+                if (f == undefined) { return undefined }
+                return f * 1.0
+            }
+            if (like is of bool) {
+                var t = text.Trim().ToLower()
+                if (t == "true" || t == "1" || t == "yes") { return true }
+                if (t == "false" || t == "0" || t == "no") { return false }
+                return undefined
+            }
+            return text
+        }
+
+        // A truth value of a cell the other way (a click on a check box, Space).
+        public undefined ToggleCell(defined int row, defined int columnIndex) {
+            var column = this.Column(columnIndex)
+            any item = this.RowAt(row)
+            if (column == undefined || item == undefined || column.ReadOnly) { return }
+            any value = this.CellValue(item, column)
+            if (!(value is of bool)) { return }
+            var check = Handler.Live(this.OnCommit)
+            if (check != undefined) {
+                var allowed = check(item, column, !value)
+                if (allowed == false) { return }
+            }
+            UI.M.PathSet(item, column.Member, !value)
+            var done = Handler.Live(this.OnCellEdited)
+            if (done != undefined) { done(item, column) }
+            this.Invalidate()
+        }
+
+        // ---- selection ----
+
+        public undefined Select(defined int row) {
+            var n = this.items.Count
+            if (row < -1 || row >= n) { return }
+            if (row == this.SelectedIndex) { return }
+            this.SelectedIndex = row
+            this.Invalidate()
+            var callback = Handler.Live(this.OnSelect)
+            if (callback != undefined) { callback() }
+        }
+
+        // Scrolls so that the row can be seen.
+        undefined ScrollToRow(defined int row) {
+            var root = this.Host
+            if (root == undefined || row < 0) { return }
+            var rh = this.RowPixels(root)
+            var top = row * rh
+            if (top < this.Vbar.Offset) { this.Vbar.Set(top) }
+            else if (top + rh > this.Vbar.Offset + this.viewH) { this.Vbar.Set(top + rh - this.viewH) }
+        }
+
+        // ---- input ----
+
+        public override UI.Element HitTest(defined int px, defined int py) {
+            if (!this.Visible || !this.Contains(px, py)) { return undefined }
+            var e = this.Editor
+            if (e != undefined) {
+                var hit = e.HitTest(px, py)
+                if (hit != undefined) { return hit }
+            }
+            return this
+        }
+
+        public override undefined Collect(List<Element> list) {
+            if (!this.Visible || !this.Enabled) { return }
+            list.Add(this)
+            if (this.Editor != undefined) { this.Editor.Collect(list) }
+        }
+
+        public override UI.Cursor CursorAt(Root root, defined int px, defined int py) {
+            if (this.resizing >= 0) { return UI.Cursor.SizeWE }
+            if (py < this.Ay + this.HeaderPixels(root) && this.EdgeAtX(px - this.Ax) >= 0) { return UI.Cursor.SizeWE }
+            return this.Cursor
+        }
+
+        public override undefined Hover(Root root, defined int px, defined int py) {
+            var hot = -1
+            if (py < this.Ay + this.HeaderPixels(root)) { hot = this.ColumnAtX(px - this.Ax) }
+            if (hot != this.hotHeader) {
+                this.hotHeader = hot
+                this.Invalidate()
+            }
+        }
+
+        public override bool MouseWheel(Root root, defined int dx, defined int dy) {
+            var step = this.RowPixels(root) * 3
+            if (dy != 0 && this.ShowV) {
+                this.Vbar.By(-dy * step)
+                this.CommitEdit()
+                return true
+            }
+            if ((dx != 0 || dy != 0) && this.showH) {
+                if (dx != 0) { this.hbar.By(-dx * step) } else { this.hbar.By(-dy * step) }
+                this.CommitEdit()
+                return true
+            }
+            return false
+        }
+
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+            var x = px - this.Ax
+            var y = py - this.Ay
+            var header = this.HeaderPixels(root)
+            if (button == 1 && this.ShowV && x >= this.viewW && y >= header && y < header + this.viewH) {
+                this.Vbar.Press(y - header, this.viewH)
+                return
+            }
+            if (button == 1 && this.showH && y >= header + this.viewH && x < this.viewW) {
+                this.hbar.Press(x, this.viewW)
+                return
+            }
+            if (y < header) {
+                if (button != 1) { return }
+                var edge = this.EdgeAtX(x)
+                if (edge >= 0) {
+                    this.resizing = edge
+                    this.resizeStart = this.Columns[edge].Width
+                    this.pressX = px
+                    return
+                }
+                this.pressHeader = this.ColumnAtX(x)
+                return
+            }
+            var row = this.RowAtY(root, y)
+            var col = this.ColumnAtX(x)
+            if (row < 0) { return }
+            this.CommitEdit()
+            var again = row == this.SelectedIndex && col == this.CurrentColumn
+            this.Select(row)
+            if (col >= 0) { this.CurrentColumn = col }
+            this.Invalidate()
+            if (button != 1 || col < 0) { return }
+            any value = this.CellValue(this.RowAt(row), this.Columns[col])
+            if (UI.DataGrid.IsCheck(this.Columns[col], value)) {
+                this.ToggleCell(row, col)
+                return
+            }
+            if (root.ClickCount >= 2 && again) { this.BeginEdit(row, col) }
+        }
+
+        public override undefined MouseMove(Root root, defined int px, defined int py) {
+            if (this.Vbar.Dragging) {
+                this.Vbar.Drag(py - this.Ay - this.HeaderPixels(root), this.viewH)
+                return
+            }
+            if (this.hbar.Dragging) {
+                this.hbar.Drag(px - this.Ax, this.viewW)
+                return
+            }
+            if (this.resizing >= 0) {
+                UI.DataGridColumn column = this.Columns[this.resizing]
+                column.Width = UI.M.Max(column.MinWidth, this.resizeStart + px - this.pressX)
+                this.CommitEdit()
+                this.Invalidate()
+            }
+        }
+
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+            this.Vbar.Release()
+            this.hbar.Release()
+            if (this.resizing >= 0) {
+                this.resizing = -1
+                return
+            }
+            var pressed = this.pressHeader
+            this.pressHeader = -1
+            if (pressed >= 0 && py < this.Ay + this.HeaderPixels(root) && this.ColumnAtX(px - this.Ax) == pressed) { this.Sort(pressed) }
+        }
+
+        public override bool KeepsMouseDrag() { return this.resizing >= 0 || this.Vbar.Dragging || this.hbar.Dragging }
+        public override bool Dragging() { return this.Vbar.Dragging || this.hbar.Dragging }
+
+        public override bool WantsKey(UI.Keys key) {
+            if (key == UI.Keys.Up) { return this.SelectedIndex > 0 }
+            if (key == UI.Keys.Down) { return this.SelectedIndex < this.items.Count - 1 }
+            if (key == UI.Keys.Left) { return this.CurrentColumn > 0 }
+            if (key == UI.Keys.Right) { return this.CurrentColumn < this.Columns.Count - 1 }
+            return key == UI.Keys.Home || key == UI.Keys.End || key == UI.Keys.PageUp || key == UI.Keys.PageDown
+        }
+
+        public override undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) {
+            var n = this.items.Count
+            if (n == 0) { return }
+            var page = UI.M.Max(1, this.viewH / this.RowPixels(root) - 1)
+            var row = this.SelectedIndex
+            if (key == UI.Keys.Down) { row = row + 1 }
+            else if (key == UI.Keys.Up) { row = row - 1 }
+            else if (key == UI.Keys.PageDown) { row = row + page }
+            else if (key == UI.Keys.PageUp) { row = row - page }
+            else if (key == UI.Keys.Home) { row = 0 }
+            else if (key == UI.Keys.End) { row = n - 1 }
+            else if (key == UI.Keys.Left) {
+                this.CurrentColumn = UI.M.Max(0, this.CurrentColumn - 1)
+                this.Invalidate()
+                return
+            } else if (key == UI.Keys.Right) {
+                this.CurrentColumn = UI.M.Min(this.Columns.Count - 1, this.CurrentColumn + 1)
+                this.Invalidate()
+                return
+            } else if (key == 1073741883 || key == UI.Keys.Enter) {
+                // F2, Enter: edit the current cell
+                this.BeginEdit(UI.M.Max(0, row), this.CurrentColumn)
+                return
+            } else if (key == UI.Keys.Space) {
+                this.ToggleCell(row, this.CurrentColumn)
+                return
+            } else { return }
+            row = UI.M.Clamp(row, 0, n - 1)
+            this.Select(row)
+            this.ScrollToRow(row)
+        }
+
+        // Escape in the text field drops the edit, Tab takes it and goes to the next cell.
+        public override bool PreviewKey(Root root, UI.Keys key, UI.KeyMods mod) {
+            if (this.Editor == undefined || !this.Editor.Focused) { return false }
+            if (key == UI.Keys.Escape) {
+                this.CancelEdit()
+                return true
+            }
+            if (key == UI.Keys.Tab && !UI.Keyboard.Shortcut(mod)) {
+                var row = this.editRow
+                var next = this.editColumn + 1
+                if (UI.Keyboard.Shift(mod)) { next = this.editColumn - 1 }
+                this.CommitEdit()
+                if (next >= 0 && next < this.Columns.Count) { this.BeginEdit(row, next) }
+                return true
+            }
+            return false
+        }
+    }
+}

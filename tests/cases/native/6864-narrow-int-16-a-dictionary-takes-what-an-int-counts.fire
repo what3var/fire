@@ -1,0 +1,28 @@
+#intwidth 16
+class Node {
+ public int N
+ construct(int n) { this.N = n }
+}
+var numbers = new Dictionary<int, int>()
+var nodes = new Dictionary<string, Node>()
+var set = new HashSet<int>()
+for (int i = 0; i < 32767; i++) {
+ numbers[i] = i
+ set.Add(i)
+ nodes["k" + i] = new Node(i)
+}
+print(numbers.Count + " " + nodes.Count + " " + set.Count)
+try { numbers[-1] = 1 } catch (OutOfMemoryException e) { print(e.Message) }
+try { nodes.Add("z", new Node(1)) } catch (OutOfMemoryException e) { print(e.Message) }
+try { set.Add(-1) } catch (OutOfMemoryException e) { print(e.Message) }
+int wrong = 0
+for (int i = 0; i < 32767; i++) { if (numbers[i] != i || nodes["k" + i].N != i || !set.Contains(i)) { wrong++ } }
+print("wrong " + wrong)
+nodes.Remove("k5")
+nodes["new"] = new Node(3)
+print(nodes.Count + " " + nodes["new"].N + " " + nodes.ContainsKey("k5") + " " + nodes["k32766"].N)
+int k = 0
+foreach (p in numbers) { k++ }
+foreach (p in set) { k-- }
+print(k + " " + numbers.Keys.Count + " " + nodes.Values.Count)
+//# name: #intwidth 16: a Dictionary and a HashSet take 32767 entries (their buckets stay a power of two), then it is an OutOfMemoryException

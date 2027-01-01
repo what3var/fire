@@ -360,7 +360,7 @@ static void fire_inf_sum(FireInflate* z, const uint8_t* out, size_t produced) {
 }
 
 /* Decompresses into `out` (room for `cap` bytes): the number of bytes (0: more input is needed, or the end - see `state`), -1 broken (`error`). */
-static long fire_inf_run(FireInflate* z, uint8_t* out, size_t cap) {
+static int64_t fire_inf_run(FireInflate* z, uint8_t* out, size_t cap) {
     size_t produced = 0;
     int r;
     z->checkFrom = 0;
@@ -512,12 +512,12 @@ needInput:
     if (z->ended && !z->sawInput && z->state == FIRE_INF_HEADER) { z->state = FIRE_INF_DONE; return 0; }
     if (z->ended) {
         fire_inf_sum(z, out, produced);
-        if (produced > 0) return (long)produced;   /* (the error comes with the next call, which has nothing to give) */
+        if (produced > 0) return (int64_t)produced;   /* (the error comes with the next call, which has nothing to give) */
         return fire_inf_fail(z, "The compressed data ends too early.");
     }
 done:
     fire_inf_sum(z, out, produced);
-    return (long)produced;
+    return (int64_t)produced;
 }
 
 /* ======================================================================================================================================================
@@ -680,25 +680,29 @@ static void fire_def_lengths(FireDefTree* t, const uint32_t* freqIn, int n, int 
             nodes++;
         }
     }
-    /* the depth of each leaf; the counts per length, with the lengths above maxBits brought down (the method of zlib) */
+    /* the depth of each leaf; the counts per length, with the lengths above maxBits brought down to maxBits. That oversubscribes the code: its Kraft
+     * sum (in units of 2^-maxBits) is above 2^maxBits. Each step (zlib's) moves a leaf of a shorter length one deeper and a leaf of maxBits up beside it,
+     * which takes one unit off - until the code is complete again. (Counting the steps by the leaves that were too deep, two per step, is not enough
+     * when leaves lay more than one level too deep: the code stayed oversubscribed and no inflater could read the block.) */
     memset(blCount, 0, sizeof blCount);
     {
         int* depth = t->depth;
-        int overflow = 0;
+        long kraft = 0;
         depth[nodes - 1] = 0;
         for (i = nodes - 2; i >= 0; i--) depth[i] = depth[parent[i]] + 1;
         for (i = 0; i < leaves; i++) {
             int d = depth[i];
-            if (d > maxBits) { d = maxBits; overflow++; }
+            if (d > maxBits) d = maxBits;
             blCount[d]++;
+            kraft += 1L << (maxBits - d);
         }
-        while (overflow > 0) {
+        while (kraft > (1L << maxBits)) {
             int bits = maxBits - 1;
             while (blCount[bits] == 0) bits--;
             blCount[bits]--;
             blCount[bits + 1] += 2;
             blCount[maxBits]--;
-            overflow -= 2;
+            kraft--;
         }
     }
     /* the longest codes to the rarest symbols */

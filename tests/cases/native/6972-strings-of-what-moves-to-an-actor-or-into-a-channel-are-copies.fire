@@ -1,0 +1,59 @@
+// What a thread moves to an actor (`take`) or, a lambda, into a channel keeps its strings - and the thread that sent it may hold the same ones. Each side
+// counts its own copy: with one string for both, the counts of two threads would get lost and the string go while it is used (or never).
+class Box {
+    public string text
+    public List<string> more = new List<string>()
+    construct(string text) { this.text = text; this.more.Add(text); this.more.Add(text + "!") }
+}
+actor Keeper {
+    List<Box> boxes = new List<Box>()
+    public int got = 0
+    public int length = 0
+    public int Give(Box b) {
+        for (int i = 0; i < 20; i++) { string t = b.text; this.length += t.Length + b.more[1].Length }
+        if (this.boxes.Count > 5) { this.boxes.Clear() }
+        this.boxes.Add(take b)
+        this.got++
+        return this.got
+    }
+    public undefined Put(Box b) { this.length += b.more[0].Length; this.got++ }
+}
+class Work {
+    public static int Hold(string s) { int n = 0; for (int i = 0; i < 20; i++) { string t = s; n += t.Length } return n }
+}
+int rounds = 200
+var keeper = new Keeper()
+var jobs = new Channel<string lambda>(4)
+for (int k = 0; k < 3; k++) {
+    fire taking k taking rounds with keeper {
+        for (int i = 0; i < rounds; i++) {
+            string tag = "box " + k + " " + (1000 + i)
+            var b = new Box(tag)
+            var c = new Box(tag)
+            keeper.Put(take c)
+            int seen = Work.Hold(tag)
+            await keeper.Give(take b)
+            seen += Work.Hold(tag)
+            if (seen != 400) { print("wrong: " + tag) }
+        }
+    }
+}
+fire taking rounds with jobs {
+    for (int i = 0; i < rounds; i++) {
+        string tag = "job " + (1000 + i)
+        var f = func () => { string t = taking tag; return t + "." }
+        jobs.Send(take f)
+        if (Work.Hold(tag) != 160) { print("wrong: " + tag) }
+    }
+    jobs.Close()
+}
+while (keeper.got < 6 * rounds) { process keeper }
+int sum = 0
+while (true) {
+    var f = jobs.Receive()
+    if (f == undefined) { break }
+    string s = f()
+    sum += s.Length
+}
+print(keeper.got + " " + keeper.length + " " + sum)
+//# name: Threads: the strings of what moves to an actor or, a lambda, into a channel are copies: each thread counts its own

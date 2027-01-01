@@ -1,0 +1,37 @@
+#import "circuits"
+//# name: circuits: Led.Flickers - an LED that is dimmed with PWM, one that was switched on right now, one that was switched off
+class T {
+    public static undefined Show(string what, Circuits.Led led) {
+        print(what + ": flickers " + led.Flickers + ", now " + Math.Round(led.Brightness * 100)!int + " %, for the eye " + Math.Round(led.Glow * 100)!int + " %")
+    }
+}
+var c = new Circuits.Circuit("Lamps")
+c.TimeStep = 20us
+var link = new Circuits.LogicInput(false, 3.3)
+var r = new Circuits.Resistor(100Ohm)
+var led = new Circuits.Led("red")
+c.Add(link)
+c.Add(r)
+c.Add(led)
+link.A.Connect(r.A)
+link.B.Connect(c.Ground)
+r.B.Connect(led.A)
+led.B.Connect(c.Ground)
+T.Show("off", led)
+c.Run(100ms)
+link.High = true
+c.Run(0.1ms)
+T.Show("just on", led)
+c.Run(200ms)
+T.Show("on for a while", led)
+for (var i = 0; i < 100; i = i + 1) {
+    link.High = true
+    c.Run(0.4ms)
+    link.High = false
+    c.Run(1.6ms)
+}
+T.Show("a fifth of the time on", led)
+c.Run(300ms)
+link.High = true
+c.Run(0.1ms)
+T.Show("off for a while, just on", led)

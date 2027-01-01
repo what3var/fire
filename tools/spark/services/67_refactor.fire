@@ -1,0 +1,274 @@
+// Rename and move across files (spark: Edit > Refactor): the pure part of applying a plan of forge serve (`rename`, `move`) - the edits into a text, the
+// check that a file is still what serve read, the line of a place for the preview, and the writing of several files all or none. The plan itself
+// comes from forge serve (RenamePlan); what the user sees and ticks is the dialog of the app.
+namespace Spark.Services {
+    /// <summary>One file of a refactoring: its path, the places in it (those that are ticked) and, once it is read, its text.</summary>
+    class RefactorFile {
+        public string Path = ""
+        public List<Reference> Edits
+        public string Text = ""
+        public string Result = ""
+        construct(string path = "") {
+            this.Path = path
+            this.Edits = new List<Reference>(Owns.Values)
+        }
+    }
+
+    class Refactor {
+        /// The files of a list of places, in the order of their first place.
+        public static List<string> FilesOf(List<Reference> places) {
+            var list = new List<string>()
+            foreach (e in places) {
+                if (!list.Contains(e.Path)) { list.Add(e.Path) }
+            }
+            return list
+        }
+
+        /// A copy of a place (a list that owns its places takes copies).
+        public static Reference Copy(Reference e) {
+            var c = new Reference()
+            c.Path = e.Path
+            c.Offset = e.Offset
+            c.Line = e.Line
+            c.Column = e.Column
+            c.Length = e.Length
+            c.Kind = e.Kind
+            c.NewText = e.NewText
+            c.HasNewText = e.HasNewText
+            return c
+        }
+
+        /// The places of one file (copies).
+        public static List<Reference> In(List<Reference> places, string path) {
+            var list = new List<Reference>(Owns.Values)
+            foreach (e in places) {
+                if (e.Path == path) { list.Add(Refactor.Copy(e)) }
+            }
+            return list
+        }
+
+        /// Whether the text still has what serve saw at each place: a rename place holds the old name, a move place is checked only for its range
+        /// (a stretch that was cut is not compared: its text is the declaration).
+        public static bool Fits(string text, List<Reference> edits, string oldName) {
+            foreach (e in edits) {
+                if (e.Offset < 0 || e.Length < 0 || e.Offset + e.Length > text.Length) { return false }
+                if (!e.HasNewText && oldName != "" && e.Kind != "loose" && text.Substring(e.Offset, e.Length) != oldName) { return false }
+            }
+            return true
+        }
+
+        /// The edits of one file into its text, from the last place to the first (the offsets before it stay right); a place without its own text
+        /// gets `newName`. Places that overlap are not applied twice: the later one in the text wins nothing (it is skipped).
+        public static string Apply(string text, List<Reference> edits, string newName) {
+            var out = text
+            foreach (e in Refactor.Ordered(edits)) {
+                out = out.Substring(0, e.Offset) + (e.HasNewText ? e.NewText : newName) + out.Substring(e.Offset + e.Length)
+            }
+            return out
+        }
+
+        /// The places in the order they are applied in: from the last to the first (the offsets before one stay right); a place that overlaps a later
+        /// one is left out.
+        public static List<Reference> Ordered(List<Reference> edits) {
+            var sorted = new List<Reference>()
+            foreach (e in edits) { sorted.Add(e) }
+            sorted.Sort(func (Reference a, Reference b) => b.Offset != a.Offset ? b.Offset - a.Offset : b.Length - a.Length)
+            var list = new List<Reference>()
+            defined int limit = 2000000000
+            foreach (e in sorted) {
+                if (e.Offset + e.Length > limit) { continue }
+                list.Add(e)
+                limit = e.Offset
+            }
+            return list
+        }
+
+        /// The line (1-based) of a text without its indentation and cut at `max` characters (the preview shows it).
+        public static string Snippet(string text, int line, int max = 90) {
+            var lines = text.Split("\n")
+            if (line < 1 || line > lines.Length) { return "" }
+            var s = lines[line - 1].Trim()
+            if (s.Length > max) { s = s.Substring(0, max) + "..." }
+            return s
+        }
+
+        /// Writes the texts of the files all or none: when one write fails, the files written before are put back as they were. "" when all
+        /// were written, else the reason.
+        public static string WriteAll(List<string> paths, List<string> texts) {
+            var before = new List<string>()
+            defined int done = 0
+            foreach (p in paths) {
+                string old = undefined
+                try { old = IO.File.ReadAllText(p) } catch (Exception e) { return e.Message }
+                before.Add(old)
+            }
+            try {
+                for (var i = 0; i < paths.Count; i = i + 1) {
+                    IO.File.WriteAllText(paths[i], texts[i])
+                    done = done + 1
+                }
+            } catch (Exception e) {
+                for (var j = 0; j < done; j = j + 1) {
+                    try { IO.File.WriteAllText(paths[j], before[j]) } catch (Exception e2) { }
+                }
+                return e.Message
+            }
+            return ""
+        }
+
+        /// The path of a file renamed to `name` in its folder (a name without an extension keeps the extension of the file).
+        public static string Sibling(string path, string name) {
+            var file = name
+            if (IO.Path.GetExtension(name) == "") { file = name + IO.Path.GetExtension(path) }
+            return IO.Path.Combine(IO.Path.GetDirectoryName(path), file)
+        }
+
+        /// Whether a code file with this name is the home of the class `name`: its name without the extension is the class name (.fire or .script).
+        public static bool NamedLike(string path, string name) {
+            var f = IO.Path.GetFileName(path)
+            return f == name + ".fire" || f == name + ".script"
+        }
+
+        static bool IsWord(string s) {
+            if (s == "") { return false }
+            for (var i = 0; i < s.Length; i = i + 1) {
+                var c = s[i]
+                var letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+                var digit = c >= '0' && c <= '9'
+                if (!letter && !(digit && i > 0)) { return false }
+            }
+            return true
+        }
+
+        /// The folder below the project folder (with `/`, "" for the project folder itself) that belongs to a namespace, by the rule that the split's
+        /// suggestion has the other way round (`Models/Data` in a project with the default namespace `App` is `App.Models.Data`): the namespace is
+        /// the default namespace or starts with it and a dot, and what follows is the folders. undefined: the namespace is outside of the default namespace.
+        public static string FolderOf(string defaultNamespace, string ns) {
+            var rest = ns
+            if (defaultNamespace != "") {
+                if (ns == defaultNamespace) { return "" }
+                if (!ns.StartsWith(defaultNamespace + ".")) { return undefined }
+                rest = ns.Substring(defaultNamespace.Length + 1)
+            }
+            foreach (part in rest.Split(".")) {
+                if (!Refactor.IsWord(part)) { return undefined }
+            }
+            return rest.Replace(".", "/")
+        }
+
+        /// The namespace that belongs to a folder below the project folder (`Models/Data` -> `App.Models.Data`); the inverse of FolderOf. undefined: a folder
+        /// name is no namespace name.
+        public static string NamespaceOf(string defaultNamespace, string folder) {
+            var f = folder.Replace("\\", "/")
+            while (f.StartsWith("/")) { f = f.Substring(1) }
+            while (f.EndsWith("/")) { f = f.Substring(0, f.Length - 1) }
+            if (f == "") { return defaultNamespace }
+            var names = new List<string>()
+            foreach (part in f.Split("/")) {
+                if (!Refactor.IsWord(part)) { return undefined }
+                names.Add(part)
+            }
+            var joined = ".".Join(names)
+            return defaultNamespace == "" ? joined : defaultNamespace + "." + joined
+        }
+
+        /// The path the file `path` of the project in `projectDir` gets when its class goes into the namespace `ns`: the folder of the namespace below the
+        /// project folder (see FolderOf), the same file name. undefined: the namespace has no folder (it is outside of the default namespace).
+        public static string FileTarget(string projectDir, string defaultNamespace, string ns, string path) {
+            var folder = Refactor.FolderOf(defaultNamespace, ns)
+            if (folder == undefined) { return undefined }
+            var dir = folder == "" ? projectDir : IO.Path.Combine(projectDir, folder)
+            return IO.Path.Combine(dir, IO.Path.GetFileName(path))
+        }
+
+        /// Whether a folder with these relative path (below the project folder, with `/`) lies in or below a folder that the project excludes (the folders
+        /// of the plan: `excluded` paths); a file moved there would leave the project.
+        public static bool InExcluded(List<string> excluded, string relativeFolder) {
+            var f = relativeFolder.Replace("\\", "/")
+            foreach (e in excluded) {
+                var x = e.Replace("\\", "/")
+                if (f == x || f.StartsWith(x + "/")) { return true }
+            }
+            return false
+        }
+
+        /// Whether the text has an `#include` line, or - with a file name - one that names that file: a moved file would break the relative path.
+        public static bool HasInclude(string text, string fileName = "") {
+            foreach (line in text.Split("\n")) {
+                var t = line.Trim()
+                if (!t.StartsWith("#include")) { continue }
+                if (fileName == "" || t.IndexOf(fileName) >= 0) { return true }
+            }
+            return false
+        }
+
+        // ---- the class of a file (the explorer's entries) ----
+
+        /// The type declarations of a scan (class, interface, enum, frozen, actor).
+        public static List<DeclarationInfo> Types(Declarations scan) {
+            var types = new List<DeclarationInfo>()
+            foreach (d in scan.Items) {
+                if (d.Kind == "class" || d.Kind == "interface" || d.Kind == "enum" || d.Kind == "frozen" || d.Kind == "actor") { types.Add(d) }
+            }
+            return types
+        }
+
+        /// The declaration the explorer's refactoring entries are for: the only class, interface, enum, frozen class or actor of the scan, or - with several - the one
+        /// named like the file. undefined: none (no type, several and none named like the file, a file with #if lines).
+        public static DeclarationInfo Primary(Declarations scan, string path) {
+            if (!scan.Ok || scan.Conditional) { return undefined }
+            var types = Refactor.Types(scan)
+            if (types.Count == 1) { return types[0] }
+            DeclarationInfo named = undefined
+            foreach (d in types) {
+                if (Refactor.NamedLike(path, d.Name)) {
+                    if (named != undefined) { return undefined }
+                    named = d
+                }
+            }
+            return named
+        }
+
+        static bool IdChar(char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+        }
+
+        /// The offset of the name of a declaration in the text it was scanned from (the name after its keyword - class, interface, enum, frozen, actor -,
+        /// not one in an attribute before it); -1 when it is not found.
+        public static defined int NameOffset(string text, DeclarationInfo d) {
+            var from = d.Start
+            while (from < d.End) {
+                var at = text.IndexOf(d.Name, from)
+                if (at < 0 || at >= d.End) { return -1 }
+                from = at + 1
+                if (at > 0 && Refactor.IdChar(text[at - 1])) { continue }
+                if (at + d.Name.Length < text.Length && Refactor.IdChar(text[at + d.Name.Length])) { continue }
+                var k = at - 1
+                while (k >= 0 && (text[k] == ' ' || text[k] == '\t')) { k = k - 1 }
+                var end = k + 1
+                while (k >= 0 && Refactor.IdChar(text[k])) { k = k - 1 }
+                if (end == at) { continue }
+                var word = text.Substring(k + 1, end - k - 1)
+                if (word == d.Kind) { return at }
+            }
+            return -1
+        }
+
+        /// The offset of the last segment of the namespace `ns` in the head of the block that declares it (`namespace App.Models {` or the inner block of
+        /// `namespace App { namespace Models {`); -1 when no block of the declarations has that full name.
+        public static defined int NamespaceSegmentOffset(string text, Declarations scan, string ns) {
+            foreach (d in scan.Items) {
+                var full = ""
+                foreach (n in d.Namespaces) {
+                    full = full == "" ? n.Name : full + "." + n.Name
+                    if (full != ns) { continue }
+                    var last = ns.Substring(ns.LastIndexOf(".") + 1)
+                    var at = n.Open - last.Length
+                    while (at >= n.Start && text.Substring(at, last.Length) != last) { at = at - 1 }
+                    if (at >= n.Start) { return at }
+                }
+            }
+            return -1
+        }
+    }
+}

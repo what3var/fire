@@ -3,7 +3,7 @@
  *
  * libforge is a unit of this package (`native.units`: native/libforge.c, the whole of forge as one C file - `forge amalgamate`): forge-c compiles it on its
  * own and links it into a native program (for any target it builds for) and into the library of the package for the VM, and defines FIRE_PKG_UNITS_FORGE -
- * then the functions of fire_embed.h are called directly. A forge that does not know `units` (the C# forge) leaves the define out: then this bridge loads
+ * then the functions of fire_embed.h are called directly. A forge that does not know `units` leaves the define out: then this bridge loads
  * libforge as a shared library (libfireforge.so, fireforge.dll, libfireforge.dylib - `forge build-embed <folder>`) on first use from FIRE_EMBED_PATH, the
  * folders of FIRE_PKG_PATH, the folder of this module or of the running program. It is the same in the VM (a package library) and in a native build: libforge
  * does not use the runtime of fire, so it does not matter whose runtime runs the bridge. A translation is a handle in a table of this bridge; the calls are
@@ -228,12 +228,12 @@ static int fire_forge_ready(void) {
 
 /* a fire string as UTF-8 (malloc'd; NULL for undefined) */
 static char* fire_forge_utf8(Value v, size_t* length) {
-    uint32_t n = v.kind == K_String ? strOf(v)->length : 0;
+    FireLen n = v.kind == K_String ? strOf(v)->length : 0;
     char* out;
     if (v.kind != K_String) { if (length) *length = 0; return NULL; }
-    out = (char*)malloc((size_t)n * 3 + 5);
-    if (!out) return NULL;
-    strToUtf8(v, out, n * 3 + 5);
+    out = (char*)malloc(blockSize(5, n, 3));
+    if (!out) allocFailed();   /* (NULL means "no source": the file would be compiled instead) */
+    strToUtf8(v, out, blockSize(5, n, 3));
     if (length) *length = strlen(out);
     return out;
 }
@@ -279,7 +279,7 @@ static Value fire_forge_Program(Value h, OwnList* list) {
     const uint8_t* p = c ? g_forgeApi.program(c, &n) : NULL;
     Buf* b;
     if (!p) return Undef();
-    b = allocBuf((uint32_t)n, list);
+    b = allocBuf((FireLen)n, list);
     if (n) memcpy(b->data, p, n);
     return BufV(b);
 }
@@ -322,7 +322,8 @@ static int fire_forge_command(Value args, int collect) {
     uint32_t n, i;
     int code;
     if (!fire_forge_ready()) return -1;
-    n = args.kind == K_Array ? arrOf(args)->length : 0;
+    if (args.kind == K_Array && arrOf(args)->length > 0x7FFFFFF0) allocFailed();
+    n = args.kind == K_Array ? (uint32_t)arrOf(args)->length : 0;
     argv = (char**)calloc((size_t)n + 2, sizeof(char*));
     if (!argv) return -1;
     argv[0] = (char*)"forge";

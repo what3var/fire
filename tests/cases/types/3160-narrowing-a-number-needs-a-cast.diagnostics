@@ -1,0 +1,8 @@
+error TC001: Cannot assign a value of type 'int' to 'b' of type 'byte': an 'int' is not proven to fit a 'byte' (0 to 255) - write 'n!byte' (throws if it does not fit) or 'n$byte' (cuts it) (line 6)
+error TC001: Cannot assign a value of type 'int' to 's' of type 'int[8]': an 'int' is not proven to fit an 'int[8]' (-128 to 127) - write 'n!int[8]' (throws if it does not fit) or 'n$int[8]' (cuts it) (line 7)
+error TC001: Cannot assign a value of type 'int[16]' to 's2' of type 'int[8]': an 'int[16]' is not proven to fit an 'int[8]' (-128 to 127) - write 'mid!int[8]' (throws if it does not fit) or 'mid$int[8]' (cuts it) (line 8)
+error TC001: Cannot assign a value of type 'float' to 'g' of type 'float[32]': a 'float' is not proven to fit a 'float[32]' - write 'f!float[32]' (throws out of its range) or 'f$float[32]' (rounds; out of range it is infinity) (line 9)
+error TC001: Cannot assign a value of type 'float' to 'i' of type 'int': a float goes into an 'int' only by a cast - write 'f!int' (rounds, throws out of range) or 'f$int' (drops the fraction) (line 10)
+error TC001: Cannot assign a value of type 'int' to 'c' of type 'char': a number becomes a char only by a cast - write 'n!char' (the char of that code, it throws for a value that is no code point) (line 11)
+error TC001: Cannot assign a value of type 'int' to an element of type 'byte': an 'int' is not proven to fit a 'byte' (0 to 255) - write 'n!byte' (throws if it does not fit) or 'n$byte' (cuts it) (line 13)
+error TC001: Cannot assign a value of type 'int[16]' to an element of type 'int[8]': an 'int[16]' is not proven to fit an 'int[8]' (-128 to 127) - write 'mid!int[8]' (throws if it does not fit) or 'mid$int[8]' (cuts it) (line 15)

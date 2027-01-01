@@ -1,0 +1,135 @@
+{
+  "title": "Circuit",
+  "editor": "Circuit Editor",
+  "tool": {
+    "run": "Run",
+    "run.tip": "Run or pause the simulation (Space in the schematic)",
+    "reset": "Reset",
+    "reset.tip": "Start the simulation again at time 0",
+    "speed": "Speed of the simulation (saved with the circuit)",
+    "rotate": "Rotate clockwise",
+    "rotateBack": "Rotate counterclockwise",
+    "mirrorH": "Mirror horizontally",
+    "mirrorV": "Mirror vertically",
+    "fit": "Fit to view",
+    "port": "Inputs and outputs of the circuit",
+    "import": "Import",
+    "import.tip": "A circuit of Falstad's simulator (a file or the clipboard) as the schematic (Undo brings the old one back)",
+    "script": "Script",
+    "script.tip": "The problems and the script a build makes of the circuit",
+    "samples": "Load an example (it replaces the schematic; Undo brings it back)"
+  },
+  "speed": {
+    "real": "Real time"
+  },
+  "port": {
+    "choose": "Ports...",
+    "input": "input",
+    "output": "output"
+  },
+  "palette": {
+    "filter": "Filter the parts"
+  },
+  "find": {
+    "find": "Find",
+    "next": "Next",
+    "previous": "Previous",
+    "replace": "Replace with",
+    "all": "Replace all",
+    "close": "Close",
+    "none": "'{text}' was not found.",
+    "replaced": "{count} replaced."
+  },
+  "category": {
+    "element": "Element",
+    "properties": "Properties",
+    "values": "Values now",
+    "circuit": "Circuit",
+    "positions": "Positions",
+    "ports": "Inputs and outputs"
+  },
+  "props": {
+    "circuit": "Circuit",
+    "hint": "Click an element in the schematic for its properties; a part from the palette is placed with a click or a drag.",
+    "many": "{count} elements",
+    "manyNote": "Select one element to see its properties.",
+    "unit": "unit: {unit}, default {default}",
+    "invalid": "'{value}' is no valid value for {key}.",
+    "taken": "The name '{name}' is taken.",
+    "slider": "The position of the potentiometer (or of its group), 0 .. 1",
+    "button": "A push button: closed while it is held"
+  },
+  "problem": {
+    "none": "No problems: a build makes the class of this circuit."
+  },
+  "script": {
+    "none": "// The circuit has problems (see the list): no script."
+  },
+  "import": {
+    "label": "Import a circuit of Falstad's simulator:",
+    "hint": "the file (empty: the clipboard)",
+    "run": "Import",
+    "cancel": "Cancel",
+    "running": "forge falstad is running ...",
+    "empty": "The clipboard is empty.",
+    "done": "The circuit was imported (Undo brings the old one back).",
+    "failed": "The import: {reason}",
+    "exit": "forge ended with exit code {code}."
+  },
+  "status": {
+    "elements": "{count} elements",
+    "selected": "{element} ({count} elements)"
+  },
+  "samples": {
+    "choose": "Samples...",
+    "loaded": "{title}: {about} (Undo brings the old circuit back)."
+  },
+  "sample": {
+    "rc-lowpass": "RC low-pass",
+    "rc-lowpass.about": "A square wave through a resistor into a capacitor",
+    "lc-ringing": "LC tank",
+    "lc-ringing.about": "A parallel resonant circuit rings at every edge",
+    "bridge-rectifier": "Bridge rectifier",
+    "bridge-rectifier.about": "Four diodes and a smoothing capacitor",
+    "zener-regulator": "Zener regulator",
+    "zener-regulator.about": "A Zener diode holds the load near 5.6 V",
+    "transistor-switch": "Transistor switch",
+    "transistor-switch.about": "A logic input switches an LED through an NPN transistor",
+    "inverting-amplifier": "Inverting amplifier",
+    "inverting-amplifier.about": "An op amp with a gain of -10",
+    "schmitt-oscillator": "Schmitt trigger oscillator",
+    "schmitt-oscillator.about": "A relaxation oscillator that blinks an LED",
+    "timer555-blinker": "555 astable",
+    "timer555-blinker.about": "The classic timer as a blinker",
+    "counter-display": "Counter with display",
+    "counter-display.about": "A 4-bit counter shows 0 to F on a 7-segment display",
+    "full-adder": "Full adder",
+    "full-adder.about": "Logic inputs, a full adder and logic outputs"
+  },
+  "replace": {
+    "text": "The circuit that is drawn will be replaced (Undo brings it back). Replace it?",
+    "replace": "Replace",
+    "cancel": "Cancel"
+  },
+  "toolbox": {
+    "title": "Toolbox",
+    "none": "Open a circuit (.biscuit): its parts are placed from here.",
+    "pointer": "Pointer"
+  },
+  "ports": {
+    "title": "Inputs and outputs",
+    "about": "The ports of the circuit, each bound to a pin of an element (R1.2: the second pin of R1). The generated class gets a member of the port's name; the pin in the drawing shows the port's colour.",
+    "addInput": "Add input",
+    "addOutput": "Add output",
+    "none": "No inputs or outputs yet: add one here, or right-click a pin in the drawing.",
+    "colorTip": "The colour of {name} ({color}): click to choose another one",
+    "noPin": "(no pin)",
+    "remove": "Remove"
+  },
+  "simulation": {
+    "show": "Show in Simulation",
+    "connect": "Connect to a Device...",
+    "save": "Save the circuit first: the simulation shows what is in the file.",
+    "which": "In which simulation?"
+  }
+}

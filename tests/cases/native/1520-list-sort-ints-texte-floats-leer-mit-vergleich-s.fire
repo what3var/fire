@@ -8,8 +8,8 @@ w.Sort()
 print(w[0] + " " + w[1] + " " + w[2] + " " + w[3])
 w.Sort((x, y) => x.Length - y.Length)
 print(w[0] + " " + w[1] + " " + w[2] + " " + w[3])
-class P { string name
-    int age
+class P { public string name
+    public int age
     construct(string n, int a) { this.name = n; this.age = a } }
 var ps = new List<P>()
 ps.Add(new P("a", 30)); ps.Add(new P("b", 20)); ps.Add(new P("c", 30)); ps.Add(new P("d", 10))

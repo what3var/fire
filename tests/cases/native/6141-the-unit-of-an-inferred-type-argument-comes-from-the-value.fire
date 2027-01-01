@@ -1,0 +1,67 @@
+#lax
+// SPEC 5.8: T takes the unit the argument has at the call; the result is checked where a type is declared; a list keeps its unit
+#import "linq"
+class U {
+	public static List<T> ListOf<T>(T x) {
+		var l = new List<T>()
+		l.Add(x)
+		return l
+	}
+	public static T Max<T>(T a, T b) { return a > b ? a : b }
+	public static undefined Try(undefined lambda<> f) {
+		try {
+			f()
+			print("ok")
+		} catch (e) { print(e.Message) }
+	}
+	public static List<int> Ret(any p) { return U.ListOf(p!int) }
+	public static undefined Par(List<int> l) { print("par ok") }
+	public List<int> f
+	public static undefined Loc(any p) {
+		List<int> l = U.ListOf(p!int)
+		print(l.Count)
+	}
+	public static undefined Fld(any p) {
+		var u = new U()
+		u.f = U.ListOf(p!int)
+		print(u.f.Count)
+	}
+	public static undefined Lam(any p) {
+		List<int> lambda<any> g = (any x) => U.ListOf(x!int)
+		var r = g(p)
+		print(r.Count)
+	}
+	public static undefined Flow() {
+		var v = 3
+		U.Par(U.ListOf(v))
+		v = 5cm
+		List<int:cm> c = U.ListOf(v)
+		print(c.Count)
+		any u = 3
+		U.Par(U.ListOf(u!int))
+		if (u is of int i) U.Par(U.ListOf(i))
+		u = 5cm
+		if (u is of int j) {
+			List<int:cm> d = U.ListOf(j)
+			print(d[0])
+		}
+		for (var k = 0; k < 2; k++) U.Par(U.ListOf(k))
+	}
+}
+U.Flow()
+any three = 3
+any cm = 5cm
+U.Loc(3)
+U.Fld(3)
+U.Lam(3)
+print(U.Ret(3).Count)
+U.Try(() => U.Loc(5cm))
+U.Try(() => U.Fld(5cm))
+U.Try(() => U.Lam(5cm))
+U.Try(() => print(U.Ret(5cm).Count))
+print(U.Max(three!int, 5))
+U.Try(() => print(U.Max(three!int, 5cm)))
+print(U.Max(cm!int, 3m))
+var l = U.ListOf(three!int)
+U.Try(() => l.Add(5cm))
+//# name: The unit of an inferred type argument comes from the value

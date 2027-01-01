@@ -1,0 +1,41 @@
+// SPEC 5.4.2: what is `readonly` goes to no `ref` parameter - the method may write it; in a constructor of its class a field is still open
+class U {
+    public static undefined Take(ref int x) { x = 5 }
+    public static undefined Read(int x) { print(x) }
+    construct(ref int x) { x = 7 }
+}
+class C {
+    public readonly int Fixed = 1
+    public int Open = 2
+    construct() { U.Take(this.Fixed); U.Take(Fixed) }
+    public undefined M() {
+        U.Take(this.Fixed)
+        U.Take(Fixed)
+        U.Take(this.Open)
+        undefined lambda<> f = func () on this => { U.Take(this.Fixed) }
+        f()
+    }
+}
+class D : C { construct() { U.Take(this.Fixed) } }
+frozen P { public int X; construct(int x) { this.X = x } }
+readonly int g = 1
+var c = new C()
+var p = new P(1)
+undefined lambda<ref int> up = (ref x) => { x++ }
+U.Take(g)
+U.Take(c.Fixed)
+U.Take(c.Open)
+U.Take(p.X)
+up(g)
+var u = new U(g)
+any o = c
+U.Take(o.Fixed)
+if (true) {
+    readonly int local = 3
+    U.Take(local)
+    U.Read(local)
+}
+readonly int xs[] = [1, 2]
+U.Take(xs[0])
+int copied = g
+U.Take(copied)

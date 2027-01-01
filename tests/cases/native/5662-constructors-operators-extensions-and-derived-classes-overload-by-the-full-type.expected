@@ -1,0 +1,21 @@
+Derived int[], Base string[], Derived float[], Derived int[], Base string[]
+Base List<int>, Derived List<string>
+Derived int[]
+Base string[]
+Derived float[]
+Derived List<string>
+Base List<int>
+Derived int[], Base string[], Derived float[]
+Derived int[], Derived float[]
+int[] string[] List<int> List<string> lambda/1 lambda/2
+int[] string[]
+string[]
+List<string>
+string[] List<int>
+V+int[] V+string[] V+V V+int[] V+string[]
+V[List<int>] V[List<string>]
+V+string[]
+V[List<string>]
+s:int[] s:string[] s:float s:int[] s:string[]
+s:int[]
+s:string[]

@@ -1,0 +1,20 @@
+#include "markup/DataTypeLax4864.fxml"
+// The lax mode: the data type makes the typos visible while translating (a warning of the build, a yellow squiggle in the editor), the program runs as without it - a path that names no
+// member shows nothing, and any object can be the data context (the check of the given object is for the strict mode).
+class Inner {
+    public string Name = "inner"
+}
+class Model {
+    public string Name = "the model"
+    public Inner Inner = new Inner()
+}
+class Other {
+    public string Name = "other"
+}
+class Window1 : DataTypeLax4864Base { }
+var w = new Window1()
+w.SetDataContext(new Model())
+print("ok=[" + w.ok.Text + "] typo=[" + w.typo.Text + "] deep=[" + w.deep.Text + "]")
+w.SetDataContext(new Other())
+print("other=[" + w.ok.Text + "]")
+//# name: Markup: lax und DataType - ein Pfad ohne dieses Mitglied zeigt nichts

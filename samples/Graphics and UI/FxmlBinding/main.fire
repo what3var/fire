@@ -1,0 +1,53 @@
+#include "Main.fxml"          // the script generated from the markup is included right here
+#import "ui"
+// The code-behind: the data the window is bound to, a converter, and the handler of the button.
+class UpperConverter : UI.Converter {
+    public override string Convert(any value) {
+        if (value == undefined) { return "" }        // nothing selected yet
+        string text = value
+        return text.ToUpper()
+    }
+}
+
+class Person {
+    public string Name
+    public bool Member = false
+    construct(string name) { this.Name = name }
+}
+
+// The data context: what the {Binding ...} paths in Main.fxml look up.
+// A fresh `new` handed to a call belongs to the called function, and List.Add keeps it (it takes it over).
+class Model {
+    public List<any> People
+    construct() {
+        this.People = new List<any>()
+        this.People.Add(new Person("Carol"))
+        this.People.Add(new Person("alice"))
+        this.People.Add(new Person("Bob"))
+        this.UpdateSummary()
+    }
+    // a property with a setter: writing it fires the binding (a probe watches the property, SPEC 8.14)
+    public string Summary {
+        get { return this.text }
+        set { this.text = value }
+    }
+    string text = ""
+    public undefined UpdateSummary() { this.Summary = this.People.Count + " people" }
+}
+
+class PeopleWindow : MainBase {            // the inheritance is declared here, in the code-behind
+    public override undefined AddPerson(any sender) {
+        Model model = this.DataContext
+        model.People.Add(new Person("new person " + model.People.Count))
+        model.UpdateSummary()           // the label {Binding Summary} follows
+    }
+}
+
+var window = new PeopleWindow()
+// The window keeps the data context it is handed (`new Model()` or `take model`); with a variable (`SetDataContext(model)`)
+// the model stays the caller's and the window only refers to it.
+window.SetDataContext(new Model())
+window.peopleList.Select(0)       // the elements with a name are fields of the window
+// The material behind the window comes from Main.fxml (UIRoot.WindowBackdrop="Acrylic"); in code the same is
+// window.UIRoot.WindowBackdrop = Backdrop.Acrylic
+window.Run()

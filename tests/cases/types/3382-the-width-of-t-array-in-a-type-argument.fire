@@ -1,0 +1,25 @@
+class Box<T> {
+	public List<T[]> F
+	public string Put(List<T[]> l) { return "put" }
+	public string Two(List<T[][]> l) { return "two" }
+	public string Enum(IEnumerable<T[]> l) { return "enum" }
+	public List<T[]> Get() { return new List<T[]>() }
+}
+class M {
+	public static List<T[]> S<T>(T x) { return new List<T[]>() }
+	public static string I(List<int[]> l) { return "i" }
+	public static string I8(List<int[8][]> l) { return "i8" }
+}
+Box<int> b = new Box<int>()
+Box<int[8]> b8 = new Box<int[8]>()
+int[8] v = 3
+b.Put(new List<int[8][]>())
+b.Two(new List<int[8][][]>())
+b.F = new List<int[8][]>()
+b.Enum(new List<int[8][]>())
+b8.Put(new List<int[]>())
+M.I8(b.Get())
+M.I(b8.Get())
+M.I8(M.S(v))
+M.I(M.S(v))
+//# name: The width of T[] in a type argument - T = int is an int[], no int[8][]

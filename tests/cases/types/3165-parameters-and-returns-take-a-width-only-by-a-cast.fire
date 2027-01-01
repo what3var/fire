@@ -1,0 +1,15 @@
+// TYPING 4.2 (phase 3): a parameter and a return value of a width follow the same rule - an int that is not proven to fit is TC002 and TC003; a
+// literal that fits and a mask need no cast
+class H {
+    public static int Take(byte b) { return b }
+    public static byte Give(int n) { return n }
+    public static byte Masked(int n) { return n & 0x7F }
+    public static int[8] Small(int[16] v) { return v }
+}
+int n = 300
+print(H.Take(n))
+print(H.Take(200))
+print(H.Take(n & 0xFF))
+print(H.Give(1) + " " + H.Masked(n) + " " + H.Small(5))
+//# modes: Release
+//# name: types: a parameter and a return value of a width take an int only by a cast - TC002, TC003 (TYPING 4.2)

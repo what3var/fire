@@ -1,0 +1,4 @@
+title: forge serve - the completion with the types of generics, lambdas, casts, chains, loops, patterns and frozen objects; what the place expects comes first; nothing in comments and texts
+# the first four of each list with their detail
+sh $FORGE serve < $CASE/requests.txt > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.err; sed -n 's/^{"id":\([0-9]*\),"result":{"replaceStart":[0-9]*,"items":/\1 /p' $OUT/serve.out | sed 's/},{/}\n{/g' | awk '/^[0-9]/{n=0; print "== " $1} {if (match($0, /"text":"[^"]*"/) && n < 4) {n++; t = substr($0, RSTART + 8, RLENGTH - 9); d = ""; if (match($0, /"detail":"[^"]*"/)) d = " | " substr($0, RSTART + 10, RLENGTH - 11); print t d}}' > $OUT/answers.txt
+sh diff $CASE/expected.txt $OUT/answers.txt

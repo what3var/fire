@@ -1,23 +1,56 @@
-/* native/forge/tools/setup.c - the toolchains forge downloads (Phase D 5, commit 044bb27b): src/fire.Native/ToolchainSetup.cs (InstallW64devkit, FindDownloadUrl,
- * SaveMachineToolchain), WatcomSetup (Install, Unpack, FindRoot), TinyccSetup.cs (Install, Verify, Unpack, FindRoot) and DownloadTransfer.cs (Fetch: the progress
- * lines, the check of the length). The same sources, the same checksum (TinyCC), the same folders (Toolchain/ next to forge-c: w64devkit/, watcom/, tcc/,
- * toolchain.json). The download goes through the system, not a TLS of forge-c's own: on Windows WinHTTP (loaded when it is needed), on POSIX http:// over a
+/* native/forge/tools/setup.c - the toolchains forge downloads: w64devkit, Open Watcom, TinyCC (the progress
+ * lines, the check of the length). TinyCC is compared with a checksum. The toolchains go to Toolchains/ next to forge-c (w64devkit/, watcom/, tcc/:
+ * shared by the users of the machine - the setup of fire gives users write access to it; one that cannot be written is an error, nothing goes elsewhere), the
+ * archives and what is unpacked on the way to the user's downloads folder (tsDownloads), toolchain.json to the user's folder of fire (nbUserToolchainFile;
+ * Toolchains/toolchain.json and the old Toolchain/ are only read). The download goes through the system, not a TLS of forge-c's own: on Windows WinHTTP (loaded when it is needed), on POSIX http:// over a
  * socket (with http_proxy) and https:// with the program curl (or wget) of the machine. The archives: a zip is unpacked by forge-c (the reader of .fpk,
- * project/fpk.c), the 7z of w64devkit unpacks itself (it is a program for Windows, as in C#).
+ * project/fpk.c), the 7z of w64devkit unpacks itself (it is a program for Windows).
  *
- *   forge-c toolchain-setup w64devkit|watcom|tcc [--archive <file>]   (what spark's setup does - SetupSteps; --archive: unpack this file instead of downloading)
+ *   forge-c toolchain-setup w64devkit|watcom|tcc [--archive <file>]   (what spark's setup does; --archive: unpack this file instead of downloading)
  *
- * ToolchainProvider.Require (build/provider.c) offers it on the command line when no compiler is found, as ConsoleToolchainPrompt does. */
+ * build/provider.c offers it on the command line when no compiler is found. */
 
 #define TS_USER_AGENT "fire-toolchain-setup"
 #define TS_W64_API "https://api.github.com/repos/skeeto/w64devkit/releases/latest"
 #define TS_W64_FALLBACK "https://github.com/skeeto/w64devkit/releases/download/v2.0.0/w64devkit-x64-2.0.0.7z.exe"
-#define TS_WATCOM_URL "http://openwatcom.org/ftp/source/ow_portable_v2_stable.zip"
+#define TS_WATCOM_URL "https://openwatcom.org/ftp/source/ow_portable_v2_stable.zip"
 #define TS_TCC_VERSION "0.9.27"
 #define TS_TCC_SHA_WIN64 "34a721949a2583fdff725312da092fa0f5f1f284b702e6f811c6954714faabb2"
 #define TS_TCC_SHA_WIN32 "02e2bfe8c272a549b15e4bfa4507bd7e05304692af1761db6c1e8e88af675651"
 
-/* where the lines of the work go (ToolchainProvider.Log / the log of the setup) */
+/* The user's folder for downloads (made): %LOCALAPPDATA%\fire\downloads on Windows, ~/Library/Caches/fire/downloads on macOS, else
+ * $XDG_CACHE_HOME/fire/downloads or ~/.cache/fire/downloads; without a home the temp folder. */
+static const char* tsDownloads(FcCtx* c) {
+    const char* xdg = getenv("XDG_CACHE_HOME");
+    const char* home = getenv("HOME");
+    const char* base = NULL;
+    const char* dir;
+#ifdef _WIN32
+    const char* local = getenv("LOCALAPPDATA");
+    if (local && *local) base = local;
+#endif
+#ifdef __APPLE__
+    if (!base && home && *home) base = nbCombine(c, home, "Library/Caches");
+#endif
+    if (!base && xdg && *xdg && nbIsRooted(xdg)) base = xdg;
+    if (!base && home && *home) base = nbCombine(c, home, ".cache");
+    if (!base) return nbTempPath(c);
+    dir = nbCombine(c, nbCombine(c, base, "fire"), "downloads");
+    nbMkdirs(c, dir);
+    return nbDirExists(dir) ? fcFmt(c, "%s/", dir) : nbTempPath(c);
+}
+/* Can the folder of the toolchains be written (made when it is not there)? NULL, or the error that says why not and what to do. */
+static const char* tsWritable(FcCtx* c, const char* dir) {
+    const char* probe;
+    FILE* f;
+    nbMkdirs(c, dir);
+    probe = nbCombine(c, dir, fcFmt(c, ".fire-write-test-%s", nbGuid(c)));
+    if (nbDirExists(dir) && (f = fopen(probe, "wb")) != NULL) { fclose(f); remove(probe); return NULL; }
+    return fcFmt(c, "The folder of the toolchains '%s' cannot be written. The toolchains are shared by the users of this machine and live next to forge; "
+                 "give users write access to it (the setup of fire does that: reinstall, or run the setup as administrator) or install fire to a folder you can write.", dir);
+}
+
+/* where the lines of the work go (the log of a build or of the setup) */
 typedef void (*TsLog)(const char* line);
 static void tsLogf(TsLog log, FcCtx* c, const char* fmt, ...) {
     va_list ap;
@@ -66,7 +99,7 @@ static bool tsWatcomCanInstall(void) {
 #endif
 }
 
-/* ---- DownloadTransfer.Fetch: the bytes into a file (replaced), "Downloading... n% (m MB)" every 5 %; NULL, or why it failed ---- */
+/* ---- tsFetch: the bytes into a file (replaced), "Downloading... n% (m MB)" every 5 %; NULL, or why it failed ---- */
 typedef struct TsProgress { TsLog log; FcCtx* c; long long done, total; int lastPercent; } TsProgress;
 static void tsProgress(TsProgress* p, long long n) {
     int percent;
@@ -348,7 +381,7 @@ static const char* tsFetchText(FcCtx* c, const char* url) {
     if (error) { fcBufFree(&b); return NULL; }
     return fcBufDone(c, &b);
 #else
-    const char* file = fcFmt(c, "%sfire-download-%s.json", nbTempPath(c), nbGuid(c));
+    const char* file = fcFmt(c, "%sfire-download-%s.json", tsDownloads(c), nbGuid(c));
     const char* text = NULL;
     if (!tsFetch(c, url, file, NULL)) text = fgReadText(c, file);
     remove(file);
@@ -407,14 +440,17 @@ static bool tsMove(FcCtx* c, const char* from, const char* to) {
     return true;
 }
 
-/* ---- ToolchainSetup.SaveMachineToolchain: toolchain.json with the toolchain (System.Text.Json, null left out, indented), its build/publish kept ---- */
+/* ---- tsSaveMachineToolchain: toolchain.json with the toolchain (System.Text.Json, null left out, indented), its build/publish kept - the user's
+ *      (nbUserToolchainFile; the file it is read from may be the machine's next to forge) ---- */
 static void tsSaveMachineToolchain(FcCtx* c, const char* gpp) {
-    const char* file = nbCombine(c, nbToolchainRoot(c), "toolchain.json");
-    FcJson* old = nbFileExists(file) ? nbReadJson(c, file) : NULL;
+    const char* from = nbMachineToolchainFile(c);
+    const char* user = nbUserToolchainFile(c);
+    const char* file = user ? user : nbCombine(c, nbToolchainRoot(c), "toolchain.json");
+    FcJson* old = nbFileExists(from) ? nbReadJson(c, from) : NULL;
     FcBuf b = {0};
     static const char* const keep[2] = { "build", "publish" };
     int i;
-    nbMkdirs(c, nbToolchainRoot(c));
+    nbMkdirs(c, nbDirName(c, file));
     fcBufStr(&b, "{\n  \"Extends\": \"gcc\",\n  \"Kind\": \"gcc\",\n  \"Compiler\": ");
     fjEscape(&b, gpp, false);
     fcBufStr(&b, ",\n  \"Std\": \"c\\u002B\\u002B17\",\n  \"Optimization\": \"-O2\",\n  \"Args\": [\n    \"-Wall\",\n    \"-Wextra\"\n  ]");
@@ -431,7 +467,7 @@ static void tsSaveMachineToolchain(FcCtx* c, const char* gpp) {
     nbWriteText(c, file, fcBufDone(c, &b));
 }
 
-/* ---- w64devkit (ToolchainSetup.InstallW64devkit, FindDownloadUrl) ---- */
+/* ---- w64devkit (tsInstallW64devkit, FindDownloadUrl) ---- */
 static const char* tsW64Url(FcCtx* c) {
     const char* text = tsFetchText(c, TS_W64_API);
     FcJsonReader j;
@@ -454,12 +490,12 @@ static const char* tsW64Url(FcCtx* c) {
 static const char* tsInstallW64devkit(FcCtx* c, const char* archive, TsLog log, const char** error) {
     const char* root = nbToolchainRoot(c);
     const char* dir = nbCombine(c, root, "w64devkit");
-    const char* temp = archive ? archive : fcFmt(c, "%sfire-w64devkit-%s.7z.exe", nbTempPath(c), nbGuid(c));
+    const char* temp = archive ? archive : fcFmt(c, "%sfire-w64devkit-%s.7z.exe", tsDownloads(c), nbGuid(c));
     const char* gpp;
     const char* failure = NULL;
     NbRunResult run;
     if (!tsW64CanInstall()) { *error = "The portable toolchain (w64devkit) can only be downloaded on Windows (x64). Install a C++ compiler with your system's package manager."; return NULL; }
-    nbMkdirs(c, root);
+    if ((*error = tsWritable(c, root)) != NULL) return NULL;
     if (!archive) {
         const char* url = tsW64Url(c);
         tsLogf(log, c, "Downloading %s ...", url);
@@ -481,7 +517,7 @@ static const char* tsInstallW64devkit(FcCtx* c, const char* archive, TsLog log, 
     return gpp;
 }
 
-/* ---- Open Watcom (WatcomSetup.Install, Unpack, FindRoot) ---- */
+/* ---- Open Watcom ---- */
 static bool tsWatcomRoot1(FcCtx* c, const char* dir) {
     static const char* const bins[4] = { "binnt64", "binl64", "binnt", "binl" };
     int i;
@@ -501,10 +537,10 @@ static const char* tsWatcomFindRoot(FcCtx* c, const char* dir) {
     }
     return NULL;
 }
-/* WatcomSetup.Unpack: the folder of the archive with h/ and the compilers becomes Toolchain/watcom; NULL with *error */
+/* the folder of the archive with h/ and the compilers becomes Toolchains/watcom; NULL with *error */
 static const char* tsWatcomUnpack(FcCtx* c, const char* zip, TsLog log, const char** error) {
     const char* directory = nbCombine(c, nbToolchainRoot(c), "watcom");
-    const char* temp = nbCombine(c, nbDirName(c, fcFullPath(c, ".", directory)), fcFmt(c, ".watcom-unpack-%s", nbGuid(c)));
+    const char* temp = fcFmt(c, "%swatcom-unpack-%s", tsDownloads(c), nbGuid(c));
     const char* failure;
     const char* root;
     const char* owcc;
@@ -539,11 +575,11 @@ static const char* tsWatcomUnpack(FcCtx* c, const char* zip, TsLog log, const ch
     return directory;
 }
 static const char* tsInstallWatcom(FcCtx* c, const char* archive, TsLog log, const char** error) {
-    const char* zip = archive ? archive : fcFmt(c, "%sfire-watcom-%s.zip", nbTempPath(c), nbGuid(c));
+    const char* zip = archive ? archive : fcFmt(c, "%sfire-watcom-%s.zip", tsDownloads(c), nbGuid(c));
     const char* failure;
     const char* done;
     if (!tsWatcomCanInstall()) { *error = "The portable Open Watcom can only be downloaded on Windows or Linux (x64). Install Open Watcom v2 yourself and set WATCOM."; return NULL; }
-    nbMkdirs(c, nbToolchainRoot(c));
+    if ((*error = tsWritable(c, nbToolchainRoot(c))) != NULL) return NULL;
     if (!archive) {
         tsLogf(log, c, "Downloading %s ...", TS_WATCOM_URL);
         if ((failure = tsFetch(c, TS_WATCOM_URL, zip, log)) != NULL) { remove(zip); *error = fcFmt(c, "Installing Open Watcom failed: %s", failure); return NULL; }
@@ -553,14 +589,14 @@ static const char* tsInstallWatcom(FcCtx* c, const char* archive, TsLog log, con
     return done;
 }
 
-/* ---- TinyCC (TinyccSetup.Install, Verify, Unpack, FindRoot) ---- */
-/* Verify: the SHA-256 of the file against the pinned one; NULL or the message of the InvalidDataException */
+/* ---- TinyCC ---- */
+/* the SHA-256 of the file against the pinned one; NULL or the message */
 static const char* tsVerify(FcCtx* c, const char* file, const char* expected) {
     size_t n = 0;
     uint8_t* data = fbReadFile(file, &n);
     FcSha256 h;
     const char* sum;
-    if (!data) return fcFmt(c, "Could not find file '%s'.", file);
+    if (!data) return fcFmt(c, "The file '%s' does not exist or cannot be read.", file);
     fcShaInit(&h);
     fcShaUpdate(&h, data, n);
     free(data);
@@ -584,7 +620,7 @@ static const char* tsTccFindRoot(FcCtx* c, const char* dir) {
 }
 static const char* tsTccUnpack(FcCtx* c, const char* zip, TsLog log, const char** error) {
     const char* target = nbCombine(c, nbToolchainRoot(c), "tcc");
-    const char* temp = nbCombine(c, nbDirName(c, fcFullPath(c, ".", target)), fcFmt(c, ".tcc-unpack-%s", nbGuid(c)));
+    const char* temp = fcFmt(c, "%stcc-unpack-%s", tsDownloads(c), nbGuid(c));
     const char* failure;
     const char* root;
     const char* compiler;
@@ -601,12 +637,12 @@ static const char* tsTccUnpack(FcCtx* c, const char* zip, TsLog log, const char*
 static const char* tsInstallTinycc(FcCtx* c, const char* archive, TsLog log, const char** error) {
     const char* url = tsIsX64() ? "https://download.savannah.gnu.org/releases/tinycc/tcc-" TS_TCC_VERSION "-win64-bin.zip" : "https://download.savannah.gnu.org/releases/tinycc/tcc-" TS_TCC_VERSION "-win32-bin.zip";
     const char* sha = tsIsX64() ? TS_TCC_SHA_WIN64 : TS_TCC_SHA_WIN32;
-    const char* zip = archive ? archive : fcFmt(c, "%sfire-tcc-%s.zip", nbTempPath(c), nbGuid(c));
+    const char* zip = archive ? archive : fcFmt(c, "%sfire-tcc-%s.zip", tsDownloads(c), nbGuid(c));
     const char* failure = NULL;
     const char* done;
     /* (CanInstall: Windows, and the hash of its zip pinned; --archive checks and unpacks a zip on any machine - the test of the setup) */
     if (!tsIsWindows() && !archive) { *error = "The portable TinyCC is only for Windows. Install tcc with the package manager (e.g. sudo apt install tcc)."; return NULL; }
-    nbMkdirs(c, nbToolchainRoot(c));
+    if ((*error = tsWritable(c, nbToolchainRoot(c))) != NULL) return NULL;
     if (!archive) {
         tsLogf(log, c, "Downloading %s ...", url);
         failure = tsFetch(c, url, zip, log);
@@ -646,7 +682,7 @@ static int tsMain(int argc, char** argv) {
         return 2;
     }
     fcCtxInit(c);
-    if (archive && !nbFileExists(archive)) { fprintf(stderr, "Could not find file '%s'.\n", archive); fcCtxFree(c); return 1; }
+    if (archive && !nbFileExists(archive)) { fprintf(stderr, "The file '%s' does not exist.\n", archive); fcCtxFree(c); return 1; }
     if (streq0(which, "w64devkit")) done = tsInstallW64devkit(c, archive, tsPrintLine, &error);
     else if (streq0(which, "watcom")) done = tsInstallWatcom(c, archive ? fcFullPath(c, ".", archive) : NULL, tsPrintLine, &error);
     else done = tsInstallTinycc(c, archive ? fcFullPath(c, ".", archive) : NULL, tsPrintLine, &error);

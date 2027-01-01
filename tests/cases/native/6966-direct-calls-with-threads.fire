@@ -1,0 +1,69 @@
+#nowarn TC014
+// A program with threads calls the methods of a known class directly and stores into arrays at the place. A thread that uses an object, a list or an array of
+// the globals still goes through the main program, its own ones it uses itself.
+class Counter {
+    public int count = 0
+    public string last = ""
+    public undefined Add(int by) { this.count = this.count + by }
+    public int Next(int by) { this.Add(by); return this.count }
+    public int Get() { return this.count }
+    public string Note(string text) { this.last = text + "!"; return this.last }
+    public int Checked(int max) {
+        if (this.count > max) { throw new Exception("over " + max) }
+        return this.count
+    }
+}
+class Loud : Counter { public override string Note(string text) { this.last = text + "!!!"; return this.last } }
+class Base {
+    private string Name() { return "base" }
+    public string Show() { return this.Name() }
+}
+class Derived : Base { public string Name() { return "derived" } }
+actor Teller : Base {
+    int seen = 0
+    public int Tell(int by) { this.seen = this.seen + by; return this.seen }
+}
+
+class Work {
+    public static string Use(string who, Counter c, int into[], List<int> l, List<string> t) {
+        for (var i = 0; i < 100; i = i + 1) { c.Add(1); into[i % 4] = into[i % 4] + i; l[1] = l[1] + i }
+        t.Add(who + t.Count); t[0] = t[0] + who
+        var failed = ""
+        try { c.Checked(10) } catch (e) { failed = e.Message }
+        return who + " " + c.Next(5) + " " + c.Note(who) + " " + into[3] + " " + l[1] + " " + t[0] + " " + t[t.Count - 1] + " " + failed
+    }
+}
+
+var shared = new Counter()
+var loud = new Loud()
+int numbers[] = [0, 0, 0, 0]
+var texts = new List<string>()
+var ints = new List<int>()
+ints.Add(1); ints.Add(2)
+texts.Add("a")
+any things[] = new any[2]
+things[0] = "zero"
+
+
+print(Work.Use("main", shared, numbers, ints, texts))
+var done = new Channel<string>()
+fire {
+    var own = new Counter()
+    int mine[] = [0, 0, 0, 0]
+    var list = new List<int>()
+    list.Add(3); list.Add(4)
+    var words = new List<string>()
+    words.Add("w")
+    done.Send(Work.Use("own", own, mine, list, words))
+    done.Send(Work.Use("globals", shared, numbers, ints, texts))
+    things[1] = "from the " + "thread"
+    done.Send(loud.Note("loud") + loud.Get() + new Loud().Note("x") + new Derived().Show() + new Base().Show())
+}
+for (var i = 0; i < 3; i = i + 1) { print(done.Receive()) }
+print(Work.Use("again", shared, numbers, ints, texts))
+print(things[0] + " " + things[1] + " " + shared.last + " " + loud.last)
+
+var teller = new Teller()
+var told = 0
+for (var i = 1; i < 4; i = i + 1) { told = await teller.Tell(i) }
+print(told + " " + new Derived().Show())

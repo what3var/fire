@@ -1,0 +1,505 @@
+// F2 of ROADMAP_IDE, the debugger's expressions: conditional breakpoints, tracepoints and their dialog (the gutter's context menu), the Breakpoints
+// panel, watch expressions the program evaluates (expandable, a changed value highlighted), the hover while paused, the breakpoints and watches saved
+// per workspace. Headless, against the real forge and the VM.
+#import "testing"
+#import "filesystem"
+
+class F2Debug {
+    // the rows of the gutter menu of a line (from 1) of the active editor
+    public static List<string> Menu(SparkApp.MainWindow w, defined int line) {
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        var holder = new UI.MenuItem("")
+        t.Code.OnGutterMenu(line - 1, holder)
+        var rows = new List<string>()
+        foreach (x in holder.Items) {
+            UI.MenuItem m = x
+            rows.Add(m.Header)
+        }
+        return rows
+    }
+
+    // activates the row `index` of the gutter menu of a line
+    public static undefined Choose(SparkApp.MainWindow w, defined int line, defined int index) {
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        var holder = new UI.MenuItem("")
+        t.Code.OnGutterMenu(line - 1, holder)
+        UI.MenuItem m = holder.Items[index]
+        m.Activate()
+    }
+
+    // a window on spark's folder `home` as it is (a second start: nothing is deleted)
+    public static SparkApp.MainWindow Again(string name) {
+        I18n.Culture = "en"
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-tests-" + name)
+        var w = new SparkApp.MainWindow(new SparkApp.Settings(dir))
+        w.AskFirstStart = false
+        var root = w.UIRoot
+        root.Theme.Font = ""
+        root.Theme.FontSize = 14
+        root.Transparency = false
+        root.Glass = false
+        w.SetTheme("dark")
+        return w
+    }
+}
+
+class F2DebugTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the gutter's menu: a conditional breakpoint and a tracepoint through the dialog, disable, delete; the markers show the kind; the Breakpoints panel lists them (edit, enable/disable, delete, all)"]
+    undefined DialogAndPanel() {
+        var w = SparkShots.Make("debug-dialog")
+        var path = SparkShots.Sample("calc.fire", F2.Program())
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        // no breakpoint: insert, conditional, tracepoint
+        Testing.Assert.AreEqual("Insert Breakpoint|Insert Conditional Breakpoint...|Insert Tracepoint...", "|".Join(F2Debug.Menu(w, 11)))
+        F2Debug.Choose(w, 11, 1)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.BreakpointDialog, "no dialog")
+        SparkApp.BreakpointDialog d = w.OpenDialog!SparkApp.BreakpointDialog
+        d.Condition.Text = "total > 1"
+        d.HitCount.Text = "x"
+        d.HitOp.SelectedIndex = 1
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == d, "a hit count that is no number keeps the dialog")
+        Testing.Assert.AreEqual("The hit count must be a whole number from 1 on.", d.Problem.Text)
+        d.HitCount.Text = "2"
+        d.Press("ok")
+        var b = w.Debugger.BreakpointAt(path, 11)
+        Testing.Assert.IsTrue(b != undefined, "no breakpoint")
+        Testing.Assert.AreEqual("total > 1", b.Condition)
+        Testing.Assert.AreEqual(2, b.HitCount)
+        Testing.Assert.AreEqual("ge", b.HitOp)
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointConditional, t.Code.Markers.At(10))
+        // on a breakpoint: settings, disable, delete
+        Testing.Assert.AreEqual("Breakpoint Settings...|Disable Breakpoint|Delete Breakpoint", "|".Join(F2Debug.Menu(w, 11)))
+        F2Debug.Choose(w, 11, 1)
+        Testing.Assert.IsFalse(w.Debugger.BreakpointAt(path, 11).Enabled)
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.BreakpointDisabled | UI.Code.MarkerKind.BreakpointConditional, t.Code.Markers.At(10))
+        Testing.Assert.AreEqual("Breakpoint Settings...|Enable Breakpoint|Delete Breakpoint", "|".Join(F2Debug.Menu(w, 11)))
+        // a tracepoint on line 12: the dialog comes with a message
+        F2Debug.Choose(w, 12, 2)
+        SparkApp.BreakpointDialog d2 = w.OpenDialog!SparkApp.BreakpointDialog
+        Testing.Assert.AreEqual("line reached", d2.Message.Text)
+        d2.Message.Text = "s={s}"
+        d2.Press("ok")
+        Testing.Assert.AreEqual("s={s}", w.Debugger.BreakpointAt(path, 12).Log)
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointLog, t.Code.Markers.At(11))
+        // the settings again: the dialog shows what it has
+        F2Debug.Choose(w, 11, 0)
+        SparkApp.BreakpointDialog d3 = w.OpenDialog!SparkApp.BreakpointDialog
+        Testing.Assert.AreEqual("total > 1", d3.Condition.Text)
+        Testing.Assert.AreEqual("2", d3.HitCount.Text)
+        Testing.Assert.AreEqual(1, d3.HitOp.SelectedIndex)
+        Testing.Assert.IsFalse(d3.EnabledBox.IsChecked)
+        d3.Press("cancel")
+        // a plain one on line 18 (F9)
+        t.Code.GoTo(17, 0)
+        w.ToggleBreakpoint(w)
+        // the Breakpoints panel
+        w.ViewBreakpoints(w)
+        Testing.Assert.IsFalse(w.panelBreakpoints.IsHidden)
+        Testing.Assert.AreEqual("calc.fire:11  if total > 1  from hit 2  (disabled)|calc.fire:12  log: s={s}|calc.fire:18", "|".Join(w.Debugger.BreakpointRows))
+        w.breakpointsList.SelectedIndex = 0
+        w.ToolClickedId("breakpoints", "breakpoints.toggle")
+        Testing.Assert.IsTrue(w.Debugger.BreakpointAt(path, 11).Enabled)
+        Testing.Assert.AreEqual("calc.fire:11  if total > 1  from hit 2", w.Debugger.BreakpointRows[0])
+        w.breakpointsList.SelectedIndex = 1
+        w.ToolClickedId("breakpoints", "breakpoints.delete")
+        Testing.Assert.AreEqual("11,18", ",".Join(w.Debugger.BreakpointsOf(path)))
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.None, t.Code.Markers.At(11))
+        w.ToolClickedId("breakpoints", "breakpoints.disableAll")
+        Testing.Assert.IsFalse(w.Debugger.BreakpointAt(path, 18).Enabled)
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.BreakpointDisabled, t.Code.Markers.At(17))
+        w.ToolClickedId("breakpoints", "breakpoints.enableAll")
+        Testing.Assert.IsTrue(w.Debugger.BreakpointAt(path, 18).Enabled)
+        // a double click on a row: its line
+        t.Code.GoTo(0, 0)
+        w.breakpointsList.SelectedIndex = 1
+        w.BreakpointActivated(w)
+        Testing.Assert.AreEqual(17, t.Code.CaretLine)
+        // a click in the gutter takes a conditional one away like any other; the lines follow an edit of the text
+        t.Code.ToggleBreakpoint(10)
+        w.Debugger.MarkersChanged()
+        Testing.Assert.AreEqual("18", ",".Join(w.Debugger.BreakpointsOf(path)))
+        w.Debugger.SetBreakpoint(path, 18, "i == 2", 0, "eq", "", true)
+        t.Code.GoTo(0, 0)
+        t.Code.InsertText("// one more line\n")
+        Testing.Assert.AreEqual("19", ",".Join(w.Debugger.BreakpointsOf(path)))
+        Testing.Assert.AreEqual("i == 2", w.Debugger.BreakpointAt(path, 19).Condition)
+        w.ToolClickedId("breakpoints", "breakpoints.deleteAll")
+        Testing.Assert.AreEqual(0, w.Debugger.BreakpointRows.Count)
+        Testing.Assert.AreEqual(0, t.Code.Markers.LinesWith(UI.Code.MarkerKind.AnyBreakpoint).Count)
+    }
+
+    [Test "a conditional breakpoint stops only when it holds, a tracepoint writes to the output; watch expressions are evaluated by the program at every stop, a changed value is highlighted, an object opens; the hover shows a value"]
+    undefined WatchAndConditions() {
+        var w = SparkShots.Make("debug-watch")
+        var path = SparkShots.Sample("calc.fire", F2.Program())
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        w.Debugger.SetBreakpoint(path, 11, "b >= 1", 0, "eq", "", true)
+        w.Debugger.SetBreakpoint(path, 18, "", 0, "eq", "i={i}", true)
+        w.Debugger.AddWatch("a + b")
+        w.Debugger.AddWatch("p.x + p.y")
+        w.Debugger.AddWatch("nope")
+        w.Debugger.AddWatch("p")
+        w.Debugger.AddWatch("p.Move()")
+        SparkShots.Key(w.UIRoot, 1073741886)   // F5
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.Stops >= 1 || this.Runner.State == "ended" || this.Runner.State == "failed" }, 60000), "no stop: " + w.Runner.State + " " + w.output.Text)
+        // the first call (b 0) did not stop: the second one (b 1)
+        Testing.Assert.AreEqual(10, t.Code.DebugLine)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.Watches[0].Done && this.Debugger.Watches[1].Done && this.Debugger.Watches[2].Done && this.Debugger.Watches[3].Done && this.Debugger.Watches[4].Done }, 20000), F2.Tree(w.watchTree.Nodes))
+        Testing.Assert.AreEqual("1", w.Debugger.Watches[0].Text)
+        Testing.Assert.AreEqual("7", w.Debugger.Watches[1].Text)
+        Testing.Assert.AreEqual("(unknown name 'nope')", w.Debugger.Watches[2].Text)
+        Testing.Assert.IsTrue(w.Debugger.Watches[2].Failed)
+        Testing.Assert.AreEqual("Point", w.Debugger.Watches[3].Text)
+        Testing.Assert.AreEqual("(calls are not evaluated)", w.Debugger.Watches[4].Text)
+        Testing.Assert.IsFalse(w.Debugger.Watches[0].Changed)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "calc.fire:18: i=0") && Fixture.Has(w.output.Text, "calc.fire:18: i=1"), w.output.Text)
+        // the object opens with its fields
+        var node = F2.Node(w.watchTree.Nodes, "p = Point")
+        Testing.Assert.IsTrue(node != undefined, F2.Tree(w.watchTree.Nodes))
+        node.Expanded = true
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(watchTree.Nodes), "  x = 3") }, 20000), F2.Tree(w.watchTree.Nodes))
+        // the hover: the name under the pointer (a path of names) is evaluated
+        Testing.Assert.AreEqual("p.x", SparkApp.TextEditor.ExpressionAt("print(p.x + 1)", 8))
+        Testing.Assert.AreEqual("this.count", SparkApp.TextEditor.ExpressionAt("this.count", 6))
+        Testing.Assert.AreEqual("", SparkApp.TextEditor.ExpressionAt("var x = 42", 9))
+        Testing.Assert.AreEqual("", SparkApp.TextEditor.ExpressionAt("var x = 42", 1))
+        var at = t.Code.Text.IndexOf("a + b")
+        Testing.Assert.IsTrue(w.Debugger.Hover(t, SparkApp.TextEditor.ExpressionAt(t.Code.Text, at), at))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.HoverText != "" }, 20000), "no hover")
+        Testing.Assert.AreEqual("a = 0", w.Debugger.HoverText)
+        // F5: the next call stops (b 2) - a + b changed (highlighted), p.x + p.y did not
+        SparkShots.Key(w.UIRoot, 1073741886)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.Stops >= 2 && this.Debugger.Watches[0].Done && this.Debugger.Watches[0].Text == "3" }, 30000), "second stop: " + F2.Tree(w.watchTree.Nodes))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.Watches[1].Done }, 20000), F2.Tree(w.watchTree.Nodes))
+        Testing.Assert.IsTrue(w.Debugger.Watches[0].Changed)
+        Testing.Assert.IsFalse(w.Debugger.Watches[1].Changed)
+        UI.TreeNode changed = w.watchTree.Nodes[0]
+        UI.TreeNode same = w.watchTree.Nodes[1]
+        Testing.Assert.IsTrue(changed.Color != undefined, "the changed value is highlighted")
+        Testing.Assert.IsTrue(same.Color == undefined)
+        // not paused: the hover is the language's
+        SparkShots.Key(w.UIRoot, 1073741886)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.State == "ended" }, 30000), "the end: " + w.Runner.State + " " + w.output.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "calc.fire:18: i=2"), w.output.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "total 3 3"), w.output.Text)
+        Testing.Assert.IsFalse(w.Debugger.Hover(t, "p", 0))
+        Testing.Assert.AreEqual(2, w.Debugger.Stops)
+    }
+
+    [Test "a frame chosen in the call stack: Scope, Watch and the hover ask in it, its line has its own mark apart from the line of the debugger; a stop goes back to the innermost frame"]
+    undefined Frames() {
+        var w = SparkShots.Make("debug-frames")
+        var path = SparkShots.Sample("calc.fire", F2.Program())
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        w.Debugger.SetBreakpoint(path, 11, "", 0, "eq", "", true)
+        w.Debugger.AddWatch("i")
+        SparkShots.Key(w.UIRoot, 1073741886)   // F5
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.Stops >= 1 || this.Runner.State == "ended" || this.Runner.State == "failed" }, 60000), "no stop: " + w.Runner.State + " " + w.output.Text)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.StackRows.Count >= 2 && Fixture.Has(F2.Tree(scope.Nodes), "a = 0") && this.Debugger.Watches[0].Done }, 20000), F2.Tree(w.scope.Nodes))
+        // in Calc.Add: `i` is not a name there
+        Testing.Assert.IsTrue(w.Debugger.Watches[0].Failed, w.Debugger.Watches[0].Text)
+        Testing.Assert.AreEqual(-1, t.Code.DebugFrameLine)
+        // the caller (the loop at the top level)
+        w.callStack.SelectedIndex = 1
+        w.FrameActivated(w)
+        Testing.Assert.AreEqual(1, w.Debugger.Frame)
+        Testing.Assert.IsTrue(w.Debugger.StackRows[1].StartsWith("> "), w.Debugger.StackRows[1])
+        Testing.Assert.AreEqual(17, t.Code.DebugFrameLine)
+        Testing.Assert.AreEqual(10, t.Code.DebugLine)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.Nodes), "i = 0") && this.Debugger.Watches[0].Done && !this.Debugger.Watches[0].Failed }, 20000), F2.Tree(w.scope.Nodes) + " / " + w.Debugger.Watches[0].Text)
+        Testing.Assert.IsFalse(Fixture.Has(F2.Tree(w.scope.Nodes), "a = 0"), F2.Tree(w.scope.Nodes))
+        Testing.Assert.AreEqual("0", w.Debugger.Watches[0].Text)
+        var at = t.Code.Text.IndexOf("total = Calc")
+        Testing.Assert.IsTrue(w.Debugger.Hover(t, "i", at))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.HoverText != "" }, 20000), "no hover")
+        Testing.Assert.AreEqual("i = 0", w.Debugger.HoverText)
+        // back to the innermost one
+        w.callStack.SelectedIndex = 0
+        w.FrameActivated(w)
+        Testing.Assert.AreEqual(-1, t.Code.DebugFrameLine)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.Nodes), "a = 0") }, 20000), F2.Tree(w.scope.Nodes))
+        // the caller again; the next stop is in the innermost frame
+        w.callStack.SelectedIndex = 1
+        w.FrameActivated(w)
+        SparkShots.Key(w.UIRoot, 1073741886)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.Stops >= 2 && Fixture.Has(F2.Tree(scope.Nodes), "a = 0") }, 30000), F2.Tree(w.scope.Nodes))
+        Testing.Assert.AreEqual(0, w.Debugger.Frame)
+        Testing.Assert.AreEqual(-1, t.Code.DebugFrameLine)
+        w.Debugger.Stop()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Debugger.Active }, 30000), "the end")
+    }
+
+    [Test "the breakpoints follow an edit at once: their markers move with their lines, the program of a running session gets the new lines without a save or a new run"]
+    undefined LinesFollowEdits() {
+        var w = SparkShots.Make("debug-follow")
+        var path = SparkShots.Sample("calc.fire", F2.Program())
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        w.Debugger.SetBreakpoint(path, 11, "b >= 1", 0, "eq", "", true)
+        SparkShots.Key(w.UIRoot, 1073741886)   // F5
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.Stops >= 1 || this.Runner.State == "ended" || this.Runner.State == "failed" }, 60000), "no stop: " + w.Runner.State + " " + w.output.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.Debugger.Run.Client.BreakpointsJson(), ",11,{"), w.Debugger.Run.Client.BreakpointsJson())
+        defined int before = w.Debugger.LinesFollowed
+        // an edit that moves no breakpoint: nothing goes out
+        t.Code.GoTo(19, 0)
+        t.Code.InsertText("// below\n")
+        Testing.Assert.AreEqual(before, w.Debugger.LinesFollowed)
+        // two lines above it: the marker is on line 13, the program has 13 at once (no save, the panel was not touched)
+        t.Code.GoTo(0, 0)
+        t.Code.InsertText("// one\n// two\n")
+        Testing.Assert.AreEqual(before + 1, w.Debugger.LinesFollowed)
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointConditional, t.Code.Markers.At(12))
+        Testing.Assert.AreEqual("13", ",".Join(w.Debugger.BreakpointsOf(path)))
+        Testing.Assert.AreEqual("b >= 1", w.Debugger.BreakpointAt(path, 13).Condition)
+        Testing.Assert.IsTrue(Fixture.Has(w.Debugger.Run.Client.BreakpointsJson(), ",13,{"), w.Debugger.Run.Client.BreakpointsJson())
+        Testing.Assert.IsTrue(Fixture.Has(w.Debugger.BreakpointRows[0], "calc.fire:13"), w.Debugger.BreakpointRows[0])
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty, "not saved")
+        // a line taken out above it: back to 12
+        t.Code.Replace(0, t.Code.Text.IndexOf("\n") + 1, "")
+        Testing.Assert.AreEqual("12", ",".Join(w.Debugger.BreakpointsOf(path)))
+        Testing.Assert.IsTrue(Fixture.Has(w.Debugger.Run.Client.BreakpointsJson(), ",12,{"), w.Debugger.Run.Client.BreakpointsJson())
+        w.Debugger.Stop()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Debugger.Active }, 30000), "the end")
+    }
+
+    [Test "F10 in the full mode: the menus without a debug session, Step Over with one (also before the program is paused), an open menu takes it"]
+    undefined F10InTheFullMode() {
+        var w = SparkShots.Make("debug-f10")
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        var bar = w.menu
+        Testing.Assert.IsFalse(w.IsSmall)
+        SparkShots.Key(w.UIRoot, 1073741891)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0, bar.OpenIndex, "no session: the menus")
+        SparkShots.Key(w.UIRoot, 27)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(bar.OpenMenu == undefined, "Escape closes them")
+        // a session (as from its build on): Step Over - not paused yet, it says so; no menu opens
+        w.Debugger.Active = true
+        SparkShots.Key(w.UIRoot, 1073741891)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(bar.OpenMenu == undefined, "a session: Step Over")
+        Testing.Assert.AreEqual(I18n.Text("spark", "debug.notPaused"), w.statusText.Text)
+        // a menu that is open (opened before the session) takes F10: no step
+        w.Debugger.Active = false
+        SparkShots.Key(w.UIRoot, 1073741891)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0, bar.OpenIndex)
+        w.Debugger.Active = true
+        w.statusText.Text = "menu"
+        SparkShots.Key(w.UIRoot, 1073741891)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("menu", w.statusText.Text, "the open menu takes F10, it is no step")
+        SparkShots.Key(w.UIRoot, 27)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(bar.OpenMenu == undefined)
+        w.Debugger.Active = false
+        SparkShots.Key(w.UIRoot, 1073741891)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0, bar.OpenIndex, "the session ended: the menus")
+    }
+
+    [Test "the Build Log in a window of its own (its strip's Build Window): it floats, the layout keeps it, again it docks at its edge"]
+    undefined BuildWindow() {
+        var w = SparkShots.Make("debug-buildwindow")
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        var p = w.panelBuildLog
+        Testing.Assert.IsFalse(p.IsFloating)
+        Testing.Assert.IsTrue(w.Runner.BuildTools.Find("build.window") != undefined, "the command in the strip")
+        w.Runner.ToggleBuildWindow()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(p.IsFloating)
+        Testing.Assert.IsFalse(p.IsHidden)
+        Testing.Assert.IsTrue(SparkApp.Workbench.FrameOf(p) != undefined, "a frame of its own")
+        w.SaveLayoutIfChanged()
+        Testing.Assert.IsTrue(Fixture.Has(w.Settings.Json("spark.layout"), "\"buildLog\":{\"hidden\":false,\"side\":\"float\""), w.Settings.Json("spark.layout"))
+        w.Runner.ToggleBuildWindow()
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(p.IsFloating)
+        Testing.Assert.IsFalse(p.IsHidden)
+    }
+
+    [Test "the breakpoints and watches of a workspace are saved and come back at the next start; another workspace has its own"]
+    undefined Persistence() {
+        var w = SparkShots.Make("debug-state")
+        var path = SparkShots.Sample("calc.fire", F2.Program())
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        t.Code.GoTo(10, 0)
+        w.ToggleBreakpoint(w)
+        w.Debugger.SetBreakpoint(path, 12, "s > 2", 3, "mod", "", true)
+        w.Debugger.SetBreakpoint(path, 18, "", 0, "eq", "i={i}", false)
+        w.Debugger.AddWatch("total * 2")
+        w.Debugger.AddWatch("p.x")
+        // a second start on the same folder of spark
+        var again = F2Debug.Again("debug-state")
+        again.Begin(args)
+        SparkShots.Settle(again)
+        Testing.Assert.AreEqual("11,12,18", ",".Join(again.Debugger.BreakpointsOf(path)))
+        var b = again.Debugger.BreakpointAt(path, 12)
+        Testing.Assert.AreEqual("s > 2", b.Condition)
+        Testing.Assert.AreEqual(3, b.HitCount)
+        Testing.Assert.AreEqual("mod", b.HitOp)
+        var log = again.Debugger.BreakpointAt(path, 18)
+        Testing.Assert.AreEqual("i={i}", log.Log)
+        Testing.Assert.IsFalse(log.Enabled)
+        SparkApp.TextEditor t2 = again.ActiveDocument.Editor!SparkApp.TextEditor
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint, t2.Code.Markers.At(10))
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointConditional, t2.Code.Markers.At(11))
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.BreakpointDisabled | UI.Code.MarkerKind.BreakpointLog, t2.Code.Markers.At(17))
+        Testing.Assert.AreEqual(2, again.Debugger.Watches.Count)
+        Testing.Assert.AreEqual("total * 2", again.Debugger.Watches[0].Expression)
+        Testing.Assert.AreEqual("p.x", again.Debugger.Watches[1].Expression)
+        Testing.Assert.AreEqual(3, again.Debugger.BreakpointRows.Count)
+        // another workspace (another file of the small mode): its own, empty; the first one's stay saved
+        var other = SparkShots.Sample("other.fire", "var x = 1\nprint(x)\n")
+        again.Debugger.Restore(other)
+        Testing.Assert.AreEqual(0, again.Debugger.Watches.Count)
+        Testing.Assert.AreEqual(0, again.Debugger.BreakpointsOf(path).Count)
+        again.Debugger.AddWatch("x")
+        again.Debugger.Restore(path)
+        Testing.Assert.AreEqual("11,12,18", ",".Join(again.Debugger.BreakpointsOf(path)))
+        Testing.Assert.AreEqual(2, again.Debugger.Watches.Count)
+        again.Debugger.Restore(other)
+        Testing.Assert.AreEqual("x", again.Debugger.Watches[0].Expression)
+        // at most 20 workspaces are kept: the oldest go (the first one, calc.fire, was saved before `other`)
+        for (var i = 0; i < 20; i = i + 1) {
+            again.Debugger.Restore(SparkShots.Sample("ws" + i + ".fire", "var x = 1\n"))
+            again.Debugger.AddWatch("w" + i)
+        }
+        any state = Json.Parse(again.Settings.Json("spark.debugState"))
+        Testing.Assert.AreEqual(20, state.Keys().Length)
+        Testing.Assert.IsTrue(Spark.Services.J.Get(state, IO.Path.GetFullPath(path)) == undefined, "the oldest went")
+        Testing.Assert.IsTrue(Spark.Services.J.Get(state, IO.Path.GetFullPath(other)) == undefined, "the second oldest went")
+        again.Debugger.Restore(path)
+        Testing.Assert.AreEqual(0, again.Debugger.Watches.Count)
+        again.Debugger.Restore(SparkShots.Sample("ws19.fire", "var x = 1\n"))
+        Testing.Assert.AreEqual("w19", again.Debugger.Watches[0].Expression)
+    }
+    [Test "Pause (F6, the Pause button): a program that runs under the debugger stops at its next line - in the VM and natively - and the stop is like a breakpoint: the call stack, a step, Continue; Pause is on only while it runs"]
+    undefined PauseStops() {
+        var w = SparkShots.Make("debug-pause")
+        var path = SparkShots.Sample("spin.fire", "#import \"time\"\nvar n = 0\nprint(\"started\")\nwhile (true) {\n    n = n + 1\n    Sleep(5)\n}\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        w.SetSmallMode(false)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(w.toolPause.Enabled || w.menuPause.Enabled, "nothing runs")
+        foreach (engine in [0, 1]) {
+            w.Bar.ChooseLocal(engine)
+            w.ClearOutput()
+            w.Start(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(this.output.Text, "started") && this.Debugger.CanPause }, 180000), "running: " + w.Runner.State + " " + w.output.Text)
+            Testing.Assert.IsTrue(w.toolPause.Enabled && w.menuPause.Enabled, "Pause while it runs")
+            if (engine == 1) { Testing.Assert.AreEqual("native", w.Debugger.Run.Engine) } else { Testing.Assert.IsTrue(w.Debugger.Run.Engine != "native", w.Debugger.Run.Engine) }
+            w.PauseDebugging(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.IsPaused && this.Debugger.StackRows.Count > 0 }, 20000), "paused (engine " + engine + ")")
+            Testing.Assert.AreEqual("pause", w.Debugger.Run.Client.Paused.Reason)
+            var line = w.Debugger.MarkLine
+            Testing.Assert.IsTrue(line >= 4 && line <= 7, "the line of the loop: " + line)
+            Testing.Assert.IsFalse(w.toolPause.Enabled, "paused already")
+            Testing.Assert.IsTrue(w.toolStepOver.Enabled)
+            // a step, then Continue: it runs again and can be paused again
+            var stops = w.Debugger.Stops
+            w.StepOver(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.Stops > (taking stops) && this.Debugger.IsPaused }, 20000), "the step")
+            w.Continue(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.CanPause }, 20000), "runs again")
+            w.Stop(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Debugger.IsDebugging && !this.Runner.IsRunning }, 30000), "stopped")
+            Testing.Assert.IsFalse(w.toolPause.Enabled)
+        }
+        w.Bar.ChooseLocal(0)
+    }
+
+    // the engine's session is over: the program ended
+    static undefined ToEnd(SparkApp.MainWindow w) {
+        w.Continue(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Debugger.HasSession && !this.Runner.IsBusy }, 30000), "the end: " + w.Runner.State + " " + w.output.Text)
+    }
+
+    [Test "Run to Cursor (Ctrl+F10): starts the program under the debugger and stops at the caret's line, a comment: the next line with code; while paused it runs on to there; a stop elsewhere takes the one-time breakpoint away; a conditional breakpoint of the line stays - in the VM and natively"]
+    undefined RunToCursor() {
+        var w = SparkShots.Make("debug-cursor")
+        var path = SparkShots.Sample("cursor.fire", "var total = 0\nfor (var i = 0; i < 4; i = i + 1) {\n    total = total + i\n}\n// a comment\n\nprint(\"total \" + total)\ntotal = 1\nprint(\"end\")\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        w.SetSmallMode(false)
+        SparkShots.Settle(w)
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        // the row of the editor's context menu, with its key
+        var holder = new UI.MenuItem("")
+        t.AddMenuRows(holder)
+        UI.MenuItem row = undefined
+        foreach (x in holder.Items) {
+            UI.MenuItem m = x
+            if (m.Shortcut == "Ctrl+F10") { row = m }
+        }
+        Testing.Assert.IsTrue(row != undefined && row.Enabled && w.menuRunToCursor.Enabled, "the row of the context menu")
+        // (the mode does not matter: it runs under the debugger)
+        w.Runner.Mode = 1
+        foreach (engine in [0, 1]) {
+            w.Bar.ChooseLocal(engine)
+            // no program: it starts and stops at the next line with code
+            t.Code.SetCaret(t.Code.Text.IndexOf("// a comment"))
+            w.RunToCursor(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.IsPaused }, 180000), "started: " + w.Runner.State + " " + w.output.Text)
+            Testing.Assert.AreEqual(7, w.Debugger.MarkLine, "the next line with code (engine " + engine + ")")
+            Testing.Assert.AreEqual(1, w.Debugger.Stops)
+            Testing.Assert.AreEqual("", w.Debugger.RunToFile, "the one-time breakpoint is gone")
+            Testing.Assert.AreEqual(0, w.Debugger.BreakpointsOf(path).Count, "no breakpoint of the user")
+            Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "run to cursor"), w.statusText.Text)
+            // paused: on to the caret
+            t.Code.SetCaret(t.Code.Text.IndexOf("print(\"end\")"))
+            SparkShots.Key(w.UIRoot, UI.Keys.F10!int, 64)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.Stops >= 2 }, 20000), "on to the caret: " + w.Runner.State)
+            Testing.Assert.AreEqual(9, w.Debugger.MarkLine)
+            F2DebugTests.ToEnd(w)
+            // the line has a conditional breakpoint: it stops there whatever the condition says, the breakpoint stays and asks again
+            w.Debugger.SetBreakpoint(path, 3, "i == 2", 0, "eq", "", true)
+            t.Code.SetCaret(t.Code.Text.IndexOf("total = total"))
+            w.RunToCursor(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.IsPaused }, 180000), "at the breakpoint's line")
+            Testing.Assert.AreEqual(3, w.Debugger.MarkLine)
+            // the program stops at another place first (the breakpoint, i == 2): the one-time breakpoint of line 8 goes away
+            t.Code.SetCaret(t.Code.Text.IndexOf("total = 1"))
+            w.RunToCursor(w)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.Stops >= 2 }, 20000), "the breakpoint")
+            Testing.Assert.AreEqual(3, w.Debugger.MarkLine)
+            Testing.Assert.AreEqual("", w.Debugger.RunToFile)
+            F2DebugTests.ToEnd(w)
+            Testing.Assert.AreEqual(2, w.Debugger.Stops, "line 8 did not stop")
+            Testing.Assert.AreEqual("i == 2", w.Debugger.BreakpointAt(path, 3).Condition)
+            w.Debugger.RemoveAllBreakpoints()
+        }
+        Testing.Assert.AreEqual(1, w.Runner.Mode, "the mode stays")
+        w.Runner.Mode = 0
+        w.Bar.ChooseLocal(0)
+    }
+}

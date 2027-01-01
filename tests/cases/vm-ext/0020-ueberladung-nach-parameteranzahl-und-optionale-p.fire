@@ -1,7 +1,7 @@
 class extends string {
-    string Wrap() { return "[" + this + "]" }
-    string Wrap(string edge) { return edge + this + edge }
-    string Tag(string name = "b") { return "<" + name + ">" + this + "</" + name + ">" }
+    public string Wrap() { return "[" + this + "]" }
+    public string Wrap(string edge) { return edge + this + edge }
+    public string Tag(string name = "b") { return "<" + name + ">" + this + "</" + name + ">" }
 }
 print("x".Wrap())
 print("x".Wrap("*"))

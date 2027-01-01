@@ -1,19 +1,17 @@
-/* native/forge/tools/testrunner.c - `forge test` (Phase D 4, commit b833e71b): src/fire.Compiler/TestRunner.cs (TestProtocol, RunInVm, RunNative, Driver,
- * WriteSummary) and CommandLine.Test of CommandLine.cs. The tests run as a program: in the VM - the VM in C, `fire run <program.fbc>` (the C# forge runs
- * them in its own VM in the process; the VM in C prints the same) - or with --engine native as a native program for this machine (NativeBuilder.Build into
+/* native/forge/tools/testrunner.c - `forge test`. The tests run as a program: in the VM (`fire run <program.fbc>`) or with --engine native as a native program for this machine (built into
  * a folder fire-test-<guid> of the temp folder). Both report through the lines of the driver (tools/testdriver.c) on stdout.
  *
- * Where the VM is: FIRE_VM_EXE, else `fire` (`fire-i32`, ...) next to forge-c - as CVm.Locate finds it; building it into the cache when there is none
- * is CVm's (the engine vm of Phase D 3) and not here. The libraries of the program's packages and of a project's own natives (the overlay of the store) are
- * built as for the engine vm and found by the VM through FIRE_PKG_PATH (PackageImports.RegisterForRun). The command line is CommandLineParser.Parse
- * (tools/commands.c): several files (as files: the Linker with their paths), -D, -f, -i, --types. Not ported: the spinner of a console (`[\\] ...`
- * while a test runs, only in a terminal - the output of the VM is read when it has ended); cancelling is TestRunner.Cancel, spark's, not the command
- * line's. */
+ * Where the VM is: nvLocate (build/cvm.c) - FIRE_VM_EXE, `fire` (`fire-i32`, ...) next to forge-c, the cache of the user, else built into it.
+ * The libraries of the program's packages and of a project's own natives (the overlay of the store) are
+ * built as for the engine vm and found by the VM through FIRE_PKG_PATH. The command line is that of tcParse
+ * (tools/commands.c): several files, -D, -f, -i, --types. */
 
 typedef enum TrStatus { TR_PASSED, TR_FAILED, TR_ERROR } TrStatus;
-typedef struct TrResult { const char* cls; const char* method; const char* name; const char* description; TrStatus status; const char* message; bool finished; FcBuf output; } TrResult;
+typedef struct TrResult { const char* cls; const char* method; const char* name; const char* description; TrStatus status; const char* message; bool finished; FcBuf output;
+                         const char* file; int line; /* where the test is: its file (a full path; NULL: not known) and the line of its method */ } TrResult;
 typedef struct TrRun { const char* title; FcList* results; FcList* problems; double seconds; } TrRun;
-typedef struct TrProtocol { FcCtx* c; TrRun* run; TrResult* current; bool done; } TrProtocol;
+typedef struct TrProtocol { FcCtx* c; TrRun* run; TrResult* current; bool done; const char* base; /* the folder the files of the driver are relative to */
+                            FcList* paths; /* without a plan: the files of the command line (the driver names them by their names) */ } TrProtocol;
 
 static int trCount(const TrRun* r, TrStatus s) { int i, n = 0; for (i = 0; i < r->results->count; i++) if (((const TrResult*)r->results->items[i])->status == s) n++; return n; }
 static bool trOk(const TrRun* r) { return trCount(r, TR_FAILED) == 0 && trCount(r, TR_ERROR) == 0 && r->problems->count == 0; }
@@ -44,7 +42,7 @@ static bool trFrame(FcCtx* c, const char* line, const char** fn, const char** wh
     *where = fcFmt(c, "%.*s", (int)(line + n - 1 - (open + 1)), open + 1);
     return true;
 }
-/* OutputLocations.WithoutTestDriver and TestProtocol.WithTrace: the message of a failed test with its trace up to the test (without the frames of Testing.Assert
+/* OutputLocations.WithoutTestDriver and trWithTrace: the message of a failed test with its trace up to the test (without the frames of Testing.Assert
  * and of the driver) */
 static const char* trWithTrace(FcCtx* c, const char* text) {
     const char* at = strstr(text, "\n   at ");
@@ -84,6 +82,7 @@ static void trEmitResult(const TrResult* r, bool started) {
     fcBufStr(&b, "");
     trEmitBegin(&b, started ? "start" : "result");
     trEmitStr(&b, "class", r->cls); trEmitStr(&b, "method", r->method); trEmitStr(&b, "name", r->name); trEmitStr(&b, "description", r->description);
+    if (r->file) { trEmitStr(&b, "file", r->file); fcBufFmt(&b, ",\"line\":%d", r->line); }   /* (additive: where the test is, F1 of ROADMAP_IDE) */
     if (!started) {
         trEmitStr(&b, "status", r->status == TR_PASSED ? "passed" : r->status == TR_FAILED ? "failed" : "error");
         trEmitStr(&b, "message", r->message);
@@ -112,7 +111,7 @@ static void trClose(TrProtocol* p) {
     if (trReport) trEmitResult(p->current, false);
     p->current = NULL;
 }
-/* TestProtocol.Line */
+/* trLine */
 static void trLine(TrProtocol* p, const char* line) {
     FcCtx* c = p->c;
     FcList* parts;
@@ -128,6 +127,15 @@ static void trLine(TrProtocol* p, const char* line) {
         trClose(p);
         memset(r, 0, sizeof *r);
         r->cls = trPart(c, parts, 1); r->method = trPart(c, parts, 2); r->name = fcFmt(c, "%s.%s", trPart(c, parts, 1), trPart(c, parts, 3)); r->description = trPart(c, parts, 4);
+        if (parts->count > 6 && trPart(c, parts, 5)[0] && strcmp(trPart(c, parts, 5), "?") != 0) {
+            const char* file = trPart(c, parts, 5);
+            int k;
+            if (!p->base && p->paths)
+                for (k = 0; k < p->paths->count; k++)
+                    if (strcmp(fcBaseName((const char*)p->paths->items[k]), file) == 0) { file = (const char*)p->paths->items[k]; break; }
+            r->file = fcFullPath(c, p->base ? p->base : ".", file);
+            r->line = atoi(trPart(c, parts, 6));
+        }
         r->status = TR_ERROR; r->message = "";
         fcBufStr(&r->output, "");
         fcListAdd(c, p->run->results, r);
@@ -152,10 +160,25 @@ static void trLine(TrProtocol* p, const char* line) {
         p->done = true;
     }
 }
-/* TestProtocol.Stopped: the program stopped - the running test is an error with this message */
+/* trStopped: the program stopped - the running test is an error with this message */
 static void trStopped(TrProtocol* p, const char* message) {
     if (p->current && !p->current->finished) { p->current->status = TR_ERROR; p->current->message = message; p->current->finished = true; trClose(p); }
     else fcListAdd(p->c, p->run->problems, (void*)fcFmt(p->c, "The test run stopped: %s", message));
+}
+
+/* a program that ended without a word on the protocol: its exit code and the last lines of its error output (a crash, a library, the system say there why) */
+static const char* trEnded(FcCtx* c, int code, const FcBuf* err) {
+    const char* text = err->p ? err->p : "";
+    size_t n = err->p ? err->len : 0, from;
+    int lines = 0;
+    while (n > 0 && (text[n - 1] == '\n' || text[n - 1] == '\r')) n--;
+    from = n;
+    while (from > 0 && n - from < 2000) {
+        if (text[from - 1] == '\n' && ++lines == 12) break;
+        from--;
+    }
+    if (n == 0) return fcFmt(c, "the program ended before the tests were done (`leave`/`terminate`?), exit code %d", code);
+    return fcFmt(c, "the program ended before the tests were done (`leave`/`terminate`?), exit code %d: %s", code, fcStrN(c, text + from, n - from));
 }
 
 /* the lines of a text (StreamReader.ReadLine: \n, \r\n, \r) to the protocol */
@@ -197,13 +220,45 @@ static void trLiveFlush(void) {
 
 /* a program with its arguments: what it writes to stdout and stderr, its exit code (Process.ExitCode: 128 + the signal when one ended it) */
 static const char* trPkgPath;   /* FIRE_PKG_PATH of the program that runs (NULL: as it is) */
+/* FIRE_FORGE / FIRE_VM of the program that runs, unless they are set: this forge and the VM `fire` next to it - a test that starts forge or the VM
+ * (spark.services, ui.host's HostView) finds them, also a native test program, which has neither next to it (trLocateTools) */
+static char trForge[4096], trVm[4096];
+static void trLocateTools(const char* argv0) {
+    char* slash;
+    trForge[0] = trVm[0] = 0;
+#ifdef _WIN32
+    if (!fwSelfPath(trForge, sizeof trForge)) trForge[0] = 0;
+    (void)argv0;
+#else
+    {
+        ssize_t n = readlink("/proc/self/exe", trForge, sizeof trForge - 1);
+        if (n > 0) trForge[n] = 0;
+        else if (!argv0 || !realpath(argv0, trForge)) trForge[0] = 0;
+    }
+#endif
+    if (!trForge[0] || !nbFileExists(trForge)) { trForge[0] = 0; return; }
+    snprintf(trVm, sizeof trVm, "%s", trForge);
+    slash = strrchr(trVm, '/');
+#ifdef _WIN32
+    { char* bs = strrchr(trVm, '\\'); if (bs && (!slash || bs > slash)) slash = bs; }
+#endif
+    if (!slash) { trVm[0] = 0; return; }
+#ifdef _WIN32
+    snprintf(slash + 1, sizeof trVm - (size_t)(slash + 1 - trVm), "fire.exe");
+#else
+    snprintf(slash + 1, sizeof trVm - (size_t)(slash + 1 - trVm), "fire");
+#endif
+    if (!nbFileExists(trVm)) trVm[0] = 0;
+}
 #ifdef _WIN32
 static int trExec(FcCtx* c, char** argv, FcBuf* out, FcBuf* err) {
-    char* env[2] = { NULL, NULL };
-    int code;
+    char* env[4] = { NULL, NULL, NULL, NULL };
+    int code, ne = 0;
     fflush(stdout);
     fflush(stderr);
-    if (trPkgPath && *trPkgPath) env[0] = (char*)fcFmt(c, "FIRE_PKG_PATH=%s", trPkgPath);
+    if (trPkgPath && *trPkgPath) env[ne++] = (char*)fcFmt(c, "FIRE_PKG_PATH=%s", trPkgPath);
+    if (trForge[0] && !(getenv("FIRE_FORGE") && *getenv("FIRE_FORGE"))) env[ne++] = (char*)fcFmt(c, "FIRE_FORGE=%s", trForge);
+    if (trVm[0] && !(getenv("FIRE_VM") && *getenv("FIRE_VM"))) env[ne++] = (char*)fcFmt(c, "FIRE_VM=%s", trVm);
     code = fwRun(argv[0], fwCommandLineOf(c, argv), NULL, (const char* const*)env, out, err);
     return code;
 }
@@ -217,9 +272,12 @@ static int trExec(FcCtx* c, char** argv, FcBuf* out, FcBuf* err) {
     fflush(stderr);
     pid = fork();
     if (pid == 0) {
+        signal(SIGPIPE, SIG_DFL);   /* (forge ignores SIGPIPE: the child gets the default) */
         dup2(o[1], 1); dup2(e[1], 2);
         close(o[0]); close(o[1]); close(e[0]); close(e[1]);
         if (trPkgPath && *trPkgPath) setenv("FIRE_PKG_PATH", trPkgPath, 1);
+        if (trForge[0] && !(getenv("FIRE_FORGE") && *getenv("FIRE_FORGE"))) setenv("FIRE_FORGE", trForge, 1);
+        if (trVm[0] && !(getenv("FIRE_VM") && *getenv("FIRE_VM"))) setenv("FIRE_VM", trVm, 1);
         execv(argv[0], argv);
         _exit(127);
     }
@@ -271,8 +329,10 @@ static double trNow(void) { struct timeval tv; gettimeofday(&tv, NULL); return (
 
 typedef struct TrArgs {
     const char* file; const char* projectName; const char* engine; const char* filter; const char* toolchainName; const char* configFile;
+    const char* linkage;    /* --linkage (NULL: the project's, as `forge build` takes it) */
     int mode; bool keepAll;
-    FcList* files;          /* the files of the command line (several: their texts, Phase D 4) */
+    bool debugInfo;         /* --debug-info: the native tests built for the debugger (with -m DEBUG and FIRE_DEBUG: Test Explorer > Debug of spark) */
+    FcList* files;          /* the files of the command line (several: their texts) */
     FcList* defines;        /* -D */
     int floatWidth, intWidth, types;   /* -f, -i (0: none), --types (-1: none) */
     NbConfig* (*config)(FcCtx* c, const struct TrArgs* a);   /* the configuration of --engine native with the switches of the command line (KeepAll) */
@@ -299,8 +359,7 @@ static void trPlanOptions(FcCtx* c, const TrArgs* a, PjPlan* plan) {
 /* the files need the link of a plan (several, or what the link of one file does not take) */
 static bool trPlanWanted(const TrArgs* a) { return (a->files && a->files->count > 1) || (a->defines && a->defines->count > 0) || a->floatWidth || a->intWidth || a->types >= 0 || a->overlays; }
 
-/* the VM for the widths of a program (CVm.Locate: FIRE_VM_EXE, next to forge-c, in the cache, or built into it now - build/cvm.c; the C# forge runs the
- * tests in its own VM) */
+/* the VM for the widths of a program (FIRE_VM_EXE, next to forge-c, in the cache, or built into it now - build/cvm.c) */
 static const char* trLocateVm(FcCtx* c, int intWidth, int floatWidth) {
     const char* error = NULL;
     const char* vm = nvLocate(c, intWidth, floatWidth, NULL, &error);
@@ -361,7 +420,7 @@ static TrRun* trRunInVm(FcCtx* c, const char* title, const TrArgs* a, PjPlan* pl
     FcLinked* linked;
     double start = trNow();
     run->title = title; run->results = fcListNew(c); run->problems = fcListNew(c);
-    memset(&p, 0, sizeof p); p.c = c; p.run = run;
+    memset(&p, 0, sizeof p); p.c = c; p.run = run; p.base = plan ? plan->project->project->directory : NULL; p.paths = a->files;
     memset(&d, 0, sizeof d); d.run = run; d.plan = plan; d.files = files; d.filter = filter;
     c->testDriver = trDriverText;
     c->testDriverState = &d;
@@ -377,24 +436,20 @@ static TrRun* trRunInVm(FcCtx* c, const char* title, const TrArgs* a, PjPlan* pl
         linked = pjLink(c, &in, &registry);
         c->testDriver = NULL;
         if (d.tests > 0) {
-            /* (the libraries of its packages and of the project's own natives, for the VM: PackageImports.RegisterForRun) */
+            /* (the libraries of its packages and of the project's own natives, for the VM) */
             nvStoreRoot = storeRoot;
             trPkgPath = tcPkgPath(c, nvEnsureLibraries(c, linked, store, registry, NULL));
         }
     } else linked = fcLinkFile(c, a->file, prelude, storeRoot, fcStrictTag(a->file), a->mode);
     c->testDriver = NULL;
     if (d.tests > 0) {
-        FcBuf fbc = {0}, out = {0}, err = {0};
+        FcBuf out = {0}, err = {0};
         const char* vm = trLocateVm(c, linked->intWidth, linked->floatWidth);
         const char* dir = trTempFolder(c, "fire-test-");
         const char* file = fcFmt(c, "%s/tests.fbc", dir);
         char* argv[4];
-        FILE* f;
         int code;
-        fcProgramFileWrite(c, linked, true, &fbc);
-        f = fopen(file, "wb");
-        if (f) { fwrite(fbc.p, 1, fbc.len, f); fclose(f); }
-        fcBufFree(&fbc);
+        fcProgramFileSave(c, linked, true, file);
         argv[0] = (char*)vm; argv[1] = (char*)"run"; argv[2] = (char*)file; argv[3] = NULL;
         fcBufStr(&out, ""); fcBufStr(&err, "");
 #ifndef _WIN32
@@ -410,7 +465,7 @@ static TrRun* trRunInVm(FcCtx* c, const char* title, const TrArgs* a, PjPlan* pl
             if (unhandled && code != 0) {
                 const char* end = strchr(unhandled, '\n');
                 trStopped(&p, end ? fcStrN(c, unhandled, (size_t)(end - unhandled)) : fcStr(c, unhandled));
-            } else trStopped(&p, "the program ended before the tests were done (`leave`/`terminate`?)");
+            } else trStopped(&p, trEnded(c, code, &err));
         }
         fcBufFree(&out); fcBufFree(&err);
     }
@@ -431,16 +486,25 @@ static TrRun* trRunNative(FcCtx* c, const char* title, const TrArgs* a, PjPlan* 
     NbBuild b;
     NbResult r;
     run->title = title; run->results = fcListNew(c); run->problems = fcListNew(c);
-    memset(&p, 0, sizeof p); p.c = c; p.run = run;
+    memset(&p, 0, sizeof p); p.c = c; p.run = run; p.base = plan ? plan->project->project->directory : NULL; p.paths = a->files;
     memset(&d, 0, sizeof d); d.run = run; d.plan = plan; d.files = files; d.filter = filter;
     target = nbResolveTarget(c, config, NULL);
     toolchain = nbResolveToolchain(c, config, target, a->toolchainName, NB_PURPOSE_BUILD);
+    if (a->debugInfo) toolchain = pjDebugToolchain(c, toolchain);   /* (without optimisation, with debug information: the program runs under the debugger) */
     dir = trTempFolder(c, "fire-test-");
     exe = fcFmt(c, "%s/tests", dir);
     memset(&b, 0, sizeof b);
     b.path = a->file; b.prelude = prelude; b.storeRoot = storeRoot; b.strict = plan ? false : fcStrictTag(a->file); b.mode = a->mode;
     b.floatWidth = a->floatWidth; b.intWidth = a->intWidth;
     if (!plan && trPlanWanted(a)) { b.link = pjNbLink; b.project = tcTestFilesPlan(c, a->files, a->defines, a->types); }
+    /* (the linkage of the project, as `forge build` takes it - a program of linkage "shared" is a host for plugins, and so are its tests: what they
+     * build with `--host <the test program>` loads into them; a plugin's own tests are an ordinary program) */
+    if (plan && !a->linkage && plan->settings->linkage && !fcAsciiIEq(plan->settings->linkage, "plugin")) {
+        NbConfig* own = (NbConfig*)fcAlloc(c, sizeof *own);
+        *own = *config;
+        own->linkage = plan->settings->linkage;
+        config = own;
+    }
     /* (the C++ natives of the project and its libraries: in the store of the generator, ProjectNativeOverlay) */
     if (plan) { pjApplyBuildSettings(c, config, plan); b.link = pjNbLink; b.overlay = pjNbOverlay; b.project = plan; }
     c->testDriver = trDriverText;
@@ -491,7 +555,7 @@ static void trWriteSummary(FcCtx* c, const TrRun* run, FcBuf* o) {
         lines = fgSplit(c, r->message, '\n');
         for (k = 0; k < lines->count; k++) fcBufFmt(o, "          %s\n", (const char*)lines->items[k]);
         if (r->output.len > 0) {
-            /* (TrimEnd: the white space of .NET at the end) */
+            /* (without the white space at the end) */
             const char* text = fcStrN(c, r->output.p, r->output.len);
             size_t n = r->output.len;
             while (n > 0 && (text[n - 1] == ' ' || (text[n - 1] >= 0x09 && text[n - 1] <= 0x0D))) n--;
@@ -520,7 +584,7 @@ static void trWriteSummary(FcCtx* c, const TrRun* run, FcBuf* o) {
     fcBufFmt(o, " (%.2f s)\n", run->seconds);
 }
 
-/* ---- CommandLine.Test ---- */
+/* ---- tcTest ---- */
 static bool trIsProjectFile(const char* path) { return fcEndsWith(path, ".fireproj") || fcEndsWith(path, ".firesln") || fcEndsWith(path, ".FIREPROJ") || fcEndsWith(path, ".FIRESLN"); }
 
 /* the one solution, else the one project of the current folder (Directory.GetFiles: NULL and the count when there is not exactly one) */
@@ -585,7 +649,7 @@ static void trReportDone(const TrRun* run) {
 }
 
 /* `forge-c test [<file>... | <project.fireproj> | <solution.firesln>] [-p <project>] [--engine vm|native] [-m <mode>] [--filter A.B,C] [-D name] [-f 32|64] [-i 16|32|64]`
- * (the options parsed by CommandLineParser.Parse, tools/commands.c) */
+ * (the options are read in tools/commands.c) */
 static int trTestRun(TrArgs* args, const char* prelude, const char* storeRoot) {
     FcCtx ctx;
     FcCtx* c = &ctx;
@@ -598,6 +662,9 @@ static int trTestRun(TrArgs* args, const char* prelude, const char* storeRoot) {
     volatile bool compileFailed = false;
     volatile int i;
     fcCtxInit(c);
+    trLocateTools(NULL);
+    /* the tests of a program with a window: a crash shows no message (docs/spec/STACKTRACE.md section 15) - the processes of the run inherit it */
+    if (!getenv("FIRE_CRASH_DIALOG")) setenv("FIRE_CRASH_DIALOG", "0", 1);
     if (!a.files) a.files = fcListNew(c);
     if (a.files->count > 0) a.file = (const char*)a.files->items[0];
     if (!a.file) {

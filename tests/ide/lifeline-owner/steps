@@ -1,0 +1,9 @@
+title: the lifeline (native/base/fire_lifeline.h, docs/tools/spark.md "Process ownership"): `forge run` and `fire run` of a program that never ends, with FIRE_OWNER_PID of a helper process - the helper is killed, forge and the VM end by themselves within a few seconds (exit code 143); the VM records itself in FIRE_PROCESS_REPORT; without the variable nothing changes; an owner that is gone already ends the VM at once. Linux here (/proc); the Windows (WaitForSingleObject) and macOS (kqueue) branches are compiled, not run
+needs: linux
+timeout 120
+sh sh $CASE/lifeline.sh $FORGE $FIRE $OUT
+contains "forge run: forge 143, the VM gone"
+contains "fire run: 143"
+contains "no owner: runs on"
+contains "owner gone already: 143"
+lacks "FAIL"

@@ -1,0 +1,30 @@
+// The guard of a returned value trusts what the type checker proved about its unit (a declared `int` has none): numbers with a unit, wider and enum
+// values, undefined and values of `any` are still refused with their own messages, the others arrive as they are
+enum Color { Red, Green }
+class R {
+    public static defined int Any(any v) { return v }
+    public static defined float AnyF(any v) { return v }
+    public static defined int Of(any lambda f) { return f() }
+    public static defined int Gen<T>(T v) { return v }
+    public static defined int:cm Cm(any v) { return v }
+    public static defined int[8] Byte(any v) { return v }
+    public static defined int Sum(defined int a, defined int b) { return a + b }
+    public static defined int Rec(defined int n) { return n == 0 ? 0 : 1 + R.Rec(n - 1) }
+    public static defined bool Is(any v) { return v }
+}
+class T { public static undefined Show(string what, any lambda f) {
+    try { print(what + ": " + f()) } catch (Exception e) { print(what + ": " + e.Message) }
+} }
+any Values[] = [5, 5m, 2.5, 2.5m, Color.Green, "7", true, undefined, 3000000000, 0m]
+foreach (v in Values) {
+    any w = v
+    T.Show("int", () => R.Any(w))
+    T.Show("float", () => R.AnyF(w))
+    T.Show("lambda", () => R.Of(() => w))
+    T.Show("generic", () => R.Gen(w))
+    T.Show("cm", () => R.Cm(w))
+    T.Show("byte", () => R.Byte(w))
+    T.Show("bool", () => R.Is(w))
+}
+print(R.Sum(2, 3) * 1m)
+print(R.Rec(10) + 0.5)

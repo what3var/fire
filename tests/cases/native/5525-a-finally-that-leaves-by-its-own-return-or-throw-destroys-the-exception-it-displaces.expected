@@ -1,0 +1,92 @@
+return in the finally
+  finally
+  ~Ex1
+5
+  finally
+  ~Ex2
+  ~Res20
+6
+throw in the finally
+  finally
+  caught 33
+  ~Ex3
+  ~Ex33
+  caught 44
+  ~Ex4
+  ~Res40
+  ~Ex44
+nested
+  inner finally
+  ~Ex5
+  outer finally
+7
+  ~Ex6
+  outer finally
+  caught 66
+  ~Ex66
+  ~Ex7
+  caught 777
+  ~Ex77
+  ~Ex777
+handled inside
+  handled 88
+  ~Ex88
+  finally ends
+  caught 8
+  ~Ex8
+catch and finally of one try
+  rethrow 9
+  finally
+  caught 99
+  ~Ex9
+  ~Ex99
+  ~Ex10
+  finally
+10
+passing through
+  finally
+  caught 11
+  ~Ex11
+in a handler
+  finally in handler
+  ~Ex122
+  ~Ex12
+loop
+  caught 30
+  ~Ex30
+  ~Ex31
+2
+the value of a return
+  finally
+  ~Box1
+  ~Res10
+  got 2
+  finally
+  caught 4
+  ~Box3
+  ~Res30
+  ~Ex4
+  finally keeps it
+  got 5
+in a lambda
+  caught 51
+  ~Ex50
+  ~Ex51
+  ~Ex60
+  65
+in a thread
+  main catches new of the thread
+memory over 50000 rounds
+finally returns: ok
+finally throws: ok
+finally returns in two nested: ok
+chain of three: ok
+catch rethrows, finally throws: ok
+finally lets it pass: ok
+finally with an object, returns: ok
+in a lambda: ok
+the value of a return: ok
+  ~Box2
+  ~Res20
+  ~Box5
+  ~Res50

@@ -1,0 +1,1 @@
+3129-a-class-declares-no-variance.fire(1): error E3183: Only the type parameter of an interface declares a variance ('interface I<out T>') - a class or a method reads and writes its 'T'

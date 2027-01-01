@@ -1,0 +1,17 @@
+6 102 1002
+int 1
+color Green
+string x
+True False True False
+True False
+int 1 / color Green / string k
+set int 3 x
+set color Red y
+102
+204
+1204 304 1428
+color Green / int 7
+set color Green z
+1204
+2 2204
+0;10;20; tag Green 10

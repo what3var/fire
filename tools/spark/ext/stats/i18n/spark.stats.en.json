@@ -1,0 +1,37 @@
+{
+  "title": "Build Statistics",
+  "editor": "Build Statistics",
+  "none": "These are no build statistics (a .stats.json that a native build with --stats writes next to the program).",
+  "heading": "Build statistics: {target}",
+  "size": "The program has {bytes} bytes.",
+  "load": "To load it takes {bytes} bytes.",
+  "code": "Code: {bytes} bytes",
+  "data": "Data: {bytes} bytes",
+  "typing": "The generated functions by module",
+  "biggest": "The biggest functions",
+  "nocabi": "Why functions have no C interface",
+  "generated": "Generated helpers",
+  "col": {
+    "origin": "Origin",
+    "bytes": "Bytes",
+    "functions": "Functions",
+    "module": "Module",
+    "cabi": "C interface",
+    "params": "C parameters",
+    "locals": "C locals",
+    "slots": "Shadows of slots",
+    "function": "Function",
+    "what": "What",
+    "reason": "Reason",
+    "helper": "Helper",
+    "count": "Count"
+  },
+  "tool": {
+    "reload": "Reload",
+    "reload.tip": "Read the file again",
+    "copy": "Copy",
+    "copy.tip": "Copy the report as text"
+  },
+  "copied": "The report is on the clipboard.",
+  "status": "Build statistics (read only)"
+}

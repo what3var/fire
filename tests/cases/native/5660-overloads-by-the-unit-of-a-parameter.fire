@@ -1,0 +1,24 @@
+// SPEC 5.4.3: the unit of a number parameter is part of the signature. A value carries its unit at run time, so the choice is the same through any.
+class S {
+    public static string U(float:m x) { return "m " + x }
+    public static string U(float:s x) { return "s " + x }
+    public static string U(float x) { return "plain " + x }
+    public static string Q(float:kg w) { return "kg" }
+    public static string Q(string s) { return "string" }
+    public static string R(int:mm n) { return "int mm" }
+    public static string R(float:mm x) { return "float mm" }
+}
+print(S.U(2.0m))
+print(S.U(2.0s))
+print(S.U(2.0))
+print(S.U(3.0cm))          // another unit of the dimension: converted, the overload of the dimension
+print(S.Q(2.0kg) + " " + S.Q("x"))
+print(S.R(5mm) + " " + S.R(5.5mm))
+any a = 2.0m; print(S.U(a))
+a = 1.5s; print(S.U(a))
+a = 1.5; print(S.U(a))
+a = 2.0cm; print(S.U(a))
+a = 4; print(S.U(a))
+a = 5mm; print(S.R(a)); a = 5.5mm; print(S.R(a))
+a = 3.0g; print(S.Q(a))
+//# name: overloads by the unit of a number parameter, static and through any

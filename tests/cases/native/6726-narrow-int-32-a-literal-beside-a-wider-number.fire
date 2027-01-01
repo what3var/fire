@@ -1,0 +1,30 @@
+// A literal beside a number of int[64] is whole, whatever the number comes from (SPEC 8.2.2): a field, a property, the result of a call, a `var`, parentheses, arithmetic.
+#intwidth 32
+class A {
+    public int[64] F = 3000000000
+    public static int[64] S = 3000000000
+    public int[64] P { get { return this.F } }
+    public int[64] M() { return this.F }
+    public static int[64] Same(int[64] x) { return x }
+    public A Me() { return this }
+}
+A a = new A()
+var v = a.M()
+var w = 3000000000!int[64]
+int[64] big = 3000000000
+print("==  " + (a.F == 3000000000) + " " + (a.P == 3000000000) + " " + (a.M() == 3000000000) + " " + (A.Same(v) == 3000000000) + " " + (A.S == 3000000000) + " " + (v == 3000000000) + " " + (w == 3000000000) + " " + (big == 3000000000))
+print("left " + (3000000000 == a.P) + " " + (3000000000 == a.M()) + " " + (3000000000 == v) + " " + (3000000000 == (a.P)))
+print("     " + ((a.P) == 3000000000) + " " + ((a.P + 1) == 3000000001) + " " + (a.Me().P == 3000000000) + " " + (a?.P == 3000000000) + " " + (-a.P == -3000000000) + " " + (~a.P == -3000000001))
+print("<   " + (a.P < 3000000001) + " " + (a.P <= 3000000000) + " " + (a.P > 2999999999) + " " + (a.P >= 3000000000) + " " + (a.P != 3000000000) + " " + (2999999999 < a.M()))
+print("&&  " + (a.P > 2999999999 && v < 3000000001) + " " + !(a.P == 3000000000))
+// (a literal in an operand of the comparison, too)
+print("1000 * " + (a.P == 3000000 * 1000) + " " + (1500000000 * 2 == a.P))
+if (a.P != 3000000000) { print("no") }
+while (v > 2999999998) { v-- }
+print(v)
+for (int[64] i = 5000000000; i < 5000000002; i++) { print(i) }
+// beside a plain int it is whole too, and the result is an int[64]
+int n = -1294967296
+print(n == 3000000000)
+print(n + 4294967296)
+//# name: #intwidth 32: a literal beside a wider number is not cut: comparisons

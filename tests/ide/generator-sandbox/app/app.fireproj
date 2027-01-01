@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "name": "app",
+  "type": "exe",
+  "files": ["main.fire"],
+  "references": [{ "project": "../evil/evil.fireproj" }, { "project": "../evilio/evilio.fireproj" }, { "project": "../evilres/evilres.fireproj" }]
+}

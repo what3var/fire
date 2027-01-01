@@ -1,0 +1,42 @@
+- 5
+static: Expected unit 'cm', got: (no unit).
+static, inside: Expected unit 'cm', got: (no unit).
+defined: Expected unit 'cm', got: (no unit).
+32 bits: Expected unit 'cm', got: (no unit).
+no unit 5
+object: Expected unit 'cm', got: (no unit).
+- 5000000000cm
+static 5000000000cm
+static, inside 5000000000cm
+defined 5000000000cm
+32 bits: 5000000000 does not fit 'int[32]' (-2147483648 to 2147483647) - '!' checks the value; 'x$int[32]' cuts it.
+no unit: Expected unit 'unitless', got: cm.
+object 5000000000cm
+- 70mm
+static 7cm
+static, inside 7cm
+defined 7cm
+32 bits 7cm
+no unit: Expected unit 'unitless', got: mm.
+object 7cm
+- 5
+static: Expected unit 'cm', got: (no unit).
+static, inside: Expected unit 'cm', got: (no unit).
+defined: Expected unit 'cm', got: (no unit).
+32 bits: Expected unit 'cm', got: (no unit).
+no unit 5
+object: Expected unit 'cm', got: (no unit).
+- a
+static: Expected unit 'cm', got: (no unit).
+static, inside: Expected unit 'cm', got: (no unit).
+defined: Expected unit 'cm', got: (no unit).
+32 bits: Expected unit 'cm', got: (no unit).
+no unit 97
+object: Expected unit 'cm', got: (no unit).
+- undefined
+static undefined:cm
+static, inside undefined:cm
+defined: Field 'd' is an int and never undefined.
+32 bits undefined:cm
+no unit undefined
+object undefined:cm

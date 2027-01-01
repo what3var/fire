@@ -1,0 +1,3069 @@
+class UI.Color  [00_core.fire]
+  method public static Rgb(defined int r, defined int g, defined int b) : defined int[32]
+  method public static Transparent() : defined int[32]
+class UI.Design  [00_core.fire]
+  field public static Active : bool
+enum UI.HAlign  [00_core.fire]
+  Fill = 0
+  Start = 1
+  Center = 2
+  End = 3
+  Auto = 4
+  Stretch = 0  alias of Fill
+  Left = 1  alias of Start
+  Right = 3  alias of End
+enum UI.VAlign  [00_core.fire]
+  Fill = 0
+  Start = 1
+  Center = 2
+  End = 3
+  Auto = 4
+  Stretch = 0  alias of Fill
+  Top = 1  alias of Start
+  Bottom = 3  alias of End
+enum UI.Dock  [00_core.fire]
+  Left = 0
+  Top = 1
+  Right = 2
+  Bottom = 3
+flag enum UI.Anchor  [00_core.fire]
+  None = 0
+  Top = 1
+  Bottom = 2
+  Left = 4
+  Right = 8
+enum UI.SelectionMode  [00_core.fire]
+  Single = 0
+  Multiple = 1
+enum UI.Cursor  [00_core.fire]
+  Inherit = -1
+  Arrow = 0
+  IBeam = 1
+  Wait = 2
+  Cross = 3
+  Progress = 4
+  SizeNWSE = 5
+  SizeNESW = 6
+  SizeWE = 7
+  SizeNS = 8
+  SizeAll = 9
+  No = 10
+  Hand = 11
+class UI.Thickness  [00_core.fire]
+  field public Left : defined int
+  field public Top : defined int
+  field public Right : defined int
+  field public Bottom : defined int
+  ctor public Thickness(defined int left = 0, defined int top = -1, defined int right = -1, defined int bottom = -1)
+  method public Horizontal() : defined int
+  method public Vertical() : defined int
+class UI.PendingFrame  [00_core.fire]
+  field public X : defined int
+  field public Y : defined int
+  field public W : defined int
+  field public H : defined int
+  field public Radius : defined int
+  field public Pen : Pen
+class UI.Rect  [00_core.fire]
+  field public X : defined int
+  field public Y : defined int
+  field public W : defined int
+  field public H : defined int
+  ctor public Rect(defined int x = 0, defined int y = 0, defined int w = 0, defined int h = 0)
+  method public IntersectWith(UI.Rect other) : undefined
+  method public Contains(defined int px, defined int py) : bool
+class UI.M  [00_core.fire]
+  method public static Max(defined int a, defined int b) : defined int
+  method public static Min(defined int a, defined int b) : defined int
+  method public static Abs(defined int a) : defined int
+  method public static Clamp(defined int v, defined int low, defined int high) : defined int
+  method public static Milliseconds(any delay) : defined int
+  method public static Own(any owner, any value) : undefined
+  method public static IsObject(any value) : bool
+  method public static Sin(defined int degrees) : defined int
+  method public static Cos(defined int degrees) : defined int
+  method public static IsPlain(any value) : bool
+  method public static Member(any item, string name) : any
+  method public static Step(any item, string name) : any
+  method public static PathGet(any item, string path) : any
+  method public static PathHas(any item, string path, bool strict = false) : bool
+  method public static Put(any item, string name, any value) : undefined
+  method public static PathSet(any item, string path, any value) : undefined
+  method public static Text(any value) : string
+  method public static CompareText(string a, string b) : defined int
+  method public static Compare(any a, any b) : defined int
+  method public static ToInt(string text) : defined int
+enum UI.Keys  [00_core.fire]
+  None = 0
+  Backspace = 8
+  Tab = 9
+  Enter = 13
+  Escape = 27
+  Space = 32
+  Delete = 127
+  D0 = 48
+  D1 = 49
+  D2 = 50
+  D3 = 51
+  D4 = 52
+  D5 = 53
+  D6 = 54
+  D7 = 55
+  D8 = 56
+  D9 = 57
+  A = 97
+  B = 98
+  C = 99
+  D = 100
+  E = 101
+  F = 102
+  G = 103
+  H = 104
+  I = 105
+  J = 106
+  K = 107
+  L = 108
+  M = 109
+  N = 110
+  O = 111
+  P = 112
+  Q = 113
+  R = 114
+  S = 115
+  T = 116
+  U = 117
+  V = 118
+  W = 119
+  X = 120
+  Y = 121
+  Z = 122
+  F1 = 1073741882
+  F2 = 1073741883
+  F3 = 1073741884
+  F4 = 1073741885
+  F5 = 1073741886
+  F6 = 1073741887
+  F7 = 1073741888
+  F8 = 1073741889
+  F9 = 1073741890
+  F10 = 1073741891
+  F11 = 1073741892
+  F12 = 1073741893
+  Insert = 1073741897
+  Home = 1073741898
+  PageUp = 1073741899
+  End = 1073741901
+  PageDown = 1073741902
+  Right = 1073741903
+  Left = 1073741904
+  Down = 1073741905
+  Up = 1073741906
+flag enum UI.KeyMods  [00_core.fire]
+  None = 0
+  LeftShift = 1
+  RightShift = 2
+  LeftCtrl = 64
+  RightCtrl = 128
+  LeftAlt = 256
+  RightAlt = 512
+  LeftGui = 1024
+  RightGui = 2048
+  NumLock = 4096
+  CapsLock = 8192
+  AltGr = 16384
+  ScrollLock = 32768
+class UI.Keyboard  [00_core.fire]
+  method public static Shift(UI.KeyMods mod) : bool
+  method public static Shortcut(UI.KeyMods mod) : bool
+  method public static Alt(UI.KeyMods mod) : bool
+class UI.Words  [00_core.fire]
+  method private static Kind(char c) : defined int
+  method public static RunStart(string text, defined int index) : defined int
+  method public static RunEnd(string text, defined int index) : defined int
+  method public static Previous(string text, defined int pos) : defined int
+  method public static Next(string text, defined int pos) : defined int
+enum UI.DropEffect  [00_core.fire]
+  None = 0
+  Copy = 1
+  Move = 2
+  Link = 3
+class UI.DragData  [00_core.fire]
+  field public Text : string
+  field public Files : List<string>
+  field public Value : any
+  field public Kind : string
+  field public Source : UI.Element
+  field public Pending : bool
+  field public ShowImage : bool
+  field public Image : Framebuffer
+  field public ImageX : defined int
+  field public ImageY : defined int
+  field public Snapshot : bool
+  field public AllowExternal : bool
+  ctor public DragData(string text = "", any value = undefined, string kind = "")
+  prop public HasText : bool
+  prop public HasFiles : bool
+  prop public External : bool
+class UI.Converter  [00_core.fire]
+  method public Convert(any value) : any
+  method public ConvertBack(any value) : any
+  method public ConvertFor(UI.Root root, any value) : any
+class UI.NotConverter : UI.Converter  [00_core.fire]
+  method public override Convert(any value) : bool
+  method public override ConvertBack(any value) : bool
+class UI.IsEmptyConverter : UI.Converter  [00_core.fire]
+  method public override Convert(any value) : bool
+class UI.NotEmptyConverter : UI.Converter  [00_core.fire]
+  method public override Convert(any value) : bool
+class UI.TextConverter : UI.Converter  [00_core.fire]
+  method public override Convert(any value) : any
+class UI.Texts  [05_texts.fire]
+  field private static added : bool
+  method private static Register() : bool
+  method public static Ensure() : undefined
+  method public static Get(string key) : string
+  method public static Bind(any target, string property, string key) : undefined
+  method public static EditMenu(any control, bool readOnly, bool selection, bool canUndo, bool canRedo) : UI.MenuItem
+class UI.Theme  [10_theme.fire]
+  field public Back : Brush
+  field public Panel : Brush
+  field public Face : Brush
+  field public FaceHover : Brush
+  field public FacePressed : Brush
+  field public FaceDisabled : Brush
+  field public InputBack : Brush
+  field public Accent : Brush
+  field public AccentText : Brush
+  field public Text : Brush
+  field public TextDisabled : Brush
+  field public Selection : Brush
+  field public SelectionText : Brush
+  field public ScrollTrack : Brush
+  field public ScrollThumb : Brush
+  field public ScrollThumbHover : Brush
+  field public MenuBack : Brush
+  field public Bar : Brush
+  field public BarTray : Brush
+  field public Border : Pen
+  field public BorderFocus : Pen
+  field public Caret : Pen
+  field public Font : string
+  field public FontSize : defined int
+  field public TextSubpixel : defined int
+  field public TextContrast : defined int
+  field public CodeColors : UI.CodeColors
+  field public Radius : defined int
+  field public PopupRadius : defined int
+  field public ShadowSize : defined int
+  field public Glass : bool
+  field public Transparency : bool
+  ctor public Theme()
+  method public static FromRgb(defined int[32] rgb) : defined int[32]
+  method public static Mix(defined int[32] a, defined int[32] b, defined float t) : defined int[32]
+  method public static Luminance(defined int[32] rgb) : defined float
+  method private static Linear(defined int channel) : defined float
+  method public static Contrast(defined int[32] a, defined int[32] b) : defined float
+  method public static ForegroundOn(defined int[32] back) : defined int[32]
+  method public static RgbOf(defined int[32] color) : defined int[32]
+  method public static ColorOf(Brush brush, defined int[32] fallback) : defined int[32]
+  method public static Paint(Brush brush, defined int[32] color) : undefined
+  method public SetColors(bool dark, defined int[32] accent, defined int[32] accentForeground = -1) : undefined
+class UI.Effects  [10_theme.fire]
+  field public static Glass : bool
+  field public static Transparency : bool
+class UI.CodeColors  [11_spark.fire]
+  field public Dark : bool
+  field public Kinds : defined int[32][]
+  field public LineNumber : defined int[32]
+  field public CurrentLine : defined int[32]
+  field public Selection : defined int[32]
+  field public DebugLine : defined int[32]
+  field public Match : defined int[32]
+  field public MatchCurrent : defined int[32]
+  field public Breakpoint : defined int[32]
+  field public Error : defined int[32]
+  field public Warning : defined int[32]
+  ctor public CodeColors(bool dark, defined int[32] kinds)
+class UI.SparkTheme  [11_spark.fire]
+  method public static Accent() : defined int[32]
+  method public static AccentText() : defined int[32]
+  method public static Shell() : defined int[32]
+  method public static Panel() : defined int[32]
+  method public static Border() : defined int[32]
+  method public static Text() : defined int[32]
+  method public static TextDim() : defined int[32]
+  method public static LineNumber() : defined int[32]
+  method public static Header() : defined int[32]
+  method public static HeaderText() : defined int[32]
+  method public static RowHover() : defined int[32]
+  method public static RowPressed() : defined int[32]
+  method public static Separator() : defined int[32]
+  method public static Magenta() : defined int[32]
+  method public static Purple() : defined int[32]
+  method public static Lilac() : defined int[32]
+  method public static WineRed() : defined int[32]
+  method public static Orange() : defined int[32]
+  method public static Yellow() : defined int[32]
+  method public static Comment() : defined int[32]
+  method public static Error() : defined int[32]
+  method public static Warning() : defined int[32]
+  method public static AcrylicTint() : defined int[32]
+  method public static Apply(UI.Root root, bool dark = true, bool acrylic = true) : undefined
+  method public static ApplyMaterial(UI.Root root, bool dark, Backdrop material) : undefined
+  method public static CodeColors(bool dark) : UI.CodeColors
+  field public static BarAlpha : defined int
+  field public static TrayAlpha : defined int
+  field public static MicaBarAlpha : defined int
+  field public static MicaLayerDark : defined int[32]
+  field public static MicaLayerDarkAlpha : defined int
+  field public static MicaLayerLight : defined int[32]
+  field public static MicaLayerLightAlpha : defined int
+  method private static PaintBars(UI.Root root, bool dark, Backdrop material) : undefined
+  method private static PaintDark(UI.Theme t) : undefined
+class UI.Setter  [12_style.fire]
+  field public Property : string
+  field public Value : any
+  field private target : string
+  ctor public Setter(string property, any value, string target = "")
+  method public Find(UI.Element owner) : UI.Element
+  method public Apply(UI.Element owner) : undefined
+class UI.Condition  [12_style.fire]
+  field public Property : string
+  field private value : any
+  field private source : string
+  ctor public Condition(string property, any value, string source = "")
+  method public Holds(UI.Element owner) : bool
+class UI.Trigger  [12_style.fire]
+  field public Conditions : List<UI.Condition>
+  field public Setters : List<UI.Setter>
+  ctor public Trigger(string property, any value, string source = "")
+  method public And(string property, any value, string source = "") : undefined
+  method public Set(string property, any value, string target = "") : undefined
+  method public Holds(UI.Element owner) : bool
+class UI.Saved  [12_style.fire]
+  field public Element : UI.Element
+  field public Property : string
+  field public Value : any
+class UI.TriggerState  [12_style.fire]
+  field public Trigger : UI.Trigger
+  field public Active : bool
+  field private saved : List<UI.Saved>
+  ctor public TriggerState(UI.Trigger trigger)
+  method public Update(UI.Element owner) : undefined
+  method private Activate(UI.Element owner) : undefined
+  method public Deactivate() : undefined
+class UI.Style  [12_style.fire]
+  field public Target : string
+  field public BasedOn : UI.Style
+  field private setters : List<UI.Setter>
+  field private triggers : List<UI.Trigger>
+  ctor public Style(string target = "")
+  method public Set(string property, any value) : undefined
+  method public AddTrigger(UI.Trigger trigger) : undefined
+  method public Apply(UI.Element owner) : undefined
+class UI.TemplateBinding  [12_style.fire]
+  field public Part : string
+  field public PartProperty : string
+  field public OwnerProperty : string
+  ctor public TemplateBinding(string part, string partProperty, string ownerProperty)
+class UI.ControlTemplate  [12_style.fire]
+  lambda public Factory(UI.Element) -> any
+  field public Bindings : List<UI.TemplateBinding>
+  field public Triggers : List<UI.Trigger>
+  ctor public ControlTemplate(any lambda<UI.Element> factory)
+  method public Bind(string part, string partProperty, string ownerProperty) : undefined
+  method public AddTrigger(UI.Trigger trigger) : undefined
+class UI.DataTemplate  [12_style.fire]
+  lambda private factory(any) -> any
+  ctor public DataTemplate(any lambda<any> factory)
+  method public Build(any item) : UI.Element
+class UI.BindingSource  [12_style.fire]
+  field public static Object : int
+  field public static Self : int
+  field public static Parent : int
+  field public static Ancestor : int
+class UI.Binding  [12_style.fire]
+  field private target : UI.Element
+  field private targetProperty : string
+  field private source : any
+  field private sourceProperty : string
+  field private twoWay : bool
+  field private converter : UI.Converter
+  field private once : bool
+  field private synced : bool
+  field private lastSource : any
+  field private lastTarget : any
+  field private fallback : any
+  field private fallbackKnown : bool
+  field private relation : int
+  field private relClass : string
+  field private relLevel : int
+  field private relVersion : int
+  field public Strict : bool
+  ctor public Binding(UI.Element target, string targetProperty, any source, string sourceProperty, bool twoWay = false, UI.Converter converter = undefined, bool once = false)
+  method public SetRelation(int relation, string relClass, int relLevel) : undefined
+  method private FindSource() : undefined
+  method public Sync() : undefined
+class UI.ResourceDictionary  [12_style.fire]
+  field private keys : List<string>
+  field private values : List<any>
+  field private styles : List<UI.Style>
+  field private resolved : Dictionary<string, List<UI.Style>>
+  ctor public ResourceDictionary()
+  method private IndexOf(string key) : defined int
+  method public Has(string key) : bool
+  method public Get(string key) : any
+  method public Set(string key, any value) : undefined
+  method public AddStyle(UI.Style style) : undefined
+  method public HasStyles() : bool
+  method public StylesFor(UI.Element element) : List<UI.Style>
+  method public FindStyle(string key) : UI.Style
+  method public Merge(any other) : undefined
+@Markup "-"
+class UI.Element  [20_elements.fire]
+  @Default 0
+  field public Left : defined int
+  @Default 0
+  field public Top : defined int
+  field public Width : defined int
+  field public Height : defined int
+  field public MinWidth : defined int
+  field public MinHeight : defined int
+  field public MaxWidth : defined int
+  field public MaxHeight : defined int
+  field public AutoSize : bool
+  field public Margin : UI.Thickness
+  field public HorizontalAlign : UI.HAlign
+  field public VerticalAlign : UI.VAlign
+  @Default false
+  prop public Docked : bool
+  @Markup "DockPanel.Dock"
+  field public Dock : UI.Dock
+  @Markup "Grid.Row"
+  field public GridRow : defined int
+  @Markup "Grid.Column"
+  field public GridColumn : defined int
+  @Markup "Grid.RowSpan"
+  field public GridRowSpan : defined int
+  @Markup "Grid.ColumnSpan"
+  field public GridColumnSpan : defined int
+  field private anchorValue : UI.Anchor
+  field private anchorRefW : defined int
+  field private anchorRefH : defined int
+  field private placedAbsolutely : bool
+  field private freeWidth : bool
+  field private freeHeight : bool
+  field private keptW : defined int
+  field private keptH : defined int
+  field private grownW : defined int
+  field private grownH : defined int
+  field private sizedOnce : bool
+  field private sizingFirst : defined bool
+  @Default 0
+  field public ZIndex : defined int
+  field public Visible : bool
+  field public Enabled : bool
+  field public ClipToBounds : bool
+  field public Cursor : UI.Cursor
+  @NoMarkup
+  field public Hover : bool
+  @NoMarkup
+  field public Pressed : bool
+  @NoMarkup
+  field public Focused : bool
+  @NoMarkup
+  prop public Dark : bool
+  field private wantsFocus : bool
+  @NoMarkup
+  field public Parent : UI.Element
+  field public ToolTip : string
+  field public Background : Brush
+  field public Foreground : Brush
+  field public Pen : Pen
+  field public Font : string
+  field public FontSize : defined int
+  field public Ligatures : bool
+  @NoMarkup
+  field public Name : string
+  field private resources : UI.ResourceDictionary
+  field public Style : UI.Style
+  field public Template : UI.ControlTemplate
+  field private templateRoot : UI.Element
+  @NoMarkup
+  prop public TemplateRoot : UI.Element
+  @NoMarkup
+  field public Host : UI.Root
+  field private styled : bool
+  @NoMarkup
+  field public Watched : bool
+  @NoMarkup
+  field public Laid : bool
+  field private appliedStyle : UI.Style
+  @NoMarkup
+  field public StyleStates : List<UI.TriggerState>
+  @NoMarkup
+  field public TemplateStates : List<UI.TriggerState>
+  field private templateParts : List<UI.Element>
+  field private bindings : List<UI.Binding>
+  @NoMarkup
+  field public ContextMenu : List<UI.MenuItem>
+  field private contextHolder : UI.MenuItem
+  field private builtInHolder : UI.MenuItem
+  @NoMarkup
+  field public Transient : bool
+  @NoMarkup
+  field public Owner : UI.Element
+  @NoMarkup
+  field public GrabsKeys : bool
+  @NoMarkup
+  field public Cw : defined int
+  @NoMarkup
+  field public Ch : defined int
+  @NoMarkup
+  field public Dw : defined int
+  @NoMarkup
+  field public Dh : defined int
+  @NoMarkup
+  field public Rx : defined int
+  @NoMarkup
+  field public Ry : defined int
+  @NoMarkup
+  field public ActualWidth : defined int
+  @NoMarkup
+  field public ActualHeight : defined int
+  @NoMarkup
+  field public Ax : defined int
+  @NoMarkup
+  field public Ay : defined int
+  ctor public Element(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method private Outer() : UI.Element
+  method public FontName(UI.Root root) : string
+  method public FontPixels(UI.Root root) : defined int
+  method public TextWidth(UI.Root root, string text) : defined int
+  method public TextHeight(UI.Root root) : defined int
+  method public DrawString(UI.Root root, defined int x, defined int y, string text, Brush brush) : undefined
+  method public BoldTextWidth(UI.Root root, string text) : defined int
+  method public DrawBoldString(UI.Root root, defined int x, defined int y, string text, Brush brush) : undefined
+  method public StyleKey() : string
+  method public StyleKeys() : List<string>
+  method private ApplyImplicitStyles() : undefined
+  method public FindName(string name) : UI.Element
+  method public FindPart(string part) : UI.Element
+  method private FindStyle(string key) : UI.Style
+  method public FindResource(string key) : any
+  method public Resources() : UI.ResourceDictionary
+  method public AddTrigger(UI.Trigger trigger) : undefined
+  method public Bind(string property, any source, string sourceProperty, bool twoWay = false, UI.Converter converter = undefined, bool once = false, int relation = 0, string relClass = "", int relLevel = 1, bool strict = false) : UI.Binding
+  method public ClearStyle() : undefined
+  method private BuildTemplate() : undefined
+  method public Invalidate() : undefined
+  method public Repaint() : undefined
+  method public Poll(UI.Root root) : undefined
+  method public NeedsDraw(UI.Root root, defined int ax, defined int ay) : bool
+  method private Prepare(UI.Root root) : undefined
+  method public SetContextMenu(UI.MenuItem holder) : undefined
+  method public BuiltInMenu(UI.Root root) : List<UI.MenuItem>
+  method public KeepMenu(UI.MenuItem holder) : List<UI.MenuItem>
+  method public PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) : bool
+  method public Focusable() : bool
+  prop public HasFocus : bool
+  @Default "Top, Left"
+  prop public Anchor : UI.Anchor
+  method private FreezePlace() : undefined
+  method public AnchorFrom(defined int w, defined int h) : undefined
+  method public KeepDesignSize() : undefined
+  method public BringToFront() : undefined
+  method public SendToBack() : undefined
+  method public BringForward() : undefined
+  method public SendBackward() : undefined
+  method private ZMove(defined int how) : undefined
+  method public Focus() : bool
+  method public PopupRadius(UI.Root root) : defined int
+  method public MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public Measure(UI.Root root, defined int aw, defined int ah) : undefined
+  method private MeasureAuto(UI.Root root, defined int iw, defined int ih) : undefined
+  method public ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public FillsWidth() : bool
+  method public FillsHeight() : bool
+  method public StretchesWidth() : bool
+  method public StretchesHeight() : bool
+  method public MeasureInPanel(UI.Root root, defined int aw, defined int ah, bool bounded) : undefined
+  method public Arrange(UI.Root root, defined int px, defined int py, defined int pw, defined int ph) : undefined
+  method public ArrangeExact(UI.Root root, defined int px, defined int py, defined int w, defined int h) : undefined
+  method public ArrangeInPanel(UI.Root root, defined int w, defined int h, defined int refW = -1, defined int refH = -1) : undefined
+  method private Place(UI.Root root, defined int nx, defined int ny, defined int w, defined int h, bool fillW = false, bool fillH = false) : undefined
+  method public DesignedSize(defined int size, bool horizontal) : defined int
+  method private Grown(defined int size, defined int designed, defined int wanted, bool horizontal) : defined int
+  method private MeasureContent(UI.Root root, defined int iw, defined int ih) : undefined
+  method private ArrangeContent(UI.Root root, defined int w, defined int h) : undefined
+  method public DrawTemplate(UI.Root root, defined int ax, defined int ay) : bool
+  method public Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public HitTest(defined int px, defined int py) : UI.Element
+  method public Collect(List<UI.Element> list) : undefined
+  field private fxContext : any
+  field private fxHasContext : bool
+  field private fxContextLive : bool
+  prop public DataContext : any
+  method public SetDataContext(any context) : undefined
+  method public SetOwnDataContext(any context) : undefined
+  method public OnDataContextChanged() : undefined
+  method public ContextChildren() : List<UI.Element>
+  @NoMarkup
+  field public static TreeVersion : int
+  field private static TreeWatchers : int
+  lambda private fxWatch() -> any [no <>]
+  method public WatchTree(any lambda watch) : undefined
+  method private fxTreeChanged() : undefined
+  method public IsKind(string key) : bool
+  method public FindAncestor(string key, int level = 1) : UI.Element
+  method private fxPropagateContext() : undefined
+  method public ParentChanged() : undefined
+  method public Contains(defined int px, defined int py) : bool
+  method public MouseWheel(UI.Root root, defined int dx, defined int dy) : bool
+  method public CursorAt(UI.Root root, defined int px, defined int py) : UI.Cursor
+  method public PopupOutside(UI.Root root, defined int px, defined int py) : bool
+  method public Hover(UI.Root root, defined int px, defined int py) : undefined
+  method public MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public MouseMove(UI.Root root, defined int px, defined int py) : undefined
+  method public KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+  method public KeyUp(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+  method public TextInput(UI.Root root, string text) : undefined
+  method public TextEditing(UI.Root root, string text, defined int cursor, defined int length) : undefined
+  method public WantsKey(UI.Keys key) : bool
+  method public TakesTab() : bool
+  method public TakesShiftTab() : bool
+  method public CanPan() : bool
+  method public Dragging() : bool
+  method public PanBy(UI.Root root, defined int dx, defined int dy) : bool
+  method public TakesFingers() : bool
+  method public FingerDown(UI.Root root, defined int finger, defined int px, defined int py) : undefined
+  method public FingerMove(UI.Root root, defined int finger, defined int px, defined int py) : undefined
+  method public FingerUp(UI.Root root, defined int finger, defined int px, defined int py) : undefined
+  @Names "x", "y"
+  lambda public OnDragStart(int, int) -> any
+  field public AllowDrop : bool
+  @Names "data", "x", "y"
+  lambda public OnDragOver(UI.DragData, int, int) -> any
+  @Names "data", "x", "y"
+  lambda public OnDrop(UI.DragData, int, int) -> any
+  lambda public OnDragLeave() -> undefined [no <>]
+  @Names "data", "effect"
+  lambda public OnDragDone(UI.DragData, UI.DropEffect) -> undefined
+  method public DragStart(UI.Root root, defined int px, defined int py) : UI.DragData
+  method public AcceptsDrops() : bool
+  method public DragOver(UI.Root root, UI.DragData data, defined int px, defined int py) : UI.DropEffect
+  method public Drop(UI.Root root, UI.DragData data, defined int px, defined int py) : UI.DropEffect
+  method public DragLeave(UI.Root root) : undefined
+  method public DragDone(UI.Root root, UI.DragData data, UI.DropEffect effect) : undefined
+  method public KeepsMouseDrag() : bool
+  method public DragSnapshot() : bool
+@Markup
+@MarkupCreate 0, 0, 100, 100
+class UI.Panel : UI.Element  [20_elements.fire]
+  @NoMarkup
+  field public Children : List<UI.Element>
+  field public ShowBorder : bool
+  field public Filled : bool
+  ctor public Panel(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  @Content
+  method public Add(UI.Element child) : undefined
+  method public Remove(UI.Element child) : undefined
+  method public Clear() : undefined
+  method public override ContextChildren() : List<UI.Element>
+  method public override Poll(UI.Root root) : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public SetBounds(UI.Element child, defined int x, defined int y, defined int w, defined int h) : undefined
+  method public BoundsOf(UI.Element child) : UI.Rect
+  method public ZOrder() : List<UI.Element>
+  method public MoveInZOrder(UI.Element child, defined int how) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method private DrawChildren(UI.Root root, defined int ax, defined int ay) : undefined
+  method public override HitTest(defined int px, defined int py) : UI.Element
+  method public override Collect(List<UI.Element> list) : undefined
+  method public override StyleKey() : string
+  method public override FindName(string name) : UI.Element
+@Markup
+class UI.Canvas : UI.Panel  [20_elements.fire]
+  method public override StyleKey() : string
+  ctor public Canvas(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+@Markup
+class UI.StackPanel : UI.Panel  [20_elements.fire]
+  method public override StyleKey() : string
+  field public Horizontal : bool
+  field public Spacing : defined int
+  field public Padding : defined int
+  ctor public StackPanel(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1, bool horizontal = false, defined int spacing = 0, defined int padding = 0)
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method private Flexible(UI.Element child) : bool
+  method private MaxSlot(UI.Element child) : defined int
+  method private AlongKind(UI.Element child) : defined int
+  method private Distribute(defined int size, defined int free) : defined int
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+@Markup
+@MarkupCreate 0, 0, 100, 100
+class UI.Stack : UI.StackPanel  [20_elements.fire]
+  ctor public Stack(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1, bool horizontal = false, defined int spacing = 4, defined int padding = 4)
+@Markup
+class UI.DockPanel : UI.Panel  [20_elements.fire]
+  method public override StyleKey() : string
+  field public LastChildFill : bool
+  ctor public DockPanel(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public AddDocked(UI.Element child, UI.Dock side) : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method private LastVisible() : defined int
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+@Markup
+class UI.WrapPanel : UI.Panel  [20_elements.fire]
+  method public override StyleKey() : string
+  field public Vertical : bool
+  field public ItemWidth : defined int
+  field public ItemHeight : defined int
+  ctor public WrapPanel(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method private ArrangeLine(UI.Root root, defined int first, defined int last, defined int offset, defined int thick) : undefined
+class UI.Track  [20_elements.fire]
+  field public Mode : defined int
+  field public Value : defined int
+  field public Min : defined int
+  field public Max : defined int
+  field public Size : defined int
+  ctor public Track(defined int mode, defined int value)
+  method public static Parse(string text) : UI.Track
+@Markup
+class UI.Grid : UI.Panel  [20_elements.fire]
+  method public override StyleKey() : string
+  @NoMarkup
+  field public Rows : List<UI.Track>
+  @NoMarkup
+  field public Columns : List<UI.Track>
+  ctor public Grid(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  @Markup "Rows"
+  method public SetRows(string spec) : undefined
+  @Markup "Columns"
+  method public SetColumns(string spec) : undefined
+  method private Fill(List<UI.Track> list, string spec) : undefined
+  method public AddRow(UI.Track track) : undefined
+  method public AddColumn(UI.Track track) : undefined
+  method public AddAt(UI.Element child, defined int row, defined int column, defined int rowSpan = 1, defined int columnSpan = 1) : undefined
+  method private Tracks(List<UI.Track> list) : List<UI.Track>
+  method private SpanSize(List<UI.Track> list, defined int start, defined int span) : defined int
+  method private Fit(List<UI.Track> list, defined int index) : defined int
+  method private ResolveStars(List<UI.Track> list, defined int avail, defined int used) : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method private ResolveAxis(UI.Root root, any along, any other, defined int avail, bool isColumn, bool known = false) : undefined
+  method private HasAuto(List<UI.Track> list) : bool
+  method private HasOpen(List<UI.Track> list) : bool
+  method private CellSizeOther(any other, UI.Element child, bool isColumnAxis) : defined int
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method private Restar(List<UI.Track> list, defined int avail) : undefined
+@Markup
+class UI.Border : UI.Element  [20_elements.fire]
+  @NoMarkup
+  field public Child : UI.Element
+  field public Thickness : defined int
+  field public Padding : UI.Thickness
+  field public CornerRadius : defined int
+  ctor public Border(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  @Content 1
+  method public SetChild(UI.Element element) : undefined
+  method public override ContextChildren() : List<UI.Element>
+  method public override Poll(UI.Root root) : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public override HitTest(defined int px, defined int py) : UI.Element
+  method public override Collect(List<UI.Element> list) : undefined
+  method public override StyleKey() : string
+  method public override FindName(string name) : UI.Element
+@Markup
+class UI.Label : UI.Element  [30_controls.fire]
+  field public Text : string
+  field public Color : Brush
+  field public WordWrap : bool
+  ctor public Label(string text, defined int x = 0, defined int y = 0)
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public Lines(UI.Root root, defined int room) : List<string>
+  method public override StyleKey() : string
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
+class UI.Button : UI.Element  [30_controls.fire]
+  field public Text : string
+  lambda public OnClick() -> undefined [no <>]
+  field private clicked : bool
+  field public Icon : UI.Geometry
+  field public Image : Framebuffer
+  field public IconSize : defined int
+  field public WordWrap : bool
+  field public ContentAlign : UI.HAlign
+  field private tinted : SolidBrush
+  ctor public Button(string text, defined int x = 0, defined int y = 0, defined int width = 90, defined int height = 26)
+  method private Tinted(Brush back, defined float amount) : Brush
+  method public override Focusable() : bool
+  method public override StyleKey() : string
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method private HasSymbol() : bool
+  method private TextRoom(UI.Root root, defined int width) : defined int
+  method private Lines(UI.Root root, defined int room) : List<string>
+  method private ContentWidth(UI.Root root) : defined int
+  method private DrawSymbol(UI.Root root, defined int x, defined int y, Brush brush) : undefined
+  method public TakeClicked() : bool
+  method public Click() : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+@Markup
+class UI.CheckBox : UI.Element  [30_controls.fire]
+  field public Text : string
+  field public IsChecked : bool
+  lambda public OnChange() -> undefined [no <>]
+  field private changed : bool
+  ctor public CheckBox(string text, defined int x = 0, defined int y = 0, bool isChecked = false)
+  method public override Focusable() : bool
+  method public override StyleKey() : string
+  method public TakeChanged() : bool
+  method public Toggle() : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+class UI.TextEdit  [30_controls.fire]
+  field public Start : defined int
+  field public Removed : string
+  field public Inserted : string
+  field public CaretBefore : defined int
+  field public AnchorBefore : defined int
+  field public CaretAfter : defined int
+  field public AnchorAfter : defined int
+  field public Kind : defined int
+  field public Time : defined int
+  ctor public TextEdit(defined int start, string removed, string inserted, defined int caretBefore, defined int anchorBefore, defined int kind, defined int time)
+class UI.TextHistory  [30_controls.fire]
+  field private steps : List<UI.TextEdit>
+  field private done : defined int
+  field private text : string
+  field private sealed : bool
+  field private pause : defined int
+  ctor public TextHistory(string text)
+  prop public CanUndo : bool
+  prop public CanRedo : bool
+  method public Clear() : undefined
+  method public Check(string current) : undefined
+  method private static IsSpace(string s, defined int index) : bool
+  method public Record(defined int start, string removed, string inserted, defined int caretBefore, defined int anchorBefore, defined int caretAfter, defined int anchorAfter, defined int kind, defined int now, defined int limit, string after) : undefined
+  method public SetAfter(defined int caret, defined int anchor) : undefined
+  method public TakeUndo() : UI.TextEdit
+  method public TakeRedo() : UI.TextEdit
+  method public Applied(string after) : undefined
+@Markup
+class UI.TextBox : UI.Element  [30_controls.fire]
+  field public Text : string
+  field public Hint : string
+  field public PasswordChar : string
+  field private caret : defined int
+  field private anchor : defined int
+  field private scroll : defined int
+  field public MaxLength : defined int
+  field public ReadOnly : bool
+  field public FocusPen : Pen
+  lambda public OnChange() -> undefined [no <>]
+  lambda public OnEnter() -> undefined [no <>]
+  field private changed : bool
+  field private entered : bool
+  field private selectMode : defined int
+  field private wordStart : defined int
+  field private wordEnd : defined int
+  field private history : UI.TextHistory
+  field public UndoLimit : defined int
+  field private pendingKind : defined int
+  field private pressInSelection : bool
+  field private pressColumn : defined int
+  field private dragOwn : bool
+  field private dragFrom : defined int
+  field private dragMovedHere : bool
+  @NoMarkup
+  field public DropPos : defined int
+  ctor public TextBox(string text, defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 24)
+  method public override Focusable() : bool
+  method public override StyleKey() : string
+  method public TakeChanged() : bool
+  method public TakeEntered() : bool
+  method public SetText(string value) : undefined
+  @NoMarkup
+  prop public CanUndo : bool
+  @NoMarkup
+  prop public CanRedo : bool
+  method public ClearUndo() : undefined
+  method public Undo() : bool
+  method public Redo() : bool
+  method private Apply(defined int start, defined int count, string value, defined int caret, defined int anchor) : undefined
+  method private EditText(defined int start, defined int count, string value, defined int kind) : undefined
+  method public Changed() : undefined
+  method private Clamp() : undefined
+  method private HasSelection() : bool
+  @NoMarkup
+  prop public SelectionStart : defined int
+  @NoMarkup
+  prop public SelectionLength : defined int
+  @NoMarkup
+  prop public SelectedText : string
+  method public Select(defined int start, defined int length) : undefined
+  method public SelectAll() : undefined
+  method public ReplaceSelection(string value) : undefined
+  method public Copy() : undefined
+  method public Cut() : undefined
+  method public Paste() : undefined
+  method private static OneLine(string text) : string
+  method public override BuiltInMenu(UI.Root root) : List<UI.MenuItem>
+  method private Shown(defined int start, defined int count) : string
+  method private Span(UI.Root root, defined int start, defined int count) : defined int
+  method private Plain(UI.Root root) : bool
+  method private Fit(UI.Root root) : defined int
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method private ColumnAt(UI.Root root, defined int px) : defined int
+  method private CharIndexAt(UI.Root root, defined int px) : defined int
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method private InSelection(UI.Root root, defined int px) : bool
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override MouseMove(UI.Root root, defined int px, defined int py) : undefined
+  method public override KeepsMouseDrag() : bool
+  method public override WantsKey(UI.Keys key) : bool
+  method private MoveCaret(defined int position, bool extend) : undefined
+  method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+  method public override TextInput(UI.Root root, string value) : undefined
+  method public override DragStart(UI.Root root, defined int px, defined int py) : UI.DragData
+  method public override DragDone(UI.Root root, UI.DragData data, UI.DropEffect effect) : undefined
+  method public override DragSnapshot() : bool
+  method public override DragOver(UI.Root root, UI.DragData data, defined int px, defined int py) : UI.DropEffect
+  method private DropEffectAt(UI.Root root, UI.DragData data, defined int px) : UI.DropEffect
+  method public override DragLeave(UI.Root root) : undefined
+  method public override Drop(UI.Root root, UI.DragData data, defined int px, defined int py) : UI.DropEffect
+enum UI.ScrollMode  [35_scroll.fire]
+  Disabled = 0
+  Auto = 1
+  Visible = 2
+class UI.Scroller  [35_scroll.fire]
+  field private horizontal : bool
+  field public Offset : defined int
+  field public Extent : defined int
+  field public Viewport : defined int
+  field public Size : defined int
+  field public Dragging : bool
+  field private grab : defined int
+  field private hover : bool
+  field public Owner : UI.Element
+  ctor public Scroller(bool horizontal = false)
+  method private Changed() : undefined
+  method public SetHover(bool value) : undefined
+  method public Max() : defined int
+  method public Needed() : bool
+  method public Set(defined int value) : undefined
+  method public By(defined int delta) : undefined
+  method private ThumbLength(defined int track) : defined int
+  method private ThumbStart(defined int track) : defined int
+  method public Draw(UI.Root root, defined int x, defined int y, defined int track) : undefined
+  method public Press(defined int pos, defined int track) : undefined
+  method public Drag(defined int pos, defined int track) : undefined
+  method public Release() : undefined
+@Markup
+class UI.ScrollViewer : UI.Element  [35_scroll.fire]
+  field private content : UI.Element
+  @NoMarkup
+  field public Vbar : UI.Scroller
+  @NoMarkup
+  field public Hbar : UI.Scroller
+  field public VerticalScrollMode : UI.ScrollMode
+  field public HorizontalScrollMode : UI.ScrollMode
+  field private showV : bool
+  field private showH : bool
+  field private viewW : defined int
+  field private viewH : defined int
+  ctor public ScrollViewer(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override ContextChildren() : List<UI.Element>
+  method public override Poll(UI.Root root) : undefined
+  method public override StyleKey() : string
+  @Content 1
+  method public SetContent(UI.Element element) : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method private ShownBar(bool shown) : defined int
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public override HitTest(defined int px, defined int py) : UI.Element
+  method public override Collect(List<UI.Element> list) : undefined
+  method public override FindName(string name) : UI.Element
+  method public override MouseWheel(UI.Root root, defined int dx, defined int dy) : bool
+  method public override CanPan() : bool
+  method public override Dragging() : bool
+  method public override PanBy(UI.Root root, defined int dx, defined int dy) : bool
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override MouseMove(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public ScrollIntoView(defined int x, defined int y, defined int w, defined int h) : undefined
+@Markup
+class UI.Run : UI.Label  [36_flow.fire]
+  ctor public Run(string text = "")
+  method public override StyleKey() : string
+@Markup
+class UI.LineBreak : UI.Element  [36_flow.fire]
+  ctor public LineBreak()
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override StyleKey() : string
+class UI.FlowPiece  [36_flow.fire]
+  field public Element : UI.Element
+  field public Text : string
+  field public X : defined int
+  field public Y : defined int
+  field public W : defined int
+  field public H : defined int
+  ctor public FlowPiece(UI.Element element, string text, defined int x, defined int w, defined int h)
+@Markup
+class UI.FlowPanel : UI.Panel  [36_flow.fire]
+  field public LineSpacing : defined int
+  @NoMarkup
+  field public Pieces : List<UI.FlowPiece>
+  ctor public FlowPanel(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override StyleKey() : string
+  method public AddText(string text) : UI.Run
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method private Flow(UI.Root root, defined int limit) : undefined
+  method private EndLine(defined int first, defined int top, defined int height) : defined int
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  @NoMarkup
+  prop public Text : string
+class UI.TextLines  [37_textbuffer.fire]
+  field public Rel : defined int[]
+  field public Width : defined int[]
+  field public State : defined int[]
+  field public N : defined int
+  field public Chars : defined int
+  ctor public TextLines(defined int capacity)
+class UI.TextBuffer  [37_textbuffer.fire]
+  field private bufs : List<string>
+  field private addBuf : string
+  field private addIndex : defined int
+  field private pBuf : defined int[]
+  field private pStart : defined int[]
+  field private pLen : defined int[]
+  field public PCount : defined int
+  field public Length : defined int
+  field private cPiece : defined int
+  field private cPos : defined int
+  field private whole : string
+  field private wholeValid : bool
+  field public Blocks : List<UI.TextLines>
+  field private bLine : defined int[]
+  field private bChar : defined int[]
+  field public LineCount : defined int
+  field private cBlock : defined int
+  field public Tabs : defined int
+  field public Version : defined int
+  lambda public OnLines(int, int, int) -> undefined
+  method private static BlockLines() : defined int
+  method private static AddChunk() : defined int
+  ctor public TextBuffer(string text = "")
+  method public static Normalize(string text) : string
+  prop public HasTabs : bool
+  method public SetText(string text) : undefined
+  method public static Count(string text, string what) : defined int
+  method private GrowPieces(defined int need) : undefined
+  method private Locate(defined int offset) : defined int
+  method private SplitAt(defined int offset) : defined int
+  method private RemovePieces(defined int from, defined int to) : undefined
+  method private InsertPiece(defined int i, defined int buf, defined int start, defined int count) : undefined
+  method public CodeAt(defined int offset) : defined int
+  method public Sub(defined int start, defined int count) : string
+  method public Text() : string
+  method private Collapse(string text) : undefined
+  method public IndexOf(string what, defined int from = 0, defined int limit = -1) : defined int
+  method public Replace(defined int start, defined int count, string value) : string
+  method public Insert(defined int at, string value) : undefined
+  method public Delete(defined int start, defined int count) : undefined
+  method private AddPiece(defined int i, string value) : bool
+  method private BuildLines(string text) : undefined
+  method private Prefix() : undefined
+  method private BlockOfLine(defined int line) : defined int
+  method public LineStart(defined int line) : defined int
+  method public LineEnd(defined int line) : defined int
+  method public LineOf(defined int offset) : defined int
+  method public GetLine(defined int line) : string
+  method private LineLength(defined int line) : defined int
+  method public LineWidth(defined int line) : defined int
+  method public SetLineWidth(defined int line, defined int value) : undefined
+  method public LineState(defined int line) : defined int
+  method public SetLineState(defined int line, defined int value) : undefined
+  method public ClearWidths() : undefined
+  method public ClearStates() : undefined
+  method public MaxWidth() : defined int
+  method public MeasureByLength(defined int cell) : defined int
+  method public FirstUnmeasured(defined int from) : defined int
+  method public FirstUnknownState(defined int from) : defined int
+  method private ReplaceLines(defined int l0, defined int l1, defined int lens, defined int count) : undefined
+  method private static LenIn(UI.TextLines block, defined int j) : defined int
+@Markup
+class UI.TextArea : UI.Element  [38_textarea.fire]
+  @NoMarkup
+  field public Buffer : UI.TextBuffer
+  prop public Text : string
+  field private ts : UI.TextAreaState
+  prop private caret : defined int
+  prop private anchor : defined int
+  field public WordWrap : bool
+  field public AcceptsReturn : bool
+  field public AcceptsTab : bool
+  field public ReadOnly : bool
+  field public MaxLength : defined int
+  field public TabSize : defined int
+  field public FadeBottom : defined int
+  lambda public OnChange() -> undefined [no <>]
+  lambda public OnKey(UI.Keys, UI.KeyMods) -> any
+  prop private changed : bool
+  @NoMarkup
+  field public Vbar : UI.Scroller
+  field private hbar : UI.Scroller
+  @NoMarkup
+  field public ShowV : bool
+  @NoMarkup
+  field public ShowH : bool
+  field private viewW : defined int
+  field private viewH : defined int
+  @NoMarkup
+  field public Padding : defined int
+  field private mono : bool
+  field private cellW : defined int
+  @NoMarkup
+  field public LineH : defined int
+  field private measuredKey : string
+  prop private widest : defined int
+  field private rowStart : int[]
+  field private rowCount : defined int
+  field private wrapWidth : defined int
+  prop private goalX : defined int
+  prop private reveal : bool
+  field private selecting : bool
+  field private selectMode : defined int
+  field private wordStart : defined int
+  field private wordEnd : defined int
+  field private history : UI.TextHistory
+  field public UndoLimit : defined int
+  prop private pendingKind : defined int
+  field private pressInSelection : bool
+  field private pressOffset : defined int
+  field private dragOwn : bool
+  field private dragFrom : defined int
+  field private dragMovedHere : bool
+  field private dropPos : defined int
+  @NoMarkup
+  prop public Composition : string
+  @NoMarkup
+  prop public CompositionCursor : defined int
+  prop private inputAreaX : defined int
+  prop private inputAreaY : defined int
+  ctor public TextArea(string text = "", defined int x = 0, defined int y = 0, defined int width = 240, defined int height = 120)
+  method public override Focusable() : bool
+  method public override StyleKey() : string
+  method public TakeChanged() : bool
+  method public Changed() : undefined
+  method private static Normalize(string text) : string
+  method public SetText(string value) : undefined
+  method public AppendText(string value) : undefined
+  @NoMarkup
+  prop public CanUndo : bool
+  @NoMarkup
+  prop public CanRedo : bool
+  method public ClearUndo() : undefined
+  method public Undo() : bool
+  method public Redo() : bool
+  method private Apply(defined int start, defined int count, string value, defined int caret, defined int anchor) : undefined
+  method private EditText(defined int start, defined int count, string value, defined int kind) : undefined
+  method private EnsureIndex() : undefined
+  method private Reindex() : undefined
+  prop private hasTabs : bool
+  method private SetRows(int rows, defined int count) : undefined
+  @NoMarkup
+  prop public LineCount : defined int
+  prop private lineCount : defined int
+  method public GetLine(defined int index) : string
+  method public LineOf(defined int offset) : defined int
+  method private static At(int index, defined int i) : defined int
+  method public LineStartOf(defined int line) : defined int
+  method private LineEnd(defined int line) : defined int
+  @NoMarkup
+  prop public CaretLine : defined int
+  @NoMarkup
+  prop public CaretColumn : int
+  field private aroundStart : defined int
+  method private Around(defined int offset) : string
+  method private RunStartAt(defined int offset) : defined int
+  method private RunEndAt(defined int offset) : defined int
+  method private PreviousWord(defined int offset) : defined int
+  method private NextWord(defined int offset) : defined int
+  method private Wrapped() : bool
+  method public RowCount() : defined int
+  method private RowStart(defined int row) : defined int
+  method public RowOf(defined int offset) : defined int
+  method private static Search(int a, defined int count, defined int value) : defined int
+  method private RowEndsLine(defined int row) : bool
+  method private RowTextEnd(defined int row) : defined int
+  method private RowLimit(defined int row) : defined int
+  method public ColumnOf(defined int rs, defined int offset) : defined int
+  method private Shown(defined int rs, defined int begin, defined int finish) : string
+  method private ClusterBefore(defined int at) : defined int
+  method private ClusterAfter(defined int at) : defined int
+  method private XOf(UI.Root root, defined int rs, defined int offset) : defined int
+  method private OffsetAtX(UI.Root root, defined int row, defined int x, bool nearest = true) : defined int
+  method private MeasureLine(UI.Root root, defined int line) : defined int
+  method private Widest(UI.Root root) : defined int
+  method private WrapLine(UI.Root root, List<int> rows, defined int ls, defined int le, defined int room) : undefined
+  method private EnsureRows(UI.Root root, defined int room) : undefined
+  method private Splice(defined int start, defined int count, string value) : string
+  method private DirtyRows(defined int r0, defined int r1) : undefined
+  method public override Poll(UI.Root root) : undefined
+  method private SelectionMoved() : undefined
+  method private Clamp() : undefined
+  method private HasSelection() : bool
+  @NoMarkup
+  prop public SelectionStart : defined int
+  @NoMarkup
+  prop public SelectionLength : defined int
+  @NoMarkup
+  prop public SelectedText : string
+  method public Select(defined int start, defined int length) : undefined
+  method public SelectAll() : undefined
+  method public ReplaceSelection(string value) : undefined
+  method public Copy() : undefined
+  method public Cut() : undefined
+  method public Paste() : undefined
+  method public override BuiltInMenu(UI.Root root) : List<UI.MenuItem>
+  method private MoveCaret(defined int position, bool extend, bool keepGoal = false) : undefined
+  method private MoveRows(UI.Root root, defined int rows, bool extend) : undefined
+  method private PageRows() : defined int
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public ContentHeight(UI.Root root, defined int width) : defined int
+  method private ScrollToCaret(UI.Root root) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method private DrawRow(UI.Root root, defined int row, defined int left, defined int y, defined int selStart, defined int selEnd, Brush color) : undefined
+  method private OverVBar(defined int px, defined int py) : bool
+  method private OverHBar(defined int px, defined int py) : bool
+  method private RowAtPoint(defined int py) : defined int
+  method private OffsetAt(UI.Root root, defined int px, defined int py, bool nearest = true) : defined int
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method private InSelection(UI.Root root, defined int px, defined int py) : bool
+  method public override MouseMove(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override Hover(UI.Root root, defined int px, defined int py) : undefined
+  method public override CursorAt(UI.Root root, defined int px, defined int py) : UI.Cursor
+  method public override MouseWheel(UI.Root root, defined int dx, defined int dy) : bool
+  method public override CanPan() : bool
+  method public override Dragging() : bool
+  method public override PanBy(UI.Root root, defined int dx, defined int dy) : bool
+  method public override KeepsMouseDrag() : bool
+  method public override TextEditing(UI.Root root, string text, defined int cursor, defined int length) : undefined
+  method public override TakesTab() : bool
+  method public override WantsKey(UI.Keys key) : bool
+  method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+  method public override TextInput(UI.Root root, string value) : undefined
+  method public override DragStart(UI.Root root, defined int px, defined int py) : UI.DragData
+  method public override DragDone(UI.Root root, UI.DragData data, UI.DropEffect effect) : undefined
+  method public override DragSnapshot() : bool
+  method public override DragOver(UI.Root root, UI.DragData data, defined int px, defined int py) : UI.DropEffect
+  method private DropEffectAt(UI.Root root, UI.DragData data, defined int px, defined int py) : UI.DropEffect
+  method public override DragLeave(UI.Root root) : undefined
+  method public override Drop(UI.Root root, UI.DragData data, defined int px, defined int py) : UI.DropEffect
+class UI.TextAreaState  [38_textarea.fire]
+  field public Caret : defined int
+  field public Anchor : defined int
+  field public Changed : bool
+  field public Widest : defined int
+  field public GoalX : defined int
+  field public Reveal : bool
+  field public RevealAsked : bool
+  field public PendingKind : defined int
+  field public Composition : string
+  field public CompositionCursor : defined int
+  field public InputAreaX : defined int
+  field public InputAreaY : defined int
+  field public DrawnFrom : defined int
+  field public DrawnTo : defined int
+  field public DrawnCaret : defined int
+  field public DrawnAnchor : defined int
+@Markup "-"
+class UI.CollectionView  [40_items.fire]
+  field public Source : generic List
+  @NoMarkup
+  field public Items : List<any>
+  lambda public Filter(any) -> bool
+  field private sortMember : string
+  field public Descending : bool
+  lambda public Comparer(any, any) -> int
+  @NoMarkup
+  field public Current : defined int
+  field private sourceCount : defined int
+  field private seenSource : generic List
+  field private dirty : bool
+  @NoMarkup
+  field public Revision : defined int
+  ctor public CollectionView(generic List source)
+  @NoMarkup
+  prop public Count : int
+  method public Invalidate() : undefined
+  method public Refresh() : undefined
+  method public Update() : undefined
+  method private Compare(any a, any b) : defined int
+  method private Sorted(generic List list) : generic List
+  method public CurrentItem() : any
+  method public MoveCurrentTo(defined int index) : bool
+  method public MoveCurrentToFirst() : bool
+  method public MoveCurrentToLast() : bool
+  method public MoveCurrentToNext() : bool
+  method public MoveCurrentToPrevious() : bool
+  @Markup "SortBy"
+  method public SortBy(string member, bool descending = false) : undefined
+class UI.GridColumn  [40_items.fire]
+  field public Header : string
+  field public Member : string
+  field public Width : defined int
+  ctor public GridColumn(string header, string member = "", defined int width = 100)
+@Markup "-"
+class UI.ItemsControl : UI.Element  [40_items.fire]
+  @NoMarkup
+  field public Items : generic List
+  field private homeItems : generic List
+  @NoMarkup
+  field public View : UI.CollectionView
+  field public DisplayMember : string
+  field public ItemTemplate : UI.DataTemplate
+  field private rowHeight : defined int
+  field private scroller : UI.Scroller
+  field public SelectedIndex : defined int
+  field private hotIndex : defined int
+  lambda public OnSelect() -> undefined [no <>]
+  lambda public OnActivate() -> undefined [no <>]
+  field public FocusPen : Pen
+  field private changed : bool
+  @NoMarkup
+  field public Activated : bool
+  @NoMarkup
+  field public RowElements : List<UI.Element>
+  field private rowItems : List<any>
+  @NoMarkup
+  field public BuiltCount : defined int
+  field private seenCount : defined int
+  field private seenRevision : defined int
+  field private seenSelected : defined int
+  @NoMarkup
+  field public HeaderHeight : defined int
+  @NoMarkup
+  field public ViewW : defined int
+  field private viewH : defined int
+  field private lastClickIndex : defined int
+  field private seenItem : any
+  field private holding : bool
+  field private selecting : defined int
+  ctor public ItemsControl(defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 120)
+  method public Rows() : generic List
+  @NoMarkup
+  prop public Count : int
+  method public override Focusable() : bool
+  method public Add(any item) : any
+  method public Remove(any item) : undefined
+  method private ResetSelection_() : undefined
+  method public Clear() : undefined
+  prop public ItemsSource : generic List
+  method public SetItems(generic List list, bool own = true) : undefined
+  @Markup "View"
+  method public SetView(UI.CollectionView source, bool own = true) : undefined
+  method public Refresh() : undefined
+  method public override Poll(UI.Root root) : undefined
+  method public DropRows() : undefined
+  method private DropRow(defined int index) : undefined
+  method public ItemText(any item) : string
+  @NoMarkup
+  prop public SelectedItem : any
+  method private SelectedRow() : any
+  method private SelectedChanged() : undefined
+  method public RowHeight(UI.Root root) : defined int
+  method public Select(int index) : undefined
+  method public TakeChanged() : bool
+  method public TakeActivated() : bool
+  method public Activate() : undefined
+  method public EnsureVisible(UI.Root root, int index) : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public override ContextChildren() : List<UI.Element>
+  method public PrepareRows(generic List rows) : undefined
+  method public MakeRow(defined int index, any item) : UI.Element
+  method private BuildRows(UI.Root root, generic List rows) : undefined
+  method public DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) : undefined
+  method public DrawHeader(UI.Root root, defined int x, defined int y, defined int w) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public RowAt(UI.Root root, defined int px, defined int py) : defined int
+  method public OverBar(defined int px, defined int py) : bool
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override DragSnapshot() : bool
+  method public HeaderClick(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseMove(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override Hover(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseWheel(UI.Root root, defined int dx, defined int dy) : bool
+  method public override CanPan() : bool
+  method public override Dragging() : bool
+  method public override PanBy(UI.Root root, defined int dx, defined int dy) : bool
+  method public override WantsKey(UI.Keys key) : bool
+  method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+  lambda public OnContextMenu(int, UI.MenuItem) -> undefined
+  method public override BuiltInMenu(UI.Root root) : List<UI.MenuItem>
+  method public override Collect(List<UI.Element> list) : undefined
+  method public override FindName(string name) : UI.ItemsControl
+@Markup
+class UI.ListBox : UI.ItemsControl  [40_items.fire]
+  ctor public ListBox(defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 120)
+  method public override StyleKey() : string
+@Markup
+class UI.ListView : UI.ItemsControl  [40_items.fire]
+  @NoMarkup
+  field public Columns : List<UI.GridColumn>
+  @NoMarkup
+  field public SortedBy : string
+  @NoMarkup
+  field public SortDescending : bool
+  ctor public ListView(defined int x = 0, defined int y = 0, defined int width = 240, defined int height = 140)
+  method public override StyleKey() : string
+  method public AddColumn(string header, string member = "", defined int width = 100) : UI.GridColumn
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method private ColumnWidth(defined int index, defined int total) : defined int
+  method public override DrawHeader(UI.Root root, defined int x, defined int y, defined int w) : undefined
+  method public override DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) : undefined
+  method public override HeaderClick(UI.Root root, defined int px, defined int py) : undefined
+  method public SortBy(string member) : undefined
+@Markup
+class UI.TreeNode  [50_tree.fire]
+  field public Text : string
+  @NoMarkup
+  field public Value : any
+  @NoMarkup
+  field public Children : List<UI.TreeNode>
+  field public Expanded : bool
+  field public Color : Brush
+  field public Icon : UI.Geometry
+  field public IconOpen : UI.Geometry
+  field public Faded : bool
+  field public Bold : bool
+  @NoMarkup
+  field public Lazy : bool
+  @NoMarkup
+  field public Parent : UI.TreeNode
+  @NoMarkup
+  field public Pick : bool
+  @NoMarkup
+  field public Mark : bool
+  ctor public TreeNode(string text = "", any value = undefined)
+  @Content
+  method public Add(UI.TreeNode node) : UI.TreeNode
+  method public Clear() : undefined
+  method private LetGo_() : undefined
+  method public HasChildren() : bool
+  method public Depth() : defined int
+  method public Expand() : undefined
+  method public Collapse() : undefined
+@Markup
+class UI.TreeView : UI.Element  [50_tree.fire]
+  @NoMarkup
+  field public Nodes : List<UI.TreeNode>
+  @NoMarkup
+  field public Selected : UI.TreeNode
+  field public SelectionMode : UI.SelectionMode
+  lambda public OnSelectionChanged() -> undefined [no <>]
+  lambda public OnNodeDragStart(List<UI.TreeNode>) -> any
+  lambda public OnNodeDragOver(UI.TreeNode, UI.DragData) -> any
+  lambda public OnNodeDrop(UI.TreeNode, UI.DragData) -> any
+  @NoMarkup
+  field public DropNode : UI.TreeNode
+  field public DragAutoScroll : bool
+  @MarkupUnit "ms"
+  prop public DragExpandDelay : any
+  field private expandDelay : defined int
+  field private overData : UI.DragData
+  field private restNode : UI.TreeNode
+  field private restSince : defined int
+  field private scrollTime : defined int
+  field private scrollRest : defined int
+  field private picked : List<UI.TreeNode>
+  field private anchor : UI.TreeNode
+  field private releaseNode : UI.TreeNode
+  field public Indent : defined int
+  field private rowHeight : defined int
+  @NoMarkup
+  field public Scroller : UI.Scroller
+  lambda public OnSelect() -> undefined [no <>]
+  lambda public OnActivate() -> undefined [no <>]
+  lambda public OnExpand(UI.TreeNode) -> undefined
+  field private lazyOpen : bool
+  lambda public OnContextMenu(UI.TreeNode, UI.MenuItem) -> undefined
+  field private changed : bool
+  field private activated : bool
+  field private lastClickNode : UI.TreeNode
+  @NoMarkup
+  field public VisibleNodes : List<UI.TreeNode>
+  field private hotIndex : defined int
+  field private seenSignature : defined int[32]
+  field private viewW : defined int
+  field private viewH : defined int
+  ctor public TreeView(defined int x = 0, defined int y = 0, defined int width = 200, defined int height = 160)
+  method public override StyleKey() : string
+  method public override Focusable() : bool
+  @Content
+  method public AddNode(UI.TreeNode node) : UI.TreeNode
+  method public Clear() : undefined
+  method private Signature() : defined int[32]
+  method private DropDead_() : undefined
+  method private LoadLazy_() : bool
+  method public override Poll(UI.Root root) : undefined
+  method public RowHeight(UI.Root root) : defined int
+  method private Collect_(List<UI.TreeNode> list, UI.TreeNode node) : undefined
+  method public Flatten() : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method private IndexOfSelected() : defined int
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method private DrawArrow(UI.Root root, defined int x, defined int y, bool open, any color) : undefined
+  method private RowAt(UI.Root root, defined int px, defined int py) : defined int
+  method private OverBar(defined int px, defined int py) : bool
+  method public SelectNode(UI.TreeNode node) : undefined
+  method private Sync_() : undefined
+  method public IsSelected(UI.TreeNode node) : bool
+  @NoMarkup
+  prop public SelectedNodes : List<UI.TreeNode>
+  @NoMarkup
+  prop public SelectedCount : defined int
+  method private WalkMarked_(List<UI.TreeNode> into, UI.TreeNode node) : undefined
+  method private Ordered_(List<UI.TreeNode> list) : List<UI.TreeNode>
+  method private Apply_(List<UI.TreeNode> set, UI.TreeNode current) : undefined
+  method public SetSelection(List<UI.TreeNode> list, UI.TreeNode current = undefined) : undefined
+  method public ToggleNode(UI.TreeNode node) : undefined
+  method public SelectRange(UI.TreeNode from, UI.TreeNode to, bool add = false) : undefined
+  method public SelectAll() : undefined
+  method public ClearSelection() : undefined
+  method private IsShown_(UI.TreeNode node) : bool
+  method private PruneHidden_() : undefined
+  method public TakeChanged() : bool
+  method public TakeActivated() : bool
+  method public Activate() : undefined
+  method public override DragSnapshot() : bool
+  method public NodeAt(UI.Root root, defined int px, defined int py) : UI.TreeNode
+  method public override BuiltInMenu(UI.Root root) : List<UI.MenuItem>
+  method public EnsureVisible(UI.Root root, UI.TreeNode node) : undefined
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override MouseMove(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override Hover(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseWheel(UI.Root root, defined int dx, defined int dy) : bool
+  method public override CanPan() : bool
+  method public override Dragging() : bool
+  method public override PanBy(UI.Root root, defined int dx, defined int dy) : bool
+  method public override WantsKey(UI.Keys key) : bool
+  method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+  method public override AcceptsDrops() : bool
+  method public override DragStart(UI.Root root, defined int px, defined int py) : UI.DragData
+  method public override DragOver(UI.Root root, UI.DragData data, defined int px, defined int py) : UI.DropEffect
+  method private EndOver() : undefined
+  method private DragTick(UI.Root root) : undefined
+  method public override DragLeave(UI.Root root) : undefined
+  method public override Drop(UI.Root root, UI.DragData data, defined int px, defined int py) : UI.DropEffect
+  method public override Collect(List<UI.Element> list) : undefined
+enum UI.Stretch  [55_inputs.fire]
+  None = 0
+  Fill = 1
+  Uniform = 2
+  UniformToFill = 3
+@Markup
+class UI.RadioButtons : UI.Element  [55_inputs.fire]
+  field private items : generic List
+  field public DisplayMember : string
+  field public SelectedIndex : defined int
+  field public Horizontal : bool
+  field public Spacing : defined int
+  field public Header : string
+  lambda public OnChange() -> undefined [no <>]
+  field private changed : bool
+  field private hotIndex : defined int
+  field private seenItem : any
+  field private holding : bool
+  field private selecting : defined int
+  ctor public RadioButtons(defined int x = 0, defined int y = 0)
+  method public override StyleKey() : string
+  method public override Focusable() : bool
+  method public Add(any item) : any
+  method public ItemText(any item) : string
+  @NoMarkup
+  prop public Items : generic List
+  @NoMarkup
+  prop public SelectedItem : any
+  method private SelectedRow() : any
+  method private SelectedChanged() : undefined
+  method public Select(int index) : undefined
+  method public TakeChanged() : bool
+  method public override Poll(UI.Root root) : undefined
+  method private OptionHeight(UI.Root root) : defined int
+  method private HeaderHeight(UI.Root root) : defined int
+  method private OptionWidth(UI.Root root, defined int index) : defined int
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method private OptionRect(UI.Root root, defined int index) : UI.Rect
+  method private OptionAt(UI.Root root, defined int px, defined int py) : defined int
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override Hover(UI.Root root, defined int px, defined int py) : undefined
+  method public override WantsKey(UI.Keys key) : bool
+  method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+class UI.SuggestList : UI.ListBox  [55_inputs.fire]
+  method public override PopupRadius(UI.Root root) : defined int
+  ctor public SuggestList(defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 120)
+  method public override PopupOutside(UI.Root root, defined int px, defined int py) : bool
+@Markup
+class UI.AutoSuggestBox : UI.TextBox  [55_inputs.fire]
+  field private suggestions : List<any>
+  field public DisplayMember : string
+  @NoMarkup
+  lambda public Provider(string) -> any
+  field public MaxSuggestions : defined int
+  field private popupList : UI.SuggestList
+  lambda public OnChosen() -> undefined [no <>]
+  field private chosen : bool
+  @NoMarkup
+  field public ChosenItem : any
+  field private suppress : bool
+  ctor public AutoSuggestBox(string text = "", defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 24)
+  method public override StyleKey() : string
+  method public AddSuggestion(any item) : any
+  method public TakeChosen() : bool
+  method private TextOf(any item) : string
+  method private Matches() : generic List
+  method public Suggest() : undefined
+  method private CloseList() : undefined
+  method private ListOpen() : bool
+  method public override Changed() : undefined
+  method private Choose(any item) : undefined
+  method public override Poll(UI.Root root) : undefined
+  method public override WantsKey(UI.Keys key) : bool
+  method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+class UI.ComboList : UI.ListBox  [55_inputs.fire]
+  method public override PopupRadius(UI.Root root) : defined int
+  field public Combo : UI.ComboBox
+  ctor public ComboList()
+  method public override StyleKey() : string
+  method public override Focusable() : bool
+  method public override PopupOutside(UI.Root root, defined int px, defined int py) : bool
+  method public override Hover(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+@Markup
+class UI.ComboBox : UI.Element  [55_inputs.fire]
+  field private items : generic List
+  field private homeItems : generic List
+  field public DisplayMember : string
+  field public SelectedIndex : defined int
+  field private seenSelected : defined int
+  lambda public OnSelect() -> undefined [no <>]
+  field private changed : bool
+  field public MaxDropDownItems : defined int
+  field private popupList : UI.ComboList
+  field private seenItem : any
+  field private holding : bool
+  field private selecting : defined int
+  ctor public ComboBox(defined int x = 0, defined int y = 0, defined int width = 140, defined int height = 24)
+  method public override StyleKey() : string
+  method public override Focusable() : bool
+  @NoMarkup
+  prop public Count : int
+  method public Add(any item) : any
+  method public Remove(any item) : undefined
+  method public Clear() : undefined
+  method public SetItems(generic List list, bool own = true) : undefined
+  prop public ItemsSource : generic List
+  method public ItemText(any item) : string
+  @NoMarkup
+  prop public SelectedItem : any
+  method private SelectedRow() : any
+  method private SelectedChanged() : undefined
+  @NoMarkup
+  prop public Text : string
+  method public Select(int index) : undefined
+  method public SelectText(string text) : bool
+  method public TakeChanged() : bool
+  method public IsDropDownOpen() : bool
+  method public OpenDropDown() : undefined
+  method public CloseDropDown() : undefined
+  method public Choose(int index) : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override Poll(UI.Root root) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override WantsKey(UI.Keys key) : bool
+  method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+@Markup
+class UI.Separator : UI.Element  [55_inputs.fire]
+  ctor public Separator()
+  method public override StyleKey() : string
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
+class UI.ToolBar : UI.StackPanel  [55_inputs.fire]
+  ctor public ToolBar(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override StyleKey() : string
+  method public AddButton(string text, undefined lambda onClick = undefined) : UI.Button
+  method public AddSeparator() : UI.Separator
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
+class UI.Image : UI.Element  [55_inputs.fire]
+  field public Source : Framebuffer
+  field public Stretch : UI.Stretch
+  field public SourceConverter : UI.Converter
+  field private shown : Framebuffer
+  field private shownFrom : Framebuffer
+  field private shownDark : bool
+  field private shownBy : UI.Converter
+  ctor public Image(any source = undefined, defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override StyleKey() : string
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public Shown(UI.Root root) : Framebuffer
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+class UI.ImageEffects  [55_inputs.fire]
+  method public static InvertLightness(defined int[32] color) : defined int[32]
+  method public static InvertLightnessOf(Framebuffer source) : Framebuffer
+class UI.InvertLightnessConverter : UI.Converter  [55_inputs.fire]
+  field public OnlyInLight : bool
+  ctor public InvertLightnessConverter(bool onlyInLight = false)
+  method public override Convert(any value) : any
+  method public override ConvertBack(any value) : any
+  method public override ConvertFor(UI.Root root, any value) : any
+@Markup
+class UI.Slider : UI.Element  [57_range.fire]
+  field public Minimum : defined float
+  field public Maximum : defined float
+  field public Value : defined float
+  field public Step : defined float
+  field public LargeStep : defined float
+  field public ShowValue : bool
+  field public Decimals : defined int
+  lambda public OnChange() -> undefined [no <>]
+  field private changed : bool
+  field private thumb : defined int
+  ctor public Slider(defined float minimum = 0.0, defined float maximum = 100.0, defined float value = 0.0, defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override StyleKey() : string
+  method public override Focusable() : bool
+  method public TakeChanged() : bool
+  method private Snap(defined float v) : defined float
+  method public SetValue(defined float v) : undefined
+  method private KeyStep(bool large) : defined float
+  method public ValueText(defined float value) : string
+  method private ValueRoom(UI.Root root) : defined int
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method private TrackStart() : defined int
+  method private TrackEnd(UI.Root root) : defined int
+  method private ThumbX(UI.Root root) : defined int
+  method private ValueAt(UI.Root root, defined int px) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override MouseMove(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override KeepsMouseDrag() : bool
+  method public override Dragging() : bool
+  method public override WantsKey(UI.Keys key) : bool
+  method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+@Markup
+class UI.Stepper : UI.Element  [57_range.fire]
+  field private items : generic List
+  field private homeItems : generic List
+  field public DisplayMember : string
+  field public SelectedIndex : defined int
+  field public Wrap : bool
+  lambda public OnChange() -> undefined [no <>]
+  field private changed : bool
+  field private hotArrow : defined int
+  field private arrowRoom : defined int
+  ctor public Stepper(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override StyleKey() : string
+  method public override Focusable() : bool
+  @NoMarkup
+  prop public Count : int
+  method public Add(any item) : any
+  method public Clear() : undefined
+  method public SetItems(generic List list, bool own = true) : undefined
+  prop public ItemsSource : generic List
+  method private ItemText(any item) : string
+  @NoMarkup
+  prop public SelectedItem : any
+  @NoMarkup
+  prop public Text : string
+  method public TakeChanged() : bool
+  method public Select(int index) : undefined
+  method public CanStep(defined int direction) : bool
+  method public StepBy(defined int direction) : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method private ArrowAt(defined int px, defined int py) : defined int
+  method private DrawArrow(UI.Root root, defined int cx, defined int cy, defined int direction, Brush brush) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public override Hover(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override WantsKey(UI.Keys key) : bool
+  method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+@Markup
+class UI.ProgressBar : UI.Element  [58_progress.fire]
+  field public Minimum : defined float
+  field public Maximum : defined float
+  field public Value : defined float
+  field public IsIndeterminate : bool
+  field public ShowText : bool
+  field public IndeterminateWidth : defined int
+  field public Speed : defined int
+  ctor public ProgressBar(defined float value = 0.0, defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override StyleKey() : string
+  method public Fraction() : defined float
+  method public PercentText() : string
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override Poll(UI.Root root) : undefined
+  method private RunnerLength(defined int w) : defined int
+  method public RunnerStart(defined int w, defined int cycle) : defined int
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
+class UI.MenuItem  [60_menus.fire]
+  field public Header : string
+  lambda public OnClick() -> undefined [no <>]
+  @NoMarkup
+  field public Items : List<UI.MenuItem>
+  @NoMarkup
+  field public IsSeparator : bool
+  field public Checkable : bool
+  field public IsChecked : bool
+  field public Enabled : bool
+  field public Shortcut : string
+  field public ToolTip : string
+  field public Icon : UI.Geometry
+  field public Heading : bool
+  field public Indent : defined int
+  field public Radio : bool
+  lambda public OnOpen() -> undefined [no <>]
+  ctor public MenuItem(string header = "", undefined lambda onClick = undefined)
+  method public static Separator() : UI.MenuItem
+  method public Add(any item) : any
+  method public Clear() : undefined
+  method public HasSubmenu() : bool
+  method public Opening() : undefined
+  method public static CheckRadio(List<UI.MenuItem> rows, UI.MenuItem chosen) : undefined
+  method public Selectable() : bool
+  method public Label() : string
+  method public static LabelOf(string header) : string
+  method private AccessIndex() : defined int
+  method public AccessKey() : string
+  method public HasAccessKey(UI.Keys key) : bool
+  method public DrawLabel(UI.Element e, UI.Root root, defined int x, defined int y, Brush brush, bool mark) : undefined
+  method public Activate() : undefined
+class UI.Shortcut  [60_menus.fire]
+  method public static Matches(string text, UI.Keys key, UI.KeyMods mod) : bool
+  method public static KeyOf(string name) : UI.Keys
+  method public static Find(List<UI.MenuItem> items, UI.Keys key, UI.KeyMods mod) : UI.MenuItem
+class UI.MenuPopup : UI.Element  [60_menus.fire]
+  field public Entries : List<UI.MenuItem>
+  field public Hot : defined int
+  field public Sub : UI.MenuPopup
+  field private subIndex : defined int
+  field private parentMenu : UI.MenuPopup
+  field public Keyboard : bool
+  ctor public MenuPopup(List<UI.MenuItem> entries)
+  method public override StyleKey() : string
+  method public override PopupRadius(UI.Root root) : defined int
+  method private RowHeight(UI.Root root) : defined int
+  method private HeightOf(UI.Root root, UI.MenuItem item) : defined int
+  method public Gutter() : defined int
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method private RowAt(UI.Root root, defined int py) : defined int
+  method private RowTop(UI.Root root, defined int index) : defined int
+  method public TipRowAt(UI.Root root, defined int py) : defined int
+  method public TipOfRow(defined int index) : string
+  method public TipLeft(UI.Root root) : defined int
+  method public TipTop(UI.Root root, defined int index) : defined int
+  method public TipAbove(UI.Root root, defined int index, defined int height) : defined int
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method private CloseSub(UI.Root root) : undefined
+  method private OpenSub(UI.Root root, defined int index) : undefined
+  method private Choose(UI.Root root, defined int index) : undefined
+  method public override Hover(UI.Root root, defined int px, defined int py) : undefined
+  method public override PopupOutside(UI.Root root, defined int px, defined int py) : bool
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+  method public FirstRow() : defined int
+  method private Step(defined int direction) : undefined
+@Markup
+class UI.MenuBar : UI.Element  [60_menus.fire]
+  @NoMarkup
+  field public Menus : List<UI.MenuItem>
+  @NoMarkup
+  field public OpenIndex : defined int
+  field private hotIndex : defined int
+  method public HotTitle() : defined int
+  @NoMarkup
+  field public OpenMenu : UI.MenuPopup
+  field private keyboard : bool
+  ctor public MenuBar(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method private Usable(defined int index, defined int direction) : defined int
+  method private OpenByKey(UI.Root root, defined int index) : undefined
+  method public OpenNext(UI.Root root, defined int direction) : undefined
+  method public override StyleKey() : string
+  method public Add(any item) : any
+  method private HeaderWidth(UI.Root root, any item) : defined int
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public RunShortcut(UI.Root root, UI.Keys key, UI.KeyMods mod) : bool
+  method private IndexAt(UI.Root root, defined int px) : defined int
+  method private HeaderLeft(UI.Root root, defined int index) : defined int
+  method public override Poll(UI.Root root) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public Open(UI.Root root, defined int index) : undefined
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override Hover(UI.Root root, defined int px, defined int py) : undefined
+class UI.ToolTipPopup : UI.Element  [60_menus.fire]
+  field public Text : string
+  ctor public ToolTipPopup(string text)
+  method public override StyleKey() : string
+  method public override PopupRadius(UI.Root root) : defined int
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override HitTest(defined int px, defined int py) : UI.Element
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
+class UI.SplitPanel : UI.Element  [62_split.fire]
+  @NoMarkup
+  field public First : UI.Element
+  @NoMarkup
+  field public Second : UI.Element
+  field public Horizontal : bool
+  field public SplitterSize : defined int
+  field public Position : defined int
+  field public Ratio : defined float
+  field public MinFirst : defined int
+  field public MinSecond : defined int
+  field public KeepRatio : bool
+  lambda public OnSplitterMoved() -> undefined [no <>]
+  field private dragging : bool
+  field private grab : defined int
+  @NoMarkup
+  field public SplitAt : defined int
+  field private room : defined int
+  ctor public SplitPanel(bool horizontal = true, defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override StyleKey() : string
+  method private Adopt(UI.Element element) : undefined
+  method public override ContextChildren() : List<UI.Element>
+  method private Drop(UI.Element old) : undefined
+  method public SetFirst(UI.Element element) : undefined
+  method public SetSecond(UI.Element element) : undefined
+  @Content 2
+  method public Add(UI.Element element) : undefined
+  method private FirstLength(defined int total) : defined int
+  method public override Poll(UI.Root root) : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method private OverSplitter(defined int px, defined int py) : bool
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public override HitTest(defined int px, defined int py) : UI.Element
+  method public override Collect(List<UI.Element> list) : undefined
+  method public override FindName(string name) : UI.Element
+  method public override CursorAt(UI.Root root, defined int px, defined int py) : UI.Cursor
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override MouseMove(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public MoveSplitter(defined int pos) : undefined
+  method private Moved() : undefined
+  method public override KeepsMouseDrag() : bool
+  method public override Dragging() : bool
+@Markup
+class UI.TabItem  [63_tabs.fire]
+  field public Header : string
+  @NoMarkup
+  field public Content : UI.Element
+  field public CanClose : bool
+  field public IsDirty : bool
+  field public IsPinned : bool
+  field public ToolTip : string
+  field public Tag : any
+  ctor public TabItem(string header = "", UI.Element content = undefined)
+  @Content 1
+  method public SetContent(UI.Element content) : undefined
+@Markup
+class UI.TabControl : UI.Element  [63_tabs.fire]
+  @NoMarkup
+  field public Tabs : List<UI.TabItem>
+  field public SelectedIndex : defined int
+  field public AllowReorder : bool
+  field public Shortcuts : bool
+  field public ShowBorder : bool
+  field public FillContent : bool
+  field public MaxTabWidth : defined int
+  lambda public OnSelect() -> undefined [no <>]
+  @Names "tab"
+  lambda public OnClosing(UI.TabItem) -> bool
+  @Names "tab"
+  lambda public OnClosed(UI.TabItem) -> undefined
+  @Names "from", "to"
+  lambda public OnReorder(int, int) -> undefined
+  field public AllowPin : bool
+  @Names "tab"
+  lambda public OnPin(UI.TabItem) -> undefined
+  @NoMarkup
+  field public FirstTab : defined int
+  @NoMarkup
+  field public Overflow : bool
+  field private hotTab : defined int
+  field private hotClose : bool
+  field private hotPin : bool
+  field private hotOverflow : bool
+  field private pressTab : defined int
+  field private pressX : defined int
+  field private pressClose : defined int
+  field private pressPin : defined int
+  field private reordering : bool
+  @NoMarkup
+  field public SeenSelected : defined int
+  @NoMarkup
+  field public OverflowRows : List<UI.MenuItem>
+  @NoMarkup
+  field public OverflowMenu : UI.MenuPopup
+  field public MostRecentOrder : bool
+  field private mru : List<UI.TabItem>
+  @NoMarkup
+  field public Walking : bool
+  field private mruWalk : defined int
+  field private draggedOut : bool
+  ctor public TabControl(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override StyleKey() : string
+  method public override Focusable() : bool
+  @NoMarkup
+  prop public Count : defined int
+  @NoMarkup
+  prop public SelectedTab : UI.TabItem
+  method public TabAt(defined int index) : UI.TabItem
+  method public IndexOf(UI.TabItem tab) : defined int
+  method public override ContextChildren() : List<UI.Element>
+  @Content
+  method public Add(UI.TabItem tab, defined int at = -1) : UI.TabItem
+  method public AddTab(string header, UI.Element content = undefined, bool canClose = false) : UI.TabItem
+  method public Select(defined int index) : undefined
+  method public Selected() : undefined
+  method public Reordered(defined int from, defined int to) : undefined
+  method public Closing(UI.TabItem tab) : bool
+  method public Closed(UI.TabItem tab) : undefined
+  method public Pinned(UI.TabItem tab) : undefined
+  method public PinnedCount() : defined int
+  method public SetPinned(UI.TabItem tab, bool pinned) : undefined
+  method public Used(UI.TabItem tab) : undefined
+  method public RecentTabs() : List<UI.TabItem>
+  method private SelectRecent(bool backwards = false) : undefined
+  method private EndWalk() : undefined
+  method public SelectNext(bool backwards = false) : undefined
+  method public Move(defined int from, defined int to) : undefined
+  method public Close(defined int index) : bool
+  method public Remove(defined int index, bool destroy = true) : UI.TabItem
+  method private HeaderHeight(UI.Root root) : defined int
+  method public MarkWidth(UI.TabItem tab) : defined int
+  method private ShowsPin(defined int index) : bool
+  method private PinCenter(UI.Root root, defined int index, defined int left) : defined int
+  method private OverPin(UI.Root root, defined int index, defined int px, defined int py) : bool
+  method public TabWidth(UI.Root root, defined int index) : defined int
+  method private OverflowWidth() : defined int
+  method private FitTabs(UI.Root root, defined int w) : undefined
+  method private SpanWidth(UI.Root root, defined int a, defined int b) : defined int
+  method public LastTab(UI.Root root) : defined int
+  method public TabLeft(UI.Root root, defined int index) : defined int
+  method public TabUnder(UI.Root root, defined int px, defined int py) : defined int
+  method private OverClose(UI.Root root, defined int index, defined int px, defined int py) : bool
+  method private OverOverflow(UI.Root root, defined int px, defined int py) : bool
+  method public override Poll(UI.Root root) : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method private DrawCross(UI.Root root, defined int cx, defined int cy, Brush color) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method private DrawTab(UI.Root root, defined int index, defined int x, defined int y, defined int w, defined int h) : undefined
+  method public static DrawPin(UI.Root root, defined int cx, defined int cy, Brush color, bool pinned) : undefined
+  method private DrawOverflow(UI.Root root, defined int x, defined int y, defined int h) : undefined
+  method public override HitTest(defined int px, defined int py) : UI.Element
+  method public override Collect(List<UI.Element> list) : undefined
+  method public override FindName(string name) : UI.Element
+  method public override Hover(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public DragOutside(UI.Root root, defined int index, defined int px, defined int py) : bool
+  method public DropOutside(UI.Root root, defined int index, defined int px, defined int py) : bool
+  method public DragInside(UI.Root root) : undefined
+  method public override MouseMove(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override KeepsMouseDrag() : bool
+  method public override Dragging() : bool
+  method private OpenOverflow(UI.Root root) : undefined
+  method public override WantsKey(UI.Keys key) : bool
+  method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+  method public HandleKey(UI.Keys key, UI.KeyMods mod) : bool
+  method public override PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) : bool
+@Markup
+class UI.TitleBar : UI.DockPanel  [64_titlebar.fire]
+  field public ShowButtons : bool
+  field public ShowMinimize : bool
+  field public ShowMaximize : bool
+  field public CanMinimize : bool
+  field public CanMaximize : bool
+  field public CanClose : bool
+  field public ButtonRule : string
+  field public ButtonWidth : defined int
+  field public BarHeight : defined int
+  field public MakeFrameless : bool
+  field public KeepDesktopFrame : bool
+  field public ResizeBorder : defined int
+  lambda public OnClose() -> undefined [no <>]
+  field private hotButton : defined int
+  field private pressedButton : defined int
+  field private applied : bool
+  field private movingPopup : bool
+  field private grabX : defined int
+  field private grabY : defined int
+  field private areasGiven : string
+  @NoMarkup
+  field public LastAction : string
+  ctor public TitleBar(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override StyleKey() : string
+  method public Rule() : string
+  method public Floating(UI.Root root) : UI.Element
+  method private CanMin(UI.Root root) : bool
+  method private CanMax(UI.Root root) : bool
+  method public Shown(UI.Root root) : List<int>
+  method public ButtonOn(UI.Root root, defined int kind) : bool
+  method private ButtonCount(UI.Root root) : defined int
+  method private ButtonsWidth(UI.Root root) : defined int
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public override Poll(UI.Root root) : undefined
+  method public Areas(UI.Root root) : int[]
+  method private AreasText(UI.Root root) : string
+  method private AddArea(generic List list, defined int kind, defined int x, defined int y, defined int w, defined int h) : undefined
+  method private AddHoles(generic List list, UI.Element e) : undefined
+  method private Maximized(UI.Root root) : bool
+  method public ButtonAt(UI.Root root, defined int px, defined int py) : defined int
+  method private Passive(UI.Element e) : bool
+  method public override HitTest(defined int px, defined int py) : UI.Element
+  method public override KeepsMouseDrag() : bool
+  method public override Hover(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override MouseMove(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method private Minimize(UI.Root root) : undefined
+  method public ToggleMaximize(UI.Root root) : undefined
+  method private Close(UI.Root root) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+class UI.Figure  [65_shapes.fire]
+  field public Points : List<int>
+  field public Closed : bool
+  ctor public Figure()
+  method public Count() : defined int
+  method private ToArray() : int[]
+class UI.Geometry  [65_shapes.fire]
+  field public Figures : List<UI.Figure>
+  field private cx : defined int
+  field private cy : defined int
+  field private startX : defined int
+  field private startY : defined int
+  field private current : UI.Figure
+  field private segments : defined int
+  field public GlyphText : string
+  field public GlyphFont : string
+  ctor public Geometry()
+  method public static Glyph(string font, string text) : UI.Geometry
+  method public DrawSymbol(UI.Root root, defined int x, defined int y, defined int size, Brush brush) : undefined
+  method public Begin(defined int x, defined int y) : UI.Figure
+  method public MoveTo(defined int x, defined int y) : undefined
+  method public LineTo(defined int x, defined int y) : undefined
+  method public QuadTo(defined int qx, defined int qy, defined int x, defined int y) : undefined
+  method public CubicTo(defined int c1x, defined int c1y, defined int c2x, defined int c2y, defined int x, defined int y) : undefined
+  method public Close() : undefined
+  method public AddArc(defined int mx, defined int my, defined int rx, defined int ry, defined int start, defined int sweep) : undefined
+  method public AddEllipse(defined int mx, defined int my, defined int rx, defined int ry) : undefined
+  method public AddRect(defined int x, defined int y, defined int w, defined int h) : undefined
+  method public Width() : defined int
+  method public Height() : defined int
+  method public static Parse(string data) : UI.Geometry
+  method private static ArgCount(defined int command) : defined int
+  method private Apply(defined int command, List<int> args) : undefined
+  method public ArcTo(defined int radiusX, defined int radiusY, bool large, bool sweep, defined int x, defined int y) : undefined
+@Markup "-"
+class UI.Shape : UI.Element  [65_shapes.fire]
+  field public Fill : Brush
+  field public Stroke : Pen
+  ctor public Shape(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override StyleKey() : string
+@Markup
+class UI.Rectangle : UI.Shape  [65_shapes.fire]
+  ctor public Rectangle(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override StyleKey() : string
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
+class UI.Ellipse : UI.Shape  [65_shapes.fire]
+  ctor public Ellipse(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override StyleKey() : string
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
+class UI.Line : UI.Shape  [65_shapes.fire]
+  field public X1 : defined int
+  field public Y1 : defined int
+  field public X2 : defined int
+  field public Y2 : defined int
+  ctor public Line(defined int x1 = 0, defined int y1 = 0, defined int x2 = 0, defined int y2 = 0)
+  method public override StyleKey() : string
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+class UI.Icons  [65_shapes.fire]
+  method public static Up() : UI.Geometry
+  method public static Down() : UI.Geometry
+  method public static Back() : UI.Geometry
+  method public static Forward() : UI.Geometry
+  method public static Home() : UI.Geometry
+  method public static Folder() : UI.Geometry
+  method public static File() : UI.Geometry
+  method public static Close() : UI.Geometry
+  method public static Check() : UI.Geometry
+  method public static Add() : UI.Geometry
+  field private static Order : string
+  field private static fontTried : bool
+  field private static fontThere : bool
+  method public static FontReady() : bool
+  method public static Names() : List<string>
+  method public static Glyph(string name) : UI.Geometry
+  method public static Material(string name, UI.Geometry fallback) : UI.Geometry
+@Markup
+class UI.Path : UI.Shape  [65_shapes.fire]
+  field public Data : UI.Geometry
+  ctor public Path(any data = undefined, defined int x = 0, defined int y = 0)
+  method public override StyleKey() : string
+  method public SetData(string text) : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
+class UI.DrawingCanvas : UI.Element  [65_shapes.fire]
+  @NoMarkup
+  field public Framebuffer : Framebuffer
+  @NoMarkup
+  field public Renderer : Renderer
+  @Names "canvas"
+  lambda public OnPaint(UI.DrawingCanvas) -> undefined
+  @Names "x", "y", "button"
+  lambda public OnMouseDown(int, int, int) -> undefined
+  @Names "x", "y"
+  lambda public OnMouseMove(int, int) -> undefined
+  @Names "x", "y", "button"
+  lambda public OnMouseUp(int, int, int) -> undefined
+  field public Continuous : bool
+  @NoMarkup
+  field public Dirty : bool
+  field private external : bool
+  @NoMarkup
+  field public BlendMode : defined int
+  ctor public DrawingCanvas(defined int x = 0, defined int y = 0, defined int width = 200, defined int height = 150)
+  method public override StyleKey() : string
+  method public override Invalidate() : undefined
+  method public override Poll(UI.Root root) : undefined
+  method public SetSource(any source) : undefined
+  method private DropOwn() : undefined
+  method public Ensure(defined int w, defined int h) : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override MouseMove(UI.Root root, defined int px, defined int py) : undefined
+  method public override Hover(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+enum UI.PropertyKind  [66_propertygrid.fire]
+  Text = 0
+  Number = 1
+  Integer = 2
+  Bool = 3
+  Enum = 4
+  Color = 5
+  Custom = 6
+  Flags = 7
+class UI.PropertyItem  [66_propertygrid.fire]
+  field public Name : string
+  field public Category : string
+  field public Description : string
+  field public Kind : UI.PropertyKind
+  field public Targets : List<any>
+  field public Member : string
+  lambda public Getter() -> any [no <>]
+  lambda public Setter(any) -> any
+  field public Choices : any
+  field public ReadOnly : bool
+  field public Decimals : defined int
+  lambda public Editor(UI.PropertyItem) -> UI.Element
+  lambda public OnChanged(UI.PropertyItem) -> undefined
+  field public Tag : any
+  ctor public PropertyItem(string name = "", UI.PropertyKind kind = UI.PropertyKind.Text, any target = undefined, string member = "")
+  method public GetValue() : any
+  method public Mixed() : bool
+  method public SetValue(any value) : undefined
+  method public static Text(any value) : string
+  method public static RgbOf(SolidBrush brush) : defined int[32]
+  method private static ColorText(defined int[32] rgb) : string
+  method private static ParseColor(string text) : defined int[32]
+  method public Format(any value) : string
+  method public Parse(string text) : any
+  method public SetChoices(any choices) : undefined
+  method public static HasFlag(any value, any flag) : bool
+  method public static IsNoFlag(any choice) : bool
+  method public static CombineFlags(generic List set, generic List choices) : any
+  method public ChoiceList() : List<any>
+class UI.EnumType  [66_propertygrid.fire]
+  field public Name : string
+  field public Values : List<any>
+  field public Flags : bool
+  ctor public EnumType(string name, any values, bool flags)
+class UI.FlagsEditor : UI.StackPanel  [66_propertygrid.fire]
+  field public Item : UI.PropertyItem
+  field private boxes : List<UI.CheckBox>
+  field private flags : generic List
+  ctor public FlagsEditor(UI.PropertyItem item)
+  method public override StyleKey() : string
+  method public BoxOf(string name) : UI.CheckBox
+  method public Show(any value, bool mixed) : undefined
+  method public TakeChanged() : bool
+  method public Value() : any
+class UI.PropertyCategoryRow : UI.Element  [66_propertygrid.fire]
+  field private Text : string
+  field public Grid : UI.PropertyGrid
+  ctor public PropertyCategoryRow(string text)
+  method public override StyleKey() : string
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+class UI.PropertyRow : UI.Element  [66_propertygrid.fire]
+  field public Item : UI.PropertyItem
+  field private grid : UI.PropertyGrid
+  field public Editor : UI.Element
+  field private editing : bool
+  field private resizing : bool
+  ctor public PropertyRow(UI.PropertyItem item, UI.PropertyGrid grid)
+  method public override StyleKey() : string
+  method private BuildEditor() : undefined
+  method private Sync(bool force = false) : undefined
+  method private Commit() : undefined
+  method public override Poll(UI.Root root) : undefined
+  method private NameWidth() : defined int
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method private OverDivider(defined int px) : bool
+  method public override HitTest(defined int px, defined int py) : UI.Element
+  method public override Collect(List<UI.Element> list) : undefined
+  method public override FindName(string name) : UI.Element
+  method public override CursorAt(UI.Root root, defined int px, defined int py) : UI.Cursor
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override MouseMove(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override KeepsMouseDrag() : bool
+@Markup
+class UI.PropertyGrid : UI.Element  [66_propertygrid.fire]
+  @NoMarkup
+  field public Items : List<UI.PropertyItem>
+  field private collapsed : List<string>
+  field private scroll : UI.ScrollViewer
+  field private rows : UI.StackPanel
+  field public NameWidth : defined int
+  field public Categorized : bool
+  @Names "item"
+  lambda public OnChanged(UI.PropertyItem) -> undefined
+  @NoMarkup
+  lambda public EditorFor(UI.PropertyItem) -> UI.Element
+  field private stale : bool
+  field private selectedObject : any
+  prop public SelectedObject : any
+  ctor public PropertyGrid(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override StyleKey() : string
+  method public Add(UI.PropertyItem item) : UI.PropertyItem
+  method private AddItem(string category, string name, UI.PropertyKind kind, any target, string member = "") : UI.PropertyItem
+  method public AddText(string category, string name, any target, string member = "") : UI.PropertyItem
+  method public AddNumber(string category, string name, any target, string member = "") : UI.PropertyItem
+  method public AddInteger(string category, string name, any target, string member = "") : UI.PropertyItem
+  method public AddBool(string category, string name, any target, string member = "") : UI.PropertyItem
+  method public AddColor(string category, string name, any target, string member = "") : UI.PropertyItem
+  method public AddEnum(string category, string name, any target, any choices, string member = "") : UI.PropertyItem
+  method public AddFlags(string category, string name, any target, any choices, string member = "") : UI.PropertyItem
+  method public AddCustom(string category, string name, any target, UI.Element lambda<UI.PropertyItem> editor, string member = "") : UI.PropertyItem
+  method public Clear() : undefined
+  method public Find(string name) : UI.PropertyItem
+  method public SetObject(any target) : undefined
+  method public SetObjects(generic List targets) : undefined
+  method private static KindOf(string typeName) : defined int
+  field private static enumTypes : List<UI.EnumType>
+  method public static AddEnumType(string typeName, any values, bool flags = false) : undefined
+  method private static KnownEnums() : undefined
+  method public static EnumType(string typeName) : UI.EnumType
+  method public IsCollapsed(string category) : bool
+  method public Toggle(string category) : undefined
+  method public Categories() : List<string>
+  method public SetNameWidth(defined int width) : undefined
+  method public Changed(UI.PropertyItem item) : undefined
+  method private Rebuild() : undefined
+  method public RowOf(UI.PropertyItem item) : UI.PropertyRow
+  method public override Poll(UI.Root root) : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public override HitTest(defined int px, defined int py) : UI.Element
+  method public override Collect(List<UI.Element> list) : undefined
+  method public override FindName(string name) : UI.Element
+enum UI.ColumnKind  [68_datagrid.fire]
+  Auto = 0
+  Text = 1
+  Number = 2
+  Integer = 3
+  Bool = 4
+@Markup
+class UI.DataGridColumn  [68_datagrid.fire]
+  field public Header : string
+  field public Member : string
+  field public Width : defined int
+  field public MinWidth : defined int
+  field public ReadOnly : bool
+  field public Sortable : bool
+  @Markup "Type"
+  field public Kind : UI.ColumnKind
+  lambda public Format(any) -> string
+  @NoMarkup
+  lambda public Icon(any) -> UI.Geometry
+  @NoMarkup
+  lambda public IconBrush(any) -> Brush
+  ctor public DataGridColumn(string header = "", string member = "", defined int width = 100)
+@Markup
+class UI.DataGrid : UI.Element  [68_datagrid.fire]
+  field private items : generic List
+  field private homeItems : generic List
+  @NoMarkup
+  field public Columns : List<UI.DataGridColumn>
+  field private order : defined int[]
+  field private sortColumn : defined int
+  field public SortDescending : bool
+  field private sorted : bool
+  field private seenCount : defined int
+  field public SelectedIndex : defined int
+  field public CurrentColumn : defined int
+  @NoMarkup
+  field public Vbar : UI.Scroller
+  field private hbar : UI.Scroller
+  field public RowHeight : defined int
+  @Names "column", "descending"
+  lambda public OnSort(UI.DataGridColumn, bool) -> undefined
+  @Names "row", "column", "value"
+  lambda public OnCommit(any, UI.DataGridColumn, any) -> bool
+  @Names "row", "column"
+  lambda public OnCellEdited(any, UI.DataGridColumn) -> undefined
+  lambda public OnSelect() -> undefined [no <>]
+  field private viewW : defined int
+  field private viewH : defined int
+  @NoMarkup
+  field public ShowV : bool
+  field private showH : bool
+  field private resizing : defined int
+  field private resizeStart : defined int
+  field private pressX : defined int
+  field private pressHeader : defined int
+  field private hotHeader : defined int
+  @NoMarkup
+  field public Editor : UI.TextBox
+  field private editRow : defined int
+  field private editColumn : defined int
+  @NoMarkup
+  field public DrawnRows : defined int
+  ctor public DataGrid(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override StyleKey() : string
+  method public override Focusable() : bool
+  @NoMarkup
+  prop public Count : defined int
+  method public Add(any item) : any
+  prop public ItemsSource : generic List
+  method public AddColumn(string header, string member = "", defined int width = 100) : UI.DataGridColumn
+  @Content
+  method public InsertColumn(UI.DataGridColumn column) : UI.DataGridColumn
+  method public static IsCheck(UI.DataGridColumn column, any value) : bool
+  method private static ParseFor(UI.DataGridColumn column, any like, string text) : any
+  method public Column(defined int index) : UI.DataGridColumn
+  method public RowAt(defined int display) : any
+  @NoMarkup
+  prop public SelectedItem : any
+  method public CellValue(any row, UI.DataGridColumn column) : any
+  method public CellText(any row, UI.DataGridColumn column) : string
+  method public Refresh() : undefined
+  @NoMarkup
+  prop public SortedColumn : defined int
+  method private EnsureOrder() : undefined
+  method private DisplayOf(defined int itemIndex) : defined int
+  method public Sort(defined int columnIndex, any descending = undefined) : undefined
+  method private SortOrder() : undefined
+  method private RowPixels(UI.Root root) : defined int
+  method private HeaderPixels(UI.Root root) : defined int
+  method private TotalWidth() : defined int
+  method private ColumnLeft(defined int index) : defined int
+  method private ColumnAtX(defined int x) : defined int
+  method private EdgeAtX(defined int x) : defined int
+  lambda public OnContextMenu(int, UI.MenuItem) -> undefined
+  method public override BuiltInMenu(UI.Root root) : List<UI.MenuItem>
+  method private RowAtY(UI.Root root, defined int y) : defined int
+  method public override Poll(UI.Root root) : undefined
+  method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method private DrawRow(UI.Root root, defined int row, defined int y, defined int rh) : undefined
+  method public BeginEdit(defined int row, defined int columnIndex) : bool
+  @NoMarkup
+  prop public IsEditing : bool
+  @NoMarkup
+  prop public EditRow : defined int
+  @NoMarkup
+  prop public EditColumn : defined int
+  method public CommitEdit() : undefined
+  method public CancelEdit() : undefined
+  method private CloseEditor() : undefined
+  method private static ParseLike(any like, string text) : any
+  method public ToggleCell(defined int row, defined int columnIndex) : undefined
+  method public Select(defined int row) : undefined
+  method private ScrollToRow(defined int row) : undefined
+  method public override HitTest(defined int px, defined int py) : UI.Element
+  method public override Collect(List<UI.Element> list) : undefined
+  method public override CursorAt(UI.Root root, defined int px, defined int py) : UI.Cursor
+  method public override Hover(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseWheel(UI.Root root, defined int dx, defined int dy) : bool
+  method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override MouseMove(UI.Root root, defined int px, defined int py) : undefined
+  method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
+  method public override KeepsMouseDrag() : bool
+  method public override Dragging() : bool
+  method public override WantsKey(UI.Keys key) : bool
+  method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+  method public override PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) : bool
+class UI.Surface  [90_root.fire]
+  field public Owner : UI.Element
+  field public Picture : Framebuffer
+  field public Renderer : Renderer
+  field public X : defined int
+  field public Y : defined int
+  field public W : defined int
+  field public H : defined int
+class UI.ShownView  [90_root.fire]
+  field public View : UI.Markup.ViewPanel
+  field public Loaded : bool
+  field public W : defined int
+  field public H : defined int
+  ctor public ShownView(UI.Markup.ViewPanel view)
+class UI.Root  [90_root.fire]
+  field public Framebuffer : Framebuffer
+  field public Window : Window
+  field public Renderer : Renderer
+  field public Theme : UI.Theme
+  field public Content : UI.Panel
+  field public Resources : UI.ResourceDictionary
+  field public StyleChains : Dictionary<string, List<string>>
+  field public Width : defined int
+  field public Height : defined int
+  field public Cw : defined int
+  field private ch : defined int
+  field private fontNames : List<string>
+  field private fontObjects : List<Font>
+  field private boldNames : List<string>
+  field private boldObjects : List<any>
+  field public Closed : bool
+  field public MouseX : defined int
+  field public MouseY : defined int
+  field public HoverElement : UI.Element
+  field private pressedElement : UI.Element
+  field public FocusedElement : UI.Element
+  field private clips : List<UI.Rect>
+  field private clipDepth : defined int
+  field private frames : List<UI.PendingFrame>
+  field private frameCount : defined int
+  field private drawDepth : defined int
+  field public Popups : List<UI.Element>
+  field private dropped : List<UI.Element>
+  field public Attached : List<UI.Root>
+  field private shortcutBars : List<UI.MenuBar>
+  lambda public OnTick() -> undefined [no <>]
+  @Markup "Window.OnLoaded"
+  lambda public OnLoaded() -> undefined [no <>]
+  @Markup "Window.OnClosing"
+  lambda public OnClosing() -> bool [no <>]
+  @Markup "Window.OnClosed"
+  lambda public OnClosed() -> undefined [no <>]
+  @Markup "Window.OnActivated"
+  lambda public OnActivated() -> undefined [no <>]
+  @Markup "Window.OnDeactivated"
+  lambda public OnDeactivated() -> undefined [no <>]
+  @Markup "Window.OnResize"
+  @Names "width", "height"
+  lambda public OnResize(int, int) -> undefined
+  @Markup "Window.OnKeyPreview", "bool"
+  @Names "key", "mods"
+  @Default false
+  lambda public OnKeyPreview(UI.Keys, UI.KeyMods) -> any
+  lambda public OnFault(Exception) -> undefined
+  lambda public OnDialog(UI.DialogWindow) -> any
+  field public KeyScancode : defined int
+  field public KeyRepeated : bool
+  field public FocusFollowsPointer : bool
+  lambda public OnCursor(int) -> undefined
+  field private dragFrom : UI.Element
+  field private dragX0 : defined int
+  field private dragY0 : defined int
+  field private dragging : bool
+  field private dragData : UI.DragData
+  field private dragSource : UI.Element
+  field private dragTarget : UI.Element
+  field public DragEffect : UI.DropEffect
+  @Markup "Window.OnDrop"
+  @Names "data", "x", "y"
+  lambda public OnDrop(UI.DragData, int, int) -> undefined
+  @Markup "Window.OnDragOver", "UI.DropEffect"
+  @Names "data", "x", "y"
+  lambda public OnDragOver(UI.DragData, int, int) -> any
+  @Markup "Window.OnDragLeave"
+  lambda public OnDragLeave() -> undefined [no <>]
+  field private hoverWindow : bool
+  field private hoverTarget : UI.Element
+  field private hoverData : UI.DragData
+  field public DragImageX : defined int
+  field public DragImageY : defined int
+  field public DragImageW : defined int
+  field public DragImageH : defined int
+  field private dragPicture : Framebuffer
+  field public DragSnapshot : Framebuffer
+  field private dragPicX : defined int
+  field private dragPicY : defined int
+  field private dragPicW : defined int
+  field private dragPicH : defined int
+  field public Modifiers : UI.KeyMods
+  field public Cycles : defined int
+  field public Events : defined int
+  field public ClickCount : defined int
+  field public ResizeBorder : defined int
+  prop public IdleRest : any
+  field private idleRest : defined int
+  field private quietCycles : defined int
+  field private quietEvents : defined int
+  field private paintedNow : bool
+  field private doubleClickTime : defined int
+  field private doubleClickDistance : defined int
+  lambda public Clock() -> int [no <>]
+  field private lastClickButton : defined int
+  field private lastClickX : defined int
+  field private lastClickY : defined int
+  field private lastClickTime : defined int
+  field private toolTipDelay : defined int
+  field public TipElement : UI.Element
+  field private tipSince : defined int
+  field private tipRow : defined int
+  field private tipPopup : UI.ToolTipPopup
+  field public Dirty : bool
+  lambda public Stamp() -> int [no <>]
+  lambda public OnInvalidate(any, string) -> undefined
+  field public TimeEvents : defined int
+  field public TimePoll : defined int
+  field public TimeLayout : defined int
+  field public TimePaint : defined int
+  field public FramesPainted : defined int
+  field private textsVersion : defined int
+  field private fullRedraw : bool
+  field private hasDirtyRect : bool
+  field private dirtyX0 : defined int
+  field private dirtyY0 : defined int
+  field private dirtyX1 : defined int
+  field private dirtyY1 : defined int
+  field private areas : List<int>
+  field public LayoutMoved : bool
+  field public Painting : bool
+  lambda private watcher(any, any, any, any) -> any
+  lambda private elementWatcher(any, any, any, any) -> any
+  field private touchFinger : defined int
+  field private touchX0 : defined int
+  field private touchY0 : defined int
+  field private touchX : defined int
+  field private touchY : defined int
+  field private touchPanning : bool
+  field private moreFingers : List<int>
+  field private moreFingerElements : List<UI.Element>
+  field private touchPanner : UI.Element
+  field private touchSlop : defined int
+  field private joyAxisX : defined int
+  field private joyAxisY : defined int
+  field private joyButtonActivate : defined int
+  field private joyButtonCancel : defined int
+  field private joyButtonPrevious : defined int
+  field private joyButtonNext : defined int
+  field private joyRepeatDelay : defined int
+  field private joyRepeatInterval : defined int
+  field private joyStickX : defined int
+  field private joyStickY : defined int
+  field private joyHatX : defined int
+  field private joyHatY : defined int
+  field private joyKey : UI.Keys
+  field private joyHold : defined int
+  field private scaling : defined float
+  field private dark : bool
+  field private accent : defined int[32]
+  field private accentForeground : defined int[32]
+  field private embedded : bool
+  field private surfaces : List<UI.Surface>
+  field private windowBackdrop : Backdrop
+  @Markup "UIRoot.WindowBackground"
+  field public WindowBackground : Brush
+  field public PartialPresent : bool
+  field private givenBackdrop : Backdrop
+  field private emulateBackdrop : bool
+  field private emulated : Framebuffer
+  field private emulatedRenderer : Renderer
+  field private emulatedKind : defined int
+  field private emulatedBack : defined int[32]
+  field private emulatedAccent : defined int[32]
+  @Markup "UIRoot.Glass"
+  prop public Glass : bool
+  @Markup "UIRoot.WindowBackdrop"
+  prop public WindowBackdrop : Backdrop
+  prop public BackdropEmulation : bool
+  method public BackdropEmulated() : bool
+  field private startupPosition : StartupPosition
+  @Markup "UIRoot.StartupPosition"
+  prop public StartupPosition : StartupPosition
+  field private resizable : bool
+  field private minWidth : defined int
+  field private minHeight : defined int
+  field private maxWidth : defined int
+  field private maxHeight : defined int
+  field private limitsSet : bool
+  @Markup "UIRoot.Resizable"
+  prop public Resizable : bool
+  @Markup "UIRoot.MinWidth"
+  prop public MinWidth : defined int
+  @Markup "UIRoot.MinHeight"
+  prop public MinHeight : defined int
+  @Markup "UIRoot.MaxWidth"
+  prop public MaxWidth : defined int
+  @Markup "UIRoot.MaxHeight"
+  prop public MaxHeight : defined int
+  method private ApplyWindowLimits() : undefined
+  method private LimitPx(defined int logical) : defined int
+  method private LimitWidth(defined int px) : defined int
+  method private LimitHeight(defined int px) : defined int
+  field private windowClass : string
+  prop public WindowHandle : int[64]
+  prop public WindowClass : string
+  method public BackdropShown() : bool
+  method public BarBack(Brush opaque, Brush translucent) : Brush
+  method private BackdropWanted() : bool
+  @Markup "UIRoot.Transparency"
+  prop public Transparency : bool
+  prop public Scaling : defined float
+  method public SetScale(defined float scale, bool resize = true) : undefined
+  @Markup "UIRoot.Dark"
+  prop public Dark : bool
+  @Markup "UIRoot.Accent"
+  prop public Accent : defined int[32]
+  prop public AccentForeground : defined int[32]
+  ctor public Root(Framebuffer framebuffer, Window window = undefined, bool systemScale = true)
+  method private ApplyScaling(defined float scale, bool resize = true) : undefined
+  method public SetSize(defined int width, defined int height) : undefined
+  method public ToLogical(defined int v) : defined int
+  method public FontFor(string name) : Font
+  method public BoldFontFor(string name) : Font
+  method private Touched(any o, string what = "") : undefined
+  method public Noted(any source, string what) : undefined
+  method private static TouchedElement(any o, string what = "") : undefined
+  method public ElementCount() : defined int
+  method private static CountBelow(UI.Element e) : defined int
+  method private Mark() : defined int
+  method public Watch(UI.Element element) : undefined
+  method public InvalidateRect(defined int x, defined int y, defined int w, defined int h) : undefined
+  method public RepaintRect(defined int x, defined int y, defined int w, defined int h) : undefined
+  method private AddArea(defined int x0, defined int y0, defined int x1, defined int y1) : undefined
+  method public Invalidate() : undefined
+  method public Needs(defined int x, defined int y, defined int w, defined int h) : bool
+  method public Add(UI.Element element) : undefined
+  method public Draw() : undefined
+  method public Poll() : undefined
+  method public Update() : bool
+  field private loaded : bool
+  field private views : List<UI.ShownView>
+  field private newView : bool
+  field private telling : bool
+  method private HasNews() : bool
+  method public ViewArranged(UI.Markup.ViewPanel view) : undefined
+  method public TellLoaded(bool shown = false) : bool
+  method private Shows(UI.Element element) : bool
+  method private static Tell(any callback) : undefined
+  method public Listen() : undefined
+  method private MayClose() : bool
+  method private TellGuarded(any callback) : undefined
+  method public TellClosed() : undefined
+  field private closedTold : bool
+  @Markup "UIRoot.AutoSize"
+  prop public AutoSize : bool
+  field private fitW : defined int
+  field private fitH : defined int
+  method private FitWindow() : undefined
+  method private CheckSize() : bool
+  method private LayoutPopups() : undefined
+  method private PaintAreas() : undefined
+  method private Paint() : undefined
+  method private FillBack(defined int x, defined int y, defined int w, defined int h) : undefined
+  method private FillEmulated(defined int x, defined int y, defined int w, defined int h) : undefined
+  method private MakeEmulated(defined int fw, defined int fh, defined int[32] back) : undefined
+  method public Box(defined int x, defined int y, defined int w, defined int h, Brush fill, Pen border, defined int radius = -1) : undefined
+  method private ShadowMargin() : defined int
+  method private InvalidatePopup(UI.Element popup, defined int x, defined int y) : undefined
+  method private PopupShadow(UI.Element popup, defined int x, defined int y) : undefined
+  method public PopupSurface(UI.Element popup, defined int x, defined int y, defined int w, defined int h, Brush back) : undefined
+  method private SurfaceOf(UI.Element popup) : UI.Surface
+  method private ForgetSurface(UI.Element popup) : undefined
+  method public DrawChild(UI.Element e, defined int x, defined int y) : undefined
+  method public PaintElement(UI.Element e, Renderer painter) : undefined
+  method public Frame(defined int x, defined int y, defined int w, defined int h, Pen pen, defined int radius = -1) : undefined
+  method private DrawFrames(defined int mark) : undefined
+  method public PushClip(defined int x, defined int y, defined int w, defined int h) : undefined
+  method public PopClip() : undefined
+  method public ShowPopup(UI.Element popup, defined int x, defined int y, bool transient = true, UI.Element owner = undefined) : undefined
+  method public IsPopup(any popup) : bool
+  method public Forget(UI.Element gone) : undefined
+  method private ForgetDestroyed() : undefined
+  method public RegisterShortcuts(UI.MenuBar bar) : undefined
+  method private MenuShortcut(UI.Keys key, UI.KeyMods mod) : bool
+  method public Holds(UI.Element e, UI.Element outer) : bool
+  method public ClosePopup(UI.Element popup) : undefined
+  method private DropClosed() : undefined
+  method public CloseAllPopups() : undefined
+  method public ShowMenu(List<UI.MenuItem> items, defined int x, defined int y, UI.Element owner = undefined) : UI.MenuPopup
+  method private Hit(defined int px, defined int py) : UI.Element
+  method public Tick() : bool
+  method private Cycle() : undefined
+  method public Awake() : undefined
+  method private RestWhenQuiet() : undefined
+  method public Show(bool modal = false) : undefined
+  method public ShowMessage(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) : UI.MessageResult
+  method private ToolTipOf(UI.Element element) : UI.Element
+  method public ToolTipMove(UI.Element hit) : undefined
+  method private ToolTipByKeys() : undefined
+  method private ToolTipTick() : undefined
+  method public HideToolTip() : undefined
+  method private UpdateAndSay() : undefined
+  method private TickOne() : bool
+  method public Attach(UI.Root other) : undefined
+  method public Detach(UI.Root other) : undefined
+  method private DispatchEvents() : undefined
+  method public Dispatch(any e) : undefined
+  method private Guarded(any e) : undefined
+  method private Faulted(Exception x) : undefined
+  method private DispatchCore(any e) : undefined
+  method private PointerLeft() : undefined
+  method public ReleasePress() : undefined
+  method public Run(UI.Root other = undefined) : undefined
+  method public SetFocus(UI.Element element) : undefined
+  method public FocusElement(UI.Element element) : bool
+  method public Activate() : undefined
+  prop public IsActive : bool
+  method private KeyFocus(UI.Element element) : undefined
+  method private PointerFocus(UI.Element hit) : undefined
+  method private Reveal(UI.Element element) : undefined
+  method private IsArrow(UI.Keys key) : bool
+  method private FocusMove(UI.Keys key) : undefined
+  method private Gap(defined int a0, defined int a1, defined int b0, defined int b1) : defined int
+  method private ScrollFrom(UI.Element element, UI.Keys key) : undefined
+  method public TouchDown(defined int finger, defined int px, defined int py) : undefined
+  method private MoreFingerDown(defined int finger, defined int px, defined int py) : undefined
+  method private MoreFingerElement(defined int finger, bool forget) : UI.Element
+  method public TouchMove(defined int finger, defined int px, defined int py) : undefined
+  method private FindPanner() : UI.Element
+  method public TouchUp(defined int finger, defined int px, defined int py) : undefined
+  method private JoyAxis(defined int axis, any v) : undefined
+  method private StickDirection(any v, defined int old) : defined int
+  method private JoyHat(defined int mask) : undefined
+  method private JoyDirectionChanged() : undefined
+  method private JoyRepeat() : undefined
+  method private JoyButton(defined int button) : undefined
+  method private JoyReset() : undefined
+  method private FocusStep(bool backwards) : undefined
+  field private wheelRestX : defined float
+  field private wheelRestY : defined float
+  method private WheelEvent(any rawX, any rawY, defined int px, defined int py) : undefined
+  method private static Whole(defined float v) : defined int
+  method private MouseWheel(defined int dx, defined int dy, defined int px, defined int py) : undefined
+  method public MouseDown(defined int button, defined int px, defined int py) : undefined
+  method public ClickTime() : defined int
+  method private CountClick(defined int button, defined int px, defined int py) : undefined
+  method private MouseDownCore(defined int button, defined int px, defined int py) : undefined
+  method private ResizeEdgeAt(defined int px, defined int py) : defined int
+  method private InsidePopup(defined int px, defined int py) : bool
+  method public MouseUp(defined int button, defined int px, defined int py) : undefined
+  method private MouseUpCore(defined int button, defined int px, defined int py) : undefined
+  method public MouseMove(defined int px, defined int py) : undefined
+  method private TryStartDrag() : bool
+  method private DropTargetAt(defined int px, defined int py) : UI.Element
+  method private DragMove(defined int px, defined int py) : undefined
+  method private DragOut(defined int px, defined int py) : bool
+  method private FinishDrag(defined int px, defined int py) : undefined
+  method private CancelDrag() : undefined
+  method private EndDrag(UI.DropEffect effect) : undefined
+  prop public IsDragging : bool
+  method private Inside(defined int px, defined int py) : bool
+  method private ExternalHover(defined int px, defined int py) : undefined
+  method private LeaveWindow() : undefined
+  method private ExternalLeave() : undefined
+  method public DragImageText(UI.DragData data) : string
+  method private PrepareDragImage(UI.Element source) : undefined
+  method private ReleaseDragImage() : undefined
+  method private MoveDragImage(defined int px, defined int py) : undefined
+  method private DrawDragImage() : undefined
+  method private ExternalDrop(any e) : undefined
+  field private shownCursor : UI.Cursor
+  field private busyCount : defined int
+  field private busyCursor : UI.Cursor
+  method public BeginBusy(UI.Cursor cursor = UI.Cursor.Progress) : undefined
+  method public EndBusy() : undefined
+  prop public BusyCount : defined int
+  method public CursorFor(defined int px, defined int py) : UI.Cursor
+  method private UpdateCursor(defined int px, defined int py) : undefined
+  method public KeyDown(UI.Keys key, UI.KeyMods mod = UI.KeyMods.None, defined int scancode = 0, bool repeated = false) : undefined
+  method public KeyUp(UI.Keys key, UI.KeyMods mod, defined int scancode = 0) : undefined
+  method public TextInput(string text) : undefined
+  method public TextEditing(string text, defined int cursor = 0, defined int length = 0) : undefined
+  method public SetTextInputArea(defined int x, defined int y, defined int width, defined int height) : undefined
+enum UI.MessageButtons  [92_messages.fire]
+  OK = 0
+  OKCancel = 1
+  YesNo = 2
+  YesNoCancel = 3
+enum UI.MessageIcon  [92_messages.fire]
+  Automatic = 0
+  None = 1
+  Information = 2
+  Warning = 3
+  Error = 4
+  Question = 5
+enum UI.MessageResult  [92_messages.fire]
+  None = 0
+  OK = 1
+  Cancel = 2
+  Yes = 3
+  No = 4
+class UI.Messages  [92_messages.fire]
+  lambda public static Handler(Window, string, string, UI.MessageButtons, UI.MessageIcon) -> any
+  method public static IconFor(UI.MessageButtons buttons, UI.MessageIcon icon) : UI.MessageIcon
+  method public static CancelOf(UI.MessageButtons buttons) : UI.MessageResult
+  method public static Show(Window owner, string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) : UI.MessageResult
+class UI.Fluent  [93_dialogwindow.fire]
+  method public static Alpha(defined int[32] color, defined int alpha) : defined int[32]
+  method public static Subtle(UI.Root root, defined int level) : defined int[32]
+  method public static Control(UI.Root root, bool hover) : defined int[32]
+  method public static Stroke(UI.Root root) : defined int[32]
+  method public static Layer(UI.Root root) : defined int[32]
+  method public static Secondary(UI.Root root) : defined int[32]
+class UI.DialogWindow  [93_dialogwindow.fire]
+  field private framebuffer : Framebuffer
+  field private window : Window
+  field public Root : UI.Root
+  field public Body : UI.DockPanel
+  field private answer : UI.MessageResult
+  field private done : bool
+  field public CancelAnswer : UI.MessageResult
+  field public static OwnTitleBar : bool
+  field public static TitleBarHeight : defined int
+  field public static TitleBarColor : defined int[32]
+  field public static DefaultBackdrop : Backdrop
+  field public static DarkMode : defined int
+  field public static AccentColor : defined int[32]
+  field public static SparkLook : bool
+  field public TitleBar : UI.TitleBar
+  prop public Answer : UI.MessageResult
+  prop public IsDone : bool
+  prop public HostWindow : Window
+  prop public Owner : Window
+  ctor public DialogWindow(string title, defined int width, defined int contentHeight)
+  method public ApplyLook(Backdrop material) : undefined
+  prop public AutoSize : bool
+  prop public Resizable : bool
+  prop public MinWidth : defined int
+  prop public MinHeight : defined int
+  prop public MaxWidth : defined int
+  prop public MaxHeight : defined int
+  prop public Backdrop : Backdrop
+  method public RunModal() : UI.MessageResult
+  method public Finish(UI.MessageResult answer) : undefined
+class UI.FluentButton : UI.Button  [93_dialogwindow.fire]
+  field public Accent : bool
+  ctor public FluentButton(string text, defined int width = -1, defined int height = 32)
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  method public DrawContent(UI.Root root, defined int ax, defined int ay, Brush text) : undefined
+class UI.DialogButton : UI.FluentButton  [93_dialogwindow.fire]
+  field private dialog : UI.DialogWindow
+  field private answer : UI.MessageResult
+  ctor public DialogButton(string text, UI.DialogWindow dialog, UI.MessageResult answer)
+class UI.DialogSymbol : UI.Element  [93_dialogwindow.fire]
+  field public Shape : UI.Geometry
+  field public Size : defined int
+  field public Color : defined int[32]
+  ctor public DialogSymbol(UI.Geometry shape, defined int size, defined int[32] color = -1)
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+class UI.LayerPanel : UI.DockPanel  [93_dialogwindow.fire]
+  field public Radius : defined int
+  ctor public LayerPanel()
+  method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+class UI.MessageBox  [93_dialogwindow.fire]
+  lambda public static OnShow(UI.DialogWindow) -> undefined
+  method public static Show(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic, Window owner = undefined) : UI.MessageResult
+  method public static GlyphOf(UI.MessageIcon kind) : string
+  method public static ColorOf(UI.Root root, UI.MessageIcon kind) : defined int[32]
+  method public static WidthFor(string text, bool symbol) : defined int
+  method public static HeightFor(string text) : defined int
+  method public static DefaultCaption() : string
+  method public static Build(string text, string caption, UI.MessageButtons buttons, UI.MessageIcon icon) : UI.DialogWindow
+  method public static Fill(UI.DialogWindow dialog, string text, UI.MessageButtons buttons, UI.MessageIcon kind) : undefined
+class UI.Markup.Conversion  [94_markup.fire]
+  method public static Required(any value, string type, string text) : any
+  method public static Lax(any parse) : any
+  method public static Int(any value, string property, string path) : any
+  method public static Float(any value, string property, string path) : any
+  method public static Wrong(any value, string property, string path, string type) : undefined
+class UI.Markup.Window  [94_markup.fire]
+  field public Framebuffer : Framebuffer
+  field public Window : global.Window
+  field public UIRoot : UI.Root
+  ctor public Window(defined int width = 640, defined int height = 480, string title = "fire")
+  prop public DataContext : any
+  method public SetDataContext(any context) : undefined
+  method public OnDataContextChanged() : undefined
+  method public OnTick() : undefined
+  method public Run(any other = undefined) : undefined
+  method public Show(bool modal = false) : undefined
+  method public ShowMessage(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) : UI.MessageResult
+  method public Open(any other) : undefined
+class UI.Markup.View  [94_markup.fire]
+  field public View : UI.Panel
+  ctor public View(defined int width = 640, defined int height = 480)
+  prop public DataContext : any
+  method public SetDataContext(any context) : undefined
+  method public OnDataContextChanged() : undefined
+  method public Attach(any container) : undefined
+class UI.Markup.ViewPanel : UI.Panel  [94_markup.fire]
+  field public MarkupView : UI.Markup.View
+  @Markup
+  lambda public OnLoaded() -> undefined [no <>]
+  @Markup
+  lambda public OnUnloaded() -> undefined [no <>]
+  @Markup
+  @Names "width", "height"
+  lambda public OnResize(int, int) -> undefined
+  @Markup "OnKeyPreview", "bool"
+  @Names "key", "mods"
+  @Default false
+  lambda public OnKeyPreview(UI.Keys, UI.KeyMods) -> any
+  ctor public ViewPanel(defined int width, defined int height)
+  method public override OnDataContextChanged() : undefined
+  method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public override PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) : bool

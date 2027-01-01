@@ -1,0 +1,12 @@
+#using UI
+namespace App {
+    class Main : WinBase {
+        construct() : base() { }
+    }
+}
+var w = new App.Main()
+print("caption " + w.c.Caption + " " + w.d.Caption)
+print("levels " + w.c.Lvl.V + " " + w.d.Lvl.V + " tmp " + w.c.Tmp.V + " " + (w.d.Tmp == undefined))
+print("items " + w.c.Items.Count + " " + w.c.Items[0].Title + w.c.Items[1].Title + " " + w.d.Items.Count)
+print("header " + (w.c.Header is of UI.Label) + " " + (w.d.Header == undefined))
+print("button " + w.b.Text)

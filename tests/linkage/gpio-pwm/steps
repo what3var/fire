@@ -1,0 +1,11 @@
+title: Package gpio: the software PWM without hardware - the order of the edges (shifted periods, new values from the next period on, 0 and 100 % without edges, late edges) with a clock and lines of the test; the thread of Linux while pins are changed, stopped and freed, and low lines at the end (exit, SIGTERM, SIGINT; a handler of the program stays), also with the address and the thread sanitizer
+needs: gcc
+sh gcc -Wall -I$CASE/../../../packages/gpio/native pwm.c -o $OUT/pwm -lpthread
+run $OUT/pwm
+expect-text "ok\n"
+sh gcc -g -O1 -fsanitize=address,undefined -I$CASE/../../../packages/gpio/native pwm.c -o $OUT/pwm-asan -lpthread
+run $OUT/pwm-asan
+expect-text "ok\n"
+# (the thread sanitizer does not start with the address layout of some kernels: without randomization it does)
+sh gcc -g -O1 -fsanitize=thread -I$CASE/../../../packages/gpio/native pwm.c -o $OUT/pwm-tsan -lpthread
+sh setarch -R $OUT/pwm-tsan > $OUT/tsan.txt 2>&1; cat $OUT/tsan.txt; grep -qx ok $OUT/tsan.txt && ! grep -q WARNING $OUT/tsan.txt

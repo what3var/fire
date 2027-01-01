@@ -1,0 +1,27 @@
+2 8 10
+primes True False
+frozen plain frozen
+5
+2
+3 3
+3
+lambda ok
+False
+True False True True
+Cannot convert a value of type 'List<frozen int[]>' to 'List<int[]>'.
+untyped ok
+Parameter 'value' is of type T (frozen int[]), not Array.
+3
+3 True
+9
+The elements of a frozen int[] never change - a copy that can be written is 'copy!int[] x'.
+An element of an array of frozen int[] must be a frozen int[] (or undefined), not (frozen int[])[].
+4 True False
+True True False
+The elements of a frozen int[] never change - a copy that can be written is 'copy!int[] x'.
+Cannot convert a frozen array of int to 'int[]'.
+Cannot convert an array of int to 'frozen int[]'.
+7 3
+3 True
+2
+2

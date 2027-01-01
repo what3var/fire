@@ -1,0 +1,65 @@
+class Animal { public string Name = "x" }
+class Dog : Animal { }
+interface IRows<T> { List<T[]> Rows() }
+class G<T> : IRows<T> {
+	public List<T[]> F = new List<T[]>()
+	public List<T[]> Rows() { return new List<T[]>() }
+	public List<T[]> InLambda() {
+		undefined lambda<> f = () => new List<T[]>()
+		return f()
+	}
+	public List<List<T>[]> Lists() { return new List<List<T>[]>() }
+	public List<defined T[]> Def() { return new List<defined T[]>() }
+	public undefined Add(List<T[]> l, T x) { T a[1]; a[0] = x; l.Add(a) }
+	public T[][] Grow(T x) { T a[1]; a[0] = x; List<T[]> l = new List<T[]>(); l.Add(a); T r[1][]; r[0] = l[0]; return r }
+	public string Which(any x) { if (x is of List<T[]>) return "yes"; return "no" }
+}
+class Table<T> : List<T[]> { }
+class M {
+	public static List<T[]> S<T>(T x) { undefined lambda<> f = () => new List<T[]>(); return f() }
+	public static Dictionary<string, T[]> D<T>(T x) { Dictionary<string, T[]> d = new Dictionary<string, T[]>(); T a[1]; a[0] = x; d["a"] = a; return d }
+	public static string Bytes(List<byte[]> l) { return "bytes" }
+	public static string Units(List<float:m[]> l) { return "metres" }
+	public static string Words(List<word[]> l) { return "words" }
+	public static string Two(List<int[][]> l) { return "two" }
+	public static string Ints(List<int[]> l) { return "ints" }
+	public static string Strings(List<string[]> l) { return "strings" }
+	public static string DefInts(List<defined int[]> l) { return "defined ints" }
+	public static string Lists(List<List<int>[]> l) { return "lists" }
+	public static string Dogs(List<Dog[]> l) { return "dogs" }
+	public static string Animals(List<Animal[]> l) { return "animals" }
+}
+class P { public static undefined Try(string what, string lambda<> f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message) } } }
+P.Try("byte", () => M.Bytes(new G<byte>().Rows()))
+P.Try("word", () => M.Words(new G<word>().Rows()))
+P.Try("unit", () => M.Units(new G<float:m>().Rows()))
+P.Try("int[]", () => M.Two(new G<int[]>().Rows()))
+P.Try("string", () => M.Strings(new G<string>().InLambda()))
+P.Try("field", () => M.Strings(new G<string>().F))
+P.Try("lists", () => M.Lists(new G<int>().Lists()))
+P.Try("def", () => M.DefInts(new G<int>().Def()))
+P.Try("static lambda", () => M.Dogs(M.S(new Dog())))
+P.Try("table", () => M.Dogs(new Table<Dog>()))
+any gd = new G<Dog>()
+P.Try("dogs as animals", () => M.Animals(gd.Rows()))
+P.Try("dogs as ints", () => M.Ints(gd.Rows()))
+any gm = new G<float:m>()
+any rows = gm.Rows()
+P.Try("metres in", () => { rows.Add([1.5:m, 2:m]); return "ok " + rows[0][0] })
+P.Try("seconds in", () => { rows.Add([1.5:s]); return "ok" })
+any gb = new G<byte>()
+any br = gb.Rows()
+P.Try("byte in", () => { byte b[3]; br.Add(b); return "ok" })
+P.Try("ints in", () => { br.Add([1000]); return "ok" })
+P.Try("grow", () => { Dog r[][] = new G<Dog>().Grow(new Dog()); return r[0][0].Name })
+P.Try("dict", () => { Dictionary<string, int[]> d = M.D<int>(7); return "" + d["a"][0] })
+any raw = new G<any>()
+P.Try("raw", () => M.Ints(raw.Rows()))
+print(new G<Dog>().Which(new List<Dog[]>()) + new G<Dog>().Which(new List<int[]>()) + new G<int[8]>().Which(new List<int[8][]>()))
+any lit = new List<Dog[]>()
+P.Try("literal dogs as animals", () => M.Animals(lit))
+any t = new Table<int>()
+P.Try("table add", () => { t.Add(["x"]); return "ok" })
+IRows<Dog> ir = new G<Dog>()
+print(ir.Rows().Count)
+//# name: An array of T as a type argument is the array type of what T stands for

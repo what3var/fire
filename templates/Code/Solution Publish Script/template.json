@@ -1,0 +1,10 @@
+{
+  "title": "Solution Publish Script",
+  "description": "The script that publishes the solution (automation/publish.fire beside the .firesln; docs/tools/automation.md).",
+  "icon": "script",
+  "defaultName": "publish",
+  "order": 73,
+  "beside": "solution",
+  "folder": "automation",
+  "extension": ".fire"
+}

@@ -1,0 +1,16 @@
+// DECISIONS Nachtrag 21.12.2026 (6): 'x!lambda' takes the whole lambda type from the declaration it goes to, 'x!lambda<int>' its return type; where no
+// lambda declaration takes the value ('var', 'any', an 'any' parameter, an operand) that is TC055 - the whole type is written 'x!(int lambda<string>)'.
+class Tools {
+    public static any Keep(any x) { return x }
+}
+any raw = (int x) => x * 2
+var v = raw!lambda
+any w = raw!lambda<int>
+Tools.Keep(raw!lambda)
+print(raw!lambda<int> == undefined)
+int lambda<int> a = raw!lambda
+any lambda<int> b = raw!lambda<int>
+var c = raw!(int lambda<int>)
+any d = raw!(undefined lambda<int>)
+//# modes: Release
+//# name: types: x!lambda and x!lambda<int> take the return type from their target - TC055 without one (DECISIONS 21.12.2026 (6))

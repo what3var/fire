@@ -1,5 +1,5 @@
 class F {
-  static Sum(ref int first, int n) {
+  public static Sum(ref int first, int n) {
     var t = 0
     unsafe {
       int* p = &first
@@ -7,13 +7,13 @@ class F {
     }
     return t
   }
-  static Zero(ref int first, int n) {
+  public static Zero(ref int first, int n) {
     unsafe {
       int* p = &first
       for (var i = 0; i < n; i++) { *p = 0; p = p + 1 }
     }
   }
-  static Bytes(ref byte first, int n) {
+  public static Bytes(ref byte first, int n) {
     var t = 0
     unsafe {
       byte* p = &first

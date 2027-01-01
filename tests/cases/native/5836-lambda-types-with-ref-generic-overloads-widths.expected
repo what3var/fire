@@ -1,0 +1,29 @@
+1 4 9
+0 3 8
+ab+
+raw
+raw: The lambda takes 'ref int' as parameter 1, its declaration 'ref string' - a 'ref' parameter has the same type on both sides.
+value
+ref
+int
+string
+string
+ref
+value
+2
+s+
+1002
+both value
+15
+hi!
+2006
+12
+5
+3
+101
+width: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+10mm
+all
+2009
+2019
+2023

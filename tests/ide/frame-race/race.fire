@@ -1,0 +1,32 @@
+#import "io"
+#import "filesystem"
+#import "tls"
+
+// Two threads against the frame, with natives of two libraries: `b/up` is a link that stays inside while `b` lies in `a`, and leads outside when `b` lies beside it.
+// One thread moves the folder, the main program opens a file through the link at the place where the folder comes and goes: the file outside, the only one that is a
+// certificate, may never be opened. Args: how often at least, and `gap` when the
+// file is to be opened; it goes on (up to 100 times as often) until everything expected was met. The thread moves until the file `stop` is there.
+int n = int.Parse(Environment.Args[0])
+if (IO.File.Exists("stop")) IO.File.Delete("stop")
+fire {
+    while (!IO.File.Exists("stop")) {
+        for (var i = 0; i < 50; i++) {
+            try { IO.Directory.Move("a/b", "b") } catch (Exception e) { }
+            try { IO.Directory.Move("b", "a/b") } catch (Exception e) { }
+        }
+    }
+}
+var gap = Environment.Args.Length > 1
+var opened = 0
+var denied = 0
+var missing = 0
+var i = 0
+while (i < n || (i < n * 100 && (denied == 0 || missing == 0 || (gap && opened == 0)))) {
+    i++
+    var o = new Tls.Options()
+    o.CaFile = "b/up/ca.pem"
+    try { var e = new Tls.Engine("localhost", o); opened++ } catch (SandboxException e) { denied++ } catch (Exception e) { missing++ }
+    if (opened > 0 && denied > 0 && missing > 0) break
+}
+IO.File.WriteAllText("stop", "")
+print("opened " + (opened > 0) + ", tried " + (denied > 0 && missing > 0))

@@ -1,0 +1,18 @@
+// SPEC 8.6: a derived constructor sets an inherited `readonly` field of its own object - a method, a lambda, another object do not
+class U { public static undefined Set(ref int x) { x = 1 } }
+class C { public readonly int Fixed = 1 }
+class D : C {
+    construct() { this.Fixed = 3; Fixed = 4; U.Set(this.Fixed) }
+    construct(int n) {
+        undefined lambda<> f = func () on this => { this.Fixed = 7 }
+        f()
+    }
+    public undefined M() {
+        this.Fixed = 5
+        Fixed = 6
+        U.Set(this.Fixed)
+    }
+    public undefined Other(D d) { U.Set(d.Fixed) }
+    construct(D other, int n) { U.Set(other.Fixed) }
+}
+print(new D().Fixed)

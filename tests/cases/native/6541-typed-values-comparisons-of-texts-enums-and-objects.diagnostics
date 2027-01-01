@@ -1,0 +1,1 @@
+warning TC043: 'string' == 'char' is undefined at run time, not false: a string and a number are never equal - a char is its code: compare it with a char ('a'), or its text ('c.ToString()') with the string (line 56)

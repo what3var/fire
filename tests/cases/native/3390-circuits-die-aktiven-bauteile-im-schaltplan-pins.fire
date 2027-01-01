@@ -1,5 +1,5 @@
 #import "circuits"
-class H { static float R(float v) { return Math.Round(v * 1000) / 1000 } }
+class H { public static float R(float v) { return Math.Round(v * 1000) / 1000 } }
 // a thyristor on the schematic: 12 V through 100 Ohm, the gate from 5 V through 300 Ohm
 var c = new Circuits.Circuit()
 c.TimeStep = 10us

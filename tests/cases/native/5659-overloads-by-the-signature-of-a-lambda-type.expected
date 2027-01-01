@@ -1,0 +1,17 @@
+int(int) 2
+string(string) xx
+int(int, int) 3
+int(int) 10
+string(string) <x>
+int(int) 2
+string(string) x!
+undefined(int)
+undefined(string)
+int(int) 2
+string(string) xx
+string(string) xx
+The overloads of 'L' differ only in the types of a lambda parameter, and a lambda that came through 'any' does not say which is meant - say its type with a cast ('f!(int lambda<int>)').
+string(string) x
+int(int, int) -1
+undefined(int)
+pred True, int

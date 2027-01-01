@@ -1,0 +1,17 @@
+// TC041 for the types E4066 cannot see from the written names: the T of the interface, the signature of a lambda, the element of an array, the type
+// arguments through another interface.
+interface IBox<T> { T Value { get; } List<T> All { get; set; } }
+class B1 : IBox<int> { construct() { } public string Value { get { return "no" } } public List<string> All { get; set; } }
+class B2 : IBox<int> { construct() { } public int Value { get { return 1 } } public List<int> All { get; set; } }
+class B3<U> : IBox<U> { construct() { } public U Value { get; set; } public List<U> All { get; set; } }
+interface I { int lambda<int> F { get; } byte[] A { get; } IEnumerable<int> E { get; } }
+class Wrong : I { construct() { }
+    public string lambda<int> F { get; set; }
+    public int[] A { get; set; }
+    public List<string> E { get; set; } }
+class Right : I { construct() { }
+    public int lambda<int> F { get; set; }
+    public byte[] A { get; set; }
+    public List<int> E { get; set; } }
+class Base { construct() { } public string Value { get; set; } public List<int> All { get; set; } }
+class Derived : Base, IBox<int> { construct() : base() { } }

@@ -1,0 +1,15 @@
+{
+  "title": "Visor de imágenes",
+  "editor": "Visor de imágenes",
+  "tool": {
+    "zoom": "Zoom",
+    "actual": "100 %",
+    "actual.tip": "La imagen a su tamaño real"
+  },
+  "zoom": {
+    "fit": "Ajustar"
+  },
+  "problem": "Esta imagen no se puede mostrar: {reason}",
+  "none": "Sin imagen",
+  "status": "{width} × {height} píxeles, {bytes} bytes"
+}

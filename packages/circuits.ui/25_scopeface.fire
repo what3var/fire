@@ -1,0 +1,674 @@
+namespace UI {
+    // An oscilloscope: screen, three knobs, a button for the display and RUN/STOP. A Scope element has one channel, an Oscilloscope two (the knob of the volts turns the one that
+    // is chosen at the top of the screen). It shows them over the time, as a spectrum or one over the other (XY). Its size can be chosen; below 420 wide there are no knobs.
+    // The settings of the element (time per division, trigger, range) are where the instrument starts; turning a knob changes the instrument, not the schematic.
+    class ScopeFace : FacePart {
+        public defined bool Running = true
+        // seconds per division (10 divisions across), the trigger: 0 free, 1 rising, 2 falling, its level and the channel it looks at (0 or 1)
+        public defined float PerTime = 0.001
+        public defined int Trigger = 0
+        public defined int Source = 0
+        defined float level = 0.0
+        // "time", "spectrum" (up to MaxFrequency) or "xy"
+        public string Display = "time"
+        public defined float MaxFrequency = 20000.0
+        defined int size = 512
+        // per channel: volts per division (8 up; 0: as it fits), and where the picture was dragged to in divisions; the channel the knob turns
+        defined float perVolt[] = [0.0, 0.0]
+        defined float shiftUp[] = [0.0, 0.0]
+        public defined int Active = 0
+        // where the picture was dragged to in seconds (while it is stopped)
+        public defined float ShiftTime = 0.0
+        // the element whose settings were taken; has it two channels?
+        Circuits.Element taken
+        public defined bool Double = false
+        // the last picture: per channel [first column, values...] as Scope.Trace, or [width of a bin, amplitudes...] as Scope.Spectrum, or the pairs of Scope.Pairs in the first
+        float trace[]
+        float trace2[]
+        defined int columns = 0
+        defined float shownPer = 1.0
+        // what the picture was drawn from (Sample)
+        float drawn[] = new float[0]
+        float drawn2[] = new float[0]
+        defined float drawnPer = 0.0
+        defined float drawnVolts = 0.0
+        string measured = ""
+        string measured2 = ""
+        // the stopped samples
+        public float Times[]
+        float samples[]
+        float samples2[]
+        // the knob or the screen that is dragged: 0 none, 1 volts, 2 time, 3 trigger, 4 the screen; and from where
+        defined int grip = 0
+        defined float fromX = 0.0
+        defined float fromY = 0.0
+        defined float startTime = 0.0
+        defined float startUp = 0.0
+
+        construct(UI.CircuitFace face) : base(face, 480, 280) {
+            this.CanSize = true
+            this.MinWidth = 320
+            this.MinHeight = 200
+            this.Empty()
+            this.Times = new float[0]
+            this.samples = new float[0]
+            this.samples2 = new float[0]
+        }
+        undefined Empty() {
+            this.First(new float[0])
+            this.Other(new float[0])
+        }
+        // A new picture of a channel. A new one comes thirty times a second: the one before goes, except when the screen was drawn from it (Drew).
+        undefined First(float now[]) {
+            var old = this.trace
+            this.trace = take now
+            if (old != undefined && old != this.drawn) { delete old }
+        }
+        undefined Other(float now[]) {
+            var old = this.trace2
+            this.trace2 = take now
+            if (old != undefined && old != this.drawn2) { delete old }
+        }
+        // The screen is drawn from the pictures there are now.
+        undefined Drew() {
+            var old = this.drawn
+            this.drawn = this.trace
+            if (old != this.trace) { delete old }
+            old = this.drawn2
+            this.drawn2 = this.trace2
+            if (old != this.trace2) { delete old }
+        }
+
+        /// Volts per division of the channel the knob turns (0: as it fits).
+        public defined float PerVolt {
+            get { return this.perVolt[this.Active] }
+            set { this.perVolt[this.Active] = value }
+        }
+
+        // what the knobs step through: 1, 2, 5, 10, ... ; the next one above or below `v`
+        public static defined float Next(defined float v, defined int steps) {
+            var x = v
+            for (var i = 0; i < UI.M.Abs(steps); i = i + 1) {
+                var ten = 10.0 ^ Math.Floor(Math.Log10(x) + 0.0001)
+                var lead = x / ten
+                // (a little tolerance: 0.1 + 0.2 is not quite 0.3)
+                if (steps > 0) { x = ((lead * 1.001 < 2.0 ? 2.0 : lead * 1.001 < 5.0 ? 5.0 : lead * 1.001 < 10.0 ? 10.0 : 20.0) * ten)!float }
+                else { x = ((lead * 0.999 > 5.0 ? 5.0 : lead * 0.999 > 2.0 ? 2.0 : lead * 0.999 > 1.0 ? 1.0 : 0.5) * ten)!float }
+            }
+            return x
+        }
+
+        undefined Take() {
+            var e = this.Element
+            if (this.taken == e) { return }
+            this.taken = e
+            this.Double = e.Type == "Oscilloscope"
+            this.Active = 0
+            var per = Circuits.Symbols.Number(e.Get("timePerDiv").Replace("s", "")) ?? 0.0
+            if (per > 0.0) { this.PerTime = per }
+            foreach (key in ["range", "range2"]) {
+                var range = Circuits.Symbols.Number(e.Get(key)) ?? 0.0
+                if (range > 0.0) { this.perVolt[key == "range" ? 0 : 1] = UI.ScopeFace.Next(range / 4.0 * 0.998, 1) }
+            }
+            this.Trigger = e.Get("trigger") == "rising" ? 1 : e.Get("trigger") == "falling" ? 2 : 0
+            this.Source = this.Double && e.Get("triggerSource") == "2" ? 1 : 0
+            this.level = Circuits.Symbols.Number(e.Get("triggerLevel")) ?? 0.0
+            var display = e.Get("display")
+            this.Display = display == "spectrum" || display == "xy" ? display : "time"
+            this.MaxFrequency = Circuits.Symbols.Number(e.Get("maxFrequency")) ?? 0.0
+            var points = Circuits.Symbols.Number(e.Get("fftSize")) ?? 512.0
+            this.size = points >= 16.0 ? Math.Round(points)!int : 512
+            this.shines = UI.ScopeGlow.Persistence(e)
+            this.Room()
+        }
+        // the afterglow of the screen (seconds until an eighth is left, 0: none), when the picture changed last, and the time of the circuit of the last spectrum
+        defined float shines = 0.0
+        defined UI.ScopeGlow glow = new UI.ScopeGlow()
+        defined float changedAt = 0.0
+        defined float lastTime = 0.0
+
+        // The recorder of the element holds enough samples for the time across the screen, or for the spectrum.
+        undefined Room() {
+            var circuit = this.Face.Circuit
+            if (circuit == undefined) { return }
+            var seconds = 10.0 * this.PerTime
+            if (this.Display == "spectrum") { seconds = this.MaxFrequency > 0.0 ? this.size / (2.0 * this.MaxFrequency) : this.size * circuit.StepRaw() }
+            var need = Math.Min(400000.0, 2.4 * seconds / circuit.StepRaw())!int
+            circuit.Schematic.KeepSamples(this.Element, need)
+        }
+
+        string Unit() {
+            var q = this.Element.Get("quantity")
+            return q == "current" ? "A" : q == "power" ? "W" : "V"
+        }
+        string Second() { return !this.Double && this.Element.Get("quantity") == "power" ? "x" : "" }
+        // are there two channels to draw one over the other? (A Scope records both only when its element says so.)
+        bool CanXY() { return this.Double || (this.taken != undefined && this.taken.Get("display") == "xy") }
+
+        defined float ScreenWidth(defined float w) { return w >= 420 ? w - 102 : w - 20 }
+
+        public override bool Sample(bool slow) {
+            this.Take()
+            var scope = this.Element.Scope
+            if (!this.Running || scope == undefined || scope.Count < 2) { return false }
+            this.columns = UI.M.Max(40, Math.Round((this.ScreenWidth(this.Width) - 16) * this.Face.Zoom)!int)
+            this.shownPer = this.PerTime
+            var span = this.PerTime * 10.0 * 1s
+            if (this.Display == "spectrum") { this.Spectra(scope) }
+            else if (this.Display == "xy") { this.First(this.XY(scope)) }
+            else if (this.Double) {
+                var both = scope.Traces("y", "x", this.columns, span, this.Trigger, this.level, this.Source == 1 ? "x" : "y")
+                this.First(UI.ScopeFace.Half(both, 0))
+                this.Other(UI.ScopeFace.Half(both, 1))
+            } else { this.First(scope.Trace("y", this.columns, span, this.Trigger, this.level, this.Second())) }
+            var said = this.measured + this.measured2
+            if (slow || this.measured == "") {
+                this.measured = this.Measure(scope, "y", this.trace)
+                if (this.Double) { this.measured2 = this.Measure(scope, "x", this.trace2) }
+            }
+            if (this.measured + this.measured2 == said && this.LooksLike(this.trace, this.drawn, 0) && this.LooksLike(this.trace2, this.drawn2, 1)) {
+                // (the picture stays: until what was before has faded away it is still drawn)
+                return Circuits.RealTimeClock.Now() - this.changedAt < 3 * this.shines
+            }
+            this.Drew()
+            this.changedAt = Circuits.RealTimeClock.Now()
+            return true
+        }
+        // a channel out of [first column, those of the one, those of the other]
+        static float[] Half(float both[], defined int k) {
+            var n = (both.length - 1) / 2
+            var t = new float[n + 1]
+            t[0] = both[0]
+            for (var i = 1; i <= n; i = i + 1) { t[i] = both[k * n + i] }
+            return t
+        }
+        undefined Spectra(Circuits.Scope scope) {
+            // (with an afterglow nothing between two pictures is left out)
+            var time = this.Face.Circuit == undefined ? 0.0 : this.Face.Circuit.TimeRaw()
+            var span = this.shines > 0.0 && this.Running && time > this.lastTime ? (time - this.lastTime) * 1s : 0s
+            this.lastTime = time
+            this.First(scope.Spectrum("y", this.size, this.MaxFrequency, span))
+            if (this.Double) { this.Other(scope.Spectrum("x", this.size, this.MaxFrequency, span)) }
+        }
+        // the pairs of the time across the screen, at most 4000; for an Oscilloscope channel 1 goes across, for a Scope the voltage
+        float[] XY(Circuits.Scope scope) {
+            var count = 4000
+            var circuit = this.Face.Circuit
+            if (circuit != undefined) { count = UI.M.Clamp((10.0 * this.PerTime / circuit.StepRaw())!int, 50, 4000) }
+            return this.Double || this.Element.Get("quantity") == "voltage" ? scope.Pairs("y", "x", count) : scope.Pairs("x", "y", count)
+        }
+
+        // what is written below the screen for a channel
+        string Measure(Circuits.Scope scope, string channel, float picture[]) {
+            var u = this.Unit()
+            if (this.Display == "spectrum") {
+                var peak = UI.ScopeFace.Peak(picture)
+                if (peak == 0) { return "- Hz" }
+                // (a tone between two lines of the spectrum lifts both: with the Hann window their ratio tells where it is)
+                var before = peak > 1 ? picture[peak - 1] ?? 0.0 : 0.0
+                var after = peak + 1 < picture.length ? picture[peak + 1] ?? 0.0 : 0.0
+                var ratio = Math.Max(before, after) / picture[peak]
+                var aside = Math.Max(0.0, (2.0 * ratio - 1.0) / (ratio + 1.0))
+                return UI.CircuitView.Show(((peak + (after > before ? aside : -aside)) * picture[0])!float, "Hz") + "   " + UI.CircuitView.Show(picture[peak] ?? 0.0, u)
+            }
+            if (this.Display == "xy" && !this.Double) { return "" }
+            var st = scope.Stats(channel, this.Second(), this.PerTime * 10.0 * 1s)
+            return (st[5] > 0.0 ? UI.CircuitView.Show(st[5], "Hz") : "- Hz") + "   " + UI.CircuitView.Show(st[2] - st[1], u) + " p-p   " + UI.CircuitView.Show(st[3], u) + " avg   " + UI.CircuitView.Show(st[4], u) + " rms"
+        }
+        // the strongest line of a spectrum (0: there is none)
+        static defined int Peak(float spectrum[]) {
+            var at = 0
+            defined float most = 0.000000001
+            for (var i = 1; i < spectrum.length; i = i + 1) {
+                if (spectrum[i] > most) {
+                    most = spectrum[i] ?? 0.0
+                    at = i
+                }
+            }
+            return at
+        }
+
+        // Would the trace be drawn as `before` was (a third of a pixel does not show)?
+        bool LooksLike(float now[], float before[], defined int channel) {
+            if (now.length == 0 && before.length == 0) { return true }
+            if (before.length != now.length || now.length < 2 || this.shownPer != this.drawnPer || this.drawnVolts != this.perVolt[0] + 7 * this.perVolt[1]) { return false }
+            if (this.Display == "time" && Math.Abs(before[0] - now[0]) > 0.5) { return false }
+            var slack = this.VoltsShown(channel) * 8.0 / Math.Max(100.0, this.Height * this.Face.Zoom) / 3.0
+            if (this.Display == "spectrum") { slack = 0.0 }
+            for (var i = this.Display == "time" ? 1 : 0; i < now.length; i = i + 1) { if (Math.Abs(before[i] - now[i]) > slack) { return false } }
+            return true
+        }
+        public override string State() {
+            var name = this.Double ? "1" : this.Element.Get("probe")
+            var text = name + ": " + (this.measured == "" ? this.Word("waiting") : this.measured)
+            return this.Double && this.measured2 != "" ? text + "\n2: " + this.measured2 : text
+        }
+
+        // ---- the settings ----
+
+        undefined SetRunning(bool isOn) {
+            if (isOn == this.Running) { return }
+            this.Running = isOn ?? false
+            var scope = this.Element.Scope
+            if (!isOn && scope != undefined && scope.Count > 1) {
+                // the samples as they are: the circuit goes on recording
+                replace this.Times = scope.Times()
+                replace this.samples = scope.Samples("y")
+                if (this.Double) { replace this.samples2 = scope.Samples("x") }
+                if (this.Second() != "") {
+                    var other = scope.Samples("x")
+                    for (var i = 0; i < this.samples.length && i < other.length; i = i + 1) { this.samples[i] = this.samples[i] * other[i] }
+                }
+            }
+            this.ShiftTime = 0.0
+            this.Face.Invalidate()
+        }
+        /// Over the time, as a spectrum, XY: the next one.
+        public undefined NextDisplay() {
+            this.Display = this.Display == "time" ? "spectrum" : this.Display == "spectrum" && this.CanXY() ? "xy" : "time"
+            this.Empty()
+            this.Drew()
+            this.measured = ""
+            this.measured2 = ""
+            this.Room()
+            var scope = this.Element.Scope
+            if (!this.Running && scope != undefined && scope.Count > 1) {
+                // (the stopped samples give the picture over the time; the others come from what the circuit recorded last)
+                if (this.Display == "time") { this.Frozen() }
+                else if (this.Display == "spectrum") { this.Spectra(scope) }
+                else { this.First(this.XY(scope)) }
+                this.measured = this.Measure(scope, "y", this.trace)
+                if (this.Double) { this.measured2 = this.Measure(scope, "x", this.trace2) }
+            }
+            this.Face.Invalidate()
+        }
+        undefined TurnTime(defined int steps) {
+            if (this.Display == "spectrum") {
+                // the knob of the time sets how far the spectrum goes
+                var nyquist = this.Face.Circuit == undefined ? 100000.0 : 0.5 / this.Face.Circuit.StepRaw()
+                this.MaxFrequency = Math.Min(nyquist, Math.Max(100.0, UI.ScopeFace.Next(this.MaxFrequency > 0.0 ? this.MaxFrequency : nyquist, steps)))!float
+            } else { this.PerTime = Math.Min(1.0, Math.Max(0.000001, UI.ScopeFace.Next(this.PerTime, steps)))!float }
+            this.Room()
+            if (!this.Running && this.Display == "time") { this.Frozen() }
+            this.Face.Invalidate()
+        }
+        undefined TurnVolts(defined int steps) {
+            // (below the smallest: as it fits)
+            if (this.PerVolt == 0.0) { this.PerVolt = steps < 0 ? 0.0 : UI.ScopeFace.Next(this.VoltsShown(this.Active), 1) } else { this.PerVolt = UI.ScopeFace.Next(this.PerVolt, steps) }
+            if (this.PerVolt < 0.001 || this.PerVolt > 1000.0) { this.PerVolt = 0.0 }
+            this.Face.Invalidate()
+        }
+        undefined TurnTrigger(defined int steps) {
+            if (this.Trigger == 0) { this.Trigger = 1 }
+            this.level = Math.Round((this.level + steps * this.VoltsShown(this.Source) / 10.0) * 1000.0)!float / 1000.0
+            this.Face.Invalidate()
+        }
+        // free, rising, falling; with two channels then the same on the second
+        undefined NextTrigger() {
+            var n = this.Trigger == 0 ? 0 : this.Trigger + 2 * this.Source
+            n = (n + 1) % (this.Double ? 5 : 3)
+            this.Trigger = n == 0 ? 0 : (n - 1) % 2 + 1
+            this.Source = n > 2 ? 1 : 0
+            this.Face.Invalidate()
+        }
+        /// The channel the knob of the volts turns.
+        public undefined Choose(defined int channel) {
+            if (!this.Double || channel == this.Active) { return }
+            this.Active = channel
+            this.Face.Invalidate()
+        }
+        // volts per division of a channel in the picture
+        defined float VoltsShown(defined int channel) {
+            var set = this.perVolt[channel]
+            if (set > 0.0) { return set }
+            var top = 0.0
+            if (this.Display == "xy") {
+                // the pairs: channel 1 (or the voltage) across, the other one up
+                var at = this.Double || this.Element.Get("quantity") == "voltage" ? channel : 1 - channel
+                for (var i = at; i < this.trace.length; i = i + 2) { top = Math.Max(top, Math.Abs(this.trace[i]))!float }
+            } else {
+                var t = channel == 1 ? this.trace2 : this.trace
+                if (this.Display == "spectrum" || t.length < 2) { return 1.0 }
+                top = Circuits.Scope.TraceRange(t, 0.0)[1]
+            }
+            // the smallest step with which the whole trace is seen
+            return UI.ScopeFace.Next(Math.Max(0.000001, top / 4.0)!float * 0.998, 1)
+        }
+
+        // The picture of the stopped samples: around the end of them, moved by shiftTime.
+        undefined Frozen() {
+            var n = this.Times.length
+            if (n < 2 || this.columns < 2) { return }
+            var span = this.PerTime * 10.0
+            var end = this.Times[n - 1] - this.ShiftTime
+            var t = new float[this.columns + 1]
+            var u = new float[this.Double ? this.columns + 1 : 0]
+            t[0] = 0.0
+            var at = 0
+            for (var c = 0; c < this.columns; c = c + 1) {
+                var when = end - span + span * c / (this.columns - 1)
+                if (when < this.Times[0] - this.Times[1] + this.Times[0]) {
+                    t[0] = c + 1.0
+                    t[c + 1] = 0.0
+                    if (this.Double) { u[c + 1] = 0.0 }
+                    continue
+                }
+                // the first sample behind it (the samples come in the order of time: halving)
+                var low = at
+                var high = n - 1
+                while (low < high) {
+                    var middle = (low + high) / 2
+                    if (this.Times[middle] < when) { low = middle + 1 } else { high = middle }
+                }
+                at = low
+                t[c + 1] = this.samples[low]
+                if (this.Double) { u[c + 1] = this.samples2[low] }
+            }
+            if (this.Double) { u[0] = t[0] }
+            this.First(take t)
+            this.Other(take u)
+            this.shownPer = this.PerTime
+        }
+
+        // ---- the hand ----
+
+        // what is at (x, y): 1 to 3 a knob, 4 the screen, 5 RUN/STOP, 6 the display, 7 and 8 the names of the channels, 0 the housing
+        defined int PlaceAt(defined float x, defined float y) {
+            var w = this.Width
+            var h = this.Height
+            if (w >= 420 && x > w - 90) {
+                if (y > h - 34) { return 5 }
+                if (y > h - 62) { return 6 }
+                var k = Math.Floor((y - 6) / this.KnobStep())!int
+                return k >= 0 && k < 3 ? k + 1 : 0
+            }
+            if (w < 420 && x > w - 72 && y < 36) { return 5 }
+            if (this.Double && y < 32) { return x < 18 + this.HeadWidth() ? 7 : x < 18 + 2 * this.HeadWidth() ? 8 : 4 }
+            return 4
+        }
+        defined float KnobStep() { return (this.Height - 66) / 3.0 }
+        // the names of the channels at the top
+        defined float HeadWidth() { return this.Width >= 420 ? 104 : 78 }
+
+        public override undefined Down(Root root, defined int who, defined float x, defined float y) {
+            if (this.Holder != 0) { return }
+            var place = this.PlaceAt(x, y)
+            if (place == 0) { return }
+            if (place == 5) {
+                this.SetRunning(!this.Running)
+                return
+            }
+            if (place == 6) {
+                this.NextDisplay()
+                return
+            }
+            if (place > 6) {
+                this.Choose(place - 7)
+                return
+            }
+            if (place == 4 && root.ClickCount == 2) {
+                // a double click brings the picture back to the middle
+                this.ShiftTime = 0.0
+                this.shiftUp[0] = 0.0
+                this.shiftUp[1] = 0.0
+                if (!this.Running && this.Display == "time") { this.Frozen() }
+                this.Face.Invalidate()
+                return
+            }
+            this.Holder = who
+            this.grip = place
+            this.fromX = x
+            this.fromY = y
+            this.startTime = this.ShiftTime
+            this.startUp = this.shiftUp[this.Active]
+            this.moved = false
+        }
+        defined bool moved = false
+        undefined TurnKnob(defined int knob, defined int steps) {
+            if (knob == 1) { this.TurnVolts(steps) } else if (knob == 2) { this.TurnTime(steps) } else if (knob == 3) { this.TurnTrigger(steps) }
+        }
+        public override undefined Move(Root root, defined int who, defined float x, defined float y) {
+            if (who != this.Holder || this.grip == 0) { return }
+            if (this.grip < 4) {
+                // a step for every 14 up or to the right
+                var steps = ((this.fromY - y + x - this.fromX) / 14.0)!int
+                if (steps == 0) { return }
+                this.TurnKnob(this.grip, steps)
+                this.fromX = x
+                this.fromY = y
+                this.moved = true
+                return
+            }
+            if (this.Display != "time") { return }
+            var gw = this.ScreenWidth(this.Width) - 16
+            this.shiftUp[this.Active] = this.startUp + (this.fromY - y) / this.GridHeight(this.Height) * 8.0
+            if (!this.Running) {
+                this.ShiftTime = Math.Max(0.0, this.startTime + (x - this.fromX) / gw * 10.0 * this.PerTime)!float
+                this.Frozen()
+            }
+            this.Face.Invalidate()
+        }
+        public override undefined Up(Root root, defined int who) {
+            if (who != this.Holder) { return }
+            this.Holder = 0
+            // a click on the knob of the trigger: free, rising, falling; on the one of the volts: as it fits
+            if (this.grip == 3 && !this.moved) { this.NextTrigger() }
+            if (this.grip == 1 && !this.moved) {
+                this.PerVolt = 0.0
+                this.Face.Invalidate()
+            }
+            this.grip = 0
+        }
+        public override bool Wheel(Root root, defined int steps, defined float x, defined float y) {
+            var place = this.PlaceAt(x, y)
+            var one = steps > 0 ? 1 : -1
+            if (place >= 1 && place <= 3) { this.TurnKnob(place, one) }
+            // (the wheel up on the screen: closer)
+            else { this.TurnTime(-one) }
+            return true
+        }
+        public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key == UI.Keys.Space) {
+                if (!root.KeyRepeated) { this.SetRunning(!this.Running) }
+            } else if (key == UI.Keys.Up) { this.TurnVolts(1) }
+            else if (key == UI.Keys.Down) { this.TurnVolts(-1) }
+            else if (key == UI.Keys.Right) { this.TurnTime(1) }
+            else if (key == UI.Keys.Left) { this.TurnTime(-1) }
+            else if (key == UI.Keys.PageUp) { this.TurnTrigger(1) }
+            else if (key == UI.Keys.PageDown) { this.TurnTrigger(-1) }
+            else if (key == UI.Keys.T) { this.NextTrigger() }
+            else if (key == UI.Keys.M) { this.NextDisplay() }
+            else { return false }
+            return true
+        }
+        /// + and - as typed (they sit elsewhere on every keyboard): closer, wider; 1 and 2: the channel the knob of the volts turns.
+        public bool Typed(string text) {
+            if (text == "+") { this.TurnTime(-1) }
+            else if (text == "-") { this.TurnTime(1) }
+            else if (this.Double && (text == "1" || text == "2")) { this.Choose(text == "1" ? 0 : 1) }
+            else { return false }
+            return true
+        }
+        public override undefined OwnKey(Root root, bool down) {
+            if (down) { this.SetRunning(!this.Running) }
+        }
+
+        // ---- the picture ----
+
+        // (two channels have two lines of numbers below the screen)
+        defined float GridHeight(defined float h) { return h - (this.Double ? 77 : 64) }
+
+        // a trace over the columns, held inside the screen
+        undefined DrawTrace(UI.FaceInk ink, float t[], defined int[32] tone, defined float volts, defined float middle, defined float gx, defined float gy, defined float gw, defined float gh) {
+            if (this.columns < 2 || t.length != this.columns + 1) { return }
+            var first = Math.Round(t[0])!int
+            if (first >= this.columns - 1) { return }
+            // (a level that stays is one line, not one per column)
+            defined float all[] = new float[2 * (this.columns - first)]
+            var n = 0
+            for (var c = first; c < this.columns; c = c + 1) {
+                var v = t[c + 1]
+                if (c > first && c < this.columns - 1 && v == t[c] && v == t[c + 2]) { continue }
+                all[n] = gx + gw * c / (this.columns - 1)
+                all[n + 1] = Math.Min(gy + gh, Math.Max(gy, middle - v / volts * gh / 8))!float
+                n = n + 2
+            }
+            this.Beam(ink, all, n, tone)
+        }
+        // the lines of a spectrum: 0 dB (the strongest) at the top, -80 dB at the bottom, 0 Hz at the left
+        undefined DrawSpectrum(UI.FaceInk ink, float t[], defined float peak, defined float most, defined int[32] tone, defined float gx, defined float gy, defined float gw, defined float gh) {
+            if (t.length < 9 || peak <= 0.0) { return }
+            defined float all[] = new float[2 * t.length]
+            var n = 0
+            for (var i = 1; i < t.length; i = i + 1) {
+                var f = i * t[0]
+                if (f > most * 1.0001) { break }
+                var db = t[i] <= 0.0 ? -80.0 : 20.0 * Math.Log10(t[i] / peak)
+                all[n] = (gx + gw * f / most)!float
+                all[n + 1] = (gy - Math.Max(-80.0, db) / 80.0 * gh)!float
+                n = n + 2
+            }
+            this.Beam(ink, all, n, tone)
+        }
+        undefined DrawXY(UI.FaceInk ink, defined float gx, defined float gy, defined float gw, defined float gh) {
+            var across = this.Double || this.Element.Get("quantity") == "voltage" ? 0 : 1
+            var vx = this.VoltsShown(across)
+            var vy = this.VoltsShown(1 - across)
+            defined float all[] = new float[this.trace.length]
+            var n = 0
+            for (var i = 0; i + 1 < this.trace.length; i = i + 2) {
+                defined float x = Math.Min(gx + gw, Math.Max(gx, gx + gw / 2 + this.trace[i] / vx * gw / 10))!float
+                defined float y = Math.Min(gy + gh, Math.Max(gy, gy + gh / 2 - this.trace[i + 1] / vy * gh / 8))!float
+                // (a point beside the one before does not show)
+                if (n > 0 && Math.Abs(all[n - 2] - x) + Math.Abs(all[n - 1] - y) < 0.7) { continue }
+                all[n] = x
+                all[n + 1] = y
+                n = n + 2
+            }
+            this.Beam(ink, all, n, 0xC8A0FF)
+        }
+        undefined Beam(UI.FaceInk ink, defined float all[], defined int n, defined int[32] tone) {
+            if (n < 4) { return }
+            defined float points[] = new float[n]
+            for (var i = 0; i < n; i = i + 1) { points[i] = all[i] }
+            ink.Path(points, tone, 4, false, 40)
+            ink.Path(points, tone, 1.6)
+        }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            this.drawnPer = this.shownPer
+            this.drawnVolts = this.perVolt[0] + 7 * this.perVolt[1]
+            var knobs = w >= 420
+            ink.Body(0, 0, w, h, 9, 0xE2DFE6, 0xB4AFBB, 0x7C7784)
+            var sw = this.ScreenWidth(w)
+            ink.Body(10, 10, sw, h - 20, 5, 0x0B1410, 0x070D0A, 0x2E2A33)
+            var gx = 18.0
+            var gy = 32.0
+            var gw = sw - 16
+            var gh = this.GridHeight(h)
+            // with an afterglow the picture is made on a canvas of its own and joins what still shines there
+            defined Renderer screen = ink.Renderer
+            var px = ink.X(gx)
+            var py = ink.Y(gy)
+            var time = this.Display == "time"
+            this.glow.Step(this.Running, 0.0)
+            if (this.shines > 0.0 && this.Running) {
+                ink.Into(this.glow.Begin(UI.M.Max(1, ink.X(gx + gw) + 1 - px), UI.M.Max(1, ink.Y(gy + gh) + 1 - py), this.Display + " " + this.PerTime + " " + this.perVolt[0] + " " + this.perVolt[1] + " " + this.MaxFrequency, this.shines), -px, -py)
+                ink.Body(10, 10, sw, h - 20, 5, 0x0B1410, 0x070D0A, 0x2E2A33)
+            }
+            for (var i = 0; i <= 10; i = i + 1) { ink.Rect(gx + gw * i / 10, gy, 0.5, gh, i == 5 ? 0x35513F : 0x1E3026) }
+            for (var i = 0; i <= 8; i = i + 1) { ink.Rect(gx, gy + gh * i / 8, gw, 0.5, i == 4 ? 0x35513F : 0x1E3026) }
+            defined int[32] tones[] = [0xF9CB5C, 0x5CD3F9]
+            var u = this.Unit()
+            defined float volts[] = [this.VoltsShown(0), this.Double || this.Display == "xy" ? this.VoltsShown(1) : 1.0]
+            var most = this.MaxFrequency
+            if (this.trace.length < 4) { ink.Text(gx + gw / 2, gy + gh / 2 - 12, this.Word("waiting"), 0xB9D8C4, 11, 2) }
+            else if (this.Display == "xy") { this.DrawXY(ink, gx, gy, gw, gh) }
+            else if (this.Display == "spectrum") {
+                if (most <= 0.0) { most = (this.trace.length - 1) * (this.trace[0] ?? 1.0) }
+                defined float peak = this.trace[UI.ScopeFace.Peak(this.trace)] ?? 0.0
+                if (UI.ScopeFace.Peak(this.trace) == 0) { peak = 0.0 }
+                if (this.Double && UI.ScopeFace.Peak(this.trace2) > 0) { peak = Math.Max(peak, this.trace2[UI.ScopeFace.Peak(this.trace2)])!float }
+                // (0 dB is the strongest line of a while: with the one of every single picture the weak lines would jump up and down with it)
+                peak = this.glow.Reference(peak)
+                if (this.Double) { this.DrawSpectrum(ink, this.trace2, peak, most, tones[1], gx, gy, gw, gh) }
+                this.DrawSpectrum(ink, this.trace, peak, most, tones[0], gx, gy, gw, gh)
+            }
+            // (the chosen channel lies above the other)
+            for (var pass = 0; time && pass < 2; pass = pass + 1) {
+                var k = pass == 0 ? 1 - this.Active : this.Active
+                if (k == 1 && !this.Double) { continue }
+                var middle = gy + gh / 2 - this.shiftUp[k] * gh / 8
+                this.DrawTrace(ink, k == 1 ? this.trace2 : this.trace, tones[k], volts[k], middle, gx, gy, gw, gh)
+            }
+            if (this.glow.IsOn) {
+                ink.Into(screen, px, py)
+                this.glow.End(screen, px, py)
+            }
+            for (var pass = 0; time && pass < 2; pass = pass + 1) {
+                var k = pass == 0 ? 1 - this.Active : this.Active
+                if (k == 1 && !this.Double) { continue }
+                var middle = gy + gh / 2 - this.shiftUp[k] * gh / 8
+                // zero, the level of the trigger: marks at the edges
+                if (middle >= gy && middle <= gy + gh) { ink.Polygon([gx - 7, middle - 4, gx, middle, gx - 7, middle + 4], tones[k]) }
+                if (this.Trigger != 0 && this.Source == k) {
+                    var ty = middle - this.level / volts[k] * gh / 8
+                    if (ty >= gy && ty <= gy + gh) { ink.Polygon([gx + gw + 7, ty - 4, gx + gw, ty, gx + gw + 7, ty + 4], 0xFF9FC8) }
+                }
+            }
+            // the head: what a division is, or how far the spectrum goes; the trigger
+            for (var k = 0; k < (this.Double ? 2 : 1); k = k + 1) {
+                var x = gx + k * this.HeadWidth()
+                var name = this.Double ? "" + (k + 1) : this.Element.Get("probe")
+                if (this.Double) {
+                    if (k == this.Active) { ink.Round(x - 4, 13, 15, 16, 3, tones[k]) }
+                    ink.Text(x + 3.5, 21, name, k == this.Active ? 0x0B1410 : tones[k], 10, 2)
+                    name = " "
+                }
+                var text = this.Display == "spectrum" ? (this.Double ? "" : "FFT 10 dB/div") : UI.CircuitView.Show(volts[k], u) + "/div" + (this.PerVoltOf(k) == 0.0 && !this.Double ? " (" + this.Word("auto") + ")" : "")
+                ink.Text(this.Double ? x + 15 : x, 21, this.Double ? text : name + "  " + text, tones[k], 10)
+            }
+            var edge = this.Trigger == 0 ? this.Word("triggerFree") : (this.Double ? this.Source + 1 + " " : "") + UI.CircuitView.Show(this.level, u)
+            var end = gx + gw - (knobs ? 0 : 66)
+            // (small, with two channels: what a division is, is at the channels and in the settings; there is room for the trigger)
+            if (!knobs && this.Double && time) { ink.Text(gx, gy + 9, UI.CircuitView.Show(this.PerTime, "s") + "/div", 0xB9D8C4, 10) }
+            var right = this.Display == "spectrum" ? "0 - " + UI.CircuitView.Show(most, "Hz") : this.Display == "xy" ? "XY" : edge
+            ink.Text(end, 21, right, 0xB9D8C4, 10, 1)
+            if (time) {
+                var left = end - ink.TextWidth(right, 10) - 6
+                if (this.Trigger != 0) {
+                    // the edge the trigger waits for: up or down
+                    left = left - 10
+                    defined float low = this.Trigger == 1 ? 25 : 17
+                    ink.Path([left, low, left + 4, low, left + 4, 42 - low, left + 8, 42 - low], 0xFF9FC8, 1.5)
+                    left = left - 6
+                }
+                if (knobs || !this.Double) { ink.Text(left - 6, 21, UI.CircuitView.Show(this.PerTime, "s") + "/div", 0xB9D8C4, 10, 1) }
+            }
+            ink.Text(gx, gy + gh + 11, this.measured, tones[0], 10)
+            if (this.Double) { ink.Text(gx, gy + gh + 24, this.measured2, tones[1], 10) }
+            var bx = knobs ? w - 76 : w - 74
+            var by = knobs ? h - 30 : 13
+            ink.Round(bx, by, 60, 18, 4, this.Running ? 0x2F8F4E : 0xB3363E)
+            ink.Text(bx + 30, by + 9, this.Word(this.Running ? "run" : "stop"), 0xFFFFFF, 10, 2)
+            if (!knobs) { return }
+            ink.Body(bx, h - 54, 60, 18, 4, 0x4C4754, 0x34303A, 0x6A6572)
+            ink.Text(bx + 30, h - 45, this.Display == "time" ? "YT" : this.Display == "xy" ? "XY" : "FFT", 0xFFFFFF, 10, 2)
+            var step = this.KnobStep()
+            var kx = w - 46
+            for (var i = 0; i < 3; i = i + 1) {
+                var ky = 6 + step * i + step / 2 + 7
+                ink.Text(kx, ky - 24, this.Word(i == 1 && this.Display == "spectrum" ? "frequency" : ["volts", "time", "trigger"][i]), 0x2E2A33, 9, 2)
+                ink.Circle(kx + 1, ky + 2, 16, 0x000000, 60)
+                ink.Dome(kx, ky, 16, 0x26232A, 0x6A6572)
+                // (the pointer turns 30 degrees per step)
+                var turn = 0.0
+                if (i == 0 && this.PerVolt > 0.0) { turn = 30.0 * Math.Round(3 * Math.Log10(this.PerVolt)) }
+                if (i == 1) { turn = 30.0 * Math.Round(3 * Math.Log10(this.Display == "spectrum" ? Math.Max(1.0, most) / 1000000.0 : this.PerTime) + 9) }
+                if (i == 2) { turn = this.level / volts[this.Source] * 60.0 }
+                ink.Ray(kx, ky, turn, 5, 14, i == 0 ? tones[this.Active] : i == 1 ? 0xFFFFFF : 0xFF9FC8, 3)
+            }
+        }
+        defined float PerVoltOf(defined int channel) { return this.perVolt[channel] }
+    }
+}

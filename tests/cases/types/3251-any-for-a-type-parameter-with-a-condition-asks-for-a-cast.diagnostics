@@ -1,0 +1,6 @@
+warning TC002: Cannot assign a value of type 'any' to parameter 'a' of 'One' of type 'T' ('where T is of Animal') without a cast - write 'a!Animal' where the value certainly is one (line 21)
+warning TC002: Cannot assign a value of type 'any' to parameter 'a' of 'Arr' of type 'T[]' ('where T is of Animal, is of string') without a cast - write 'arr!Animal[]' or 'arr!string[]' where the value certainly is one (line 23)
+warning TC002: Cannot assign a value of type 'any' to parameter 'b' of 'Of' of type 'B' ('where B is of A') without a cast - write a cast to its type ('a!...') where the value certainly is one (line 26)
+warning TC002: Cannot assign a value of type 'any' to parameter 'a' of 'Unit' of type 'T' ('where T is in "m"') without a cast - write 'five!float:m' where the value certainly is one (line 27)
+warning TC002: Cannot assign a value of type 'any' to parameter 'a' of 'One' of type 'Dog' without a cast - write 'a!Dog' where the value certainly is one (or test it: 'if (a is of Dog d)') (line 29)
+warning TC002: Cannot assign a value of type 'any' to parameter 'a' of 'Lst' of type 'List<T>' ('where T is of float') without a cast - write 'l!List<float>' where the value certainly is one (line 33)

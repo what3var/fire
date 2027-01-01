@@ -1,0 +1,1827 @@
+// F4, the markup designer with the mouse (docs/tools/spark.md "The markup designer"): the Toolbox (the pointer first, the elements of the schema),
+// placing and moving elements in the design view (the hit test with its edge rule, the place a stack, a dock panel, a grid and an absolute container
+// give), the edits of the text (put in, taken out, moved - one undo step each), the clipboard and the context menu. The rules and the edits are tested on
+// their own, the designer headless against the real forge.
+#import "testing"
+
+class F4D {
+    // The model of a text as the designer gets it from serve (markupModel: tag, start, startTagEnd, end, selfClosing, parent) - a small scanner for the
+    // tests of the edits (no attributes but Name, no entities).
+    public static SparkMarkup.Model ModelOf(string text) {
+        var m = new SparkMarkup.Model()
+        var open = new List<int>()
+        var i = 0
+        while (i < text.Length) {
+            var lt = text.IndexOf("<", i)
+            if (lt < 0) { break }
+            if (text.IndexOf("<!--", lt) == lt) {
+                var c = text.IndexOf("-->", lt)
+                i = c < 0 ? text.Length : c + 3
+                continue
+            }
+            var gt = text.IndexOf(">", lt)
+            if (text[lt + 1] == '/') {
+                var top = open[open.Count - 1]
+                open.RemoveAt(open.Count - 1)
+                m.Elements[top].End = gt + 1
+                i = gt + 1
+                continue
+            }
+            var e = new SparkMarkup.Element()
+            var j = lt + 1
+            while (j < text.Length && SparkMarkup.MarkupLexer.NameChar(text[j])) { j = j + 1 }
+            e.Tag = text.Substring(lt + 1, j - lt - 1)
+            e.Start = lt
+            e.StartTagEnd = gt + 1
+            e.SelfClosing = text[gt - 1] == '/'
+            e.InsertAt = (e.SelfClosing ?? false) ? gt - 1 : gt
+            e.Parent = open.Count > 0 ? open[open.Count - 1] : -1
+            e.Line = 1
+            for (var k = 0; k < lt; k = k + 1) { if (text[k] == '\n') { e.Line = e.Line + 1 } }
+            var name = SparkMarkup.Edits.GetAttribute(text.Substring(lt, gt + 1 - lt), "Name")
+            if (name != undefined) {
+                var a = new SparkMarkup.Attr()
+                a.Name = "Name"
+                a.Value = name
+                e.Attributes.Add(take a)
+            }
+            if (e.SelfClosing) { e.End = gt + 1 }
+            m.Elements.Add(take e)
+            if (!m.Elements[m.Elements.Count - 1].SelfClosing) { open.Add(m.Elements.Count - 1) }
+            i = gt + 1
+        }
+        m.Version = 0
+        return m
+    }
+
+    public static SparkMarkup.Box Box(List<SparkMarkup.Box> boxes, defined int element, defined int parent, defined int depth, defined int x, defined int y, defined int w, defined int h, string layout) {
+        var b = new SparkMarkup.Box(element, x, y, w, h, layout)
+        b.Parent = parent
+        b.Depth = depth
+        boxes.Add(take b)
+        return boxes[boxes.Count - 1]
+    }
+
+    public static string NoAttribute(int element, string name) { return undefined }
+
+    // A Window with a StackPanel (a label, a button) and a Grid (a label in row 1), the frame of the designer tests.
+    public static string Form() {
+        return "<Window Class=\"Form\" Title=\"Form\" Width=\"320\" Height=\"240\">\n" +
+            "  <StackPanel Padding=\"8\" Spacing=\"4\" Width=\"200\">\n" +
+            "    <Label Text=\"First\"/>\n" +
+            "    <Button Name=\"ok\" Text=\"OK\" Width=\"120\"/>\n" +
+            "  </StackPanel>\n" +
+            "</Window>\n"
+    }
+
+    // Opens a markup file in the designer: modelled and drawn, the Toolbox attached. The guide lines of the absolute containers are off unless `guides`: the
+    // places the older tests expect are those of the grid alone (a guide of the pane's middle would depend on the size of the window).
+    public static SparkMarkup.MarkupEditor Designer(SparkApp.MainWindow w, string name, string text, bool guides = false) {
+        w.Host.Settings("spark.markup").Set("markup.guides", guides)
+        var m = F4.Open(w, name, text)
+        // (the design alone: the picture as wide as the editor)
+        m.SetMode(2)
+        Testing.Assert.IsTrue(F4.Modelled(w, m), "no model: " + m.DesignNote.Text)
+        Testing.Assert.IsTrue(F4.Fitted(w, m), "the design view did not draw: " + ", ".Join(m.Design.Messages))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on m => { return Catalog.Count > 0 }, 60000), "no elements from markupElements")
+        SparkShots.Settle(w)
+        return m
+    }
+
+    // The model of the text as it is now and its picture drawn anew (after an edit of the designer).
+    public static undefined Again(SparkApp.MainWindow w, SparkMarkup.MarkupEditor m) {
+        Testing.Assert.IsTrue(F4.Modelled(w, m), "no model")
+        Testing.Assert.IsTrue(F4.Fitted(w, m), "not drawn again")
+        SparkShots.Settle(w)
+    }
+
+    // The middle of an element's box in the design view, in pixels of the window.
+    public static defined int MidX(SparkMarkup.MarkupEditor m, defined int element) {
+        var b = SparkMarkup.Layout.BoxOf(m.Boxes(), element)
+        return m.Design.Ax + b.X + b.W / 2
+    }
+    public static defined int MidY(SparkMarkup.MarkupEditor m, defined int element) {
+        var b = SparkMarkup.Layout.BoxOf(m.Boxes(), element)
+        return m.Design.Ay + b.Y + b.H / 2
+    }
+
+    // A click with modifier keys held (Ctrl, Shift).
+    public static undefined Click(SparkApp.MainWindow w, defined int x, defined int y, UI.KeyMods mods = UI.KeyMods.None) {
+        w.UIRoot.Modifiers = mods
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseUp(1, x, y)
+        w.UIRoot.Modifiers = UI.KeyMods.None
+    }
+
+    // The tags and Names of the selected elements ("Button:a Button:b").
+    public static string Chosen(SparkMarkup.MarkupEditor m) {
+        var out = new List<string>()
+        foreach (k in m.Selection()) {
+            var n = m.Model.AttributeOf(k, "Name")
+            out.Add(m.Model.Elements[k].Tag + (n == undefined ? "" : ":" + n))
+        }
+        return " ".Join(out)
+    }
+
+    // The row of the design view's context menu with this text.
+    public static UI.MenuItem Row(SparkMarkup.MarkupEditor m, string header) {
+        foreach (r in m.Menu) {
+            UI.MenuItem row = r
+            if (!row.IsSeparator && row.Header == header) { return row }
+        }
+        Testing.Assert.IsTrue(false, "the menu has no row " + header)
+        return undefined
+    }
+
+    // The colour of a pixel of the window (drawn anew).
+    public static defined int Pixel(SparkApp.MainWindow w, defined int x, defined int y) {
+        var r = new Renderer(w.UIRoot.Framebuffer)
+        return r.GetPixel(x, y)
+    }
+
+    // The number of absolute containers the dots are drawn in.
+    public static defined int DotAreas(SparkMarkup.MarkupEditor m) {
+        var d = m.Design.Dots
+        var n = 0
+        var i = 0
+        while (i + 6 < d.Count) {
+            n = n + 1
+            i = i + 7 + d[i + 6] * 4
+        }
+        return n
+    }
+
+    // The index of the first element with this tag (-1 none).
+    public static defined int Find(SparkMarkup.MarkupEditor m, string tag, defined int nth = 0) {
+        var n = 0
+        for (var i = 0; i < m.Model.Elements.Count; i = i + 1) {
+            if (m.Model.Elements[i].Tag == tag) {
+                if (n == nth) { return i }
+                n = n + 1
+            }
+        }
+        return -1
+    }
+
+    // A logical position of the window as a pixel of the screen at the window's scale: the first pixel whose logical one it is (what the root makes of a
+    // pixel: rounded down) - Dispatch takes the events of the display so.
+    public static defined int Phys(SparkApp.MainWindow w, defined int v) { return Math.Ceiling(v * w.UIRoot.Scaling - 0.0001)!int }
+    // The mouse as the display gives it: pixels of the screen.
+    public static undefined Down(SparkApp.MainWindow w, defined int x, defined int y) { w.UIRoot.Dispatch([8, 1, x, y]) }
+    public static undefined MoveTo(SparkApp.MainWindow w, defined int x, defined int y) { w.UIRoot.Dispatch([9, x, y]) }
+    public static undefined Up(SparkApp.MainWindow w, defined int x, defined int y) { w.UIRoot.Dispatch([11, 1, x, y]) }
+
+    // The distance of neighbouring dots in a row (pixels of the screen; DesignView.DotPixels) - -1 when two dots of a row are not a multiple of it apart.
+    public static defined int DotSpacing(List<int> d) {
+        var least = 0
+        for (var j = 0; j + 3 < d.Count; j = j + 2) {
+            if (d[j + 1] == d[j + 3] && (least == 0 || d[j + 2] - d[j] < least)) { least = d[j + 2] - d[j] }
+        }
+        for (var j = 0; j + 3 < d.Count; j = j + 2) {
+            if (d[j + 1] == d[j + 3] && (d[j + 2] - d[j]) % least != 0) { return -1 }
+        }
+        return least
+    }
+
+    // The colour of a pixel of a framebuffer (pixels of the screen).
+    public static defined int[32] PixelOf(Framebuffer fb, defined int x, defined int y) { return new Renderer(fb).GetPixel(x, y) }
+}
+
+class F4DesignerTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the hit test of a drop, the edge rule: the deepest container under the pointer takes it, but not in the band of 2 px at its inner edge - there its parent does (a child that fills its container completely); the root takes the rest; the moved element and what is in it, and a full container, take nothing"]
+    undefined HitTest() {
+        var boxes = new List<SparkMarkup.Box>(Owns.Values)
+        F4D.Box(boxes, 0, -1, 0, 0, 0, 300, 200, "canvas")
+        F4D.Box(boxes, 1, 0, 1, 10, 10, 200, 100, "stack")
+        // (B fills A completely)
+        var b = F4D.Box(boxes, 2, 1, 2, 10, 10, 200, 100, "stack")
+        F4D.Box(boxes, 3, 2, 3, 12, 12, 50, 20, "")
+        Testing.Assert.AreEqual(2, SparkMarkup.Layout.Edge())
+        Testing.Assert.AreEqual(2, SparkMarkup.Layout.Target(boxes, 50, 50))
+        // (over the label - no container - its container)
+        Testing.Assert.AreEqual(2, SparkMarkup.Layout.Target(boxes, 20, 20))
+        // the band of B: A takes it, at every edge
+        Testing.Assert.AreEqual(1, SparkMarkup.Layout.Target(boxes, 10, 50))
+        Testing.Assert.AreEqual(1, SparkMarkup.Layout.Target(boxes, 11, 50))
+        Testing.Assert.AreEqual(2, SparkMarkup.Layout.Target(boxes, 12, 50))
+        Testing.Assert.AreEqual(1, SparkMarkup.Layout.Target(boxes, 50, 109))
+        Testing.Assert.AreEqual(1, SparkMarkup.Layout.Target(boxes, 209, 50))
+        Testing.Assert.AreEqual(1, SparkMarkup.Layout.Target(boxes, 100, 10))
+        Testing.Assert.AreEqual(2, SparkMarkup.Layout.Target(boxes, 207, 107))
+        // a band of 1 px
+        Testing.Assert.AreEqual(2, SparkMarkup.Layout.Target(boxes, 11, 50, -1, 1))
+        // outside A: the root, its own edge too; outside the root: nothing
+        Testing.Assert.AreEqual(0, SparkMarkup.Layout.Target(boxes, 5, 5))
+        Testing.Assert.AreEqual(0, SparkMarkup.Layout.Target(boxes, 0, 0))
+        Testing.Assert.AreEqual(0, SparkMarkup.Layout.Target(boxes, 250, 150))
+        Testing.Assert.AreEqual(-1, SparkMarkup.Layout.Target(boxes, 300, 50))
+        // A moved: neither A nor B takes it
+        Testing.Assert.AreEqual(0, SparkMarkup.Layout.Target(boxes, 50, 50, 1))
+        Testing.Assert.AreEqual(1, SparkMarkup.Layout.Target(boxes, 50, 50, 2))
+        // B full (a Border with its child): A takes it
+        b.Full = true
+        Testing.Assert.AreEqual(1, SparkMarkup.Layout.Target(boxes, 50, 50))
+        b.Full = false
+        // B no container any more (a list): A
+        b.Layout = "parts"
+        Testing.Assert.AreEqual(1, SparkMarkup.Layout.Target(boxes, 50, 50))
+        Testing.Assert.IsTrue(SparkMarkup.Layout.Within(boxes, 3, 1))
+        Testing.Assert.IsFalse(SparkMarkup.Layout.Within(boxes, 1, 3))
+    }
+
+    [Test "the place of a drop: a stack before the first child whose middle is after the pointer (a line between the children, across a vertical stack or along a horizontal one), a dock panel by the nearest side (DockPanel.Dock, before the last child that fills) or the middle, a grid by the cell of Rows/Columns (fixed, auto, star), an absolute container at the pointer (Left/Top)"]
+    undefined Placement() {
+        var boxes = new List<SparkMarkup.Box>(Owns.Values)
+        var stack = F4D.Box(boxes, 0, -1, 0, 0, 0, 100, 100, "stack")
+        var kids = new List<SparkMarkup.Box>(Owns.Values)
+        F4D.Box(kids, 1, 0, 1, 0, 0, 100, 20, "")
+        F4D.Box(kids, 2, 0, 1, 0, 20, 100, 20, "")
+        F4D.Box(kids, 3, 0, 1, 0, 40, 100, 20, "")
+        var none = func (int element, string name) => { return F4D.NoAttribute(element, name) }
+        var p = SparkMarkup.Placement.For("stack")
+        Testing.Assert.AreEqual("-1 0 line 2 -1 96 2", p.Place(stack, kids, 50, 5, 80, 24, none).Text())
+        Testing.Assert.AreEqual("-1 1 line 2 20 96 2", p.Place(stack, kids, 50, 25, 80, 24, none).Text())
+        Testing.Assert.AreEqual("-1 3 line 2 61 96 2", p.Place(stack, kids, 50, 90, 80, 24, none).Text())
+        // horizontal
+        stack.Horizontal = true
+        var row = new List<SparkMarkup.Box>(Owns.Values)
+        F4D.Box(row, 1, 0, 1, 0, 0, 30, 100, "")
+        F4D.Box(row, 2, 0, 1, 34, 0, 30, 100, "")
+        Testing.Assert.AreEqual("-1 1 line 32 2 2 96", p.Place(stack, row, 40, 50, 80, 24, none).Text())
+        Testing.Assert.AreEqual("-1 2 line 65 2 2 96", p.Place(stack, row, 90, 50, 80, 24, none).Text())
+        // empty: at the start, the line at the edge
+        Testing.Assert.AreEqual("-1 0 line 2 2 2 96", p.Place(stack, new List<SparkMarkup.Box>(), 40, 50, 80, 24, none).Text())
+        // a dock panel: the side the pointer is nearest to (in its outer quarter), else the middle
+        var dock = new SparkMarkup.Box(0, 0, 0, 200, 100, "dock")
+        Testing.Assert.AreEqual("Left", SparkMarkup.DockPlacement.Side(dock, 5, 50))
+        Testing.Assert.AreEqual("Right", SparkMarkup.DockPlacement.Side(dock, 195, 50))
+        Testing.Assert.AreEqual("Top", SparkMarkup.DockPlacement.Side(dock, 100, 3))
+        Testing.Assert.AreEqual("Bottom", SparkMarkup.DockPlacement.Side(dock, 100, 97))
+        Testing.Assert.AreEqual("", SparkMarkup.DockPlacement.Side(dock, 100, 50))
+        var d = SparkMarkup.Placement.For("dock")
+        Testing.Assert.AreEqual("-1 2 rect 2 2 24 96 DockPanel.Dock=Left", d.Place(dock, kids, 5, 50, 80, 24, none).Text())
+        Testing.Assert.AreEqual("-1 2 rect 2 74 196 24 DockPanel.Dock=Bottom", d.Place(dock, kids, 100, 97, 80, 24, none).Text())
+        Testing.Assert.AreEqual("-1 3 rect 50 25 100 50 DockPanel.Dock=", d.Place(dock, kids, 100, 50, 80, 24, none).Text())
+        // a grid: the tracks, then the cell
+        var autos = new List<int>()
+        autos.Add(40)
+        Testing.Assert.AreEqual("40, 160, 100", ", ".Join(SparkMarkup.GridPlacement.Tracks("auto, *, 100", 300, autos)))
+        Testing.Assert.AreEqual("50, 100", ", ".Join(SparkMarkup.GridPlacement.Tracks("*, 2*", 150, autos)))
+        Testing.Assert.AreEqual("150", ", ".Join(SparkMarkup.GridPlacement.Tracks("", 150, autos)))
+        var grid = new SparkMarkup.Box(5, 0, 0, 300, 200, "grid")
+        var spec = func (int element, string name) => {
+            if (element == 5 && name == "Rows") { return "*, *" }
+            if (element == 5 && name == "Columns") { return "100, *" }
+            return F4D.NoAttribute(element, name)
+        }
+        var g = SparkMarkup.Placement.For("grid")
+        Testing.Assert.AreEqual("-1 0 rect 100 100 200 100 Grid.Row=1 Grid.Column=1", g.Place(grid, new List<SparkMarkup.Box>(), 150, 150, 80, 24, spec).Text())
+        Testing.Assert.AreEqual("-1 0 rect 0 0 100 100 Grid.Row= Grid.Column=", g.Place(grid, new List<SparkMarkup.Box>(), 20, 20, 80, 24, spec).Text())
+        // an absolute container: Left/Top from its corner, the rectangle of the size dropped
+        var canvas = new SparkMarkup.Box(0, 10, 10, 200, 100, "canvas")
+        var c = SparkMarkup.Placement.For("canvas")
+        Testing.Assert.AreEqual("-1 3 rect 50 30 80 24 Left=40 Top=20", c.Place(canvas, kids, 50, 30, 80, 24, none).Text())
+        // what each kind of container takes away from a child moved into it
+        Testing.Assert.AreEqual("DockPanel.Dock, Grid.Row, Grid.Column, Grid.RowSpan, Grid.ColumnSpan", ", ".Join(c.Foreign()))
+        Testing.Assert.AreEqual("DockPanel.Dock, Left, Top, Anchor", ", ".Join(g.Foreign()))
+        Testing.Assert.AreEqual(8, p.Foreign().Count)
+        // Find: the container by the hit test, the place among the children of the markup (the moved element counts there, not in the picture)
+        var all = new List<SparkMarkup.Box>(Owns.Values)
+        F4D.Box(all, 0, -1, 0, 0, 0, 300, 200, "canvas")
+        F4D.Box(all, 1, 0, 1, 10, 10, 100, 100, "stack")
+        F4D.Box(all, 2, 1, 2, 10, 10, 100, 20, "")
+        F4D.Box(all, 3, 1, 2, 10, 30, 100, 20, "")
+        F4D.Box(all, 4, 1, 2, 10, 50, 100, 20, "")
+        var order = new List<int>([2, 3, 4])
+        // (element 2 moved to below element 3: before element 4, the place 2 of the markup)
+        var ins = SparkMarkup.Layout.Find(all, 50, 55, 2, 100, 20, none, order)
+        Testing.Assert.AreEqual("1 2 line 12 50 96 2", ins.Text())
+        Testing.Assert.AreEqual(0, SparkMarkup.Layout.Find(all, 250, 150, -1, 80, 24, none, new List<int>([1])).Container)
+    }
+
+    [Test "the edits of the text: an element put into a stack (at the end, before a child, into a container that closed itself, into an empty one), taken out with its lines, moved as one change, its markup with its children and comments taken and indented anew; attributes of a piece of markup set and taken away; free names"]
+    undefined TextEdits() {
+        var text = "<Window>\n  <StackPanel>\n    <Label Text=\"a\"/>\n    <!-- the button -->\n    <Button Name=\"ok\">\n      <Label Text=\"in\"/>\n    </Button>\n  </StackPanel>\n  <Grid/>\n  <DockPanel>\n  </DockPanel>\n</Window>\n"
+        var m = F4D.ModelOf(text)
+        Testing.Assert.AreEqual("Window StackPanel Label Button Label Grid DockPanel", " ".Join(F4DesignerTests.Tags(m)))
+        Testing.Assert.AreEqual("2, 3", ", ".Join(m.ChildrenOf(1)))
+        Testing.Assert.AreEqual(0, m.Root())
+        Testing.Assert.AreEqual("  ", SparkMarkup.Edits.Unit(text, m, 1))
+        // at the end of the stack, before its first child
+        var c = SparkMarkup.Edits.Insertion(text, m, 1, 2, "<CheckBox/>")
+        Testing.Assert.IsTrue(SparkMarkup.Edits.Apply(text, c).Contains("      <Label Text=\"in\"/>\n    </Button>\n    <CheckBox/>\n  </StackPanel>"), SparkMarkup.Edits.Apply(text, c))
+        c = SparkMarkup.Edits.Insertion(text, m, 1, 0, "<CheckBox/>")
+        Testing.Assert.IsTrue(SparkMarkup.Edits.Apply(text, c).Contains("  <StackPanel>\n    <CheckBox/>\n    <Label Text=\"a\"/>"))
+        // a container that closed itself gets an end tag; an empty one the element between its tags
+        c = SparkMarkup.Edits.Insertion(text, m, 5, 0, "<Label/>")
+        Testing.Assert.IsTrue(SparkMarkup.Edits.Apply(text, c).Contains("  <Grid>\n    <Label/>\n  </Grid>\n"), SparkMarkup.Edits.Apply(text, c))
+        c = SparkMarkup.Edits.Insertion(text, m, 6, 0, "<Label/>")
+        Testing.Assert.IsTrue(SparkMarkup.Edits.Apply(text, c).Contains("  <DockPanel>\n    <Label/>\n  </DockPanel>\n"), SparkMarkup.Edits.Apply(text, c))
+        // a piece of several lines: indented as the children
+        c = SparkMarkup.Edits.Insertion(text, m, 6, 0, "<Stack>\n  <Label/>\n</Stack>")
+        Testing.Assert.IsTrue(SparkMarkup.Edits.Apply(text, c).Contains("  <DockPanel>\n    <Stack>\n      <Label/>\n    </Stack>\n  </DockPanel>\n"), SparkMarkup.Edits.Apply(text, c))
+        // the markup of the button: its child and the indentation of its lines (the comment before it is not its own)
+        var button = m.Elements[3]
+        Testing.Assert.AreEqual("<Button Name=\"ok\">\n  <Label Text=\"in\"/>\n</Button>", SparkMarkup.Edits.Extract(text, button))
+        // taken out: its lines
+        var r = SparkMarkup.Edits.Removal(text, button)
+        Testing.Assert.IsTrue(SparkMarkup.Edits.Apply(text, r).Contains("    <!-- the button -->\n  </StackPanel>"), SparkMarkup.Edits.Apply(text, r))
+        // moved into the dock panel: one change
+        var moved = SparkMarkup.Edits.Both(text, r, SparkMarkup.Edits.Insertion(text, m, 6, 0, SparkMarkup.Edits.Extract(text, button)))
+        var after = SparkMarkup.Edits.Apply(text, moved)
+        Testing.Assert.AreEqual("<Window>\n  <StackPanel>\n    <Label Text=\"a\"/>\n    <!-- the button -->\n  </StackPanel>\n  <Grid/>\n  <DockPanel>\n    <Button Name=\"ok\">\n      <Label Text=\"in\"/>\n    </Button>\n  </DockPanel>\n</Window>\n", after)
+        // moved before the label (the insertion before the removal)
+        moved = SparkMarkup.Edits.Both(text, r, SparkMarkup.Edits.Insertion(text, m, 1, 0, SparkMarkup.Edits.Extract(text, button)))
+        Testing.Assert.AreEqual("<Window>\n  <StackPanel>\n    <Button Name=\"ok\">\n      <Label Text=\"in\"/>\n    </Button>\n    <Label Text=\"a\"/>\n    <!-- the button -->\n  </StackPanel>\n  <Grid/>\n  <DockPanel>\n  </DockPanel>\n</Window>\n", SparkMarkup.Edits.Apply(text, moved))
+        // an element on a line with others: only its text
+        var inline = "<Window><Label/><Button/></Window>"
+        var im = F4D.ModelOf(inline)
+        Testing.Assert.AreEqual("<Window><Button/></Window>", SparkMarkup.Edits.Apply(inline, SparkMarkup.Edits.Removal(inline, im.Elements[1])))
+        // the attributes of a piece of markup
+        var b = "<Button Text=\"OK\"/>"
+        Testing.Assert.AreEqual("<Button Text=\"OK\" Grid.Row=\"1\"/>", SparkMarkup.Edits.SetAttribute(b, "Grid.Row", "1"))
+        Testing.Assert.AreEqual("<Button Text=\"Fine &amp; good\"/>", SparkMarkup.Edits.SetAttribute(b, "Text", "Fine & good"))
+        Testing.Assert.AreEqual("<Button/>", SparkMarkup.Edits.SetAttribute(b, "Text", ""))
+        Testing.Assert.AreEqual(b, SparkMarkup.Edits.SetAttribute(b, "Left", ""))
+        Testing.Assert.AreEqual("<Stack Left=\"4\">\n  <Label Left=\"9\"/>\n</Stack>", SparkMarkup.Edits.SetAttribute("<Stack>\n  <Label Left=\"9\"/>\n</Stack>", "Left", "4"))
+        Testing.Assert.AreEqual("OK", SparkMarkup.Edits.GetAttribute(b, "Text"))
+        Testing.Assert.IsTrue(SparkMarkup.Edits.GetAttribute(b, "Name") == undefined)
+        Testing.Assert.AreEqual("<Label Text=\"x > y\" DockPanel.Dock=\"Top\"/>", SparkMarkup.Edits.SetAttribute("<Label Text=\"x > y\"/>", "DockPanel.Dock", "Top"))
+        Testing.Assert.AreEqual("Button", SparkMarkup.Edits.TagOf("  <Button/>"))
+        Testing.Assert.IsTrue(SparkMarkup.Edits.IsMarkup("<Button/>"))
+        Testing.Assert.IsFalse(SparkMarkup.Edits.IsMarkup("Button"))
+        Testing.Assert.IsFalse(SparkMarkup.Edits.IsMarkup("<1/>"))
+        // names: free ones, the names of a piece made unique (also inside it)
+        var taken = new List<string>(["ok", "ok2", "list"])
+        Testing.Assert.AreEqual("ok3", SparkMarkup.Edits.Free("ok", taken))
+        Testing.Assert.AreEqual("name", SparkMarkup.Edits.Free("name", taken))
+        Testing.Assert.AreEqual("list2", SparkMarkup.Edits.Free("list", taken))
+        Testing.Assert.AreEqual("ok", "".Join(SparkMarkup.Edits.Names("<Button DisplayName=\"x\" Name=\"ok\"/>")))
+        Testing.Assert.AreEqual("<Stack Name=\"list2\">\n  <Button Name=\"ok3\"/>\n  <Label Name=\"free\"/>\n</Stack>", SparkMarkup.Edits.UniqueNames("<Stack Name=\"list\">\n  <Button Name=\"ok\"/>\n  <Label Name=\"free\"/>\n</Stack>", taken))
+        Testing.Assert.IsTrue(taken.Contains("ok3") && taken.Contains("list2"))
+        // new elements of the Toolbox
+        Testing.Assert.AreEqual("<Button Text=\"Button\"/>", SparkMarkup.Edits.NewElement("Button", ""))
+        Testing.Assert.AreEqual("<StackPanel MinWidth=\"80\" MinHeight=\"40\"/>", SparkMarkup.Edits.NewElement("StackPanel", "stack"))
+        Testing.Assert.AreEqual("<local:Title/>", SparkMarkup.Edits.NewElement("local:Title", ""))
+    }
+
+    public static List<string> Tags(SparkMarkup.Model m) {
+        var out = new List<string>()
+        foreach (e in m.Elements) { out.Add(e.Tag) }
+        return out
+    }
+
+    [Test "the Toolbox of the designer: a panel of spark while a markup file is active - the pointer first, then the containers, the controls and the elements of other packages from the schema (serve: markupElements); a row arms the element, a click in the design view places it there (one undo step) and the pointer is marked again; the pointer and Escape disarm"]
+    undefined ToolboxPlaces() {
+        var w = Ext.Window("f4dtoolbox")
+        var m = F4D.Designer(w, "Toolbox.fxml", F4D.Form())
+        Testing.Assert.IsTrue(w.Panels.ContainsKey("markup.toolbox"))
+        SparkMarkup.Toolbox box = w.Panels.Get("markup.toolbox")
+        Testing.Assert.IsTrue(m.Toolbox == box)
+        Testing.Assert.IsTrue(box.Editor == m)
+        Testing.Assert.IsFalse(box.Note.Visible)
+        var tags = box.Elements.Tags
+        Testing.Assert.AreEqual(SparkMarkup.Toolbox.Pointer(), tags[0])
+        Testing.Assert.AreEqual("Pointer", "" + box.Elements.Items[0])
+        Testing.Assert.AreEqual(0, box.Elements.SelectedIndex)
+        Testing.Assert.AreEqual("Containers", "" + box.Elements.Items[1])
+        Testing.Assert.IsTrue(tags.IndexOf("StackPanel") > 1 && tags.IndexOf("Grid") > 1 && tags.IndexOf("Button") > tags.IndexOf("Grid"))
+        Testing.Assert.IsTrue(box.Elements.Items.Contains("Controls"))
+        Testing.Assert.AreEqual("stack", m.KindOf("StackPanel").Layout)
+        Testing.Assert.AreEqual("dock", m.KindOf("DockPanel").Layout)
+        Testing.Assert.AreEqual("canvas", m.KindOf("Canvas").Layout)
+        // the filter
+        box.Filter.Text = "check"
+        box.Filter.OnChange()
+        Testing.Assert.IsTrue(tags.Contains("CheckBox") && !tags.Contains("Button"))
+        Testing.Assert.AreEqual(SparkMarkup.Toolbox.Pointer(), tags[0])
+        // a row arms the element (the status bar says so); the pointer disarms
+        box.Elements.Select(tags.IndexOf("CheckBox"))
+        Testing.Assert.AreEqual("CheckBox", m.Armed)
+        Testing.Assert.IsTrue(m.Design.Placing)
+        box.Elements.Select(0)
+        Testing.Assert.AreEqual("", m.Armed)
+        Testing.Assert.IsFalse(m.Design.Placing)
+        // Escape in the design view disarms too
+        box.Elements.Select(tags.IndexOf("CheckBox"))
+        w.UIRoot.SetFocus(m.Design)
+        w.UIRoot.KeyDown(UI.Keys.Escape, UI.KeyMods.None)
+        Testing.Assert.AreEqual("", m.Armed)
+        Testing.Assert.AreEqual(0, box.Elements.SelectedIndex)
+        // armed: a click under the button in the stack places a check box there (after the button), the pointer is marked again
+        box.Elements.Select(tags.IndexOf("CheckBox"))
+        var button = F4D.Find(m, "Button")
+        var bb = SparkMarkup.Layout.BoxOf(m.Boxes(), button)
+        var x = m.Design.Ax + bb.X + 10
+        var y = m.Design.Ay + bb.Y + bb.H + 3
+        w.UIRoot.MouseMove(x, y)
+        // (the place follows the pointer: the stack outlined, a line under the button)
+        Testing.Assert.IsTrue(m.Design.ShowsDrop())
+        Testing.Assert.AreEqual("line", m.Design.MarkKind)
+        Testing.Assert.AreEqual(SparkMarkup.Layout.BoxOf(m.Boxes(), F4D.Find(m, "StackPanel")).X, m.Design.TargetX)
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseUp(1, x, y)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("    <Button Name=\"ok\" Text=\"OK\" Width=\"120\"/>\n    <CheckBox Text=\"CheckBox\"/>\n  </StackPanel>"), m.Code.Text)
+        Testing.Assert.AreEqual("", m.Armed)
+        Testing.Assert.AreEqual(0, box.Elements.SelectedIndex)
+        Testing.Assert.IsFalse(m.Design.ShowsDrop())
+        // the new element is selected
+        Testing.Assert.AreEqual(4, m.Code.CaretLine)
+        // one step of the undo
+        m.Undo()
+        Testing.Assert.AreEqual(F4D.Form(), m.Code.Text)
+        F4D.Again(w, m)
+        // dragged from the Toolbox (the drag data of a row) into the window beside the stack: an absolute place
+        var data = SparkMarkup.Toolbox.DragOf("Label")
+        var root = m.Model.Root()
+        var px = m.Design.Ax + 250
+        var py = m.Design.Ay + 60
+        Testing.Assert.IsTrue(m.Design.AcceptsDrops())
+        Testing.Assert.IsTrue(m.Design.DragOver(w.UIRoot, data, px, py) == UI.DropEffect.Copy)
+        Testing.Assert.AreEqual("rect", m.Design.MarkKind)
+        Testing.Assert.IsTrue(m.Design.Drop(w.UIRoot, data, px, py) == UI.DropEffect.Copy)
+        // (on the grid of 8 px: 250, 60 -> 248, 64)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("  </StackPanel>\n  <Label Text=\"Label\" Left=\"248\" Top=\"64\"/>\n</Window>"), m.Code.Text)
+        m.Undo()
+        Testing.Assert.AreEqual(F4D.Form(), m.Code.Text)
+        // another document: the Toolbox has no designer, back: this one
+        var other = SparkShots.Sample("other4.md", "# Other\n")
+        Testing.Assert.IsTrue(w.OpenPath(other))
+        Testing.Assert.IsTrue(box.Editor == undefined)
+        Testing.Assert.IsTrue(box.Note.Visible)
+        Testing.Assert.AreEqual(1, box.Elements.Tags.Count)
+        Testing.Assert.IsTrue(w.OpenPath(m.Document.Path))
+        Testing.Assert.IsTrue(box.Editor == m)
+        // the German Toolbox
+        I18n.Culture = "de"
+        box.Fill()
+        Testing.Assert.AreEqual("Zeiger", "" + box.Elements.Items[0])
+        I18n.Culture = "en"
+        box.Fill()
+    }
+
+    [Test "moving an element with the mouse: a press selects it, a drag moves it - the container under the pointer outlined, the place shown -, the drop cuts it from its place and puts it in at the new one with its attributes and Name (one undo step); Escape during the drag cancels it; into a dock panel it gets DockPanel.Dock, into a grid its cell"]
+    undefined DragMove() {
+        var w = Ext.Window("f4dmove")
+        var text = "<Window Class=\"Moves\" Title=\"Moves\" Width=\"360\" Height=\"240\">\n" +
+            "  <StackPanel Padding=\"8\" Spacing=\"4\" Width=\"160\">\n" +
+            "    <Label Text=\"First\"/>\n" +
+            "    <Button Name=\"ok\" Text=\"OK\" Width=\"120\"/>\n" +
+            "  </StackPanel>\n" +
+            "  <Grid Left=\"180\" Top=\"10\" Width=\"160\" Height=\"100\" Rows=\"*, *\" Columns=\"*, *\">\n" +
+            "    <Label Text=\"cell\"/>\n" +
+            "  </Grid>\n" +
+            "</Window>\n"
+        var m = F4D.Designer(w, "Moves.fxml", text)
+        var button = F4D.Find(m, "Button")
+        var label = F4D.Find(m, "Label")
+        // a press selects the button (the caret into its start tag, the outline, the Properties panel)
+        var bx = F4D.MidX(m, button)
+        var by = F4D.MidY(m, button)
+        w.UIRoot.MouseDown(1, bx, by)
+        Testing.Assert.AreEqual(button, m.Selected())
+        Testing.Assert.AreEqual(3, m.Code.CaretLine)
+        Testing.Assert.IsTrue(m.Design.Focused)
+        // the drag: above the label
+        var lb = SparkMarkup.Layout.BoxOf(m.Boxes(), label)
+        var tx = m.Design.Ax + lb.X + 10
+        var ty = m.Design.Ay + lb.Y + 2
+        w.UIRoot.MouseMove(bx + 6, by - 6)
+        Testing.Assert.IsTrue(w.UIRoot.IsDragging, "no drag started")
+        w.UIRoot.MouseMove(tx, ty)
+        Testing.Assert.IsTrue(m.Design.ShowsDrop())
+        Testing.Assert.AreEqual("line", m.Design.MarkKind)
+        // Escape cancels: nothing changes
+        w.UIRoot.KeyDown(UI.Keys.Escape, UI.KeyMods.None)
+        Testing.Assert.IsFalse(w.UIRoot.IsDragging)
+        Testing.Assert.IsFalse(m.Design.ShowsDrop())
+        w.UIRoot.MouseUp(1, tx, ty)
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        // again, dropped: the button before the label
+        w.UIRoot.MouseDown(1, bx, by)
+        w.UIRoot.MouseMove(bx + 6, by - 6)
+        w.UIRoot.MouseMove(tx, ty)
+        w.UIRoot.MouseUp(1, tx, ty)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Width=\"160\">\n    <Button Name=\"ok\" Text=\"OK\" Width=\"120\"/>\n    <Label Text=\"First\"/>\n  </StackPanel>"), m.Code.Text)
+        Testing.Assert.AreEqual(2, m.Code.CaretLine)
+        m.Undo()
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        F4D.Again(w, m)
+        // into the second row and column of the grid: its cell
+        var grid = SparkMarkup.Layout.BoxOf(m.Boxes(), F4D.Find(m, "Grid"))
+        bx = F4D.MidX(m, button)
+        by = F4D.MidY(m, button)
+        var gx = m.Design.Ax + grid.X + grid.W * 3 / 4
+        var gy = m.Design.Ay + grid.Y + grid.H * 3 / 4
+        w.UIRoot.MouseDown(1, bx, by)
+        w.UIRoot.MouseMove(bx + 6, by - 6)
+        Testing.Assert.IsTrue(w.UIRoot.IsDragging, "no second drag started")
+        w.UIRoot.MouseMove(gx, gy)
+        Testing.Assert.IsTrue(m.Design.ShowsDrop(), "nothing shown at the grid")
+        Testing.Assert.AreEqual("rect", m.Design.MarkKind)
+        Testing.Assert.AreEqual(grid.X, m.Design.TargetX)
+        w.UIRoot.MouseUp(1, gx, gy)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("    <Label Text=\"cell\"/>\n    <Button Name=\"ok\" Text=\"OK\" Width=\"120\" Grid.Row=\"1\" Grid.Column=\"1\"/>\n  </Grid>"), m.Code.Text)
+        Testing.Assert.IsFalse(m.Code.Text.Contains("<Button Name=\"ok\" Text=\"OK\" Width=\"120\"/>"))
+        m.Undo()
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        F4D.Again(w, m)
+        // the stack moved inside the root (an absolute container): it stays where it is in the markup, only its Left/Top are written (the corner at the pointer)
+        var stack = F4D.Find(m, "StackPanel")
+        var sb = SparkMarkup.Layout.BoxOf(m.Boxes(), stack)
+        var data = new UI.DragData("", m.Model.Elements[stack].Start, SparkMarkup.MarkupEditor.MoveKind())
+        var dx = m.Design.Ax + 40
+        var dy = m.Design.Ay + 200
+        Testing.Assert.IsTrue(m.Design.DragOver(w.UIRoot, data, dx, dy) == UI.DropEffect.Move)
+        Testing.Assert.AreEqual(sb.W, m.Design.MarkW)
+        Testing.Assert.IsTrue(m.Design.Drop(w.UIRoot, data, dx, dy) == UI.DropEffect.Move)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Height=\"240\">\n  <StackPanel Padding=\"8\" Spacing=\"4\" Width=\"160\" Left=\"40\" Top=\"200\">\n    <Label Text=\"First\"/>\n    <Button Name=\"ok\" Text=\"OK\" Width=\"120\"/>\n  </StackPanel>\n  <Grid"), m.Code.Text)
+        m.Undo()
+        Testing.Assert.AreEqual(text, m.Code.Text)
+    }
+
+    [Test "the clipboard of the design view: Ctrl+C copies the selected element's markup (its children too), Ctrl+V pastes it after it in its container (into a selected container: at its end) with a Name that is free, Ctrl+X cuts, Delete deletes - one undo step each; the Edit menu does the same while the design view has the focus; the root is not copied; Escape takes the selection away"]
+    undefined Clipboard() {
+        var w = Ext.Window("f4dclip")
+        var m = F4D.Designer(w, "Clip.fxml", F4D.Form())
+        var button = F4D.Find(m, "Button")
+        w.UIRoot.MouseDown(1, F4D.MidX(m, button), F4D.MidY(m, button))
+        w.UIRoot.MouseUp(1, F4D.MidX(m, button), F4D.MidY(m, button))
+        Testing.Assert.AreEqual(button, m.Selected())
+        Testing.Assert.IsTrue(m.DesignActive())
+        w.UIRoot.KeyDown(UI.Keys.C, UI.KeyMods.LeftCtrl)
+        Testing.Assert.AreEqual("<Button Name=\"ok\" Text=\"OK\" Width=\"120\"/>", Clipboard.GetText())
+        w.UIRoot.KeyDown(UI.Keys.V, UI.KeyMods.LeftCtrl)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("    <Button Name=\"ok\" Text=\"OK\" Width=\"120\"/>\n    <Button Name=\"ok2\" Text=\"OK\" Width=\"120\"/>\n  </StackPanel>"), m.Code.Text)
+        // (the pasted one is selected)
+        Testing.Assert.AreEqual(4, m.Code.CaretLine)
+        m.Undo()
+        Testing.Assert.AreEqual(F4D.Form(), m.Code.Text)
+        F4D.Again(w, m)
+        // the stack selected: pasted at its end; copied with its children
+        var stack = F4D.Find(m, "StackPanel")
+        m.Select(stack)
+        Testing.Assert.IsTrue(m.CanEdit("paste"))
+        Testing.Assert.IsTrue(m.Edit("paste"))
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Width=\"120\"/>\n    <Button Name=\"ok2\" Text=\"OK\" Width=\"120\"/>\n  </StackPanel>"), m.Code.Text)
+        m.Undo()
+        F4D.Again(w, m)
+        m.Select(F4D.Find(m, "StackPanel"))
+        Testing.Assert.IsTrue(m.Edit("copy"))
+        Testing.Assert.AreEqual("<StackPanel Padding=\"8\" Spacing=\"4\" Width=\"200\">\n  <Label Text=\"First\"/>\n  <Button Name=\"ok\" Text=\"OK\" Width=\"120\"/>\n</StackPanel>", Clipboard.GetText())
+        // the root: nothing to copy, cut or delete
+        m.Select(m.Model.Root())
+        Testing.Assert.IsFalse(m.CanEdit("copy"))
+        Testing.Assert.IsFalse(m.CanEdit("delete"))
+        // cut the label (it goes, the clipboard has it), Delete the button
+        var label = F4D.Find(m, "Label")
+        m.Select(label)
+        w.UIRoot.SetFocus(m.Design)
+        w.UIRoot.KeyDown(UI.Keys.X, UI.KeyMods.LeftCtrl)
+        Testing.Assert.AreEqual("<Label Text=\"First\"/>", Clipboard.GetText())
+        Testing.Assert.IsFalse(m.Code.Text.Contains("First"))
+        F4D.Again(w, m)
+        m.Select(F4D.Find(m, "Button"))
+        w.UIRoot.SetFocus(m.Design)
+        w.UIRoot.KeyDown(UI.Keys.Delete, UI.KeyMods.None)
+        Testing.Assert.IsFalse(m.Code.Text.Contains("Button"), m.Code.Text)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("  <StackPanel Padding=\"8\" Spacing=\"4\" Width=\"200\">\n  </StackPanel>"), m.Code.Text)
+        m.Undo()
+        m.Undo()
+        Testing.Assert.AreEqual(F4D.Form(), m.Code.Text)
+        F4D.Again(w, m)
+        // Escape: no element selected (the outline goes, the Properties panel says so)
+        m.Select(F4D.Find(m, "Button"))
+        Testing.Assert.IsTrue(m.Design.Highlight >= 0)
+        w.UIRoot.SetFocus(m.Design)
+        w.UIRoot.KeyDown(UI.Keys.Escape, UI.KeyMods.None)
+        Testing.Assert.AreEqual(-1, m.Selected())
+        Testing.Assert.AreEqual(-1, m.Design.Highlight)
+        // not markup on the clipboard: nothing to paste
+        Clipboard.SetText("just text")
+        Testing.Assert.IsFalse(m.CanEdit("paste"))
+        // the text has the focus: the Edit menu is the text's again
+        m.SetMode(1)
+        w.UIRoot.SetFocus(m.Code)
+        Testing.Assert.IsFalse(m.DesignActive())
+        Testing.Assert.IsTrue(m.CanEdit("selectAll"))
+    }
+
+    [Test "the context menu of the design view: a right click selects the element and shows Fill, Events, Go to Tag, the selection, the clipboard, Bring to Front and Send to Back (in a panel by ZIndex), Bring Forward, Send Backward, Align, Make Same Size, Distribute, Select Parent and Properties (the Properties panel to the front), each with a symbol"]
+    undefined ContextMenu() {
+        var w = Ext.Window("f4dmenu")
+        var m = F4D.Designer(w, "Menu.fxml", F4D.Form())
+        var label = F4D.Find(m, "Label")
+        m.Design.MouseDown(w.UIRoot, 3, F4D.MidX(m, label), F4D.MidY(m, label))
+        Testing.Assert.AreEqual(label, m.Selected())
+        var heads = new List<string>()
+        foreach (r in m.Menu) {
+            UI.MenuItem row = r
+            heads.Add(row.IsSeparator ? "-" : row.Header + (row.Enabled ? "" : "(off)"))
+        }
+        Testing.Assert.AreEqual("Fill, Events, Go to Tag, -, Select All, Select Children(off), Select Parent, -, Cut, Copy, Paste" + (m.CanPasteElement() ? "" : "(off)") + ", Delete, -, Bring to Front, Send to Back, " +
+            "Bring Forward, Send Backward, -, Align(off), Make Same Size(off), Distribute(off), Properties", ", ".Join(heads))
+        // every row has a symbol, those of the submenus too
+        foreach (r in m.Menu) {
+            UI.MenuItem row = r
+            Testing.Assert.IsTrue(row.IsSeparator || row.Icon != undefined, row.Header)
+            foreach (s in row.Items) {
+                UI.MenuItem sub = s
+                Testing.Assert.IsTrue(sub.Icon != undefined, row.Header + " " + sub.Header)
+            }
+        }
+        Testing.Assert.AreEqual("Ctrl+C", F4D.Row(m, "Copy").Shortcut)
+        w.UIRoot.CloseAllPopups()
+        // Bring to Front: the label over the button - its ZIndex, the order of the markup stays (one undo step)
+        F4D.Row(m, "Bring to Front").OnClick()
+        Testing.Assert.IsTrue(m.Code.Text.Contains("    <Label Text=\"First\" ZIndex=\"1\"/>\n    <Button Name=\"ok\" Text=\"OK\" Width=\"120\"/>\n  </StackPanel>"), m.Code.Text)
+        F4D.Again(w, m)
+        // Send Backward: back again (ZIndex 0: the attribute goes)
+        m.Select(F4D.Find(m, "Label"))
+        m.Arrange("backward")
+        Testing.Assert.AreEqual(F4D.Form(), m.Code.Text)
+        F4D.Again(w, m)
+        // Send to Back / Bring Forward of the button
+        m.Select(F4D.Find(m, "Button"))
+        m.Arrange("back")
+        Testing.Assert.IsTrue(m.Code.Text.Contains("    <Label Text=\"First\"/>\n    <Button Name=\"ok\" Text=\"OK\" Width=\"120\" ZIndex=\"-1\"/>"), m.Code.Text)
+        F4D.Again(w, m)
+        m.Select(F4D.Find(m, "Button"))
+        m.Arrange("forward")
+        Testing.Assert.AreEqual(F4D.Form(), m.Code.Text)
+        F4D.Again(w, m)
+        // Select Parent: the stack; Properties: the panel shows its rows and has the focus
+        m.Design.MouseDown(w.UIRoot, 3, F4D.MidX(m, F4D.Find(m, "Label")), F4D.MidY(m, F4D.Find(m, "Label")))
+        w.UIRoot.CloseAllPopups()
+        F4D.Row(m, "Select Parent").OnClick()
+        Testing.Assert.AreEqual(F4D.Find(m, "StackPanel"), m.Selected())
+        w.panelProperties.Hide()
+        m.Design.MouseDown(w.UIRoot, 3, F4D.MidX(m, F4D.Find(m, "Button")), F4D.MidY(m, F4D.Find(m, "Button")))
+        w.UIRoot.CloseAllPopups()
+        F4D.Row(m, "Properties").OnClick()
+        Testing.Assert.IsFalse(w.panelProperties.IsHidden)
+        Testing.Assert.IsTrue(w.properties.Focused || w.UIRoot.Holds(w.UIRoot.FocusedElement, w.properties))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ShownSet != undefined && this.ShownSet.Title.StartsWith("<Button>") }, 30000), "the properties of the button")
+        // the root: no Cut, Copy, Delete, Arrange
+        m.Design.MouseDown(w.UIRoot, 3, m.Design.Ax + 300, m.Design.Ay + 220)
+        w.UIRoot.CloseAllPopups()
+        Testing.Assert.AreEqual(m.Model.Root(), m.Selected())
+        foreach (off in ["Fill", "Cut", "Copy", "Delete", "Bring to Front", "Send to Back", "Bring Forward", "Send Backward", "Select Parent"]) { Testing.Assert.IsFalse(F4D.Row(m, off).Enabled, off) }
+        foreach (live in ["Events", "Go to Tag", "Select All", "Select Children", "Properties"]) { Testing.Assert.IsTrue(F4D.Row(m, live).Enabled, live) }
+    }
+
+    [Test "the rules of the absolute container: the grid (the nearest multiple), the place of a drop with the pointer holding the element and the grid, a move in place (Left/Top by the distance moved), the 8 handles of a resize, the drawing order by ZIndex (Above, the topmost box under the pointer) and the ZIndex values of Bring to Front ... (as UI.Panel gives them), the smallest change of a text, several as one, defaults"]
+    undefined AbsoluteRules() {
+        Testing.Assert.AreEqual(104, SparkMarkup.Layout.Snap(101, 8))
+        Testing.Assert.AreEqual(96, SparkMarkup.Layout.Snap(99, 8))
+        Testing.Assert.AreEqual(100, SparkMarkup.Layout.Snap(100, 4))
+        Testing.Assert.AreEqual(101, SparkMarkup.Layout.Snap(101, 0))
+        Testing.Assert.AreEqual(-8, SparkMarkup.Layout.Snap(-6, 8))
+        var none = func (int element, string name) => { return F4D.NoAttribute(element, name) }
+        var canvas = new SparkMarkup.Box(0, 10, 10, 200, 100, "canvas")
+        var c = SparkMarkup.Placement.For("canvas")
+        c.Grid = 8
+        // a new element: its corner at the pointer, on the grid; the rectangle of its size
+        Testing.Assert.AreEqual("-1 0 rect 50 34 120 60 Left=40 Top=24", c.Place(canvas, new List<SparkMarkup.Box>(), 51, 33, 120, 60, none).Text())
+        // held 20 px right of its corner and 5 below
+        c.GrabX = 20
+        c.GrabY = 5
+        Testing.Assert.AreEqual("-1 0 rect 34 26 80 24 Left=24 Top=16", c.Place(canvas, new List<SparkMarkup.Box>(), 51, 33, 80, 24, none).Text())
+        // never left of or above the container
+        c.GrabX = 0
+        c.GrabY = 0
+        Testing.Assert.AreEqual("-1 0 rect 10 10 80 24 Left= Top=", c.Place(canvas, new List<SparkMarkup.Box>(), 2, 3, 80, 24, none).Text())
+        // the element moved in its container: in place, Left/Top by the distance (its Left 30, Top 12 drawn at 40, 22)
+        var kids = new List<SparkMarkup.Box>(Owns.Values)
+        F4D.Box(kids, 7, 0, 1, 40, 22, 50, 20, "")
+        var at = func (int element, string name) => {
+            if (element == 7 && name == "Left") { return "30" }
+            if (element == 7 && name == "Top") { return "12" }
+            return F4D.NoAttribute(element, name)
+        }
+        c.Moved = kids[0]
+        var ins = c.Place(canvas, new List<SparkMarkup.Box>(), 75, 47, 50, 20, at)
+        Testing.Assert.IsTrue(ins.InPlace)
+        Testing.Assert.AreEqual("-1 0 rect 74 50 50 20 Left=64 Top=40", ins.Text())
+        // Find: the place of a move in place is the element's own
+        var all = new List<SparkMarkup.Box>(Owns.Values)
+        F4D.Box(all, 0, -1, 0, 0, 0, 300, 200, "canvas")
+        F4D.Box(all, 1, 0, 1, 10, 10, 50, 20, "")
+        F4D.Box(all, 2, 0, 1, 100, 10, 50, 20, "")
+        var found = SparkMarkup.Layout.Find(all, 20, 100, 1, 50, 20, none, new List<int>([1, 2]), 0, 0, 8)
+        Testing.Assert.IsTrue(found.InPlace)
+        Testing.Assert.AreEqual("0 0 rect 18 98 50 20 Left=8 Top=88", found.Text())
+        // the handles: 0 top left, clockwise; the moved edges snapped, at least 4 px
+        Testing.Assert.AreEqual("64, 40, 144, 72", ", ".Join(SparkMarkup.Resize.Bounds(4, 64, 40, 120, 60, 21, 13, 8)))
+        Testing.Assert.AreEqual("56, 32, 128, 68", ", ".Join(SparkMarkup.Resize.Bounds(0, 64, 40, 120, 60, -10, -10, 8)))
+        Testing.Assert.AreEqual("64, 40, 133, 60", ", ".Join(SparkMarkup.Resize.Bounds(3, 64, 40, 120, 60, 13, 50, 0)))
+        Testing.Assert.AreEqual("64, 47, 120, 53", ", ".Join(SparkMarkup.Resize.Bounds(1, 64, 40, 120, 60, 9, 7, 0)))
+        Testing.Assert.AreEqual("64, 40, 4, 60", ", ".Join(SparkMarkup.Resize.Bounds(3, 64, 40, 120, 60, -500, 0, 0)))
+        Testing.Assert.AreEqual("180, 40, 4, 60", ", ".Join(SparkMarkup.Resize.Bounds(7, 64, 40, 120, 60, 500, 0, 0)))
+        // the drawing order: of two overlapping siblings the later one, unless the ZIndex of the other is higher; a child over its container
+        var z = new List<SparkMarkup.Box>(Owns.Values)
+        F4D.Box(z, 0, -1, 0, 0, 0, 300, 200, "canvas")
+        var a = F4D.Box(z, 1, 0, 1, 10, 10, 100, 100, "canvas")
+        F4D.Box(z, 2, 1, 2, 20, 20, 20, 20, "")
+        F4D.Box(z, 3, 0, 1, 50, 50, 100, 100, "")
+        Testing.Assert.AreEqual(3, SparkMarkup.Layout.TopAt(z, 60, 60))
+        Testing.Assert.AreEqual(2, SparkMarkup.Layout.TopAt(z, 25, 25))
+        Testing.Assert.AreEqual(1, SparkMarkup.Layout.TopAt(z, 15, 15))
+        Testing.Assert.AreEqual(0, SparkMarkup.Layout.TopAt(z, 250, 15))
+        Testing.Assert.IsTrue(SparkMarkup.Layout.Above(z, 2, 1))
+        Testing.Assert.IsTrue(SparkMarkup.Layout.Above(z, 3, 2))
+        a.Z = 1
+        Testing.Assert.AreEqual(1, SparkMarkup.Layout.TopAt(z, 60, 60))
+        Testing.Assert.IsTrue(SparkMarkup.Layout.Above(z, 2, 3))
+        // (the drop goes into the container on top: the canvas with ZIndex 1, not the root under the element 3)
+        Testing.Assert.AreEqual(1, SparkMarkup.Layout.Target(z, 60, 60))
+        // ZIndex of Bring to Front ...: the order of the children by ZIndex, the moved one the value that puts it there
+        Testing.Assert.AreEqual("0, 2, 1", ", ".Join(SparkMarkup.ZOrder.Of(new List<int>([0, 1, 0]))))
+        Testing.Assert.AreEqual("1, 0, 0", ", ".Join(SparkMarkup.ZOrder.Move(new List<int>([0, 0, 0]), 0, 2)))
+        Testing.Assert.AreEqual("0, 0, -1", ", ".Join(SparkMarkup.ZOrder.Move(new List<int>([0, 0, 0]), 2, -2)))
+        Testing.Assert.AreEqual("0, 1, 0", ", ".Join(SparkMarkup.ZOrder.Move(new List<int>([0, 0, 0]), 1, 1)))
+        Testing.Assert.AreEqual("0, 0, 0", ", ".Join(SparkMarkup.ZOrder.Move(new List<int>([0, 0, 0]), 2, 1)))
+        Testing.Assert.AreEqual("0, 0, 0", ", ".Join(SparkMarkup.ZOrder.Move(new List<int>([0, 1, 0]), 1, -1)))
+        Testing.Assert.AreEqual("5, 5, 3", ", ".Join(SparkMarkup.ZOrder.Move(new List<int>([5, 3, 3]), 1, 2)))
+        // the smallest change, several as one
+        var tag = "<Button Text=\"OK\" Left=\"16\"/>"
+        var small = SparkMarkup.Edits.Minimal(10, tag, SparkMarkup.Edits.SetAttribute(tag, "Left", "24"))
+        Testing.Assert.AreEqual("34 2 24", "" + small.Start + " " + small.Length + " " + small.Text)
+        var text = "<A>\n  <B/>\n  <C/>\n</A>"
+        var changes = new List<SparkMarkup.Change>(Owns.Values)
+        changes.Add(SparkMarkup.Edits.Minimal(13, "<C/>", "<C Z=\"1\"/>"))
+        changes.Add(SparkMarkup.Edits.Minimal(6, "<B/>", "<B Z=\"2\"/>"))
+        Testing.Assert.AreEqual("<A>\n  <B Z=\"2\"/>\n  <C Z=\"1\"/>\n</A>", SparkMarkup.Edits.Apply(text, SparkMarkup.Edits.All(text, changes)))
+        Testing.Assert.IsTrue(SparkMarkup.Edits.All(text, new List<SparkMarkup.Change>()) == undefined)
+        // a value that is the default (flags in any order)
+        Testing.Assert.IsTrue(SparkMarkup.MarkupEditor.SameValue("Left, Top", "Top, Left"))
+        Testing.Assert.IsTrue(SparkMarkup.MarkupEditor.SameValue("top|left", "Top, Left"))
+        Testing.Assert.IsFalse(SparkMarkup.MarkupEditor.SameValue("Top", "Top, Left"))
+        Testing.Assert.IsFalse(SparkMarkup.MarkupEditor.SameValue("0", ""))
+        // a value with a unit is a text as any other: another attribute that is set or moved leaves it, and it is not the default it stands for
+        var tree = "<TreeView DragExpandDelay=\"700ms\" Left=\"16\"/>"
+        Testing.Assert.AreEqual("<TreeView DragExpandDelay=\"700ms\" Left=\"24\"/>", SparkMarkup.Edits.SetAttribute(tree, "Left", "24"))
+        Testing.Assert.AreEqual("<TreeView DragExpandDelay=\"1.5s\" Left=\"16\"/>", SparkMarkup.Edits.SetAttribute(tree, "DragExpandDelay", "1.5s"))
+        Testing.Assert.IsFalse(SparkMarkup.MarkupEditor.SameValue("700ms", "700"))
+    }
+
+    [Test "an element that fills an axis of its absolute container (Docked, HorizontalAlign Fill) is not moved or sized on it: no Left/Width (Top/Height) is written, only the handles of the free axis are there; a click selects it"]
+    undefined Docked() {
+        var w = Ext.Window("f4ddocked")
+        var text = F4DesignerTests.Board(" HorizontalAlign=\"Fill\"").Replace("    <Button Name=\"a\"", "    <Panel Docked Left=\"4\" Width=\"20\" Height=\"20\"/>\n    <Button Name=\"a\"")
+        var m = F4D.Designer(w, "Docked.fxml", text)
+        var canvas = SparkMarkup.Layout.BoxOf(m.Boxes(), F4D.Find(m, "Canvas"))
+        var panel = F4D.Find(m, "Panel")
+        var a = F4D.Find(m, "Button")
+        var pb = SparkMarkup.Layout.BoxOf(m.Boxes(), panel)
+        Testing.Assert.AreEqual(canvas.X + " " + canvas.Y + " 300 200", pb.X + " " + pb.Y + " " + pb.W + " " + pb.H)
+        // the docked panel: a click at its free corner selects it, there is no handle, a drag changes nothing
+        var x = m.Design.Ax + canvas.X + 250
+        var y = m.Design.Ay + canvas.Y + 180
+        F4D.Click(w, x, y)
+        Testing.Assert.AreEqual(panel, m.Selected())
+        for (var h = 0; h < 8; h = h + 1) { Testing.Assert.IsFalse(m.Design.HasHandle(h)) }
+        m.MoveTo(panel, m.DropAt(canvas.X + 200, canvas.Y + 150, panel, 300, 200))
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        // the button over the whole width: moved and sized down only
+        var b = SparkMarkup.Layout.BoxOf(m.Boxes(), a)
+        F4D.Click(w, m.Design.Ax + b.X + 10, m.Design.Ay + b.Y + 10)
+        Testing.Assert.AreEqual(a, m.Selected())
+        Testing.Assert.IsTrue(m.Design.HasHandle(1) && m.Design.HasHandle(5) && !m.Design.HasHandle(3) && !m.Design.HasHandle(4))
+        var hx = m.Design.Ax + b.X + b.W / 2
+        var hy = m.Design.Ay + b.Y + b.H
+        w.UIRoot.MouseDown(1, hx, hy)
+        w.UIRoot.MouseMove(hx + 30, hy + 20)
+        w.UIRoot.MouseUp(1, hx + 30, hy + 20)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Left=\"16\" Top=\"16\" Width=\"120\" Height=\"80\" HorizontalAlign=\"Fill\""), m.Code.Text)
+        m.Undo()
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        // moved by 40 and 24: only Top
+        var ins = m.DropAt(b.X + 40, b.Y + 24, a, b.W, b.H)
+        Testing.Assert.AreEqual(b.X + " " + (b.Y + 24) + " " + b.W, ins.X + " " + ins.Y + " " + ins.W)
+        m.MoveTo(a, ins)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Left=\"16\" Top=\"40\" Width=\"120\" Height=\"60\" HorizontalAlign=\"Fill\""), m.Code.Text)
+    }
+
+    // A window with a canvas (two overlapping buttons, b on top and anchored) and a stack beside it.
+    public static string Board(string aExtra = "") {
+        return "<Window Class=\"Board\" Title=\"Board\" Width=\"480\" Height=\"240\">\n" +
+            "  <Canvas Name=\"board\" Left=\"8\" Top=\"8\" Width=\"300\" Height=\"200\">\n" +
+            "    <Button Name=\"a\" Text=\"A\" Left=\"16\" Top=\"16\" Width=\"120\" Height=\"60\"" + aExtra + "/>\n" +
+            "    <Button Name=\"b\" Text=\"B\" Left=\"64\" Top=\"40\" Width=\"120\" Height=\"60\" Anchor=\"Top, Right\" ZIndex=\"0\"/>\n" +
+            "  </Canvas>\n" +
+            "  <StackPanel Left=\"320\" Top=\"8\" Width=\"140\">\n" +
+            "    <Label Text=\"side\"/>\n" +
+            "  </StackPanel>\n" +
+            "</Window>\n"
+    }
+
+    [Test "the designer in an absolute container: a click hits the topmost element (by ZIndex, then the order of the markup); a drop from the Toolbox writes Left/Top on the grid (Alt: off the grid) and shows the element's size; a move in the canvas changes only Left/Top (Anchor and ZIndex stay), into a stack they go; Bring to Front writes ZIndex; the handles resize (Width/Height, one undo step); an Anchor not given shows its default Top, Left"]
+    undefined Absolute() {
+        var w = Ext.Window("f4dabs")
+        var m = F4D.Designer(w, "Board.fxml", F4DesignerTests.Board())
+        var a = F4D.Find(m, "Button")
+        var b = F4D.Find(m, "Button", 1)
+        var ab = SparkMarkup.Layout.BoxOf(m.Boxes(), a)
+        var bb = SparkMarkup.Layout.BoxOf(m.Boxes(), b)
+        Testing.Assert.AreEqual(ab.X + 48, bb.X)
+        // the overlap: b is on top (later in the markup)
+        var ox = m.Design.Ax + bb.X + 20
+        var oy = m.Design.Ay + bb.Y + 10
+        w.UIRoot.MouseDown(1, ox, oy)
+        w.UIRoot.MouseUp(1, ox, oy)
+        Testing.Assert.AreEqual(b, m.Selected())
+        // (an element of an absolute container: its outline has the handles)
+        Testing.Assert.IsTrue(m.Design.Handles)
+        // a drop from the Toolbox under the buttons: on the grid, the rectangle of a label
+        var canvas = SparkMarkup.Layout.BoxOf(m.Boxes(), F4D.Find(m, "Canvas"))
+        var data = SparkMarkup.Toolbox.DragOf("Label")
+        var px = m.Design.Ax + canvas.X + 101
+        var py = m.Design.Ay + canvas.Y + 150
+        Testing.Assert.IsTrue(m.Design.DragOver(w.UIRoot, data, px, py) == UI.DropEffect.Copy)
+        Testing.Assert.AreEqual("rect", m.Design.MarkKind)
+        Testing.Assert.AreEqual(canvas.X + 104, m.Design.MarkX)
+        Testing.Assert.AreEqual(80, m.Design.MarkW)
+        Testing.Assert.IsTrue(m.Design.Drop(w.UIRoot, data, px, py) == UI.DropEffect.Copy)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Anchor=\"Top, Right\" ZIndex=\"0\"/>\n    <Label Text=\"Label\" Left=\"104\" Top=\"152\"/>\n  </Canvas>"), m.Code.Text)
+        m.Undo()
+        F4D.Again(w, m)
+        // Alt held: off the grid
+        w.UIRoot.Modifiers = UI.KeyMods.LeftAlt
+        m.Design.Drop(w.UIRoot, SparkMarkup.Toolbox.DragOf("Label"), px, py)
+        w.UIRoot.Modifiers = UI.KeyMods.None
+        Testing.Assert.IsTrue(m.Code.Text.Contains("<Label Text=\"Label\" Left=\"101\" Top=\"150\"/>"), m.Code.Text)
+        m.Undo()
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+        F4D.Again(w, m)
+        // b dragged by 30, 20 inside the canvas: in place, Left/Top only (on the grid: 94, 60 -> 96, 64), Anchor and ZIndex stay
+        var bx = F4D.MidX(m, b)
+        var by = F4D.MidY(m, b)
+        w.UIRoot.MouseDown(1, bx, by)
+        w.UIRoot.MouseMove(bx + 6, by + 6)
+        Testing.Assert.IsTrue(w.UIRoot.IsDragging, "no drag started")
+        w.UIRoot.MouseMove(bx + 30, by + 20)
+        Testing.Assert.AreEqual("rect", m.Design.MarkKind)
+        Testing.Assert.AreEqual(bb.X + 32, m.Design.MarkX)
+        Testing.Assert.AreEqual(bb.W, m.Design.MarkW)
+        w.UIRoot.MouseUp(1, bx + 30, by + 20)
+        Testing.Assert.AreEqual(F4DesignerTests.Board().Replace("Left=\"64\" Top=\"40\"", "Left=\"96\" Top=\"64\""), m.Code.Text)
+        m.Undo()
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+        F4D.Again(w, m)
+        // into the stack: Left, Top, Anchor and ZIndex go, Width/Height stay
+        var stack = SparkMarkup.Layout.BoxOf(m.Boxes(), F4D.Find(m, "StackPanel"))
+        var move = new UI.DragData("", m.Model.Elements[b].Start, SparkMarkup.MarkupEditor.MoveKind())
+        Testing.Assert.IsTrue(m.Design.Drop(w.UIRoot, move, m.Design.Ax + stack.X + 20, m.Design.Ay + stack.Y + stack.H - 3) == UI.DropEffect.Move)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("    <Label Text=\"side\"/>\n    <Button Name=\"b\" Text=\"B\" Width=\"120\" Height=\"60\"/>\n  </StackPanel>"), m.Code.Text)
+        m.Undo()
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+        F4D.Again(w, m)
+        // Bring to Front of a: its ZIndex (b's 0 stays as written)
+        m.Select(a)
+        m.Arrange("front")
+        Testing.Assert.AreEqual(F4DesignerTests.Board(" ZIndex=\"1\""), m.Code.Text)
+        F4D.Again(w, m)
+        // now a is on top in the overlap
+        w.UIRoot.MouseDown(1, ox, oy)
+        w.UIRoot.MouseUp(1, ox, oy)
+        Testing.Assert.AreEqual(F4D.Find(m, "Button"), m.Selected())
+        m.Undo()
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+        F4D.Again(w, m)
+        // the handle at the bottom right of b dragged by 21, 13: Width/Height on the grid (184 + 21 -> 208, 100 + 13 -> 112)
+        m.Select(F4D.Find(m, "Button", 1))
+        Testing.Assert.IsTrue(m.Design.Handles)
+        var p = m.Design.PlaceOf(m.Design.Highlight)
+        var hx = m.Design.Ax + SparkMarkup.DesignView.HandleX(p, 4)
+        var hy = m.Design.Ay + SparkMarkup.DesignView.HandleY(p, 4)
+        Testing.Assert.AreEqual(4, m.Design.HandleAt(hx - m.Design.Ax, hy - m.Design.Ay))
+        w.UIRoot.MouseMove(hx, hy)
+        Testing.Assert.IsTrue(m.Design.Cursor == UI.Cursor.SizeNWSE)
+        w.UIRoot.MouseDown(1, hx, hy)
+        w.UIRoot.MouseMove(hx + 10, hy + 6)
+        Testing.Assert.IsFalse(w.UIRoot.IsDragging)
+        w.UIRoot.MouseMove(hx + 21, hy + 13)
+        Testing.Assert.AreEqual("rect", m.Design.MarkKind)
+        Testing.Assert.AreEqual(144, m.Design.MarkW)
+        w.UIRoot.MouseUp(1, hx + 21, hy + 13)
+        Testing.Assert.AreEqual(F4DesignerTests.Board().Replace("Top=\"40\" Width=\"120\" Height=\"60\"", "Top=\"40\" Width=\"144\" Height=\"72\""), m.Code.Text)
+        m.Undo()
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+        F4D.Again(w, m)
+        // Escape during a resize: nothing changes
+        m.Select(F4D.Find(m, "Button", 1))
+        w.UIRoot.MouseDown(1, hx, hy)
+        w.UIRoot.MouseMove(hx + 21, hy + 13)
+        w.UIRoot.SetFocus(m.Design)
+        w.UIRoot.KeyDown(UI.Keys.Escape, UI.KeyMods.None)
+        w.UIRoot.MouseUp(1, hx + 21, hy + 13)
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+        // the Properties of a: Anchor not given shows Top, Left; None written when unchecked; the default again takes the attribute away
+        m.Select(F4D.Find(m, "Button"))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ShownSet != undefined && this.ShownSet.Title.Contains("a") && this.ShownSet.Find("Anchor") != undefined }, 30000), "the properties of a")
+        var row = w.ShownSet.Find("Anchor")
+        Testing.Assert.AreEqual("flags", row.Kind)
+        Testing.Assert.AreEqual("Top, Left", row.Value)
+        Testing.Assert.IsFalse(row.IsSet)
+        Testing.Assert.AreEqual("0", w.ShownSet.Find("ZIndex").Value)
+        SparkApp.Workbench.SetProperty(row, "None")
+        Testing.Assert.AreEqual(F4DesignerTests.Board(" Anchor=\"None\""), m.Code.Text)
+        F4D.Again(w, m)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ShownSet != undefined && this.ShownSet.Find("Anchor") != undefined && this.ShownSet.Find("Anchor").Value == "None" }, 30000), "Anchor None")
+        row = w.ShownSet.Find("Anchor")
+        Testing.Assert.IsTrue(row.IsSet)
+        SparkApp.Workbench.SetProperty(row, "Top, Left")
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+        // b's Anchor as written
+        m.Select(F4D.Find(m, "Button", 1))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ShownSet != undefined && this.ShownSet.Title.Contains("b") && this.ShownSet.Find("Anchor") != undefined }, 30000), "the properties of b")
+        Testing.Assert.AreEqual("Top, Right", w.ShownSet.Find("Anchor").Value)
+        Testing.Assert.IsTrue(w.ShownSet.Find("Anchor").IsSet)
+    }
+
+    [Test "the guide lines of an absolute container (snaplines): the edges and middles of the container and of the other children; an edge within reach snaps to an edge, a middle to a middle (before the grid), the lines show where the element lies on one; a resize snaps the edges it moves; the elements that move along give no guides"]
+    undefined Guides() {
+        var container = new SparkMarkup.Box(0, 0, 0, 300, 200, "canvas")
+        var others = new List<SparkMarkup.Box>(Owns.Values)
+        F4D.Box(others, 2, 0, 1, 100, 50, 80, 30, "")
+        var g = SparkMarkup.Snaplines.Of(container, others)
+        Testing.Assert.AreEqual("0, 150, 300, 100, 140, 180", ", ".Join(g.X))
+        Testing.Assert.AreEqual("0, 1, 0, 0, 1, 0", ", ".Join(g.XKind))
+        var none = SparkMarkup.Snaplines.None()
+        // the left edge 3 px before the sibling's left edge; a right edge on a middle does not count
+        Testing.Assert.AreEqual(3, g.Nearest(true, new List<int>([97, 117, 137]), 5))
+        Testing.Assert.AreEqual(none, g.Nearest(true, new List<int>([10, 30, 50]), 5))
+        Testing.Assert.AreEqual(4, g.Nearest(true, new List<int>([176, 196, 216]), 5))
+        // the middle on the container's middle
+        Testing.Assert.AreEqual(2, g.Nearest(true, new List<int>([110, 148, 186]), 5))
+        // a right edge on the sibling's left edge (side by side)
+        Testing.Assert.AreEqual(-2, g.Nearest(true, new List<int>([62, 82, 102]), 5))
+        Testing.Assert.AreEqual(none, g.Nearest(true, new List<int>([97, 117, 137]), 2))
+        // the lines: the left edge on the sibling's (from the element to the sibling), the middle on the container's (its whole height), three across
+        Testing.Assert.AreEqual("100, 50, 100, 140", ", ".Join(g.Lines(100, 120, 40, 20, SparkMarkup.Snaplines.All())))
+        Testing.Assert.AreEqual("150, 0, 150, 200", ", ".Join(g.Lines(130, 10, 40, 20, SparkMarkup.Snaplines.All())))
+        Testing.Assert.AreEqual("10, 50, 180, 50, 10, 65, 180, 65, 10, 80, 180, 80", ", ".Join(g.Lines(10, 50, 30, 30, SparkMarkup.Snaplines.All())))
+        // only the edges of the mask (a resize by the right handle: right and bottom are not moved by the top handle)
+        Testing.Assert.AreEqual("", ", ".Join(g.Lines(100, 120, 40, 20, SparkMarkup.Resize.Mask(1))))
+        Testing.Assert.AreEqual(36, SparkMarkup.Resize.Mask(4))
+        // the place in an absolute container: the guide wins over the grid (100 and 30, not 96 and 32), with its lines; reach 0: the grid, no lines
+        var none2 = func (int element, string name) => { return F4D.NoAttribute(element, name) }
+        var c = SparkMarkup.Placement.For("canvas")
+        c.Grid = 8
+        c.Guides = SparkMarkup.Snaplines.Of(container, others)
+        c.Reach = 5
+        var ins = c.Place(container, new List<SparkMarkup.Box>(), 97, 33, 40, 20, none2)
+        Testing.Assert.AreEqual("-1 0 rect 100 30 40 20 Left=100 Top=30", ins.Text())
+        Testing.Assert.AreEqual("100, 30, 100, 80, 100, 50, 180, 50", ", ".Join(ins.Lines))
+        c.Reach = 0
+        ins = c.Place(container, new List<SparkMarkup.Box>(), 97, 33, 40, 20, none2)
+        Testing.Assert.AreEqual("-1 0 rect 96 32 40 20 Left=96 Top=32", ins.Text())
+        Testing.Assert.AreEqual(0, ins.Lines.Count)
+        // a resize: the right edge (90 + 8 = 98) on the sibling's left edge 100, not on the grid (96); where Left 0 lies elsewhere in the picture: the grid
+        var guides = SparkMarkup.Snaplines.Of(container, others)
+        Testing.Assert.AreEqual("0, 0, 100, 20", ", ".Join(SparkMarkup.Resize.Bounds(3, 0, 0, 90, 20, 8, 0, 8, 4, guides, 5, 0, 0)))
+        Testing.Assert.AreEqual("0, 0, 96, 20", ", ".Join(SparkMarkup.Resize.Bounds(3, 0, 0, 90, 20, 8, 0, 8, 4, guides, 5, 20, 0)))
+        Testing.Assert.AreEqual("0, 0, 96, 20", ", ".Join(SparkMarkup.Resize.Bounds(3, 0, 0, 90, 20, 8, 0, 8, 4, guides, 0, 0, 0)))
+        // Find with the guides: the sibling 2 gives them, element 3 moves along (no guide of its top at 150: the grid, 144); without it: 150
+        var all = new List<SparkMarkup.Box>(Owns.Values)
+        F4D.Box(all, 0, -1, 0, 0, 0, 300, 200, "canvas")
+        F4D.Box(all, 1, 0, 1, 0, 0, 50, 20, "")
+        F4D.Box(all, 2, 0, 1, 100, 50, 80, 30, "")
+        F4D.Box(all, 3, 0, 1, 200, 150, 40, 40, "")
+        var order = new List<int>([1, 2, 3])
+        Testing.Assert.AreEqual("0 0 rect 100 144 50 20 Left=100 Top=144", SparkMarkup.Layout.Find(all, 98, 147, 1, 50, 20, none2, order, 0, 0, 8, 5, new List<int>([3])).Text())
+        Testing.Assert.AreEqual("0 0 rect 100 150 50 20 Left=100 Top=150", SparkMarkup.Layout.Find(all, 98, 147, 1, 50, 20, none2, order, 0, 0, 8, 5).Text())
+        Testing.Assert.AreEqual("0 0 rect 96 144 50 20 Left=96 Top=144", SparkMarkup.Layout.Find(all, 98, 147, 1, 50, 20, none2, order, 0, 0, 8).Text())
+    }
+
+    [Test "the rules of a selection of several: the rubber band selects the children of its container it touches; Align, Make Same Size and Distribute on the primary element; the pieces of copied markup; where a place of the text is after changes; the step of the dot grid (thinned out where it would be dense)"]
+    undefined SeveralRules() {
+        var boxes = new List<SparkMarkup.Box>(Owns.Values)
+        F4D.Box(boxes, 0, -1, 0, 0, 0, 300, 200, "canvas")
+        F4D.Box(boxes, 1, 0, 1, 10, 10, 50, 20, "canvas")
+        F4D.Box(boxes, 2, 0, 1, 100, 50, 80, 30, "")
+        F4D.Box(boxes, 3, 0, 1, 200, 150, 40, 40, "")
+        F4D.Box(boxes, 4, 1, 2, 12, 12, 5, 5, "")
+        Testing.Assert.AreEqual("1, 2", ", ".Join(SparkMarkup.Layout.InRect(boxes, 0, 55, 25, 110, 60)))
+        Testing.Assert.AreEqual("1, 2", ", ".Join(SparkMarkup.Layout.InRect(boxes, 0, 110, 60, 55, 25)))
+        Testing.Assert.AreEqual("", ", ".Join(SparkMarkup.Layout.InRect(boxes, 0, 250, 10, 290, 100)))
+        Testing.Assert.AreEqual("4", ", ".Join(SparkMarkup.Layout.InRect(boxes, 1, 0, 0, 300, 200)))
+        // align on the primary one (the second: 64, 40, 100 x 40)
+        var rects = new List<int>([16, 16, 120, 60, 64, 40, 100, 40, 200, 10, 50, 50])
+        Testing.Assert.AreEqual("64, 16, 120, 60, 64, 40, 100, 40, 64, 10, 50, 50", ", ".Join(SparkMarkup.Arrangement.Apply("left", rects, 1)))
+        Testing.Assert.AreEqual("44, 16, 120, 60, 64, 40, 100, 40, 114, 10, 50, 50", ", ".Join(SparkMarkup.Arrangement.Apply("right", rects, 1)))
+        Testing.Assert.AreEqual("54, 16, 120, 60, 64, 40, 100, 40, 89, 10, 50, 50", ", ".Join(SparkMarkup.Arrangement.Apply("center", rects, 1)))
+        Testing.Assert.AreEqual("16, 40, 120, 60, 64, 40, 100, 40, 200, 40, 50, 50", ", ".Join(SparkMarkup.Arrangement.Apply("top", rects, 1)))
+        Testing.Assert.AreEqual("16, 20, 120, 60, 64, 40, 100, 40, 200, 30, 50, 50", ", ".Join(SparkMarkup.Arrangement.Apply("bottom", rects, 1)))
+        Testing.Assert.AreEqual("16, 30, 120, 60, 64, 40, 100, 40, 200, 35, 50, 50", ", ".Join(SparkMarkup.Arrangement.Apply("middle", rects, 1)))
+        Testing.Assert.AreEqual("16, 16, 100, 60, 64, 40, 100, 40, 200, 10, 100, 50", ", ".Join(SparkMarkup.Arrangement.Apply("width", rects, 1)))
+        Testing.Assert.AreEqual("16, 16, 100, 40, 64, 40, 100, 40, 200, 10, 100, 40", ", ".Join(SparkMarkup.Arrangement.Apply("size", rects, 1)))
+        // never left of the container
+        Testing.Assert.AreEqual("0, 0, 10, 10, 0, 0, 40, 10", ", ".Join(SparkMarkup.Arrangement.Apply("right", new List<int>([0, 0, 10, 10, 0, 0, 40, 10]), 0)))
+        // equal gaps: the first and the last stay (the remainder to the first gaps), in their order whatever the order of the selection
+        Testing.Assert.AreEqual("0, 0, 20, 10, 50, 0, 20, 10, 100, 0, 40, 10", ", ".Join(SparkMarkup.Arrangement.Apply("hspace", new List<int>([0, 0, 20, 10, 10, 0, 20, 10, 100, 0, 40, 10]), 0)))
+        Testing.Assert.AreEqual("101, 0, 40, 10, 0, 0, 20, 10, 51, 0, 20, 10", ", ".Join(SparkMarkup.Arrangement.Apply("hspace", new List<int>([101, 0, 40, 10, 0, 0, 20, 10, 10, 0, 20, 10]), 0)))
+        Testing.Assert.AreEqual("0, 0, 10, 20, 0, 50, 10, 20, 0, 100, 10, 40", ", ".Join(SparkMarkup.Arrangement.Apply("vspace", new List<int>([0, 0, 10, 20, 0, 90, 10, 20, 0, 100, 10, 40]), 0)))
+        // (two: nothing to spread)
+        Testing.Assert.AreEqual("0, 0, 10, 10, 50, 0, 10, 10", ", ".Join(SparkMarkup.Arrangement.Apply("hspace", new List<int>([0, 0, 10, 10, 50, 0, 10, 10]), 0)))
+        // the pieces of markup copied together (what is between them goes, the quotes are respected)
+        var pieces = SparkMarkup.Edits.Pieces("<A/>\n<!-- c -->\n<B x=\"1>2\">\n  <C/>\n</B>\n<D></D>")
+        Testing.Assert.AreEqual(3, pieces.Count)
+        Testing.Assert.AreEqual("<A/>", pieces[0])
+        Testing.Assert.AreEqual("<B x=\"1>2\">\n  <C/>\n</B>", pieces[1])
+        Testing.Assert.AreEqual("<D></D>", pieces[2])
+        Testing.Assert.AreEqual(1, SparkMarkup.Edits.Pieces("  <Button Text=\"OK\"/>\n").Count)
+        // a place after changes
+        var changes = new List<SparkMarkup.Change>(Owns.Values)
+        changes.Add(SparkMarkup.Edits.Minimal(5, "ab", "abcd"))
+        var cut = new SparkMarkup.Change()
+        cut.Start = 20
+        cut.Length = 3
+        changes.Add(take cut)
+        Testing.Assert.AreEqual(12, SparkMarkup.Edits.Shifted(changes, 10))
+        Testing.Assert.AreEqual(5, SparkMarkup.Edits.Shifted(changes, 5))
+        Testing.Assert.AreEqual(29, SparkMarkup.Edits.Shifted(changes, 30))
+        // the step of the dots: the grid; a fine one or a large container thinned out
+        Testing.Assert.AreEqual(8, SparkMarkup.DesignView.DotStep(8, 400, 300))
+        Testing.Assert.AreEqual(8, SparkMarkup.DesignView.DotStep(2, 400, 300))
+        Testing.Assert.AreEqual(16, SparkMarkup.DesignView.DotStep(8, 2000, 1500))
+        Testing.Assert.AreEqual(32, SparkMarkup.DesignView.DotStep(8, 4000, 3000))
+        Testing.Assert.AreEqual(0, SparkMarkup.DesignView.DotStep(0, 400, 300))
+    }
+
+    [Test "the dot grid of the design view: the grid of markup.grid as dots in the absolute containers (the window, a Canvas) where none of their children lies - not in a stack; the tool Grid (and the setting markup.dots) hides them, a grid of 0 has none"]
+    undefined DotGrid() {
+        var w = Ext.Window("f4ddots")
+        var m = F4D.Designer(w, "Dots.fxml", F4DesignerTests.Board())
+        Testing.Assert.IsTrue(m.ShowDots)
+        Testing.Assert.AreEqual(8, m.Design.Step)
+        // the window and the canvas; not the stack
+        Testing.Assert.AreEqual(2, F4D.DotAreas(m))
+        Testing.Assert.IsTrue(m.Design.DotsDrawn > 100, "dots: " + m.Design.DotsDrawn)
+        var canvas = SparkMarkup.Layout.BoxOf(m.Boxes(), F4D.Find(m, "Canvas"))
+        var stack = SparkMarkup.Layout.BoxOf(m.Boxes(), F4D.Find(m, "StackPanel"))
+        var ax = m.Design.Ax
+        var ay = m.Design.Ay
+        // a dot of the window under the canvas, one of the canvas right of the buttons: another colour than beside it
+        var wy = canvas.Y + canvas.H + 8 - (canvas.Y + canvas.H + 8) % 8
+        Testing.Assert.AreNotEqual(F4D.Pixel(w, ax + 16, ay + wy), F4D.Pixel(w, ax + 20, ay + wy))
+        var cx = canvas.X + 200
+        var cy = canvas.Y + 160
+        Testing.Assert.AreNotEqual(F4D.Pixel(w, ax + cx, ay + cy), F4D.Pixel(w, ax + cx + 3, ay + cy))
+        // inside the stack: none (the stack is no absolute container, the window's dots stay behind it)
+        var sx = stack.X + stack.W - 16 - (stack.X + stack.W - 16) % 8
+        var sy = stack.Y + 8 - stack.Y % 8
+        Testing.Assert.IsTrue(sy < stack.Y + stack.H)
+        Testing.Assert.AreEqual(F4D.Pixel(w, ax + sx + 3, ay + sy), F4D.Pixel(w, ax + sx, ay + sy))
+        // the tool Grid: off (remembered), on again
+        var before = F4D.Pixel(w, ax + 16, ay + wy)
+        m.Tools().Find("markup.dots").Run()
+        Testing.Assert.IsFalse(m.ShowDots)
+        Testing.Assert.IsFalse(m.Tools().Find("markup.dots").IsChecked)
+        Testing.Assert.IsFalse(w.Host.Settings("spark.markup").Bool("markup.dots", true))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0, m.Design.DotsDrawn)
+        Testing.Assert.AreEqual(F4D.Pixel(w, ax + 20, ay + wy), F4D.Pixel(w, ax + 16, ay + wy))
+        m.Tools().Find("markup.dots").Run()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(m.Design.DotsDrawn > 100)
+        Testing.Assert.AreEqual(before, F4D.Pixel(w, ax + 16, ay + wy))
+        // a grid of 16: fewer dots; 0: none
+        var eight = m.Design.DotsDrawn
+        w.Host.Settings("spark.markup").Set("markup.grid", 16)
+        m.UpdateDots()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(m.Design.DotsDrawn > 0 && m.Design.DotsDrawn < eight / 2, "" + m.Design.DotsDrawn + " of " + eight)
+        w.Host.Settings("spark.markup").Set("markup.grid", 0)
+        m.UpdateDots()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0, m.Design.DotsDrawn)
+        w.Host.Settings("spark.markup").Set("markup.grid", 8)
+    }
+
+    [Test "the guide lines while dragging in an absolute container: the left edge of a dragged button within reach of a sibling's left edge snaps to it (not to the grid) and a line is shown; Alt held: neither guides nor grid; a resize shows them too"]
+    undefined GuidesDrag() {
+        var w = Ext.Window("f4dguides")
+        var text = "<Window Class=\"Guides\" Title=\"Guides\" Width=\"400\" Height=\"240\">\n" +
+            "  <Button Name=\"a\" Text=\"A\" Left=\"16\" Top=\"16\" Width=\"60\" Height=\"30\"/>\n" +
+            "  <Button Name=\"b\" Text=\"B\" Left=\"141\" Top=\"101\" Width=\"80\" Height=\"30\"/>\n" +
+            "</Window>\n"
+        var m = F4D.Designer(w, "Guides.fxml", text, true)
+        var a = F4D.Find(m, "Button")
+        var ab = SparkMarkup.Layout.BoxOf(m.Boxes(), a)
+        var bb = SparkMarkup.Layout.BoxOf(m.Boxes(), F4D.Find(m, "Button", 1))
+        // (dragged so that a's left edge is 2 px left of b's: the grid would give 136)
+        var ax = F4D.MidX(m, a)
+        var ay = F4D.MidY(m, a)
+        var dx = bb.X - 2 - ab.X
+        w.UIRoot.MouseDown(1, ax, ay)
+        w.UIRoot.MouseMove(ax + 6, ay)
+        Testing.Assert.IsTrue(w.UIRoot.IsDragging, "no drag started")
+        w.UIRoot.MouseMove(ax + dx, ay)
+        Testing.Assert.AreEqual("rect", m.Design.MarkKind)
+        Testing.Assert.AreEqual(bb.X, m.Design.MarkX)
+        // the line along the left edges (the first): from a's top to b's bottom
+        var line = "" + bb.X + ", " + ab.Y + ", " + bb.X + ", " + (bb.Y + bb.H)
+        Testing.Assert.IsTrue(", ".Join(m.Design.GuideLines).StartsWith(line), ", ".Join(m.Design.GuideLines))
+        SparkShots.Settle(w)
+        w.UIRoot.MouseUp(1, ax + dx, ay)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("<Button Name=\"a\" Text=\"A\" Left=\"141\" Top=\"16\""), m.Code.Text)
+        Testing.Assert.AreEqual(0, m.Design.GuideLines.Count)
+        m.Undo()
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        F4D.Again(w, m)
+        // Alt held: off the guides and the grid (139)
+        w.UIRoot.MouseDown(1, ax, ay)
+        w.UIRoot.MouseMove(ax + 6, ay)
+        w.UIRoot.Modifiers = UI.KeyMods.LeftAlt
+        w.UIRoot.MouseMove(ax + dx, ay)
+        Testing.Assert.AreEqual(0, m.Design.GuideLines.Count)
+        w.UIRoot.MouseUp(1, ax + dx, ay)
+        w.UIRoot.Modifiers = UI.KeyMods.None
+        Testing.Assert.IsTrue(m.Code.Text.Contains("<Button Name=\"a\" Text=\"A\" Left=\"139\" Top=\"16\""), m.Code.Text)
+        m.Undo()
+        F4D.Again(w, m)
+        // a resize of a by its right handle to 3 px before b's left edge: the edge on it (Width 125), a line
+        m.Select(F4D.Find(m, "Button"))
+        Testing.Assert.IsTrue(m.Design.Handles)
+        var p = m.Design.PlaceOf(m.Design.Highlight)
+        var hx = m.Design.Ax + SparkMarkup.DesignView.HandleX(p, 3)
+        var hy = m.Design.Ay + SparkMarkup.DesignView.HandleY(p, 3)
+        w.UIRoot.MouseDown(1, hx, hy)
+        w.UIRoot.MouseMove(hx + 10, hy)
+        w.UIRoot.MouseMove(hx + (bb.X - 3 - (ab.X + ab.W)), hy)
+        Testing.Assert.AreEqual(bb.X - ab.X, m.Design.MarkW)
+        Testing.Assert.AreEqual(4, m.Design.GuideLines.Count)
+        w.UIRoot.MouseUp(1, hx + (bb.X - 3 - (ab.X + ab.W)), hy)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Left=\"16\" Top=\"16\" Width=\"125\" Height=\"30\""), m.Code.Text)
+        m.Undo()
+        Testing.Assert.AreEqual(text, m.Code.Text)
+    }
+
+    [Test "a selection of several: Ctrl+click adds and takes away, Shift+click adds, a click on another selects it alone; the others are outlined (no handles); the rubber band on the empty part of a container selects the children it touches; a drag moves all (in a canvas their Left/Top by the same distance, one undo step; into a stack all of them in their order); Escape takes the selection away"]
+    undefined Several() {
+        var w = Ext.Window("f4dseveral")
+        var m = F4D.Designer(w, "Several.fxml", F4DesignerTests.Board())
+        var a = F4D.Find(m, "Button")
+        var b = F4D.Find(m, "Button", 1)
+        var ab = SparkMarkup.Layout.BoxOf(m.Boxes(), a)
+        // (a's part that b does not cover)
+        var ax = m.Design.Ax + ab.X + 10
+        var ay = m.Design.Ay + ab.Y + 10
+        var bx = F4D.MidX(m, b) + 20
+        var by = F4D.MidY(m, b)
+        F4D.Click(w, ax, ay)
+        Testing.Assert.AreEqual("Button:a", F4D.Chosen(m))
+        F4D.Click(w, bx, by, UI.KeyMods.LeftCtrl)
+        Testing.Assert.AreEqual("Button:a Button:b", F4D.Chosen(m))
+        Testing.Assert.AreEqual(b, m.Selected())
+        Testing.Assert.AreEqual(4, m.Design.Others.Count)
+        Testing.Assert.IsFalse(m.Design.Handles)
+        // Ctrl+click on a selected one: it leaves the selection
+        F4D.Click(w, ax, ay, UI.KeyMods.LeftCtrl)
+        Testing.Assert.AreEqual("Button:b", F4D.Chosen(m))
+        Testing.Assert.AreEqual(0, m.Design.Others.Count)
+        Testing.Assert.IsTrue(m.Design.Handles)
+        // Shift+click adds; a second Shift+click keeps it
+        F4D.Click(w, ax, ay, UI.KeyMods.LeftShift)
+        F4D.Click(w, ax, ay, UI.KeyMods.LeftShift)
+        Testing.Assert.AreEqual("Button:a Button:b", F4D.Chosen(m))
+        Testing.Assert.AreEqual(a, m.Selected())
+        // a plain click on one of them keeps the selection (a drag moves all); on another element: that alone
+        F4D.Click(w, bx, by)
+        Testing.Assert.AreEqual("Button:a Button:b", F4D.Chosen(m))
+        var label = F4D.Find(m, "Label")
+        F4D.Click(w, F4D.MidX(m, label), F4D.MidY(m, label))
+        Testing.Assert.AreEqual("Label", F4D.Chosen(m))
+        // the rubber band in the canvas: from its empty part over both buttons
+        var canvas = SparkMarkup.Layout.BoxOf(m.Boxes(), F4D.Find(m, "Canvas"))
+        var fx = m.Design.Ax + canvas.X + 250
+        var fy = m.Design.Ay + canvas.Y + 180
+        w.UIRoot.MouseDown(1, fx, fy)
+        Testing.Assert.AreEqual(F4D.Find(m, "Canvas"), m.Selected())
+        w.UIRoot.MouseMove(fx - 10, fy - 10)
+        Testing.Assert.IsFalse(w.UIRoot.IsDragging)
+        w.UIRoot.MouseMove(m.Design.Ax + canvas.X + 30, m.Design.Ay + canvas.Y + 30)
+        Testing.Assert.IsTrue(m.Design.BandW > 200, "the band")
+        w.UIRoot.MouseUp(1, m.Design.Ax + canvas.X + 30, m.Design.Ay + canvas.Y + 30)
+        Testing.Assert.AreEqual(0, m.Design.BandW)
+        Testing.Assert.AreEqual("Button:a Button:b", F4D.Chosen(m))
+        // a band that touches only b
+        w.UIRoot.MouseDown(1, fx, fy)
+        w.UIRoot.MouseMove(fx - 10, fy - 10)
+        w.UIRoot.MouseMove(m.Design.Ax + canvas.X + 150, m.Design.Ay + canvas.Y + 90)
+        w.UIRoot.MouseUp(1, m.Design.Ax + canvas.X + 150, m.Design.Ay + canvas.Y + 90)
+        Testing.Assert.AreEqual("Button:b", F4D.Chosen(m))
+        // a band on the window (from below the stack to the canvas): the canvas and the stack; Escape: nothing selected
+        var stack = SparkMarkup.Layout.BoxOf(m.Boxes(), F4D.Find(m, "StackPanel"))
+        w.UIRoot.MouseDown(1, m.Design.Ax + stack.X + 10, m.Design.Ay + canvas.Y + canvas.H + 20)
+        Testing.Assert.AreEqual(m.Model.Root(), m.Selected())
+        w.UIRoot.MouseMove(m.Design.Ax + stack.X + 10, m.Design.Ay + canvas.Y + canvas.H)
+        w.UIRoot.MouseMove(m.Design.Ax + canvas.X + canvas.W - 10, m.Design.Ay + stack.Y + 4)
+        w.UIRoot.MouseUp(1, m.Design.Ax + canvas.X + canvas.W - 10, m.Design.Ay + stack.Y + 4)
+        Testing.Assert.AreEqual("Canvas:board StackPanel", F4D.Chosen(m))
+        w.UIRoot.SetFocus(m.Design)
+        w.UIRoot.KeyDown(UI.Keys.Escape, UI.KeyMods.None)
+        Testing.Assert.AreEqual(-1, m.Selected())
+        Testing.Assert.AreEqual("", F4D.Chosen(m))
+        // a and b selected, b dragged by 30, 20: both move by the distance b moved on the grid (94, 60 -> 96, 64: 32, 24) - one undo step, still selected
+        F4D.Click(w, ax, ay)
+        F4D.Click(w, bx, by, UI.KeyMods.LeftCtrl)
+        w.UIRoot.MouseDown(1, bx, by)
+        w.UIRoot.MouseMove(bx + 6, by + 6)
+        Testing.Assert.IsTrue(w.UIRoot.IsDragging, "no drag started")
+        w.UIRoot.MouseMove(bx + 30, by + 20)
+        // (the rectangle of a goes along)
+        Testing.Assert.AreEqual(4, m.Design.MoreMarks.Count)
+        w.UIRoot.MouseUp(1, bx + 30, by + 20)
+        var moved = F4DesignerTests.Board().Replace("Left=\"16\" Top=\"16\"", "Left=\"48\" Top=\"40\"").Replace("Left=\"64\" Top=\"40\"", "Left=\"96\" Top=\"64\"")
+        Testing.Assert.AreEqual(moved, m.Code.Text)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual("Button:a Button:b", F4D.Chosen(m))
+        m.Undo()
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+        F4D.Again(w, m)
+        // both into the stack: in their order, Left, Top, Anchor and ZIndex go
+        F4D.Click(w, ax, ay)
+        F4D.Click(w, bx, by, UI.KeyMods.LeftCtrl)
+        stack = SparkMarkup.Layout.BoxOf(m.Boxes(), F4D.Find(m, "StackPanel"))
+        var move = new UI.DragData("", m.Model.Elements[b].Start, SparkMarkup.MarkupEditor.MoveKind())
+        Testing.Assert.IsTrue(m.Design.Drop(w.UIRoot, move, m.Design.Ax + stack.X + 20, m.Design.Ay + stack.Y + stack.H - 3) == UI.DropEffect.Move)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("    <Label Text=\"side\"/>\n    <Button Name=\"a\" Text=\"A\" Width=\"120\" Height=\"60\"/>\n    <Button Name=\"b\" Text=\"B\" Width=\"120\" Height=\"60\"/>\n  </StackPanel>"), m.Code.Text)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Height=\"200\">\n  </Canvas>"), m.Code.Text)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual("Button:a Button:b", F4D.Chosen(m))
+        m.Undo()
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+    }
+
+    [Test "the commands of a selection of several: Copy copies all (in the order of the markup), Paste puts all in and selects them (their Left/Top kept, the names free), Delete and Cut take all - one undo step each; Bring to Front of both; the Properties panel shows the attributes they share ((mixed) where they differ) and a change sets it in all; Align Lefts, Make Same Size and Distribute on the primary one"]
+    undefined SeveralCommands() {
+        var w = Ext.Window("f4dseveralcmd")
+        var m = F4D.Designer(w, "SeveralCmd.fxml", F4DesignerTests.Board())
+        var a = F4D.Find(m, "Button")
+        var b = F4D.Find(m, "Button", 1)
+        m.Select(a)
+        m.SelectSeveral(new List<int>([a, b]), b)
+        Testing.Assert.AreEqual("Button:a Button:b", F4D.Chosen(m))
+        Testing.Assert.IsTrue(m.DesignActive() || m.Mode == 2)
+        Testing.Assert.IsTrue(m.Edit("copy"))
+        var both = "<Button Name=\"a\" Text=\"A\" Left=\"16\" Top=\"16\" Width=\"120\" Height=\"60\"/>\n<Button Name=\"b\" Text=\"B\" Left=\"64\" Top=\"40\" Width=\"120\" Height=\"60\" Anchor=\"Top, Right\" ZIndex=\"0\"/>"
+        Testing.Assert.AreEqual(both, Clipboard.GetText())
+        // Delete: both go, one undo step
+        Testing.Assert.IsTrue(m.Edit("delete"))
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Height=\"200\">\n  </Canvas>"), m.Code.Text)
+        m.Undo()
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+        F4D.Again(w, m)
+        // Paste into the canvas: both at its end, where they were to each other, free names, selected
+        m.Select(F4D.Find(m, "Canvas"))
+        Testing.Assert.IsTrue(m.Edit("paste"))
+        Testing.Assert.IsTrue(m.Code.Text.Contains("ZIndex=\"0\"/>\n    <Button Name=\"a2\" Text=\"A\" Left=\"16\" Top=\"16\" Width=\"120\" Height=\"60\"/>\n    <Button Name=\"b2\" Text=\"B\" Left=\"64\" Top=\"40\" Width=\"120\" Height=\"60\" Anchor=\"Top, Right\" ZIndex=\"0\"/>\n  </Canvas>"), m.Code.Text)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual("Button:a2 Button:b2", F4D.Chosen(m))
+        m.Undo()
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+        F4D.Again(w, m)
+        // Cut: both on the clipboard and gone
+        m.SelectSeveral(new List<int>([F4D.Find(m, "Button"), F4D.Find(m, "Button", 1)]), F4D.Find(m, "Button", 1))
+        Testing.Assert.IsTrue(m.Edit("cut"))
+        Testing.Assert.AreEqual(both, Clipboard.GetText())
+        Testing.Assert.IsFalse(m.Code.Text.Contains("Button"))
+        m.Undo()
+        F4D.Again(w, m)
+        // Bring to Front of both: they are all there is in the canvas - nothing changes
+        m.SelectSeveral(new List<int>([F4D.Find(m, "Button"), F4D.Find(m, "Button", 1)]), F4D.Find(m, "Button", 1))
+        m.Arrange("front")
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+        m.SelectSeveral(new List<int>([F4D.Find(m, "Button"), F4D.Find(m, "Button", 1)]), F4D.Find(m, "Button", 1))
+        // the Properties panel: the attributes both have; Left differs, Width is the same
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ShownSet != undefined && this.ShownSet.Title == "2 elements" && this.ShownSet.Find("Left") != undefined }, 30000), "the properties of both")
+        Testing.Assert.AreEqual("(mixed)", w.ShownSet.Find("Left").Value)
+        Testing.Assert.AreEqual("120", w.ShownSet.Find("Width").Value)
+        Testing.Assert.AreEqual("(mixed)", w.ShownSet.Find("Anchor").Value)
+        Testing.Assert.IsTrue(w.ShownSet.Find("Name") == undefined, "a name is not set on several")
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Width"), "100")
+        Testing.Assert.AreEqual(F4DesignerTests.Board().Replace("Width=\"120\"", "Width=\"100\""), m.Code.Text)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual("Button:a Button:b", F4D.Chosen(m))
+        m.Undo()
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+        F4D.Again(w, m)
+        // the context menu of both: Align, Make Same Size (Distribute needs three)
+        m.SelectSeveral(new List<int>([F4D.Find(m, "Button"), F4D.Find(m, "Button", 1)]), F4D.Find(m, "Button", 1))
+        m.Design.MouseDown(w.UIRoot, 3, F4D.MidX(m, F4D.Find(m, "Button", 1)) + 20, F4D.MidY(m, F4D.Find(m, "Button", 1)))
+        w.UIRoot.CloseAllPopups()
+        Testing.Assert.AreEqual("Button:a Button:b", F4D.Chosen(m))
+        Testing.Assert.IsTrue(F4D.Row(m, "Align").Enabled && F4D.Row(m, "Make Same Size").Enabled)
+        Testing.Assert.IsFalse(F4D.Row(m, "Distribute").Enabled || F4D.Row(m, "Events").Enabled)
+        UI.MenuItem align = F4D.Row(m, "Align")
+        Testing.Assert.AreEqual("Lefts", align.Items[0].Header)
+        // Align Lefts on b (the primary one): a's Left 64
+        align.Items[0].OnClick()
+        Testing.Assert.AreEqual(F4DesignerTests.Board().Replace("Left=\"16\" Top=\"16\"", "Left=\"64\" Top=\"16\""), m.Code.Text)
+        m.Undo()
+        F4D.Again(w, m)
+        // Make Same Size (both are 120 x 60: nothing changes); Align Tops: a's Top 40
+        m.SelectSeveral(new List<int>([F4D.Find(m, "Button"), F4D.Find(m, "Button", 1)]), F4D.Find(m, "Button", 1))
+        m.AlignSelection("size")
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+        m.AlignSelection("top")
+        Testing.Assert.AreEqual(F4DesignerTests.Board().Replace("Left=\"16\" Top=\"16\"", "Left=\"16\" Top=\"40\""), m.Code.Text)
+        m.Undo()
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+    }
+
+    [Test "the scaling of the development machine (150 %, 125 %): the picture of the design view is drawn at the scale of spark's window and shown one to one (its framebuffer 1.5 times the logical size, sharp); the places, the grid, the guides and what the designer writes are logical pixels - a drag of 12 pixels of the screen moves by 8 (Left + 8), a move and a resize snap to the grid of 8 as at 100 %, a guide catches within 5 logical pixels, the dots are 12 pixels apart (one pixel each), several move by the same logical distance; at 125 % 10 pixels are 8 and a drag in several steps counts from its start (no drift); a new scale of the window draws the picture again"]
+    undefined Scaled() {
+        var w = Ext.Window("f4dscaled")
+        w.UIRoot.Scaling = 1.5
+        var m = F4D.Designer(w, "Scaled.fxml", F4DesignerTests.Board())
+        Testing.Assert.IsTrue(m.Design.Scale == 1.5, "the scale of the view: " + m.Design.Scale)
+        // the picture: in pixels of the screen, its logical size the window's
+        Testing.Assert.AreEqual(m.Design.LaidWidth, m.Design.PictureWidth)
+        Testing.Assert.AreEqual(Math.Round(m.Design.LaidWidth * 1.5)!int, m.Design.Picture.Width())
+        Testing.Assert.AreEqual(Math.Round(m.Design.LaidHeight * 1.5)!int, m.Design.Picture.Height())
+        // the places are logical: the canvas at 8, 8, a at 8 + 16
+        var canvas = SparkMarkup.Layout.BoxOf(m.Boxes(), F4D.Find(m, "Canvas"))
+        var a = F4D.Find(m, "Button")
+        var b = F4D.Find(m, "Button", 1)
+        var ab = SparkMarkup.Layout.BoxOf(m.Boxes(), a)
+        var bb = SparkMarkup.Layout.BoxOf(m.Boxes(), b)
+        Testing.Assert.AreEqual(8, canvas.X)
+        Testing.Assert.AreEqual(300, canvas.W)
+        Testing.Assert.AreEqual(24, ab.X)
+        Testing.Assert.AreEqual(120, ab.W)
+        // shown one to one: a pixel of the window inside a (not under b) is that pixel of the picture
+        SparkShots.Settle(w)
+        var ox = w.UIRoot.Renderer.Px(m.Design.Ax)
+        var oy = w.UIRoot.Renderer.Px(m.Design.Ay)
+        foreach (q in [[ab.X + 10, ab.Y + 10], [ab.X + 30, ab.Y + 5], [canvas.X + 250, canvas.Y + 190]]) {
+            var qx = Math.Round(q[0] * 1.5)!int + 1
+            var qy = Math.Round(q[1] * 1.5)!int + 1
+            Testing.Assert.AreEqual(F4D.PixelOf(m.Design.Picture, qx, qy), F4D.PixelOf(w.UIRoot.Framebuffer, ox + qx, oy + qy))
+        }
+        // the dots: the grid of 8 is 12 pixels of the screen, a dot is one pixel
+        Testing.Assert.AreEqual(8, m.Design.Step)
+        var d = m.Design.DotPixels
+        Testing.Assert.IsTrue(d.Count > 200, "dots: " + d.Count)
+        Testing.Assert.AreEqual(12, F4D.DotSpacing(d))
+        Testing.Assert.AreNotEqual(F4D.PixelOf(w.UIRoot.Framebuffer, d[0], d[1]), F4D.PixelOf(w.UIRoot.Framebuffer, d[0] + 1, d[1]))
+        Testing.Assert.AreNotEqual(F4D.PixelOf(w.UIRoot.Framebuffer, d[0], d[1]), F4D.PixelOf(w.UIRoot.Framebuffer, d[0], d[1] + 1))
+        // b dragged by 12, 18 pixels of the screen with Alt (off the grid): Left 64 + 8, Top 40 + 12
+        var bx = F4D.Phys(w, F4D.MidX(m, b))
+        var by = F4D.Phys(w, F4D.MidY(m, b))
+        F4D.Down(w, bx, by)
+        F4D.MoveTo(w, bx + 9, by + 9)
+        Testing.Assert.IsTrue(w.UIRoot.IsDragging, "no drag started")
+        w.UIRoot.Modifiers = UI.KeyMods.LeftAlt
+        F4D.MoveTo(w, bx + 12, by + 18)
+        Testing.Assert.AreEqual(bb.X + 8, m.Design.MarkX)
+        Testing.Assert.AreEqual(bb.W, m.Design.MarkW)
+        F4D.Up(w, bx + 12, by + 18)
+        w.UIRoot.Modifiers = UI.KeyMods.None
+        Testing.Assert.AreEqual(F4DesignerTests.Board().Replace("Left=\"64\" Top=\"40\"", "Left=\"72\" Top=\"52\""), m.Code.Text)
+        m.Undo()
+        F4D.Again(w, m)
+        // on the grid: 45, 30 pixels are 30, 20 logical - as at 100 % (94, 60 -> 96, 64)
+        F4D.Down(w, bx, by)
+        F4D.MoveTo(w, bx + 9, by + 9)
+        F4D.MoveTo(w, bx + 45, by + 30)
+        Testing.Assert.AreEqual(bb.X + 32, m.Design.MarkX)
+        F4D.Up(w, bx + 45, by + 30)
+        Testing.Assert.AreEqual(F4DesignerTests.Board().Replace("Left=\"64\" Top=\"40\"", "Left=\"96\" Top=\"64\""), m.Code.Text)
+        m.Undo()
+        F4D.Again(w, m)
+        // the handle at the bottom right of b dragged by 30, 21 pixels (20, 14 logical): 140 x 74 -> on the grid 144 x 72
+        m.Select(b)
+        Testing.Assert.IsTrue(m.Design.Handles)
+        var p = m.Design.PlaceOf(m.Design.Highlight)
+        var hx = F4D.Phys(w, m.Design.Ax + SparkMarkup.DesignView.HandleX(p, 4))
+        var hy = F4D.Phys(w, m.Design.Ay + SparkMarkup.DesignView.HandleY(p, 4))
+        F4D.MoveTo(w, hx, hy)
+        Testing.Assert.IsTrue(m.Design.Cursor == UI.Cursor.SizeNWSE)
+        F4D.Down(w, hx, hy)
+        F4D.MoveTo(w, hx + 15, hy + 9)
+        Testing.Assert.IsFalse(w.UIRoot.IsDragging)
+        F4D.MoveTo(w, hx + 30, hy + 21)
+        Testing.Assert.AreEqual(144, m.Design.MarkW)
+        Testing.Assert.AreEqual(72, m.Design.MarkH)
+        F4D.Up(w, hx + 30, hy + 21)
+        Testing.Assert.AreEqual(F4DesignerTests.Board().Replace("Top=\"40\" Width=\"120\" Height=\"60\"", "Top=\"40\" Width=\"144\" Height=\"72\""), m.Code.Text)
+        m.Undo()
+        F4D.Again(w, m)
+        // a and b selected, b dragged by 45, 30 pixels: both by 32, 24 logical
+        var cx = F4D.Phys(w, m.Design.Ax + ab.X + 10)
+        var cy = F4D.Phys(w, m.Design.Ay + ab.Y + 10)
+        var bx2 = F4D.Phys(w, F4D.MidX(m, b) + 20)
+        F4D.Down(w, cx, cy)
+        F4D.Up(w, cx, cy)
+        w.UIRoot.Modifiers = UI.KeyMods.LeftCtrl
+        F4D.Down(w, bx2, by)
+        F4D.Up(w, bx2, by)
+        w.UIRoot.Modifiers = UI.KeyMods.None
+        Testing.Assert.AreEqual("Button:a Button:b", F4D.Chosen(m))
+        F4D.Down(w, bx2, by)
+        F4D.MoveTo(w, bx2 + 9, by + 9)
+        F4D.MoveTo(w, bx2 + 45, by + 30)
+        Testing.Assert.AreEqual(4, m.Design.MoreMarks.Count)
+        F4D.Up(w, bx2 + 45, by + 30)
+        Testing.Assert.AreEqual(F4DesignerTests.Board().Replace("Left=\"16\" Top=\"16\"", "Left=\"48\" Top=\"40\"").Replace("Left=\"64\" Top=\"40\"", "Left=\"96\" Top=\"64\""), m.Code.Text)
+        m.Undo()
+        Testing.Assert.AreEqual(F4DesignerTests.Board(), m.Code.Text)
+        F4D.Again(w, m)
+        m.Deselect()
+
+        // 125 %: the window gets another scale - the picture is drawn again at it
+        w.UIRoot.Scaling = 1.25
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => {
+            UIRoot.Update()
+            SparkMarkup.MarkupEditor e = ActiveDocument.Editor
+            var v = e.Design
+            return v.Scale == 1.25 && v.HasExited && e.Draws == e.Runs && e.Due == 0 && v.Picture.Width() == Math.Round(v.LaidWidth * 1.25)!int
+        }, 120000), "not drawn again at 125 %: " + m.Design.Picture.Width() + " for " + m.Design.LaidWidth)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual(m.Design.LaidWidth, m.Design.PictureWidth)
+        d = m.Design.DotPixels
+        Testing.Assert.AreEqual(10, F4D.DotSpacing(d))
+        // a drag of 10 pixels in several steps (Alt: off the grid): 8 logical, counted from where it began
+        bx = F4D.Phys(w, F4D.MidX(m, b))
+        by = F4D.Phys(w, F4D.MidY(m, b))
+        F4D.Down(w, bx, by)
+        F4D.MoveTo(w, bx + 9, by + 9)
+        w.UIRoot.Modifiers = UI.KeyMods.LeftAlt
+        foreach (k in [1, 3, 4, 7, 9, 10]) { F4D.MoveTo(w, bx + k, by) }
+        Testing.Assert.AreEqual(bb.X + 8, m.Design.MarkX)
+        F4D.Up(w, bx + 10, by)
+        w.UIRoot.Modifiers = UI.KeyMods.None
+        Testing.Assert.AreEqual(F4DesignerTests.Board().Replace("Left=\"64\" Top=\"40\"", "Left=\"72\" Top=\"40\""), m.Code.Text)
+        m.Undo()
+        F4D.Again(w, m)
+        // and with the grid: 10 pixels are 8 - on the grid already
+        F4D.Down(w, bx, by)
+        F4D.MoveTo(w, bx + 9, by + 9)
+        F4D.MoveTo(w, bx + 10, by)
+        F4D.Up(w, bx + 10, by)
+        Testing.Assert.AreEqual(F4DesignerTests.Board().Replace("Left=\"64\" Top=\"40\"", "Left=\"72\" Top=\"40\""), m.Code.Text)
+        m.Undo()
+        w.UIRoot.Scaling = 1.0
+        // (and the window goes at once, not laid out at that scale: its services still end - Services.Ended writes into no panel then)
+    }
+
+    [Test "the guide lines at 150 %: their reach is 5 logical pixels (7.5 of the screen) - a's left edge 4 logical pixels left of b's snaps to it, 6 away it goes to the grid; the line is where b's edge is"]
+    undefined ScaledGuides() {
+        var w = Ext.Window("f4dscaledguides")
+        w.UIRoot.Scaling = 1.5
+        var text = "<Window Class=\"Guides\" Title=\"Guides\" Width=\"400\" Height=\"240\">\n" +
+            "  <Button Name=\"a\" Text=\"A\" Left=\"16\" Top=\"16\" Width=\"60\" Height=\"30\"/>\n" +
+            "  <Button Name=\"b\" Text=\"B\" Left=\"141\" Top=\"101\" Width=\"80\" Height=\"30\"/>\n" +
+            "</Window>\n"
+        var m = F4D.Designer(w, "ScaledGuides.fxml", text, true)
+        var a = F4D.Find(m, "Button")
+        var ab = SparkMarkup.Layout.BoxOf(m.Boxes(), a)
+        var bb = SparkMarkup.Layout.BoxOf(m.Boxes(), F4D.Find(m, "Button", 1))
+        var ax = F4D.MidX(m, a)
+        var ay = F4D.MidY(m, a)
+        var px = F4D.Phys(w, ax)
+        var py = F4D.Phys(w, ay)
+        // 4 logical pixels left of b (6 of the screen, beyond a reach of 5 pixels of the screen): the guide
+        var to = F4D.Phys(w, ax + bb.X - 4 - ab.X)
+        F4D.Down(w, px, py)
+        F4D.MoveTo(w, px + 9, py)
+        Testing.Assert.IsTrue(w.UIRoot.IsDragging, "no drag started")
+        F4D.MoveTo(w, to, py)
+        Testing.Assert.AreEqual(bb.X, m.Design.MarkX)
+        Testing.Assert.IsTrue(", ".Join(m.Design.GuideLines).StartsWith("" + bb.X + ", "), ", ".Join(m.Design.GuideLines))
+        F4D.Up(w, to, py)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("<Button Name=\"a\" Text=\"A\" Left=\"141\" Top=\"16\""), m.Code.Text)
+        m.Undo()
+        F4D.Again(w, m)
+        // 6 logical pixels left (135): out of reach - the grid (136)
+        to = F4D.Phys(w, ax + bb.X - 6 - ab.X)
+        F4D.Down(w, px, py)
+        F4D.MoveTo(w, px + 9, py)
+        F4D.MoveTo(w, to, py)
+        F4D.Up(w, to, py)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("<Button Name=\"a\" Text=\"A\" Left=\"136\" Top=\"16\""), m.Code.Text)
+        m.Undo()
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        w.UIRoot.Scaling = 1.0
+        // (and the window goes at once, not laid out at that scale: its services still end - Services.Ended writes into no panel then)
+    }
+
+    // ---- the split, the pictures of the Toolbox, the root as large as it is defined ----
+
+    // The window as a picture in the folder of the documentation's screenshots (FIRE_SPARK_SHOTS), when there is one.
+    public static undefined Shot(SparkApp.MainWindow w, string name) {
+        var folder = Environment.Get("FIRE_SPARK_SHOTS")
+        if (folder == undefined || folder == "") { return }
+        foreach (look in ["light", "dark"]) {
+            w.SetTheme(look)
+            SparkShots.Settle(w)
+            IO.File.WriteAllBytes(IO.Path.Combine(folder, name + "-" + look + ".png"), w.UIRoot.Framebuffer.ToPng())
+        }
+    }
+
+    static string Sized(string size) {
+        return "<Window Class=\"Sized\" Title=\"People\"" + size + ">\n" +
+            "  <Label Text=\"First\" Left=\"16\" Top=\"16\"/>\n" +
+            "  <Button Name=\"ok\" Text=\"OK\" Left=\"16\" Top=\"48\" Width=\"120\" Height=\"32\"/>\n" +
+            "</Window>\n"
+    }
+
+    // The place of a handle of the root in the window.
+    static defined int RootX(SparkMarkup.MarkupEditor m, defined int h) { return m.Surface.Ax + m.Surface.HandleX(h) }
+    static defined int RootY(SparkMarkup.MarkupEditor m, defined int h) { return m.Surface.Ay + m.Surface.HandleY(h) }
+
+    [Test "the split: the design view above the text, both as wide as the editor; the tool puts them side by side (the text left) and back, shows the layout there is, and is off while only one side is shown; every open designer follows, the settings remember it; the splitter has a place of its own for each layout"]
+    undefined Splits() {
+        var w = Ext.Window("f4dsplit")
+        var other = F4.Open(w, "SplitOther.fxml", F4D.Form())
+        var m = F4.Open(w, "Split.fxml", F4D.Form())
+        Testing.Assert.AreEqual(1, m.Mode)
+        Testing.Assert.IsTrue(F4.Modelled(w, m) && F4.Fitted(w, m), m.DesignNote.Text)
+        SparkShots.Settle(w)
+        var tool = m.Tools().Find("markup.split")
+        Testing.Assert.IsFalse(m.SideBySide)
+        Testing.Assert.IsTrue(tool.Enabled)
+        Testing.Assert.AreEqual(SparkMarkup.MarkupEditor.SplitIcon(false), tool.Icon)
+        Testing.Assert.AreEqual("The design view above the text (click: side by side)", tool.ToolTip)
+        Testing.Assert.AreEqual(m.DesignSide.Ax, m.TextSide.Ax)
+        Testing.Assert.IsTrue(m.DesignSide.Ay + m.DesignSide.ActualHeight <= m.TextSide.Ay, "the design view is above the text")
+        Testing.Assert.AreEqual(m.Split.ActualWidth, m.DesignSide.ActualWidth)
+        // the splitter is dragged: the share is remembered
+        var y = m.Split.Ay + m.Split.SplitAt + 2
+        w.UIRoot.MouseDown(1, m.Split.Ax + 40, y)
+        w.UIRoot.MouseMove(m.Split.Ax + 40, y - 60)
+        w.UIRoot.MouseUp(1, m.Split.Ax + 40, y - 60)
+        SparkShots.Settle(w)
+        var stacked = m.Split.SplitAt
+        Testing.Assert.AreEqual(y - 60 - 2, m.Split.Ay + stacked)
+        Testing.Assert.AreEqual(Math.Round(m.Split.Ratio * 1000)!int, w.Host.Settings("spark.markup").Int("markup.splitStacked", 0))
+        // side by side
+        tool.Run()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(m.SideBySide, "the tool")
+        Testing.Assert.IsTrue(other.SideBySide, "the other designer")
+        Testing.Assert.AreEqual("side", w.Host.Settings("spark.markup").Text("markup.split", ""))
+        Testing.Assert.AreEqual(SparkMarkup.MarkupEditor.SplitIcon(true), tool.Icon)
+        Testing.Assert.AreEqual(m.DesignSide.Ay, m.TextSide.Ay)
+        Testing.Assert.IsTrue(m.TextSide.Ax + m.TextSide.ActualWidth <= m.DesignSide.Ax, "the text is left of the design view")
+        Testing.Assert.IsTrue(Math.Abs(m.Split.Ratio - 0.45) < 0.001, "" + m.Split.Ratio)
+        F4DesignerTests.Shot(w, "designer-side")
+        // the picture stays as large as the window is defined, a click hits the button
+        Testing.Assert.AreEqual(320, m.Design.ActualWidth)
+        Testing.Assert.AreEqual(240, m.Design.ActualHeight)
+        F4D.Click(w, F4D.MidX(m, F4D.Find(m, "Button")), F4D.MidY(m, F4D.Find(m, "Button")))
+        Testing.Assert.AreEqual("Button:ok", F4D.Chosen(m))
+        // one side alone: it has the whole room, the tool is off
+        m.SetMode(2)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(tool.Enabled)
+        Testing.Assert.AreEqual(m.Split.ActualWidth, m.DesignSide.ActualWidth)
+        m.SetMode(0)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(m.Split.ActualWidth, m.TextSide.ActualWidth)
+        Testing.Assert.AreEqual(m.Split.ActualHeight, m.TextSide.ActualHeight)
+        m.SetMode(1)
+        // back: the splitter where it was
+        tool.Run()
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(m.SideBySide || other.SideBySide)
+        Testing.Assert.AreEqual(stacked, m.Split.SplitAt)
+        Testing.Assert.IsTrue(F4.Fitted(w, m))
+        F4DesignerTests.Shot(w, "designer-stacked")
+    }
+
+    [Test "the pictures of the Toolbox: every element the packages offer has one of its own, no two the same; the classes of the project share one"]
+    undefined Pictures() {
+        var w = Ext.Window("f4dpictures")
+        var m = F4D.Designer(w, "Pictures.fxml", F4D.Form())
+        var seen = new Dictionary<string, string>()
+        foreach (k in m.Catalog) {
+            if (k.Custom) { continue }
+            var drawing = SparkMarkup.ElementIcons.Of(k.Tag)
+            Testing.Assert.AreNotEqual(SparkMarkup.ElementIcons.Foreign(), drawing, k.Tag + " has no picture")
+            Testing.Assert.IsFalse(seen.ContainsKey(drawing), k.Tag + " has the picture of " + (seen.ContainsKey(drawing) ? seen[drawing] : ""))
+            seen[drawing] = k.Tag
+            Testing.Assert.IsTrue(SparkMarkup.ElementIcons.Parse(drawing).Count > 0)
+        }
+        Testing.Assert.IsTrue(seen.Count > 40, "" + seen.Count)
+        Testing.Assert.AreEqual(SparkMarkup.ElementIcons.Own(), SparkMarkup.ElementIcons.Of("local:Button", true))
+        Testing.Assert.AreEqual(SparkMarkup.ElementIcons.Named("DockManager"), SparkMarkup.ElementIcons.Of("dock:DockManager"))
+        // (all of them on one sheet, each at 16 pixels and enlarged)
+        var folder = Environment.Get("FIRE_SPARK_SHOTS")
+        if (folder == undefined || folder == "") { return }
+        foreach (look in ["dark", "light"]) {
+            w.SetTheme(look)
+            foreach (scale in [1.0, 1.5]) {
+                var fb = new Framebuffer(1000, 640)
+                var root = new UI.Root(fb)
+                root.Dark = look == "dark"
+                root.Theme.Font = ""
+                root.Theme.FontSize = 14
+                var r = root.Renderer
+                r.FillRect(0, 0, 1000, 640, root.Theme.Panel)
+                r.Scale = scale
+                var names = new List<string>()
+                foreach (k in m.Catalog) { names.Add(k.Tag) }
+                names.Add("own")
+                names.Add("foreign")
+                names.Add("pointer")
+                for (var i = 0; i < names.Count; i = i + 1) {
+                    var x = 8 + (i % (scale == 1.0 ? 5 : 3)) * 196
+                    var y = 8 + (i / (scale == 1.0 ? 5 : 3)) * 22
+                    var name = names[i]
+                    var drawing = SparkMarkup.ElementIcons.Of(name, name == "own")
+                    if (name == "pointer") { drawing = SparkMarkup.ElementIcons.Pointer() }
+                    SparkMarkup.ElementIcons.Draw(root, drawing, x, y, 16, root.Theme.Text)
+                    r.DrawText(x + 22, y + 1, name, root.Theme.Text)
+                }
+                IO.File.WriteAllBytes(IO.Path.Combine(folder, "icons-" + look + "-" + Math.Round(scale * 100)!int + ".png"), fb.ToPng())
+            }
+        }
+    }
+
+    [Test "the root in the design view is as large as it is defined - not as its pane -, on a ground with a margin and the title bar of the window; its handles (right, bottom, corner) size it: on the grid, the size shown, the interface laid out meanwhile, Width and Height written when the button is let go as one step of the undo; Escape cancels; Alt off the grid; MinWidth and MaxHeight hold; without a size it is 640 x 480 and only the attribute that was dragged is added"]
+    undefined RootSize() {
+        var w = Ext.Window("f4droot")
+        var text = F4DesignerTests.Sized(" Width=\"320\" Height=\"200\"")
+        var m = F4D.Designer(w, "Sized.fxml", text)
+        Testing.Assert.AreEqual(320, m.Design.PictureWidth)
+        Testing.Assert.AreEqual(200, m.Design.PictureHeight)
+        Testing.Assert.AreEqual(320, m.Design.ActualWidth)
+        Testing.Assert.AreEqual(200, m.Design.ActualHeight)
+        Testing.Assert.AreEqual("People", m.Surface.Title)
+        Testing.Assert.AreEqual(m.Surface.Ax + 16, m.Design.Ax)
+        Testing.Assert.AreEqual(m.Surface.Ay + 16 + 26, m.Design.Ay)
+        // the ground beside the root is darker than it
+        Testing.Assert.AreNotEqual(F4D.Pixel(w, m.Design.Ax + 300, m.Design.Ay + 150), F4D.Pixel(w, m.Design.Ax + 340, m.Design.Ay + 150))
+        F4DesignerTests.Shot(w, "designer-window")
+        // the corner, by 45 x 30: on the grid 368 x 232
+        var x = F4DesignerTests.RootX(m, 4)
+        var y = F4DesignerTests.RootY(m, 4)
+        Testing.Assert.IsTrue(m.Surface.CursorAt(w.UIRoot, x, y) == UI.Cursor.SizeNWSE)
+        Testing.Assert.IsTrue(m.Surface.CursorAt(w.UIRoot, F4DesignerTests.RootX(m, 3), F4DesignerTests.RootY(m, 3)) == UI.Cursor.SizeWE)
+        Testing.Assert.IsTrue(m.Surface.CursorAt(w.UIRoot, F4DesignerTests.RootX(m, 5), F4DesignerTests.RootY(m, 5)) == UI.Cursor.SizeNS)
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseMove(x + 20, y + 10)
+        w.UIRoot.MouseMove(x + 45, y + 30)
+        Testing.Assert.AreEqual("368 x 232", m.Surface.SizeText())
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(368, m.Design.ActualWidth)
+        F4DesignerTests.Shot(w, "designer-sizing")
+        // (the interface in the new size while the button is held)
+        Testing.Assert.IsTrue(F4.Fitted(w, m, 368, 232), "not laid out while it is dragged: " + m.Design.PictureWidth)
+        w.UIRoot.MouseUp(1, x + 45, y + 30)
+        Testing.Assert.AreEqual(text.Replace("320", "368").Replace("200", "232"), m.Code.Text)
+        Testing.Assert.AreEqual("Window", F4D.Chosen(m))
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual(368, m.Design.PictureWidth)
+        m.Undo()
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual(320, m.Design.ActualWidth)
+        // Escape: nothing changes
+        x = F4DesignerTests.RootX(m, 3)
+        y = F4DesignerTests.RootY(m, 3)
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseMove(x + 100, y + 50)
+        Testing.Assert.AreEqual("424 x 200", m.Surface.SizeText())
+        w.UIRoot.Dispatch([24, UI.Keys.Escape, 0, UI.KeyMods.None, false])
+        w.UIRoot.MouseMove(x + 110, y + 50)
+        w.UIRoot.MouseUp(1, x + 110, y + 50)
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        Testing.Assert.AreEqual("320 x 200", m.Surface.SizeText())
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual(320, m.Design.PictureWidth)
+        // a new element where the pointer lets it go, with the new origin
+        m.Arm("Button")
+        F4D.Click(w, m.Design.Ax + 200, m.Design.Ay + 120)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Left=\"200\" Top=\"120\""), m.Code.Text)
+        m.Undo()
+        // the limits of the window, Alt off the grid; a tag over several lines keeps them
+        var limits = F4DesignerTests.Sized("\n        MinWidth=\"250\" MaxHeight=\"260\"\n        Width=\"320\" Height=\"200\"")
+        m.Code.Replace(0, m.Code.Text.Length, limits)
+        F4D.Again(w, m)
+        x = F4DesignerTests.RootX(m, 4)
+        y = F4DesignerTests.RootY(m, 4)
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseMove(x - 200, y + 200)
+        Testing.Assert.AreEqual("250 x 260", m.Surface.SizeText())
+        w.UIRoot.Modifiers = UI.KeyMods.LeftAlt
+        w.UIRoot.MouseMove(x + 5, y + 3)
+        w.UIRoot.MouseUp(1, x + 5, y + 3)
+        w.UIRoot.Modifiers = UI.KeyMods.None
+        Testing.Assert.AreEqual(limits.Replace("320", "325").Replace("200", "203"), m.Code.Text)
+        // no size: the one a window opens with; only what was dragged is added
+        var none = F4DesignerTests.Sized("")
+        m.Code.Replace(0, m.Code.Text.Length, none)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual("640 x 480", m.Surface.SizeText())
+        m.DesignScroll.Vbar.Set(0)
+        m.DesignScroll.Hbar.Set(1000)
+        SparkShots.Settle(w)
+        x = F4DesignerTests.RootX(m, 3)
+        y = m.Surface.Ay + m.Surface.HandleY(3)
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseMove(x - 40, y)
+        w.UIRoot.MouseUp(1, x - 40, y)
+        Testing.Assert.AreEqual(F4DesignerTests.Sized(" Width=\"600\""), m.Code.Text)
+    }
+
+    [Test "the root in the design view: a width that is bound or an expression has no handle, nor a window sized by its content (as large as the content) or a filling root; a root that is an element is as large as the element; Fit fills the pane and has none"]
+    undefined RootBound() {
+        var w = Ext.Window("f4dbound")
+        var m = F4D.Designer(w, "Bound.fxml", "<StackPanel Class=\"Bound\" Width=\"{Expr 100 + 60}\" Height=\"90\">\n  <Label Text=\"First\"/>\n</StackPanel>\n")
+        Testing.Assert.AreEqual("", ", ".Join(m.Model.Problems.Count == 0 ? new List<string>() : new List<string>([m.Model.Problems[0].Text()])))
+        Testing.Assert.IsFalse(m.Surface.SizesWidth)
+        Testing.Assert.IsTrue(m.Surface.SizesHeight)
+        Testing.Assert.IsTrue(!m.Surface.HasHandle(3) && !m.Surface.HasHandle(4) && m.Surface.HasHandle(5))
+        Testing.Assert.IsTrue(m.Surface.Title == undefined)
+        // (the preview leaves an expression out: as wide as the content)
+        Testing.Assert.AreEqual(90, m.Surface.FrameHeight)
+        Testing.Assert.IsTrue(m.Surface.FrameWidth < 100, m.Surface.SizeText())
+        // the height: written, the bound width stays
+        var x = F4DesignerTests.RootX(m, 5)
+        var y = F4DesignerTests.RootY(m, 5)
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseMove(x + 30, y + 30)
+        w.UIRoot.MouseUp(1, x + 30, y + 30)
+        Testing.Assert.AreEqual("<StackPanel Class=\"Bound\" Width=\"{Expr 100 + 60}\" Height=\"120\">\n  <Label Text=\"First\"/>\n</StackPanel>\n", m.Code.Text)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual(120, m.Surface.FrameHeight)
+        // larger than the picture a preview has: drawn whole all the same
+        m.Code.Replace(0, m.Code.Text.Length, "<StackPanel Class=\"Bound\" Width=\"900\" Height=\"90\">\n  <Label Text=\"First\"/>\n</StackPanel>\n")
+        F4D.Again(w, m)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual("900 x 90", m.Surface.SizeText())
+        Testing.Assert.AreEqual(900, m.Design.PictureWidth)
+        // a window as large as its content
+        m.Code.Replace(0, m.Code.Text.Length, "<Window Class=\"Auto\" AutoSize Width=\"500\">\n  <Button Text=\"OK\" Width=\"200\" Height=\"50\"/>\n</Window>\n")
+        F4D.Again(w, m)
+        Testing.Assert.IsTrue(m.Surface.FrameWidth < 300 && m.Surface.FrameWidth >= 200, m.Surface.SizeText())
+        Testing.Assert.IsFalse(m.Surface.SizesWidth || m.Surface.SizesHeight)
+        // Fit
+        m.Code.Replace(0, m.Code.Text.Length, F4D.Form())
+        F4D.Again(w, m)
+        Testing.Assert.IsTrue(m.Surface.SizesWidth && m.Surface.SizesHeight)
+        m.SetFit(true)
+        F4D.Again(w, m)
+        Testing.Assert.IsTrue(m.Design.ActualWidth > 330, "" + m.Design.ActualWidth)
+        Testing.Assert.IsFalse(m.Surface.HasHandle(4))
+        m.SetFit(false)
+        F4D.Again(w, m)
+        Testing.Assert.AreEqual(320, m.Design.ActualWidth)
+    }
+
+    [Test "a root larger than the pane: the ground scrolls (also with the wheel over the picture), a click after it hits the element under the pointer, an element put there gets its place in the root; a drag of the root's handle beyond the edge of the pane scrolls on"]
+    undefined RootScrolls() {
+        var w = Ext.Window("f4dscrolls")
+        var text = "<Window Class=\"Large\" Title=\"Large\" Width=\"1400\" Height=\"1200\">\n  <Button Name=\"far\" Text=\"Far\" Left=\"1200\" Top=\"1000\" Width=\"120\" Height=\"40\"/>\n</Window>\n"
+        var m = F4D.Designer(w, "Large.fxml", text)
+        Testing.Assert.AreEqual(1400, m.Design.ActualWidth)
+        var v = m.DesignScroll
+        w.UIRoot.MouseMove(v.Ax + 100, v.Ay + 100)
+        w.UIRoot.Dispatch([12, 0, -1, v.Ax + 100, v.Ay + 100])
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(v.Vbar.Offset > 0, "the wheel scrolls")
+        v.Vbar.Set(5000)
+        v.Hbar.Set(5000)
+        SparkShots.Settle(w)
+        var x = F4D.MidX(m, F4D.Find(m, "Button"))
+        var y = F4D.MidY(m, F4D.Find(m, "Button"))
+        Testing.Assert.IsTrue(x < v.Ax + v.ActualWidth && y < v.Ay + v.ActualHeight, x + " " + y)
+        F4D.Click(w, x, y)
+        Testing.Assert.AreEqual("Button:far", F4D.Chosen(m))
+        // (the press does not scroll: the button is still under the pointer)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(x, F4D.MidX(m, F4D.Find(m, "Button")))
+        Testing.Assert.AreEqual(y, F4D.MidY(m, F4D.Find(m, "Button")))
+        F4DesignerTests.Shot(w, "designer-scrolled")
+        m.Arm("Label")
+        F4D.Click(w, m.Design.Ax + 1240, m.Design.Ay + 1080)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Left=\"1240\" Top=\"1080\""), m.Code.Text)
+        m.Undo()
+        F4D.Again(w, m)
+        // the handle at the right, dragged out of the pane: it goes on while the pointer rests there
+        v.Hbar.Set(5000)
+        SparkShots.Settle(w)
+        v.Vbar.Set(m.Surface.HandleY(3) - 100)
+        SparkShots.Settle(w)
+        x = F4DesignerTests.RootX(m, 3)
+        y = F4DesignerTests.RootY(m, 3)
+        w.UIRoot.MouseDown(1, x, y)
+        w.UIRoot.MouseMove(v.Ax + v.ActualWidth + 10, y)
+        var first = m.Surface.FrameWidth
+        for (var i = 0; i < 20; i = i + 1) { w.UIRoot.Update() }
+        Testing.Assert.IsTrue(m.Surface.FrameWidth > first + 40, first + " " + m.Surface.FrameWidth)
+        w.UIRoot.MouseUp(1, v.Ax + v.ActualWidth + 10, y)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Width=\"" + m.Surface.FrameWidth + "\" Height=\"1200\""), m.Code.Text)
+    }
+}

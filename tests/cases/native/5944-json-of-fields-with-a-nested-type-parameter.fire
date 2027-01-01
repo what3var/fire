@@ -1,0 +1,51 @@
+#import "Json"
+class Dog { public string Name = "x" }
+class Gen<T> {
+	public List<T> L = new List<T>()
+	public T V
+	public Dictionary<string, T> D = new Dictionary<string, T>()
+}
+class Rows<T> {
+	public List<T> Fld[]
+	public T A[]
+	public List<List<T>> Deep
+	public List<T[]> Arrs
+	public Gen<T> Inner
+}
+class Sub : Rows<int> { }
+Gen<string> g = new Gen<string>()
+g.L.Add("a"); g.V = "v"; g.D["k"] = "w"
+string t = Json.Serialize(g)
+print(t)
+Gen<string> h = Json.Deserialize<Gen<string>>(t)
+print(h.L[0] + h.V + h.D["k"])
+print(Json.Serialize(h) == t)
+any hl = h.L
+print(hl is of List<string>)
+Rows<Dog> r = new Rows<Dog>()
+List<Dog> one = new List<Dog>()
+one.Add(new Dog())
+r.Fld = [one]
+r.Deep = new List<List<Dog>>()
+r.Deep.Add(one)
+r.Arrs = new List<Dog[]>()
+r.Arrs.Add([new Dog()])
+r.A = [new Dog()]
+r.Inner = new Gen<Dog>()
+r.Inner.L.Add(new Dog())
+string s = Json.Serialize(r)
+print(s)
+Rows<Dog> q = Json.Deserialize<Rows<Dog>>(s)
+print(q.Fld[0][0].Name + q.Deep[0][0].Name + q.Arrs[0][0].Name + q.A[0].Name + q.Inner.L[0].Name)
+print(Json.Serialize(q) == s)
+any qf = q.Fld
+class FF { public static string F(List<Dog> l[]) { return "typed" } }
+print(FF.F(qf))
+any qd = q.Deep
+print(qd is of List<List<Dog>>)
+any qa = q.Arrs
+print(qa is of List<Dog[]>)
+try { Json.Deserialize<Gen<int>>("{\"L\": [\"no\"]}"); print("taken") } catch (e) { print(e.Message) }
+Sub u = Json.Deserialize<Sub>("{\"Fld\": [[1, 2]], \"Deep\": [[3]], \"Arrs\": [[4]], \"A\": [5]}")
+print(u.Fld[0][1] + u.Deep[0][0] + u.Arrs[0][0] + u.A[0])
+//# name: JSON of fields with a type parameter inside of their type

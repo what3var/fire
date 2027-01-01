@@ -1,0 +1,10 @@
+m tick 1
+m tick 1
+child tick 1
+m hidden 1
+8 25
+True
+child tick 2
+m tick 3
+m tick 4
+True

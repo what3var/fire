@@ -1,13 +1,13 @@
 class B {
     construct() { this.Setup() }
-    Setup() { }
+    public Setup() { }
 }
 class D : B {
-    int x
-    int y = 5
-    string s = "init"
-    int z
-    override Setup() { this.x = 99; this.y = 7; this.z = 8 }
+    public int x
+    public int y = 5
+    public string s = "init"
+    public int z
+    public override Setup() { this.x = 99; this.y = 7; this.z = 8 }
 }
 var d = new D()
 print((d.x == undefined) + " " + d.y + " " + d.s + " " + (d.z == undefined))

@@ -1,0 +1,34 @@
+namespace Circuits {
+    /// <summary>Eight by eight LEDs with the driver MAX7219, `modules` (1 to 8) of them in a row, one after the other. `pins`: "3wire" - VCC, GND, DIN, CS, CLK, and DOUT for the next one -
+    /// or "spi", VCC and GND alone, at the simulated SPI device (every transfer is a time CS is low). The first module, the one next to the program, is on the right, as on the
+    /// usual boards with four; row 1 is on top, the highest bit on the left. It needs more than 2.7 V, and takes 8 mA a module and up to 320 mA more with all LEDs lit.</summary>
+    class LedMatrix : BusChip {
+        construct(defined int modules = 1, string pins = "3wire", Circuits.PinLink link = undefined)
+            : base("LedMatrix", Circuits.LedMatrix.PinLayout(modules, pins), pins == "spi" ? "spi" : "", 0, link, modules, pins == "spi" ? 1 : 0) { }
+
+        /// <summary>The names of its pins, in their order.</summary>
+        public static string PinNames(string pins) { return pins == "spi" ? "VCC,GND" : "VCC,GND,DIN,CS,CLK,DOUT" }
+        static string PinLayout(defined int modules, string pins) {
+            if (modules < 1 || modules > 8) { throw new ArgumentException("There are 1 to 8 modules in a row, not " + modules + ".") }
+            if (pins != "3wire" && pins != "spi") { throw new ArgumentException("The pins of an LED matrix are 3wire or spi, not '" + pins + "'.") }
+            return Circuits.BusChip.LeftPins(Circuits.LedMatrix.PinNames(pins), true, pins == "3wire")
+        }
+
+        public Port Vcc { get { return this.ports[0] } }
+        public Port Gnd { get { return this.ports[1] } }
+        public defined int Modules { get { return this.bits } }
+
+        public bool HasPower { get { return this.StateAt(0) != 0.0 } }
+        /// <summary>A register (1 to 15) of a module (0: the first one).</summary>
+        public defined int Register(defined int module, defined int number) { return this.StateAt(8 + 17 * module + (number & 15))!int }
+        /// <summary>How bright the LEDs of a module are, 0 to 1 (0: it is switched off).</summary>
+        public defined float Brightness(defined int module) {
+            if (!this.HasPower) { return 0.0 }
+            if ((this.Register(module, 15) & 1) == 1) { return 1.0 }
+            return (this.Register(module, 12) & 1) == 1 ? (2 * (this.Register(module, 10) & 15) + 1) / 32.0 : 0.0
+        }
+        /// <summary>Grows with everything that is written to it.</summary>
+        public defined int Version { get { return this.StateAt(1)!int } }
+        public override defined float CurrentRaw() { return this.StateAt(4) }
+    }
+}

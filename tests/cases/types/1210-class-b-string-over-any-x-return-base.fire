@@ -1,5 +1,5 @@
-class B { string Over(any x) { return "base" } }
-class D : B { override string Over(int x) { return "derived" } }
+class B { public string Over(any x) { return "base" } }
+class D : B { public override string Over(int x) { return "derived" } }
 print(new D().Over(2))
 new D().Over("a")
 //# types: strict

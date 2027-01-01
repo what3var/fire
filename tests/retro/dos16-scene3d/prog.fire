@@ -2,7 +2,7 @@
 #import "scene3d"
 // the pixels that are not the background, above and below the first 64 KB of the picture (row 102 of 640 bytes)
 class H {
-    static string Count(Framebuffer f) {
+    public static string Count(Framebuffer f) {
         var b = f.ReadBytes()
         var top = 0
         var low = 0

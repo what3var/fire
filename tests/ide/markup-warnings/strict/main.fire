@@ -1,0 +1,13 @@
+#using UI
+namespace App {
+    class Model {
+        public string Name = "model"
+    }
+}
+var w = new App.WinBase()
+try {
+    w.SetDataContext(new App.Model())
+    print("no exception")
+} catch (e) {
+    print((e is of MissingMemberException ? "MissingMemberException: " : "other: ") + e.Message)
+}

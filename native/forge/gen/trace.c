@@ -1,7 +1,7 @@
-/* native/forge/gen/trace.c - src/fire.Native/CppGenerator.Trace.cs: stack traces of exceptions in the native build (docs/spec/STACKTRACE.md section 13).
+/* native/forge/gen/trace.c - stack traces of exceptions in the native build (docs/spec/STACKTRACE.md section 13).
  * A fire function that can throw keeps a frame on the C stack (`FireTFrame TF`, fire_rt.h), pushed at its start and taken off at every `return`; the code
  * stores the line where a line of the line table begins and at every jump target, the descriptor where a function spans files. The descriptors
- * (`kFI_fN`: the name by TraceNames, the file by LinkedProgram.TraceFiles) are static data of the module that has the function. A catch block makes the
+ * (`kFI_fN`: the name of the function in a trace, its file) are static data of the module that has the function. A catch block makes the
  * frame of its function the top while it runs (FIRE_TF_CATCH). A function that cannot throw has none. `off` generates none of it, `calls` no lines. */
 
 
@@ -10,7 +10,7 @@ static bool fgTrIdChar(char c) { return fgTrIdStart(c) || (c >= '0' && c <= '9')
 static bool fgTrSpace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'; }
 static bool fgTrSame(const char* a, const char* b) { return a == b || (a && b && strcmp(a, b) == 0); }
 
-/* TraceNames.Build (src/fire/Bytecode/TraceNames.cs): chunk -> name; the first name a chunk gets is its name */
+/* The names of functions in a trace: chunk -> name; the first name a chunk gets is its name */
 static const char* fgTraceClassDisplay(FgGen* g, const char* name) {
     size_t cut = strcspn(name, "`<");
     return cut > 0 && name[cut] ? fcStrN(g->c, name, cut) : name;
@@ -66,7 +66,7 @@ static void fgTraceNamesBuild(FgGen* g) {
 static const char* TraceNameOf(FgGen* g, FgFunc* f) {
     const char* name;
     if (f->kind == FK_Main) return "<main>";
-    if (!g->traceNames) fgTraceNamesBuild(g);
+    if (!g->traceNames) FG_PERM_DO(fgTraceNamesBuild(g));
     if ((name = (const char*)fcDictGet(g->traceNames, f->chunk)) != NULL) return name;
     return f->kind == FK_FireBody ? "<fire>" : "<lambda>";
 }
@@ -161,18 +161,26 @@ static void TraceStripLines(FcBuf* code) {
 
 /* The function cannot throw: what its code calls is a C keyword, a constructor of a scalar Value, itself, or functions without frames. */
 static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
-    static const char* const pure[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "FIRE_LIKELY", "FIRE_UNLIKELY" };
+    /* (the guards at the entry - FIRE_STACK_LOW, fire_guardTrip, with threads the safe point FIRE_POLL_GUARD - throw before the frame would be pushed: the function that trips is not in the trace,
+     * as in the VM (vm->traceSkip); it does not make a frame) */
+    static const char* const pure[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "FIRE_LIKELY", "FIRE_UNLIKELY",
+        "FIRE_STACK_LOW", "fire_guardTrip", "FIRE_UW", "FIRE_UWR", "FIRE_STACK_GUARD", "FIRE_POLL_GUARD" };
     size_t i = 0, n = strlen(code), k;
     if (!g->traceCallees || g->traceCalleesCount != g->funcs->count) {
-        int j;
-        g->traceCallees = fcDictNew(g->c, FC_KEY_STR);
-        for (j = 0; j < g->funcs->count; j++) {
+        /* (the functions are only ever appended: the ones added since the last time join the table - the same table as made anew, without making it
+         * anew for each new function) */
+        int j = 0;
+        fgPermIn(g);   /* (made once, for the whole generation) */
+        if (!g->traceCallees || g->traceCalleesCount > g->funcs->count) g->traceCallees = fcDictNew(g->c, FC_KEY_STR);
+        else j = g->traceCalleesCount;
+        for (; j < g->funcs->count; j++) {
             FgFunc* h = (FgFunc*)g->funcs->items[j];
             const char* cn = fcFmt(g->c, "%s_c", h->name);
             if (!fcDictHas(g->traceCallees, h->name)) fcDictPut(g->traceCallees, h->name, (void*)h->name);
             if (!fcDictHas(g->traceCallees, cn)) fcDictPut(g->traceCallees, cn, (void*)h->name);
         }
         g->traceCalleesCount = g->funcs->count;
+        fgPermOut(g);
     }
     while (i < n) {
         char c = code[i];
@@ -197,7 +205,7 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
         known = false;
         for (k = 0; k < sizeof pure / sizeof pure[0]; k++) if (strlen(pure[k]) == i - s && memcmp(pure[k], code + s, i - s) == 0) known = true;
         if (known) continue;
-        id = fcStrN(g->c, code + s, i - s);
+        id = fcStrN(FG_TMP, code + s, i - s);   /* (only for the lookup) */
         if (!(callee = (const char*)fcDictGet(g->traceCallees, id))) return false;
         if (streq0(callee, f->name)) continue;
         if (!g->traceFrameless || !fcDictTry(g->traceFrameless, callee, &frameless) || !FC_VALI(frameless)) return false;
@@ -205,17 +213,194 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
     return true;
 }
 
+/* ---- a recursion that has nothing to clean up (docs/spec/TYPED_CODEGEN.md) ----
+ * `return Fib(n - 1) + Fib(n - 2)` in a function without a frame: behind its last call of itself it only computes with C numbers and returns. Whoever called it tests what
+ * unwinds before looking at the result, so the test behind that call says nothing - and without it the C compiler makes the last call a loop (a third of the time, as the
+ * same in C). Only behind another call of itself on the same way: a recursion that never ends still ends with the StackOverflowException, in that other call. */
+static bool RecursionPlain(const char* p, size_t n) {   /* (`s0_n = ...;`, `return ...;` without a call) */
+    size_t i = 0, k;
+    bool result = n >= 7 && memcmp(p, "return ", 7) == 0;
+    if (!result) {
+        if (n == 0 || (p[0] != 's' && p[0] != 'P') || !(p[1] >= '0' && p[1] <= '9')) return false;
+        while (i < n && fgTrIdChar(p[i])) i++;
+        if (i + 3 > n || memcmp(p + i, " = ", 3) != 0) return false;
+    }
+    for (k = i; k < n; k++) {
+        if (p[k] == '{' || p[k] == '"' || p[k] == '\'' || p[k] == '[' || p[k] == '&' || p[k] == '/' || p[k] == '%' || (p[k] == ';' && k + 1 < n) || (p[k] == '-' && k + 1 < n && p[k + 1] == '>')) return false;
+        if (p[k] == '(' && k > 0 && fgTrIdChar(p[k - 1])) return false;
+    }
+    return p[n - 1] == ';';
+}
+static void RecursionEnd(FgGen* g, FgFunc* f, FcBuf* code) {
+    const char* call = fcFmt(g->c, " = %s(", CName(g, f));
+    size_t at = 0, test = 0, testLen = 0;   /* (the last test behind a call of itself, when another call came before) */
+    bool called = false, before = false;
+    while (code->p && at < code->len) {
+        char* p = code->p + at;
+        size_t n = strcspn(p, "\n"), k = 0;
+        at += n + (at + n < code->len ? 1 : 0);
+        while (k < n && p[k] == ' ') k++;
+        p += k; n -= k;
+        if (n == 0 || p[0] == '#') continue;
+        if (p[0] == 's' && p[n - 1] == ';' && memchr(p, '{', n) == NULL && (k = strcspn(p, " ")) < n && strncmp(p + k, call, strlen(call)) == 0) { before = called || before; called = true; testLen = 0; continue; }
+        if (n > 9 && memcmp(p, "FIRE_UW(U", 9) == 0 && p[n - 1] == ';') {
+            if (called && before) { test = (size_t)(p - code->p); testLen = n; }
+            before = before || called;
+            called = false;
+            continue;
+        }
+        if (RecursionPlain(p, n)) {
+            if (memcmp(p, "return ", n < 7 ? n : 7) != 0) continue;
+            if (testLen > 0) memset(code->p + test, ' ', testLen);
+        }
+        called = before = false;   /* (a jump, a label, any other statement) */
+        testLen = 0;
+    }
+}
+
+/* ---- functions that push their frame only where something can throw (docs/spec/TYPED_CODEGEN.md, package F) ----
+ * A small function whose code calls nothing but what cannot throw and, on its rare paths, helpers of the runtime that can - the `add` behind the sum of two ints, the
+ * DestroyedException of `this`, the check of a parameter that failed - keeps no frame: each of these calls pushes it, stores the line, calls and takes it off again. The
+ * trace is the same. It needs no guard of the stack at its entry either: it enters no fire function, and what a helper enters (an operator of a class) comes after the guard
+ * in front of the helper. With threads its entry is no safe point: it has no loop (pollLoop is no quiet name) and enters no fire function, so the next one is near. */
+typedef struct FgRareCall { const char* name; bool cond; } FgRareCall;
+static const FgRareCall fgRareCalls[] = {
+    { "add", false }, { "sub", false }, { "mul", false }, { "divide", false }, { "modulo", false }, { "destroyedError", false }, { "guardSlotV", false }, { "guardKind", false },
+    { "guardKindNN", false }, { "guardStr", false }, { "missingMethod", false }, { "missingField", false }, { "divideByZero", false }, { "lt", true }, { "le", true }, { "gt", true }, { "ge", true }, { "truthy", true }, { "typeArray", true }, { "aget_gs", false } };
+/* (what never throws, runs no fire code and looks at no frame - besides the names of TraceCannotThrow) */
+static bool fgTrQuiet(const char* p, size_t n) {
+    static const char* const quiet[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "Char", "WordV", "EnumV", "StrV", "FIRE_LIKELY", "FIRE_UNLIKELY", "FIRE_UW", "FIRE_UWR",
+        "FIRE_STACK_GUARD", "FIRE_HDR", "IntOp", "IntOp1", "objFields", "objRaw", "objAt", "objLive", "leafAlive", "strOf", "arrOf", "bufOf", "strEq", "sameLeaf", "accTakeHandOff", "fatal", "arrPackedAt", "arrPackedGet", "retain", "FIRE_POLL_GUARD", "FIRE_SELF_GUARD", "fieldTaken", "FIRE_FLAGS_READ", "IntW", "FIRE_CC_FEQ", "foreignObj", "leafAliveP", "targSame" };
+    size_t k;
+    for (k = 0; k < sizeof quiet / sizeof quiet[0]; k++) if (strlen(quiet[k]) == n && memcmp(quiet[k], p, n) == 0) return true;
+    return false;
+}
+/* (the tests FIRE_TYPE_ASSERT writes in front of the slots: with them the same functions have no frame, so that they are what it tests) */
+static bool fgTrAssert(FgGen* g, const char* p, size_t n) {
+    static const char* const names[] = { "fprintf", "fflush", "abort", "kindName" };
+    size_t k;
+    if (!g->typeAssert) return false;
+    for (k = 0; k < sizeof names / sizeof names[0]; k++) if (strlen(names[k]) == n && memcmp(names[k], p, n) == 0) return true;
+    return n > 5 && memcmp(p, "isof_", 5) == 0;
+}
+/* Does the call at `at` stand where the code seldom comes: behind the `:` of a condition, behind an `else`, in an `if (FIRE_UNLIKELY(...))` or in a block of one of
+ * them? (Only a question of speed: a call that is framed is right wherever it stands.) */
+static bool fgTrRareStart(const char* p) { return strncmp(p, "if (FIRE_UNLIKELY(", 18) == 0 || strncmp(p, "else ", 5) == 0; }
+static bool fgTrRareAt(const char* code, size_t at) {
+    size_t i = at, w;
+    int depth = 0;
+    while (i > 0 && code[i - 1] == ' ') i--;
+    if (i > 0 && code[i - 1] == ':') return true;
+    for (w = 0; i > 0 && code[i - 1] != '\n'; i--) {
+        char c = code[i - 1];
+        if (c != ';' && c != '{' && c != '}') continue;
+        if (depth == 0 && w == 0) {   /* (the start of the statement the call is in) */
+            for (w = i; code[w] == ' '; w++) {}
+            if (fgTrRareStart(code + w)) return true;
+        }
+        if (c == '}') depth++;
+        else if (c == '{' && depth > 0) depth--;
+        else if (c == '{') {   /* (a block around it: what stands before it) */
+            size_t e = i - 1, k = e;
+            while (k > 0 && code[k - 1] != ';' && code[k - 1] != '{' && code[k - 1] != '}' && code[k - 1] != '\n') k--;
+            while (code[k] == ' ') k++;
+            if (k < e && fgTrRareStart(code + k)) return true;
+        }
+    }
+    if (w == 0 && depth == 0) { while (code[i] == ' ') i++; return fgTrRareStart(code + i); }
+    return false;
+}
+/* The end of the argument list that starts at the `(` at `i`, behind its `)`; 0: none, or something in it that has to be framed itself */
+static size_t fgTrArgsEnd(const char* code, size_t i, size_t n) {
+    int depth = 0;
+    while (i < n) {
+        char c = code[i];
+        if (c == '"' || c == '\'') {
+            for (i++; i < n && code[i] != c; i++) if (code[i] == '\\') i++;
+            i++;
+            continue;
+        }
+        if (fgTrIdStart(c)) {
+            size_t s = i;
+            while (i < n && fgTrIdChar(code[i])) i++;
+            if (i < n && code[i] == '(' && !fgTrQuiet(code + s, i - s)) return 0;
+            continue;
+        }
+        if (c == '(') depth++;
+        else if (c == ')' && --depth == 0) return i + 1;
+        else if (c == '\n' || c == ';') return 0;
+        i++;
+    }
+    return 0;
+}
+/* The code with its rare calls framed (into `out`); false: the function needs its frame all the time. Where `out` is NULL it only looks. `calls`: the number of them */
+static bool TraceRareCalls(FgGen* g, FgFunc* f, const char* code, FcBuf* out, int* calls) {
+    size_t i = 0, n = strlen(code), copied = 0, k;
+    const char* line = "0";
+    while (i < n) {
+        char c = code[i];
+        size_t s, end;
+        if (c == '"' || c == '\'') {
+            for (i++; i < n && code[i] != c; i++) if (code[i] == '\\') i++;
+            i++;
+            continue;
+        }
+        if (c == '/' && i + 1 < n && code[i + 1] == '/') { while (i < n && code[i] != '\n') i++; continue; }
+        if (c == '#' && (i == 0 || code[i - 1] == '\n')) { while (i < n && code[i] != '\n') i++; continue; }
+        if (!fgTrIdStart(c)) { i++; continue; }
+        s = i;
+        while (i < n && fgTrIdChar(code[i])) i++;
+        if (i - s == 2 && code[s] == 'T' && code[s + 1] == 'F' && code[i] == '.') {   /* (`TF.line = n;` - of a function whose code is of several files the frame says the file too: it keeps it) */
+            if (strncmp(code + i, ".line = ", 8) != 0) return false;
+            line = fcStrN(FG_TMP, code + i + 8, strcspn(code + i + 8, ";"));
+            i += 8;
+            continue;
+        }
+        if (i >= n || code[i] != '(' || fgTrQuiet(code + s, i - s) || fgTrAssert(g, code + s, i - s)) continue;
+        for (k = 0; k < sizeof fgRareCalls / sizeof fgRareCalls[0]; k++) if (strlen(fgRareCalls[k].name) == i - s && memcmp(fgRareCalls[k].name, code + s, i - s) == 0) break;
+        if (k == sizeof fgRareCalls / sizeof fgRareCalls[0] || !fgTrRareAt(code, s) || (end = fgTrArgsEnd(code, i, n)) == 0) return false;
+        ++*calls;
+        if (out) {
+            const char* r = fgRareCalls[k].cond ? "tfb_" : "tfv_";
+            fcBufPut(out, code + copied, s - copied);
+            fcBufFmt(out, "(FIRE_TF_RARE(TF, &kFI_%s[0], %s%s) ? %s : (%s = ", f->name, line, g->program->noStackGuard ? ", 0" : ", FIRE_STACK_LOW()", fgRareCalls[k].cond ? "false" : "Undef()", r);
+            fcBufPut(out, code + s, end - s);
+            fcBufFmt(out, ", FIRE_TF_LEAVE(TF), %s))", r);
+        }
+        copied = i = end;
+    }
+    if (out) fcBufPut(out, code + copied, n - copied);
+    return true;
+}
+/* Is `f` such a function? `head`: its code in front of the body, which has nothing to frame. The body - `code`, `tail` - is written anew then;
+ * `framed`: it has a call that pushes the frame. */
+static bool TraceRare(FgGen* g, FgFunc* f, const char* head, FcBuf* code, FcBuf* tail, bool* framed) {
+    int none = 0, calls = 0;
+    FcBuf a = {0}, b = {0};
+    if (g->program->optimize != 0 || fgIsTop(f) || f->chunk->len > 160) return false;
+    if (!TraceRareCalls(g, f, head, NULL, &none) || none != 0) return false;
+    if (!TraceRareCalls(g, f, code->p ? code->p : "", NULL, &calls) || !TraceRareCalls(g, f, tail->p ? tail->p : "", NULL, &calls) || calls > 8) return false;
+    *framed = calls > 0;
+    fcBufStr(&a, ""); fcBufStr(&b, "");
+    TraceRareCalls(g, f, code->p ? code->p : "", &a, &calls);
+    TraceRareCalls(g, f, tail->p ? tail->p : "", &b, &calls);
+    fcBufFree(code); fcBufFree(tail);
+    *code = a; *tail = b;
+    TraceStripLines(code); TraceStripLines(tail);
+    return true;
+}
+
 /* Notes whether the function has a frame; a change is another round. */
 static void TraceNoteFrameless(FgGen* g, FgFunc* f, bool frameless) {
     void* known;
     bool before;
-    if (!g->traceFrameless) g->traceFrameless = fcDictNew(g->c, FC_KEY_STR);
+    if (!g->traceFrameless) g->traceFrameless = FG_PERM(FcDict*, fcDictNew(g->c, FC_KEY_STR));
     before = fcDictTry(g->traceFrameless, f->name, &known) && FC_VALI(known);
     fcDictPut(g->traceFrameless, f->name, FC_IVAL(frameless ? 1 : 0));
     if (before != frameless) g->version++;
 }
 
-/* `^\s*(?:[A-Za-z_][A-Za-z0-9_]*|Undef\(\)|-?[0-9][0-9A-Za-z.]*|\([A-Za-z_][A-Za-z0-9_ ]*\)\s*-?[0-9][0-9A-Za-z.]*)\s*$` (CppGenerator.Trace.cs TraceSimpleReturn) */
+/* `^\s*(?:[A-Za-z_][A-Za-z0-9_]*|Undef\(\)|-?[0-9][0-9A-Za-z.]*|\([A-Za-z_][A-Za-z0-9_ ]*\)\s*-?[0-9][0-9A-Za-z.]*)\s*$` - a simple return: it cannot throw */
 static bool fgTrEndsHere(const char* p, const char* end) { while (p < end && fgTrSpace(*p)) p++; return p == end; }
 static const char* fgTrNumber(const char* p, const char* end) {
     if (p < end && *p == '-') p++;
@@ -292,7 +477,7 @@ static const char* TraceReturns(FgGen* g, const char* code, const char* leave, c
         i = j + 1;
     }
     fcBufPut(&sb, code + copied, n - copied);
-    return fcBufDone(g->c, &sb);
+    return fcBufDone(FG_TMP, &sb);   /* (its callers copy it into the function's code) */
 }
 
 /* Around the call of a native of a package or of the windows bridge (they can call back into fire: fire_cbCall): the native whose callbacks get its frame -

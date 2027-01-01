@@ -1,0 +1,303 @@
+#import "json"
+#import "filesystem"
+
+// Whose scripts are these (docs/tools/automation.md, docs/spec/AUTOMATION.md section 4): the question of forge before the scripts of a project run and before the
+// first start of a project whose publisher is not known, the secret a script asks for, and `forge trust` - the list of what the user has said.
+namespace Spark.Services {
+    /// <summary>One entry of `needs`: what the scripts of a project do beyond their frame. Text is the sentence of forge (English), the rest what it is made of.</summary>
+    class TrustNeed {
+        /// run, write, read, network, environment, secrets, native, toolchain, arguments.
+        public string Kind = ""
+        public string Name = ""
+        /// The project (or the fire.native.json) it is of, relative to the solution.
+        public string Project = ""
+        /// Why, in the words of the project (undefined: it does not say).
+        public string Why = undefined
+        /// The program or folder it means on this machine (undefined: not found, or none).
+        public string Path = undefined
+        /// What makes a program worth a second look (undefined: nothing).
+        public string Risk = undefined
+        /// The toolchain of the fire.native.json (Project) a command or arguments belong to (undefined: another kind of need).
+        public string Toolchain = undefined
+        public string Text = ""
+        construct() { }
+
+        /// Whether it is outside of any frame: a program, a library, what a toolchain is told to do.
+        public bool IsWide { get { return this.Kind == "run" || this.Kind == "native" || this.Kind == "toolchain" || this.Kind == "arguments" } }
+
+        public static List<TrustNeed> ListOf(any items) {
+            var list = new List<TrustNeed>(Owns.Values)
+            foreach (o in items) {
+                var n = new TrustNeed()
+                n.Kind = J.Str(o, "kind", "")
+                n.Name = J.Str(o, "name", "")
+                n.Project = J.Str(o, "project", "")
+                n.Why = J.Str(o, "why")
+                n.Path = J.Str(o, "path")
+                n.Risk = J.Str(o, "risk")
+                n.Toolchain = J.Str(o, "toolchain")
+                n.Text = J.Str(o, "text", n.Name)
+                list.Add(take n)
+            }
+            return list
+        }
+    }
+
+    /// <summary>The event `consent` of a report. Required: nothing was built, the user has to allow Needs first; else the publisher is not known and nobody has
+    /// said so yet (the scripts have run in their frame, or the project has none).</summary>
+    class Consent {
+        public bool Required = false
+        /// The solution or project the answer is for.
+        public string File = ""
+        public string Name = ""
+        /// own, known, unknown.
+        public string Publisher = "unknown"
+        /// Where it was cloned from, and the publisher in it ("github.com/owner"); undefined: not known.
+        public string Origin = undefined
+        public string From = undefined
+        /// The hash of exactly these scripts ("": the project has none).
+        public string Hash = ""
+        /// They are not the ones that were confirmed.
+        public bool Changed = false
+        public List<string> Scripts
+        public List<TrustNeed> Needs
+        construct() {
+            this.Scripts = new List<string>()
+            this.Needs = new List<TrustNeed>(Owns.Values)
+        }
+
+        /// Of a line of the report; undefined: it is no `consent`.
+        public static Consent Parse(string line) {
+            any o = undefined
+            try { o = Json.Parse(line) } catch (Exception e) { return undefined }
+            if (J.Str(o, "type") != "consent") { return undefined }
+            var c = new Consent()
+            c.Required = J.Bool(o, "required")
+            c.File = J.Str(o, "file", "")
+            c.Name = J.Str(o, "name", "")
+            c.Publisher = J.Str(o, "publisher", "unknown")
+            c.Origin = J.Str(o, "origin")
+            c.From = J.Str(o, "from")
+            c.Hash = J.Str(o, "hash", "")
+            c.Changed = J.Bool(o, "changed")
+            c.Scripts = J.Strings(o, "scripts")
+            c.Needs = TrustNeed.ListOf(J.Arr(o, "needs"))
+            return c
+        }
+    }
+
+    /// <summary>The event `secret` of a report: a script asked for one that is neither in the environment nor kept.</summary>
+    class SecretRequest {
+        public string File = ""
+        public string Name = ""
+        public string Variable = ""
+        public string Project = ""
+        public string Script = ""
+        public string Why = undefined
+        /// Whether the system encrypts what is kept (a key ring, the account of Windows); false: it would stand readable in a file of the user, and the user
+        /// has to know that before.
+        public bool Encrypted = true
+        construct() { }
+
+        public static SecretRequest Parse(string line) {
+            any o = undefined
+            try { o = Json.Parse(line) } catch (Exception e) { return undefined }
+            if (J.Str(o, "type") != "secret") { return undefined }
+            var s = new SecretRequest()
+            s.File = J.Str(o, "file", "")
+            s.Name = J.Str(o, "name", "")
+            s.Variable = J.Str(o, "variable", "")
+            s.Project = J.Str(o, "project", "")
+            s.Script = J.Str(o, "script", "")
+            s.Why = J.Str(o, "why")
+            s.Encrypted = J.Bool(o, "encrypted", true)
+            return s
+        }
+    }
+
+    /// <summary>What the frame has refused: `... "needs" would have to list it: "run": ["git"]` - the entry that is missing in the project file.</summary>
+    class MissingNeed {
+        public string Kind = ""
+        public string Value = ""
+        construct() { }
+
+        /// Of an error; undefined: it names no entry.
+        public static MissingNeed Of(string message) {
+            if (message == undefined) { return undefined }
+            var at = message.IndexOf("\"needs\" would have to list")
+            if (at < 0) { return undefined }
+            var colon = message.IndexOf(": \"", at)
+            if (colon < 0) { return undefined }
+            var rest = message.Substring(colon + 3)
+            var middle = rest.IndexOf("\": [\"")
+            var end = rest.LastIndexOf("\"]")
+            if (middle < 0 || end <= middle + 5) { return undefined }
+            var m = new MissingNeed()
+            m.Kind = rest.Substring(0, middle)
+            m.Value = rest.Substring(middle + 5, end - middle - 5)
+            if (!MissingNeed.Kinds().Contains(m.Kind)) { return undefined }
+            return m
+        }
+
+        static List<string> Kinds() { return new List<string>(["run", "write", "read", "network", "environment", "secrets", "native"]) }
+
+        /// The text of a project or solution file with the entry in `automation.needs` (comments and the rest stay as they are).
+        public string AddTo(string text) {
+            var file = new JsonText(text)
+            var automation = file.Member("automation")
+            var block = new JsonText(automation == undefined ? "{ }" : automation)
+            var needs = block.Member("needs")
+            var list = new JsonText(needs == undefined ? "{ }" : needs)
+            var entries = list.Member(this.Kind)
+            var quoted = JsonWriter.Quote(this.Value)
+            if (entries == undefined) { list.SetMember(this.Kind, "[" + quoted + "]") }
+            else {
+                var inner = entries.Trim()
+                inner = inner.Substring(1, inner.Length - 2).Trim()
+                if (inner.EndsWith(",")) { inner = inner.Substring(0, inner.Length - 1) }
+                list.SetMember(this.Kind, "[" + (inner == "" ? "" : inner + ", ") + quoted + "]")
+            }
+            block.SetMember("needs", list.Text)
+            file.SetMember("automation", block.Text)
+            return file.Text
+        }
+    }
+
+    /// <summary>A solution or project of trust.json.</summary>
+    class TrustedProject {
+        public string File = ""
+        /// own, known, unknown - as it counts now.
+        public string Level = "unknown"
+        public string Origin = undefined
+        public string Publisher = undefined
+        public bool Exists = true
+        public List<TrustNeed> Needs
+        /// The names of the secrets that are kept for its scripts.
+        public List<string> Secrets
+        construct() {
+            this.Needs = new List<TrustNeed>(Owns.Values)
+            this.Secrets = new List<string>()
+        }
+    }
+
+    /// <summary>A folder that was cloned: every solution and project in it comes from Origin.</summary>
+    class TrustedClone {
+        public string Folder = ""
+        public string Origin = ""
+        construct() { }
+    }
+
+    /// <summary>What `forge trust --json` says: the publishers the user knows, the cloned folders and the projects (Ok false with the error of forge).</summary>
+    class TrustList : ServeAnswer {
+        public List<string> Publishers
+        public List<TrustedProject> Projects
+        public List<TrustedClone> Clones
+        construct() {
+            this.Publishers = new List<string>()
+            this.Clones = new List<TrustedClone>(Owns.Values)
+            this.Projects = new List<TrustedProject>(Owns.Values)
+        }
+
+        public TrustedProject Find(string file) {
+            foreach (p in this.Projects) { if (p.File == file) { return p } }
+            return undefined
+        }
+
+        public static TrustList Parse(string text) {
+            var list = new TrustList()
+            any o = Json.Parse(text)
+            list.Publishers = J.Strings(o, "publishers")
+            foreach (x in J.Arr(o, "clones")) {
+                var c = new TrustedClone()
+                c.Folder = J.Str(x, "folder", "")
+                c.Origin = J.Str(x, "origin", "")
+                list.Clones.Add(take c)
+            }
+            foreach (x in J.Arr(o, "projects")) {
+                var p = new TrustedProject()
+                p.File = J.Str(x, "file", "")
+                p.Level = J.Str(x, "level", "unknown")
+                p.Origin = J.Str(x, "origin")
+                p.Publisher = J.Str(x, "publisher")
+                p.Exists = J.Bool(x, "exists", true)
+                p.Needs = TrustNeed.ListOf(J.Arr(x, "needs"))
+                p.Secrets = J.Strings(x, "secrets")
+                list.Projects.Add(take p)
+            }
+            return list
+        }
+    }
+
+    /// <summary>`forge trust` (docs/tools/automation.md): what the user has said about projects and publishers, and the secrets kept for scripts. Every call waits
+    /// for forge (some tens of milliseconds); "" when it worked, else why not.
+    ///
+    ///     var trust = new Trust(forge)
+    ///     var why = trust.Confirm(consent.File, consent.Hash)     // refused when the scripts have changed since they were shown
+    /// </summary>
+    class Trust {
+        public string ForgePath = undefined
+        /// How long forge may take (ms). A key ring that asks for its password takes as long as the user does.
+        int Timeout = 120000
+        construct(string forge = undefined) { this.ForgePath = forge }
+
+        private string Call(List<string> arguments, string input = undefined) {
+            var j = this.Make(arguments)
+            return this.Run(j, input)
+        }
+
+        private Job Make(List<string> arguments) {
+            var args = new List<string>(["trust"])
+            foreach (a in arguments) { args.Add(a) }
+            return new Job(this.ForgePath != undefined ? this.ForgePath : Tools.Forge(), args)
+        }
+
+        private string Run(Job j, string input) {
+            if (j.Program == undefined || j.Program == "") { return "forge was not found (FIRE_FORGE, next to the program, PATH)." }
+            if (!j.Start()) { return "forge did not start: " + j.StartError }
+            if (input != undefined) { j.WriteLine(input) }
+            j.CloseInput()
+            if (!j.Wait(this.Timeout)) {
+                j.Kill()
+                return "forge did not end in time."
+            }
+            if (j.ExitCode == 0) { return "" }
+            var text = (j.Error + j.Output).Trim()
+            if (text.StartsWith("forge trust: ")) { text = text.Substring(13) }
+            return text == "" ? "exit code " + j.ExitCode : text
+        }
+
+        /// Its scripts may run with what they need - when they still have the hash that was shown -; of a project without scripts: its publisher was asked about.
+        public string Confirm(string file, string hash) { return this.Call(new List<string>([file, "--hash", hash])) }
+        /// It is the user's own: nothing is asked again.
+        public string Own(string file) { return this.Call(new List<string>([file, "--own"])) }
+        /// Nothing is known of it any more; its secrets go, too.
+        public string Forget(string file) { return this.Call(new List<string>([file, "--remove"])) }
+        /// A publisher the user knows ("github.com/owner").
+        public string Know(string publisher) { return this.Call(new List<string>(["--publisher", publisher])) }
+        public string ForgetPublisher(string publisher) { return this.Call(new List<string>(["--publisher", publisher, "--remove"])) }
+        /// Everything in the folder was cloned from this address.
+        public string Cloned(string folder, string address) { return this.Call(new List<string>([folder, "--cloned", address])) }
+        /// A secret for the scripts of a solution (one line of text; it goes over the input of forge, not over its command line).
+        /// onlyEncrypted: nothing is kept where it would stand readable in a file; then the answer is Trust.NotEncrypted.
+        public string KeepSecret(string file, string name, string value, bool onlyEncrypted = false) {
+            var args = new List<string>([file, "--secret", name])
+            if (onlyEncrypted) { args.Add("--encrypted") }
+            var j = this.Make(args)
+            var why = this.Run(j, value)
+            return onlyEncrypted && why != "" && j.ExitCode == 4 ? Trust.NotEncrypted : why
+        }
+        public static string NotEncrypted { get { return "not encrypted" } }
+        public string ForgetSecret(string file, string name) { return this.Call(new List<string>([file, "--secret", name, "--remove"])) }
+
+        public TrustList List() {
+            var j = this.Make(new List<string>(["--json"]))
+            var why = this.Run(j, undefined)
+            if (why == "") {
+                try { return TrustList.Parse(j.Output) } catch (Exception e) { why = e.Message }
+            }
+            var failed = new TrustList()
+            failed.Fail("forge", why)
+            return failed
+        }
+    }
+}

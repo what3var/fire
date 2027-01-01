@@ -1,0 +1,15 @@
+before 0 200Hz undefined undefined:Hz no edges
+duty 0.25 0.25
+edges: 1250 us of 5000 us
+edges: 250 us of 1000 us, 1000Hz
+edges: 500 us of 1000 us
+both True
+full True no edges
+off 2 0 False
+at once True 1
+wait True
+fight False 0
+again True 0.5
+unwired undefined False
+rising 1 1 1 1
+shifted True

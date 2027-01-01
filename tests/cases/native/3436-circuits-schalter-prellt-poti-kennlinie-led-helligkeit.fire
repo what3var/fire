@@ -1,0 +1,137 @@
+#import "circuits"
+// The parts of UI.CircuitFace as the circuit has them: a contact that bounces, a push button that opens, the tapers of a potentiometer, an LED on a PWM signal as the
+// eye sees it, and Schematic.Operate.
+class H {
+    public static float R(float v) { return Math.Round(v * 1000) / 1000 }
+    // how often the voltage behind the switch changes within 10 ms
+    public static int Changes(Circuits.Circuit c, Circuits.Resistor r) {
+        var n = 0
+        var before = r.VoltageRaw() > 2.5
+        for (int i = 0; i < 1000; i++) {
+            c.Step()
+            var now = r.VoltageRaw() > 2.5
+            if (now != before) { n = n + 1 }
+            before = now
+        }
+        return n
+    }
+}
+var c = new Circuits.Circuit()
+var v = c.Add(new Circuits.VoltageSource(5V))
+var s = c.Add(new Circuits.Switch(false, 5ms))
+var r = c.Add(new Circuits.Resistor(1kOhm))
+v.A.Connect(s.A)
+s.B.Connect(r.A)
+r.B.Connect(c.Ground)
+v.B.Connect(c.Ground)
+c.Run(1ms)
+s.Closed = true
+print("closing: " + H.Changes(c, r) + " changes, then " + H.R(r.VoltageRaw()) + " V, " + H.R(s.CurrentRaw() * 1000) + " mA")
+s.Closed = false
+print("opening: " + H.Changes(c, r) + " changes, then " + H.R(r.VoltageRaw()) + " V")
+// a change in the middle of the bouncing: it still ends where the switch is
+s.Closed = true
+c.Run(2ms)
+s.Closed = false
+c.Run(2ms)
+s.Closed = true
+c.Run(6ms)
+print("in between: " + H.R(r.VoltageRaw()) + " V")
+var plain = new Circuits.Switch(true)
+plain.Closed = false
+print("no bounce: closed " + plain.Closed)
+try { new Circuits.Switch(false, -1) } catch (Exception e) { print(e.Message) }
+
+// the tapers: the voltage at the wiper of 10 V over the whole
+foreach (taper in ["linear", "log", "antilog"]) {
+    var p = new Circuits.Circuit()
+    var u = p.Add(new Circuits.VoltageSource(10V))
+    var pot = p.Add(new Circuits.Potentiometer(10kOhm, 0.0, taper))
+    u.A.Connect(pot.B)
+    u.B.Connect(p.Ground)
+    pot.A.Connect(p.Ground)
+    var line = taper + ":"
+    for (int i = 0; i <= 4; i++) {
+        pot.Position = i / 4.0
+        p.Step()
+        line = line + " " + H.R(pot.Wiper.Raw())
+    }
+    print(line)
+}
+try { new Circuits.Potentiometer(1kOhm, 0.5, "round") } catch (Exception e) { print(e.Message) }
+
+// an LED on 200 Hz: the current jumps, what the eye sees does not
+foreach (duty in ["0.1", "0.5", "0.9"]) {
+    var d = new Circuits.Circuit()
+    var q = d.Schematic
+    q.Add("Rail", 0, 0, 0, -4, "waveform=square;voltage=5;frequency=200;duty=" + duty, "V1")
+    q.Add("Resistor", 0, 0, 8, 0, "resistance=150", "R1")
+    q.Add("Led", 8, 0, 16, 0, "", "D1")
+    q.Add("Ground", 16, 0, 16, 4)
+    Circuits.Led led = q.Find("D1").Part!Circuits.Led
+    d.Run(1ms)
+    var first = led.Glow
+    d.Run(300ms)
+    var low = 1.0
+    var high = 0.0
+    for (int i = 0; i < 50; i++) {
+        d.Run(200us)
+        low = Math.Min(low, led.Glow)
+        high = Math.Max(high, led.Glow)
+    }
+    print("duty " + duty + ": " + Math.Round((low + high) * 50) + " %, steady " + (high - low < 0.09) + ", load " + (led.Load > 0.05))
+}
+
+// Operate: the part follows without being made again, groups and links move together
+var b = new Circuits.Circuit()
+var m = b.Schematic
+m.Add("Rail", 0, 0, 0, -4, "voltage=5", "V1")
+m.Add("PushButton", 0, 0, 8, 0, "normallyClosed=true", "S1")
+m.Add("Resistor", 8, 0, 16, 0, "", "R1")
+m.Add("Ground", 16, 0, 16, 4)
+m.Add("Potentiometer", 0, 8, 8, 8, "group=volume", "RV1")
+m.Add("Potentiometer", 0, 16, 8, 16, "group=volume;taper=log", "RV2")
+m.Add("Switch2", 0, 24, 8, 24, "throws=3;link=1", "S2")
+m.Add("Switch2", 0, 32, 8, 32, "throws=3;link=1;position=2", "S3")
+m.Add("LogicInput", 0, 40, 4, 40, "", "In1")
+var button = m.Find("S1")
+Circuits.Part before = button.Part
+b.Run(1ms)
+print(button.Type + " momentary " + button.Get("momentary") + ", free: " + H.R(button.PinVoltage(1)) + " V")
+print("operate " + m.Operate(button, "true") + ", again " + m.Operate(button, "true"))
+b.Run(1ms)
+print("pressed: " + H.R(button.PinVoltage(1)) + " V, the same part " + (button.Part == before) + ", closed=" + button.Get("closed"))
+m.Operate(m.Find("RV1"), "0.25")
+print("group: " + (m.Find("RV2").Part!Circuits.Potentiometer).Position)
+m.Operate(m.Find("S2"), "1")
+print("link: " + m.Find("S2").Get("position") + " " + m.Find("S3").Get("position"))
+m.Operate(m.Find("In1"), "true")
+b.Run(1ms)
+print("logic: " + H.R(m.Find("In1").PinVoltage(0)) + " V, resistor " + m.Operate(m.Find("R1"), "1"))
+// what is written into a file is the default in none of the new properties
+print(m.Find("S1").ToJson())
+print(m.Find("RV2").ToJson())
+
+// a counter keeps its number when a switch beside it is moved (the circuit is compiled again then), until the circuit is reset
+var k = new Circuits.Circuit()
+var clock = k.Add(new Circuits.VoltageSource(0V))
+clock.B.Connect(k.Ground)
+var counter = k.Add(new Circuits.Counter(4))
+counter.Clock.Connect(clock.A)
+var beside = k.Add(new Circuits.Switch())
+beside.A.Connect(clock.A)
+var load = k.Add(new Circuits.Resistor(1kOhm))
+load.A.Connect(beside.B)
+load.B.Connect(k.Ground)
+for (int i = 0; i < 5; i++) {
+    clock.Level = 5V
+    k.Run(1ms)
+    beside.Toggle()
+    k.Run(1ms)
+    clock.Level = 0V
+    k.Run(1ms)
+}
+print("counter: " + counter.Count)
+k.Reset()
+k.Run(1ms)
+print("after the reset: " + counter.Count)

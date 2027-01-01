@@ -1,0 +1,17 @@
+title: forge serve - the symbols of a project (settings.defines; `defines` of the message project, the plan of checkProject) count for `#if` in the analysis as in a build: a class under `#if APPX` of another file is known (it was E4022 "Unknown identifier 'Helper'" in the editor and in checkProject, the build was clean), and inactive greys the lines the project leaves out; a project without the symbol sees the other branch
+sh mkdir -p $OUT/d && printf '{ "format": 1, "name": "d", "type": "exe", "entry": "main.fire", "settings": { "defines": ["APPX"] } }\n' > $OUT/d/d.fireproj && printf 'print(Helper.Twice(3))\n#if APPX\nprint(1)\n#else\nprint(2)\n#endif\n' > $OUT/d/main.fire && printf '#if APPX\nclass Helper {\n    public static int Twice(int v) { return v * 2 }\n}\n#endif\n' > $OUT/d/helper.fire
+sh $FORGE build --check $OUT/d/d.fireproj
+lacks "E4022"
+lacks "error"
+# 2, 3: the document of the project with the symbol (the analysis, the lines left out); 4: inactive with its own (empty) defines; 5, 6: the checks; 7, 8: the same document in a project without the symbol
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":60000}}' '{"method":"project","params":{"key":"k","files":["$OUT/d/main.fire","$OUT/d/helper.fire"],"defines":["APPX"],"projectFile":"$OUT/d/d.fireproj"}}' '{"method":"project","params":{"key":"plain","files":["$OUT/d/main.fire","$OUT/d/helper.fire"]}}' '{"method":"open","params":{"path":"$OUT/d/main.fire","version":1,"text":"print(Helper.Twice(3))\n#if APPX\nprint(1)\n#else\nprint(2)\n#endif\n","project":"k"}}' '{"id":2,"method":"diagnose","params":{"path":"$OUT/d/main.fire"}}' '{"id":3,"method":"inactive","params":{"path":"$OUT/d/main.fire"}}' '{"id":4,"method":"inactive","params":{"path":"$OUT/d/main.fire","defines":[]}}' '{"id":5,"method":"checkProject","params":{"key":"k"}}' '{"id":6,"method":"checkProject","params":{"project":"$OUT/d/d.fireproj"}}' '{"method":"change","params":{"path":"$OUT/d/main.fire","version":2,"text":"print(Helper.Twice(3))\n#if APPX\nprint(1)\n#else\nprint(2)\n#endif\n","project":"plain"}}' '{"id":7,"method":"diagnose","params":{"path":"$OUT/d/main.fire"}}' '{"id":8,"method":"inactive","params":{"path":"$OUT/d/main.fire"}}' '{"id":90,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+contains "{\"id\":2,\"result\":{\"version\":1,\"items\":[]}}"
+contains "{\"id\":3,\"result\":[{\"start\":5,\"end\":5}]}"
+contains "{\"id\":4,\"result\":[{\"start\":3,\"end\":3}]}"
+contains "{\"id\":5,\"result\":{\"project\":\"k\",\"errors\":[],\"files\":[{\"path\":\"$OUT/d/main.fire\",\"version\":1,\"items\":[]},{\"path\":\"$OUT/d/helper.fire\",\"items\":[]}]"
+contains "{\"id\":6,\"result\":{\"project\":\"d\",\"errors\":[],\"files\":[{\"path\":\"$OUT/d/helper.fire\",\"items\":[]},{\"path\":\"$OUT/d/main.fire\",\"version\":1,\"items\":[]}]"
+contains "{\"id\":7,\"result\":{\"version\":2,\"items\":[{\"line\":1,\"column\":0,\"severity\":\"error\",\"code\":\"E4022\",\"message\":\"Unknown identifier 'Helper'\",\"file\":null}]}}"
+contains "{\"id\":8,\"result\":[{\"start\":3,\"end\":3}]}"
+sh test ! -s $OUT/serve.err

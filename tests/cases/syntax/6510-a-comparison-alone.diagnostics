@@ -1,0 +1,1 @@
+6510-a-comparison-alone.fire(2): error E3215: A comparison alone does nothing: 'b = ...' assigns, 'b! = ...' assigns with a checked cast ('!' touches its value, a space before the '=')

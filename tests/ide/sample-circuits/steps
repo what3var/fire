@@ -1,0 +1,4 @@
+title: every circuit of the samples and of the templates becomes a class without a complaint (one in automation/ is only compiled when its simulation runs, so building the sample does not tell)
+sh cd $CASE/../../.. && n=0 && for f in $(find samples templates tools/spark/ext/circuit/samples -name '*.biscuit' | tr ' ' '?'); do n=$((n+1)); mkdir -p $OUT/c$n && cp $f $OUT/c$n/Board$n.biscuit && sed -i 's/\$name\$/Board/g' $OUT/c$n/Board$n.biscuit && printf '{ "format": 1, "name": "c%s", "type": "exe" }' $n > $OUT/c$n/c$n.fireproj && echo 'print("ok")' > $OUT/c$n/main.fire && { "$FORGE" build $OUT/c$n/c$n.fireproj --check > $OUT/log 2>&1 || { echo "wrong: $f"; cat $OUT/log; }; }; done; echo "circuits $((n > 4))"
+contains "circuits 1"
+lacks "wrong:"

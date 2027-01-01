@@ -1,0 +1,12 @@
+class M { public static undefined S(ref string s) { print(s) } }
+any a = 5
+M.S(a)
+print(a is of string)
+any l = new List<int>()
+class N { string ToString() { return "text" } }
+any o = new N()
+M.S(o)
+print(o is of string)
+any u = undefined
+M.S(u)
+//# name: a ref string takes a variable of type any: its value becomes text and is written back (SPEC 5.4.2)

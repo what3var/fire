@@ -14,6 +14,7 @@
 #ifndef FIRE_BRIDGE_IO_H
 #define FIRE_BRIDGE_IO_H
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,10 +39,10 @@ static char* fire_io_utf8(Value v, size_t* length) {
     const Str* s;
     char* out;
     size_t n = 0;
-    uint32_t i;
+    FireLen i;
     if (v.kind != K_String) { out = (char*)malloc(1); if (out) out[0] = 0; if (length) *length = 0; return out; }
     s = strOf(v);
-    out = (char*)malloc((size_t)s->length * 3 + 1);
+    out = (char*)malloc(blockSize(1, s->length, 3));
     if (out == NULL) return NULL;
     for (i = 0; i < s->length; i++) {
         uint32_t c = s->data[i];
@@ -91,10 +92,10 @@ static size_t fire_io_decode(const uint8_t* p, size_t n, fire_char16* out) {
 /* A string from UTF-8 (with the decoding above); `skipBom`: a byte order mark at the start is dropped. */
 static Value fire_io_str8n(const uint8_t* p, size_t n, int skipBom, OwnList* list) {
     size_t count = fire_io_decode(p, n, NULL);
-    Str* s = allocStr((uint32_t)count, list);
+    Str* s = allocStr((FireLen)count, list);
     fire_io_decode(p, n, strChars(s));
     if (skipBom && count > 0 && strChars(s)[0] == 0xFEFF) {
-        Str* rest = allocStr((uint32_t)(count - 1), list);
+        Str* rest = allocStr((FireLen)(count - 1), list);
         memcpy(strChars(rest), strChars(s) + 1, (count - 1) * sizeof(fire_char16));
         return StrV(rest);
     }
@@ -102,7 +103,7 @@ static Value fire_io_str8n(const uint8_t* p, size_t n, int skipBom, OwnList* lis
 }
 static Value fire_io_str8(const char* text, OwnList* list) { return fire_io_str8n((const uint8_t*)text, strlen(text), 0, list); }
 static Value fire_io_strArray(const FireFsList* items, OwnList* list) {
-    Arr* a = allocArr((uint32_t)items->count, list);
+    Arr* a = allocArr((FireLen)items->count, list);
     size_t i;
     for (i = 0; i < items->count; i++) { arrItems(a)[i] = fire_io_str8(items->items[i], list); retain(arrItems(a)[i]); }
     return ArrV(a);
@@ -243,7 +244,14 @@ static int64_t fire_io_consoleRead(uint8_t* out, int64_t count) {
 }
 static int fire_io_consoleWrite(int kind, const uint8_t* data, int64_t count) {
     const fire_host* host = libraryHost();
-    return !host || !host->std_write || count == 0 || host->std_write(kind, data, (int)count) >= 0;
+    if (!host || !host->std_write) return 1;
+    while (count > 0) {   /* (the host takes 32 bits at a time) */
+        int part = count > 0x40000000 ? 0x40000000 : (int)count;
+        if (host->std_write(kind, data, part) < 0) return 0;
+        data += part;
+        count -= part;
+    }
+    return 1;
 }
 static void fire_io_consoleFlush(int kind) { const fire_host* host = libraryHost(); if (host && host->std_flush) host->std_flush(kind); }
 #elif defined(FIRE_DEBUG)
@@ -263,7 +271,17 @@ static int64_t fire_io_consoleRead(uint8_t* out, int64_t count) { return fire_io
 #ifndef FIRE_LIBRARY
 static int fire_io_consoleWrite(int kind, const uint8_t* data, int64_t count) {
     FILE* f = kind == 1 ? stdout : stderr;
-    if (count > 0 && !fire_io_fwriteAll(data, count, f)) { clearerr(f); return 0; }
+#ifdef FIRE_DEBUG_CONSOLE_CAPTURE
+    if (g_dbgConsole) { if (count > 0) fire_dbgConsole(data, count, f); return 1; }   /* (a PC under the debugger: the line and the screen) */
+#endif
+    if (count > 0 && !fire_io_fwriteAll(data, count, f)) {
+        int gone = 0;
+#ifdef EPIPE
+        gone = errno == EPIPE;   /* (the reader of stdout or stderr is gone - SIGPIPE is ignored, DECISIONS 14.12.2026 (6) -: the text is dropped, as print does) */
+#endif
+        clearerr(f);
+        return gone;
+    }
     return 1;
 }
 static void fire_io_consoleFlush(int kind) { fflush(kind == 1 ? stdout : stderr); }
@@ -317,9 +335,9 @@ static Value fire_io_FileOpen(Value path, Value modeV, Value accessV) {
     FILE* f;
     FireStream* s;
     int needed;
-    if (mode < 0 || mode > 4) { snprintf(text, sizeof text, "Invalid FileMode %lld.", (long long)mode); return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, text)); }
-    if (access < 0 || access > 2) { snprintf(text, sizeof text, "Invalid FileAccess %lld.", (long long)access); return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, text)); }
-    if (mode == 4 && access != 1) return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, "FileMode.Append verlangt FileAccess.Write."));
+    if (mode < 0 || mode > 4) { snprintf(text, sizeof text, "%lld is no FileMode (Open, Create, CreateNew, OpenOrCreate, Append).", (long long)mode); return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, text)); }
+    if (access < 0 || access > 2) { snprintf(text, sizeof text, "%lld is no FileAccess (Read, Write, ReadWrite).", (long long)access); return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, text)); }
+    if (mode == 4 && access != 1) return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, "FileMode.Append only writes: open the file with FileAccess.Write."));
     if ((mode == 1 || mode == 2) && access == 0) return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, "Creating a file requires write access."));
     needed = access == 0 ? FIRE_IO_A_READ : access == 1 ? FIRE_IO_A_WRITE : (FIRE_IO_A_READ | FIRE_IO_A_WRITE);
     full = fire_io_authorize(path, needed);
@@ -364,9 +382,9 @@ static Value fire_io_MemFromBuffer(Value buffer) {
     if (s == NULL) return Int(fire_io_fail(FIRE_IO_OTHER, "Out of memory."));
     s->canRead = s->canWrite = s->canSeek = 1;
     if (b.length > 0) {
-        if (!fire_io_memReserve(s, b.length)) { fire_io_freeStream(s); return Int(fire_io_fail(FIRE_IO_OTHER, "Out of memory.")); }
-        memcpy(s->mem, b.data, b.length);
-        s->memSize = b.length;
+        if (!fire_io_memReserve(s, (int64_t)b.length)) { fire_io_freeStream(s); return Int(fire_io_fail(FIRE_IO_OTHER, "Out of memory.")); }
+        memcpy(s->mem, b.data, (size_t)b.length);
+        s->memSize = (int64_t)b.length;
     }
     fire_io_ok();
     return Int(fire_io_add(s));
@@ -468,7 +486,7 @@ static Value fire_io_WriteByte(Value h, Value value) {
 static Value fire_io_ReadRest(Value h, OwnList* list) {
     FireStream* s = fire_io_find(h);
     uint8_t* all = NULL;
-    uint32_t size = 0, cap = 0;   /* (32 bits and the blocks of the runtime: on 16-bit DOS the rest may pass 64 KB) */
+    FireLen size = 0, cap = 0;   /* (a length of the runtime and its blocks: on 16-bit DOS the rest may pass 64 KB) */
     uint8_t chunk[1024];
     Buf* b;
     if (s == NULL) return Undef();
@@ -480,9 +498,9 @@ static Value fire_io_ReadRest(Value h, OwnList* list) {
         fire_io_prepare(s, 1);
         here = fire_fs_tell(s->file);
         if (here >= 0 && fire_fs_seek(s->file, 0, SEEK_END) && (end = fire_fs_tell(s->file)) >= here && fire_fs_seek(s->file, here, SEEK_SET)
-            && end > here && end - here <= 0x7FFFFFF0) {
+            && end > here && (uint64_t)(end - here) <= FIRE_LEN_LONG - 15) {
             int64_t more = 0;
-            b = allocBuf((uint32_t)(end - here), list);
+            b = allocBuf((FireLen)(end - here), list);
             n = fire_io_readBytes(s, b->data, end - here);
             if (n < 0) return Undef();
             if (n == end - here) {
@@ -492,13 +510,13 @@ static Value fire_io_ReadRest(Value h, OwnList* list) {
                 if (more == 0) { fire_io_ok(); return BufV(b); }
             }
             /* (shorter than it said, or longer: the bytes read, then the loop for the rest) */
-            size = (uint32_t)n;
+            size = (FireLen)n;
             if (size + (uint64_t)more > 0) {
-                cap = (uint32_t)(size + (uint64_t)more);
+                cap = (FireLen)(size + (uint64_t)more);
                 all = (uint8_t*)dataAlloc(0, cap, 1);
                 if (all == NULL) { fire_io_fail(FIRE_IO_OTHER, "Out of memory."); return Undef(); }
                 if (size > 0) dataCopy(all, b->data, size);
-                if (more > 0) { dataCopy(all + size, chunk, (uint32_t)more); size += (uint32_t)more; }
+                if (more > 0) { dataCopy(all + size, chunk, (FireLen)more); size += (FireLen)more; }
             }
         }
     }
@@ -510,15 +528,15 @@ static Value fire_io_ReadRest(Value h, OwnList* list) {
             uint64_t c = cap ? (uint64_t)cap * 2 : 4096;
             uint8_t* grown;
             while (c < (uint64_t)size + (uint64_t)n) c *= 2;
-            grown = c > 0x7FFFFFF0u ? NULL : (uint8_t*)dataAlloc(0, (uint32_t)c, 1);
+            grown = c > FIRE_LEN_LONG - 15 ? NULL : (uint8_t*)dataAlloc(0, (FireLen)c, 1);
             if (grown == NULL) { if (all) dataFree(all); fire_io_fail(FIRE_IO_OTHER, "Out of memory."); return Undef(); }
             if (size > 0) dataCopy(grown, all, size);
             if (all) dataFree(all);
             all = grown;
-            cap = (uint32_t)c;
+            cap = (FireLen)c;
         }
-        dataCopy(all + size, chunk, (uint32_t)n);
-        size += (uint32_t)n;
+        dataCopy(all + size, chunk, (FireLen)n);
+        size += (FireLen)n;
     }
     b = allocBuf(size, list);
     if (size > 0) dataCopy(b->data, all, size);
@@ -553,7 +571,7 @@ static Value fire_io_Seek(Value h, Value offsetV, Value originV) {
     target = offsetV.i;
     if (origin < 0 || origin > 2) {
         char text[96];
-        snprintf(text, sizeof text, "Invalid seek origin %lld.", (long long)origin);
+        snprintf(text, sizeof text, "%lld is no SeekOrigin (Begin, Current, End).", (long long)origin);
         return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, text));
     }
     here = s->kind == FIRE_IO_MEMORY ? s->pos : fire_fs_tell(s->file);
@@ -610,7 +628,7 @@ static Value fire_io_MemToBuffer(Value h, OwnList* list) {
     Buf* b;
     if (s == NULL) return Undef();
     if (s->kind != FIRE_IO_MEMORY) { fire_io_fail(FIRE_IO_NOT_SUPPORTED, "Only a MemoryStream can be read as a buffer."); return Undef(); }
-    b = allocBuf((uint32_t)s->memSize, list);
+    b = allocBuf((FireLen)s->memSize, list);
     if (s->memSize > 0) memcpy(b->data, s->mem, (size_t)s->memSize);
     fire_io_ok();
     return BufV(b);
@@ -656,6 +674,91 @@ static Value fire_io_FileTime(Value path) {
     if (!ok) { fire_io_failStatus(&st); return Undef(); }
     fire_io_ok();
     return Int(seconds);   /* the prelude gives it the unit `s` (units do not cross the package ABI) */
+}
+#ifndef FIRE_FS_HAS_FILETIMES
+/* (a file system without more than the time of the last change: that one, in whole seconds) */
+static int fire_fs_fileTimes(const char* path, int64_t t[3], int known[3], FireFsStatus* st) {
+    int64_t seconds = 0;
+    if (!fire_fs_fileTime(path, &seconds, st)) return 0;
+    t[0] = seconds * 10000000; t[1] = 0; t[2] = 0;
+    known[0] = 1; known[1] = 0; known[2] = 0;
+    return 1;
+}
+#endif
+/* FileTimes(path, which) -> 100 ns since 1970: 1 the last change of the content, 2 the creation (birth time), 3 the last change of the status (ctime);
+ * undefined when the system does not keep that time (the error code is 0 then) or on an error (a file or a folder) */
+static Value fire_io_FileTimes(Value path, Value which) {
+    char* full = fire_io_authorize(path, FIRE_IO_A_READ);
+    int64_t t[3] = {0, 0, 0};
+    int known[3] = {0, 0, 0};
+    int w = which.kind == K_Int ? (int)which.i : 0, isDir = 0, ok;
+    FireFsStatus st;
+    if (full == NULL) return Undef();
+    if (!fire_fs_exists(full, &isDir)) {
+        char text[176];
+        snprintf(text, sizeof text, "The file '%s' does not exist.", full);
+        free(full);
+        fire_io_fail(FIRE_IO_FILE_NOT_FOUND, text);
+        return Undef();
+    }
+    ok = fire_fs_fileTimes(full, t, known, &st);
+    free(full);
+    if (!ok) { fire_io_failStatus(&st); return Undef(); }
+    fire_io_ok();
+    if (w < 1 || w > 3 || !known[w - 1]) return Undef();
+    return Int(t[w - 1]);
+}
+#ifndef FIRE_FS_HAS_MODES
+/* (a file system without links and permission bits) */
+static int fire_fs_kind(const char* path) {
+    int isDir = 0;
+    return !fire_fs_exists(path, &isDir) ? 0 : isDir ? 2 : 1;
+}
+static int fire_fs_mode(const char* path, int* mode, FireFsStatus* st) {
+    int isDir = 0;
+    if (!fire_fs_exists(path, &isDir)) return fire_fs_fromErrno(st, ENOENT, path, 0);
+    *mode = -1;
+    return 1;
+}
+static int fire_fs_setMode(const char* path, int mode, FireFsStatus* st) { (void)path; (void)mode; (void)st; return 1; }
+#endif
+/* EntryKind(path) -> what there is, a link itself: 0 nothing, 1 a file, 2 a folder, 3 a link, 4 something else; -1 an error */
+static Value fire_io_EntryKind(Value path) {
+    char* full = fire_io_authorize(path, FIRE_IO_A_READ);
+    int kind;
+    size_t n;
+    if (full == NULL) return Int(-1);
+    n = strlen(full);
+    while (n > 1 && fire_fs_isSep(full[n - 1]) && !(n == 3 && full[1] == ':')) full[--n] = 0;   /* ("link/" would be what it leads to) */
+    kind = fire_fs_kind(full);
+    free(full);
+    fire_io_ok();
+    return Int(kind);
+}
+/* FileMode(path) -> the permission bits (0..0777); undefined with the error code 0 where the system has none (Windows, DOS), else an error */
+static Value fire_io_FileMode(Value path) {
+    char* full = fire_io_authorize(path, FIRE_IO_A_READ);
+    int mode = -1, ok;
+    FireFsStatus st;
+    if (full == NULL) return Undef();
+    ok = fire_fs_mode(full, &mode, &st);
+    free(full);
+    if (!ok) { fire_io_failStatus(&st); return Undef(); }
+    fire_io_ok();
+    return mode < 0 ? Undef() : Int(mode);
+}
+static Value fire_io_SetFileMode(Value path, Value mode) {
+    char* full;
+    FireFsStatus st;
+    int ok;
+    if (mode.kind != K_Int || mode.i < 0 || mode.i > 0777) { fire_io_fail(FIRE_IO_INVALID_ARGUMENT, "The rights of a file are a number from 0 to 511 (octal 777)."); return Bool(false); }
+    full = fire_io_authorize(path, FIRE_IO_A_WRITE);
+    if (full == NULL) return Bool(false);
+    ok = fire_fs_setMode(full, (int)mode.i, &st);
+    free(full);
+    if (!ok) { fire_io_failStatus(&st); return Bool(false); }
+    fire_io_ok();
+    return Bool(true);
 }
 static Value fire_io_FileDelete(Value path) {
     char* full = fire_io_authorize(path, FIRE_IO_A_DELETE);
@@ -900,7 +1003,7 @@ static Value fire_io_StdHandle(Value kind) {
     int k;
     if (kind.i < 0 || kind.i > 2) {
         char text[96];
-        snprintf(text, sizeof text, "Invalid standard stream %lld.", (long long)kind.i);
+        snprintf(text, sizeof text, "There is no standard stream %lld (0 input, 1 output, 2 errors).", (long long)kind.i);
         return Int(fire_io_fail(FIRE_IO_INVALID_ARGUMENT, text));
     }
     k = (int)kind.i;
@@ -922,7 +1025,7 @@ static Value fire_io_StdHandle(Value kind) {
 static Value fire_io_stdWrite(int64_t kind, const char* bytes, size_t n, int flush) {
     if (kind != 1 && kind != 2) {
         char text[96];
-        snprintf(text, sizeof text, "Invalid output stream %lld.", (long long)kind);
+        snprintf(text, sizeof text, "There is no output stream %lld (1 output, 2 errors).", (long long)kind);
         fire_io_fail(FIRE_IO_INVALID_ARGUMENT, text);
         return Bool(false);
     }
@@ -934,7 +1037,9 @@ static Value fire_io_stdWrite(int64_t kind, const char* bytes, size_t n, int flu
 static Value fire_io_StdWrite(Value kind, Value text) {
     size_t n;
     char* bytes = fire_io_utf8(text, &n);
-    Value r = fire_io_stdWrite(kind.i, bytes ? bytes : "", bytes ? n : 0, 0);
+    Value r;
+    if (bytes == NULL) allocFailed();
+    r = fire_io_stdWrite(kind.i, bytes, n, 0);
     free(bytes);
     return r;
 }
@@ -1002,8 +1107,10 @@ static Value fire_io_BufferIndexOf(Value buffer, Value offset, Value count, Valu
 static Value fire_io_Utf8Encode(Value text, OwnList* list) {
     size_t n = 0;
     char* bytes = fire_io_utf8(text, &n);
-    Buf* b = allocBuf((uint32_t)(bytes ? n : 0), list);
-    if (bytes && n > 0) memcpy(b->data, bytes, n);
+    Buf* b;
+    if (bytes == NULL) allocFailed();
+    b = allocBuf((FireLen)n, list);
+    if (n > 0) memcpy(b->data, bytes, n);
     free(bytes);
     return BufV(b);
 }
@@ -1017,7 +1124,7 @@ static Value fire_io_Utf8Decode(Value buffer, Value offset, Value count, OwnList
 /* Lines (\n, \r\n, \r); a line break at the end does not make an empty last line. */
 static Value fire_io_SplitLines(Value text, OwnList* list) {
     const Str* s = strOf(text);
-    uint32_t i, start = 0, lines = 0, k = 0;
+    FireLen i, start = 0, lines = 0, k = 0;
     int open = 0;
     Arr* a;
     /* first count, then make them */

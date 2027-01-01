@@ -1,0 +1,8 @@
+<!-- DataType in the lax mode: a path that names no member of the declared class is a warning of the build (Text="{Binding Nmae}"), silent at run time; any object can be the context. -->
+<Window Class="MarkupDataTypeLax" DataType="local:DtModel" Title="DataType" Width="200" Height="100">
+  <Stack>
+    <Label Name="ok" Text="{Binding Title}"/>
+    <Label Name="typo" Text="{Binding Nmae}"/>
+    <Label Name="deep" Text="{Binding Best.Nmae}"/>
+  </Stack>
+</Window>

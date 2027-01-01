@@ -1,0 +1,22 @@
+title: markup parse - the tolerant parser of .fxml (markupparse.c: spans, line and column, text nodes, Prefix:Local and Owner.Member names, never fails): every .fxml file of the repository parses without a problem, thousands of mutants of them (cut at every tag boundary, an unclosed tag, an attribute without quotes, a stray <) give a tree and problems, never a crash
+env ROOT=$CASE/../../..
+env FIRE_DISPLAY=headless
+sh sh $CASE/run.sh $ROOT $OUT/parse $FORGE
+contains "originals ok:"
+contains "mutants ok:"
+# the shapes by hand: a value without quotes (a problem, still a value), a start tag that is not finished (the next tag starts inside it), text with a stray <, a comment, an end tag that is cut
+sh mkdir -p $OUT/h && printf '<Window Class="A">\n  <Label Text="x"/>\n  <Button Text=ok/>\n</Window>\n' > $OUT/h/h1.fxml && printf '<Window Class="A">\n  <Label Text="x" <Button/>\n  a < b <!-- c --> t&amp;u\n</Window' > $OUT/h/h2.fxml && printf '<a:Toolbar xmlns:a="x" Grid.Row="1"><Button.Content>t</Button.Content><![CDATA[x<y]]></a:Toolbar>' > $OUT/h/h3.fxml && printf '<Window><Label Text="half' > $OUT/h/h4.fxml && printf '' > $OUT/h/h5.fxml && printf '<a/><b/>' > $OUT/h/h6.fxml
+sh ls $OUT/h/h*.fxml > $OUT/h/list.txt
+forge markup --parse $OUT/h/list.txt --tree
+contains "h1.fxml: elements 3 problems 1"
+contains "3:16 E8005 'ok' is an unexpected token. The expected token is '\"' or '''."
+contains "<Button> 41..58 tag 42..58 insert 56 line 3 col 4 selfclosing [Text=ok 49..56]"
+contains "<Label> 21..74 tag 22..37 insert 36 line 2 col 4 opentag [Text=\"x 28..36\"]"
+contains "2:19 E8007 Name cannot begin with the '<' character, hexadecimal value 0x3C."
+contains "<a:Toolbar> 0..97 tag 1..36 insert 35 line 1 col 2 closed endtag [xmlns:a=\"x 11..22\"] [Grid.Row=\"1 23..35\"]"
+contains "<Button.Content> 36..70 tag 37..52 insert 51 line 1 col 38 closed endtag"
+contains "cdata 70..85"
+contains "1:26 E8004 There is an unclosed literal string."
+contains "<Label> 8..25 tag 9..25 insert 25 line 1 col 10 opentag [Text=\"half 15..25?]"
+contains "0:0 E8008 Root element is missing."
+contains "1:6 E8008 There are multiple root elements."

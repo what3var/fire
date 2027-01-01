@@ -1,0 +1,307 @@
+namespace UI {
+    // Two panes with a splitter between them that the user drags: side by side (`Horizontal`, the default; the splitter is a vertical bar) or one above the
+    // other. The first pane is `Position` pixels long (-1: `Ratio` of the room, 0.5 by default); `MinFirst`/`MinSecond` keep each pane at least that long
+    // while the splitter is dragged or the panel shrinks. With `KeepRatio` a drag changes `Ratio` instead of `Position` (the panes keep their shares when
+    // the panel is resized). `SetFirst`/`SetSecond` set the panes (`Add` fills the first, then the second - the markup); OnSplitterMoved is called after
+    // every move by the user. A double click on the splitter puts it back to `Ratio`.
+    [Markup]
+    class SplitPanel : Element {
+        [NoMarkup]
+        public Element First
+        [NoMarkup]
+        public Element Second
+        public bool Horizontal = true
+        public defined int SplitterSize = 5
+        public defined int Position = -1
+        public defined float Ratio = 0.5
+        public defined int MinFirst = 40
+        public defined int MinSecond = 40
+        public bool KeepRatio = false
+        public undefined lambda OnSplitterMoved
+        // a drag in progress: where on the splitter it was grabbed
+        bool dragging = false
+        defined int grab = 0
+        // where the splitter is (relative to the panel) and the room of both panes together, at the last layout
+        [NoMarkup]
+        public defined int SplitAt = 0
+        defined int room = 0
+
+        construct(bool horizontal = true, defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
+            this.Horizontal = horizontal
+        }
+
+        public override string StyleKey() { return "SplitPanel" }
+
+        undefined Adopt(Element element) {
+            element.TakeTo(this)
+            element.Parent = this
+        }
+
+        public override List<Element> ContextChildren() {
+            var list = new List<Element>()
+            if (this.First != undefined) { list.Add(this.First) }
+            if (this.Second != undefined) { list.Add(this.Second) }
+            return list
+        }
+
+        undefined Drop(Element old) {
+            if (old == undefined) { return }
+            if (this.Host != undefined) { this.Host.Forget(old) }
+            old.Parent = undefined
+            if (old is from this) { delete old }   // (one that was given to somebody else stays alive)
+        }
+
+        // The first pane (left or top); it belongs to the panel, the one before is destroyed.
+        public undefined SetFirst(Element element) {
+            var old = this.First
+            this.First = undefined
+            this.Drop(old)
+            this.Adopt(element)
+            this.First = element
+            element.ParentChanged()
+            this.Invalidate()
+        }
+
+        // The second pane (right or bottom).
+        public undefined SetSecond(Element element) {
+            var old = this.Second
+            this.Second = undefined
+            this.Drop(old)
+            this.Adopt(element)
+            this.Second = element
+            element.ParentChanged()
+            this.Invalidate()
+        }
+
+        // The first pane if there is none yet, else the second.
+        [Content 2]
+        public undefined Add(Element element) {
+            if (this.First == undefined) { this.SetFirst(element) }
+            else { this.SetSecond(element) }
+        }
+
+        // The length of the first pane in `total` pixels (both panes without the splitter), within the minimum sizes.
+        defined int FirstLength(defined int total) {
+            if (total <= 0) { return 0 }
+            var minA = UI.M.Max(0, this.MinFirst)
+            var minB = UI.M.Max(0, this.MinSecond)
+            if (minA + minB > total) {
+                // not enough room for both minimums: shared by their proportion
+                if (minA + minB == 0) { return total / 2 }
+                return total * minA / (minA + minB)
+            }
+            defined int a = this.Position
+            if (a < 0) { a = Math.Round(total * this.Ratio)!int }
+            return UI.M.Clamp(a, minA, total - minB)
+        }
+
+        public override undefined Poll(Root root) {
+            base.Poll(root)
+            if (this.First != undefined) { this.First.Poll(root) }
+            if (this.Second != undefined) { this.Second.Poll(root) }
+        }
+
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+            var s = this.SplitterSize
+            var along = 0
+            var across = 0
+            var total = -1
+            if (this.Horizontal && aw >= 0) { total = UI.M.Max(0, aw - s) }
+            if (!this.Horizontal && ah >= 0) { total = UI.M.Max(0, ah - s) }
+            var a = -1
+            var b = -1
+            if (total >= 0) {
+                a = this.FirstLength(total)
+                b = total - a
+            }
+            var panes = 0
+            if (this.First != undefined) {
+                if (this.Horizontal) { this.First.Measure(root, a, ah) } else { this.First.Measure(root, aw, a) }
+                panes = panes + 1
+            }
+            if (this.Second != undefined) {
+                if (this.Horizontal) { this.Second.Measure(root, b, ah) } else { this.Second.Measure(root, aw, b) }
+                panes = panes + 1
+            }
+            var da = this.MinFirst
+            var db = this.MinSecond
+            var ca = 0
+            var cb = 0
+            if (this.First != undefined) {
+                if (this.Horizontal) {
+                    da = UI.M.Max(da, this.First.Dw)
+                    ca = this.First.Dh
+                } else {
+                    da = UI.M.Max(da, this.First.Dh)
+                    ca = this.First.Dw
+                }
+            }
+            if (this.Second != undefined) {
+                if (this.Horizontal) {
+                    db = UI.M.Max(db, this.Second.Dw)
+                    cb = this.Second.Dh
+                } else {
+                    db = UI.M.Max(db, this.Second.Dh)
+                    cb = this.Second.Dw
+                }
+            }
+            along = da + s + db
+            across = UI.M.Max(ca, cb)
+            if (this.Horizontal) {
+                this.Cw = along
+                this.Ch = across
+            } else {
+                this.Cw = across
+                this.Ch = along
+            }
+        }
+
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
+            var s = this.SplitterSize
+            var length = w
+            if (!this.Horizontal) { length = h }
+            var total = UI.M.Max(0, length - s)
+            var a = this.FirstLength(total)
+            this.room = total
+            this.SplitAt = a
+            if (this.Horizontal) {
+                if (this.First != undefined) {
+                    this.First.Measure(root, a, h)
+                    this.First.Arrange(root, 0, 0, a, h)
+                }
+                if (this.Second != undefined) {
+                    this.Second.Measure(root, total - a, h)
+                    this.Second.Arrange(root, a + s, 0, total - a, h)
+                }
+            } else {
+                if (this.First != undefined) {
+                    this.First.Measure(root, w, a)
+                    this.First.Arrange(root, 0, 0, w, a)
+                }
+                if (this.Second != undefined) {
+                    this.Second.Measure(root, w, total - a)
+                    this.Second.Arrange(root, 0, a + s, w, total - a)
+                }
+            }
+        }
+
+        // The splitter on the screen.
+        bool OverSplitter(defined int px, defined int py) {
+            if (this.Horizontal) { return px >= this.Ax + this.SplitAt && px < this.Ax + this.SplitAt + this.SplitterSize && py >= this.Ay && py < this.Ay + this.ActualHeight }
+            return py >= this.Ay + this.SplitAt && py < this.Ay + this.SplitAt + this.SplitterSize && px >= this.Ax && px < this.Ax + this.ActualWidth
+        }
+
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
+            this.Ax = ax
+            this.Ay = ay
+            var theme = root.Theme
+            var needed = root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)
+            if (needed && this.Background != undefined) { root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, this.Background) }
+            if (this.First != undefined && this.First.Visible) { root.DrawChild(this.First, ax + this.First.Rx, ay + this.First.Ry) }
+            if (this.Second != undefined && this.Second.Visible) { root.DrawChild(this.Second, ax + this.Second.Rx, ay + this.Second.Ry) }
+            if (!needed) { return }
+            // the splitter: the background of the window, the accent while it is dragged, a hairline in the middle
+            var bar = theme.Back
+            if (this.dragging) { bar = theme.Accent }
+            else if (this.Hover) { bar = theme.FaceHover }
+            var s = this.SplitterSize
+            if (this.Horizontal) {
+                var x = ax + this.SplitAt
+                root.Renderer.FillRect(x, ay, s, this.ActualHeight, bar)
+                root.Renderer.DrawLine(x + s / 2, ay, x + s / 2, ay + this.ActualHeight - 1, theme.Border)
+            } else {
+                var y = ay + this.SplitAt
+                root.Renderer.FillRect(ax, y, this.ActualWidth, s, bar)
+                root.Renderer.DrawLine(ax, y + s / 2, ax + this.ActualWidth - 1, y + s / 2, theme.Border)
+            }
+        }
+
+        public override UI.Element HitTest(defined int px, defined int py) {
+            if (!this.Visible || !this.Contains(px, py)) { return undefined }
+            if (this.OverSplitter(px, py)) { return this }
+            if (this.First != undefined) {
+                var hit = this.First.HitTest(px, py)
+                if (hit != undefined) { return hit }
+            }
+            if (this.Second != undefined) {
+                var hit2 = this.Second.HitTest(px, py)
+                if (hit2 != undefined) { return hit2 }
+            }
+            return this
+        }
+
+        public override undefined Collect(List<Element> list) {
+            if (!this.Visible || !this.Enabled) { return }
+            if (this.First != undefined) { this.First.Collect(list) }
+            if (this.Second != undefined) { this.Second.Collect(list) }
+        }
+
+        public override UI.Element FindName(string name) {
+            if (this.Name == name) { return this }
+            UI.Element found = undefined
+            if (this.First != undefined) { found = this.First.FindName(name) }
+            if (found == undefined && this.Second != undefined) { found = this.Second.FindName(name) }
+            return found
+        }
+
+        public override UI.Cursor CursorAt(Root root, defined int px, defined int py) {
+            if (this.dragging || this.OverSplitter(px, py)) {
+                if (this.Horizontal) { return UI.Cursor.SizeWE }
+                return UI.Cursor.SizeNS
+            }
+            return this.Cursor
+        }
+
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+            if (button != 1 || !this.OverSplitter(px, py)) { return }
+            if (root.ClickCount >= 2) {
+                // back to the share of Ratio
+                this.Position = -1
+                this.Moved()
+                return
+            }
+            this.dragging = true
+            if (this.Horizontal) { this.grab = px - this.Ax - this.SplitAt } else { this.grab = py - this.Ay - this.SplitAt }
+            this.Invalidate()
+        }
+
+        public override undefined MouseMove(Root root, defined int px, defined int py) {
+            if (!this.dragging) { return }
+            var pos = py - this.Ay - this.grab
+            if (this.Horizontal) { pos = px - this.Ax - this.grab }
+            this.MoveSplitter(pos)
+        }
+
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+            if (!this.dragging) { return }
+            this.dragging = false
+            this.Invalidate()
+        }
+
+        // Puts the splitter at `pos` pixels from the start (within the minimum sizes), as a drag does.
+        public undefined MoveSplitter(defined int pos) {
+            var total = this.room
+            if (total <= 0) { return }
+            var minA = UI.M.Max(0, this.MinFirst)
+            var minB = UI.M.Max(0, this.MinSecond)
+            var a = pos
+            if (minA + minB <= total) { a = UI.M.Clamp(pos, minA, total - minB) }
+            else { a = this.FirstLength(total) }
+            if (a == this.SplitAt) { return }
+            if (this.KeepRatio) {
+                this.Position = -1
+                this.Ratio = a * 1.0 / total
+            } else { this.Position = a }
+            this.Moved()
+        }
+
+        undefined Moved() {
+            this.Invalidate()
+            var callback = Handler.Live(this.OnSplitterMoved)
+            if (callback != undefined) { callback() }
+        }
+
+        public override bool KeepsMouseDrag() { return this.dragging }
+        public override bool Dragging() { return this.dragging }
+    }
+}

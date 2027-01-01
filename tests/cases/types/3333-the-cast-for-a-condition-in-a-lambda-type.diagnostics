@@ -1,0 +1,3 @@
+warning TC002: Cannot assign a value of type 'any' to parameter 'f' of 'Map' of type 'R lambda<T>' ('where T is of Dog') without a cast - write 'x!(any lambda<Dog>)' where the value certainly is one (line 10)
+warning TC002: Cannot assign a value of type 'any' to parameter 'f' of 'Two' of type 'undefined lambda<T, int>' ('where T is of Dog, is of string') without a cast - write 'y!(undefined lambda<Dog, int>)' or 'y!(undefined lambda<string, int>)' where the value certainly is one (line 11)
+warning TC002: Cannot assign a value of type 'List<List<any>>' to parameter 'l' of 'Deep' of type 'List<List<T>>' ('where T is of Dog') without a cast - write 'copy!List<List<Dog>> l' where the value certainly is one (line 12)

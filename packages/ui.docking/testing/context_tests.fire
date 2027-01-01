@@ -1,0 +1,81 @@
+// The data context reaches what the docking containers hold (docs/ui/markup.md, "Data context"): the content, the tool windows in their panes, the strips, the status bar,
+// the floating frames and the documents.
+#import "testing"
+
+class DockModel { public string Title = "model" }
+
+// an element that counts how often its context changed
+class DockProbe : UI.Element {
+    public int Changes = 0
+    construct() : base(0, 0, 10, 10) { }
+    public override undefined OnDataContextChanged() { this.Changes = this.Changes + 1 }
+}
+
+class DockContextTests {
+    [Test]
+    undefined TheContextOfTheManagerReachesWhatIsAddedLater() {
+        var dm = new UI.Docking.DockManager()
+        var model = new DockModel()
+        dm.SetDataContext(model)
+        var center = new DockProbe()
+        dm.SetContent(center)
+        Testing.Assert.IsTrue(center.DataContext == model)
+        // (it was told: a custom element there connects its bindings now)
+        Testing.Assert.IsTrue(center.Changes > 0)
+        var tool = new DockProbe()
+        dm.Add(new UI.Docking.ToolWindow("Tool", tool), UI.Dock.Left)
+        Testing.Assert.IsTrue(tool.DataContext == model)
+        Testing.Assert.IsTrue(tool.Changes > 0)
+        var bar = new UI.Docking.StatusBar()
+        dm.SetStatusBar(bar)
+        Testing.Assert.IsTrue(bar.DataContext == model)
+        var strip = new UI.Docking.ToolStrip("Strip")
+        dm.AddToolStrip(strip)
+        Testing.Assert.IsTrue(strip.DataContext == model)
+    }
+
+    [Test]
+    undefined AContextGivenLaterReachesEverything() {
+        var dm = new UI.Docking.DockManager()
+        var center = new DockProbe()
+        dm.SetContent(center)
+        var left = new DockProbe()
+        var right = new DockProbe()
+        dm.Add(new UI.Docking.ToolWindow("Left", left), UI.Dock.Left)
+        dm.Add(new UI.Docking.ToolWindow("Right", right), UI.Dock.Right)
+        var floating = new DockProbe()
+        dm.AddFloating(new UI.Docking.ToolWindow("Float", floating), 20, 20)
+        Testing.Assert.IsTrue(center.DataContext == undefined)
+        var model = new DockModel()
+        dm.SetDataContext(model)
+        Testing.Assert.IsTrue(center.DataContext == model)
+        Testing.Assert.IsTrue(center.Changes > 0 && left.Changes > 0 && right.Changes > 0 && floating.Changes > 0)
+        Testing.Assert.IsTrue(left.DataContext == model)
+        Testing.Assert.IsTrue(right.DataContext == model)
+        Testing.Assert.IsTrue(floating.DataContext == model)
+        // another one: they follow
+        var other = new DockModel()
+        dm.SetDataContext(other)
+        Testing.Assert.IsTrue(left.DataContext == other)
+        Testing.Assert.IsTrue(floating.DataContext == other)
+        // a window with a context of its own keeps it
+        var own = new DockModel()
+        left.SetDataContext(own)
+        dm.SetDataContext(model)
+        Testing.Assert.IsTrue(left.DataContext == own)
+        Testing.Assert.IsTrue(right.DataContext == model)
+    }
+
+    [Test]
+    undefined TheDocumentsFollowTheContext() {
+        var dm = new UI.Docking.DockManager()
+        var model = new DockModel()
+        dm.SetDataContext(model)
+        var area = dm.Documents()
+        Testing.Assert.IsTrue(area.DataContext == model)
+        var page = new DockProbe()
+        area.Open(new UI.Docking.Document("a.txt", page))
+        Testing.Assert.IsTrue(page.DataContext == model)
+        Testing.Assert.IsTrue(page.Changes > 0)
+    }
+}

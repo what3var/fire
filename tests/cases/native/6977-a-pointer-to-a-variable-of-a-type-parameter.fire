@@ -1,0 +1,43 @@
+class L<T> { public T a }
+class Q { }
+class Box<T> {
+    public undefined Put(string what, any p, any x) { unsafe { try { *p = x; print(what + ": stored") } catch (e) { print(what + ": " + e.Message) } } }
+    public undefined All(any x, defined T first) {
+        T v; T a[]; T aa[][]; L<T> l; L<T> la[]; L<L<T>> ll; undefined lambda<T> f; T lambda<> g
+        defined T d = first; undefined T u; defined T da[]; T lambda<T> fa[]
+        unsafe {
+            this.Put("T", &v, x); this.Put("T[]", &a, x); this.Put("T[][]", &aa, x); this.Put("L<T>", &l, x); this.Put("L<T>[]", &la, x); this.Put("L<L<T>>", &ll, x)
+            this.Put("lambda<T>", &f, x); this.Put("T lambda<>", &g, x); this.Put("defined T", &d, x); this.Put("undefined T", &u, x)
+            this.Put("defined T[]", &da, x); this.Put("lambda[]", &fa, x)
+        }
+    }
+    // in a lambda: `T` is the one of the object the lambda was made in
+    public undefined InLambda(any x) {
+        undefined lambda<any> run = (any y) => {
+            T v; L<T> l
+            unsafe {
+                any p = &v; try { *p = y; print("lambda T: stored") } catch (e) { print("lambda T: " + e.Message) }
+                p = &l; try { *p = y; print("lambda L<T>: stored") } catch (e) { print("lambda L<T>: " + e.Message) }
+            }
+        }
+        run(x)
+    }
+    public undefined Param(T v, any x) { unsafe { this.Put("param T", &v, x) } }
+}
+class M { public static undefined G<A, B>(A a, B b, any x) {
+    A v; L<B> l
+    unsafe { any p = &v; try { *p = x; print("A: stored") } catch (e) { print("A: " + e.Message) }
+        p = &l; try { *p = x; print("L<B>: stored") } catch (e) { print("L<B>: " + e.Message) } } } }
+undefined lambda<string> f = (string s) => { }
+undefined lambda<int> n = (int s) => { }
+any values[] = [5, "text", undefined, [1, 2], new L<int>(), new L<L<int>>(), f, n]
+int i
+for (i = 0; i < values.Length; i++) {
+    print("--- int " + i)
+    new Box<int>().All(values[i], 1); new Box<int>().InLambda(values[i]); new Box<int>().Param(1, values[i]); M.G(1, "b", values[i])
+    print("--- Q " + i)
+    new Box<Q>().All(values[i], new Q())
+    print("--- any " + i)
+    new Box<any>().All(values[i], 1)
+}
+//# name: `&v` of a `T v`, `T v[]`, `List<T> v`, `undefined lambda<T> v`: a write through the pointer is checked by what `T` stands for, also in a lambda and a generic method

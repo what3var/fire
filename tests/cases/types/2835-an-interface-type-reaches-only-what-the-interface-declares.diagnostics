@@ -1,0 +1,7 @@
+error TC008: 'IShape' has no property or method 'Radius' (an interface type reaches only what the interface and the ones it extends declare - cast to the class to use others: 'x!ClassName') (line 19)
+error TC008: 'IShape' has no property or method 'Radius' (an interface type reaches only what the interface and the ones it extends declare - cast to the class to use others: 'x!ClassName') (line 20)
+error TC008: 'IShape' has no property or method 'Radius' (an interface type reaches only what the interface and the ones it extends declare - cast to the class to use others: 'x!ClassName') (line 23)
+error TC008: 'IShape' has no method 'Grow' (an interface type reaches only what the interface and the ones it extends declare - cast to the class to use others: 'x!ClassName') (line 24)
+error TC002: 'Area' of 'IShape' takes 0 argument(s), not 1 (line 25)
+error TC002: 'Scaled' of 'IShape' takes 1 to 2 argument(s), not 0 (line 26)
+error TC008: 'INamed' has no method 'Area' (an interface type reaches only what the interface and the ones it extends declare - cast to the class to use others: 'x!ClassName') (line 28)

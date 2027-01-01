@@ -1,0 +1,20 @@
+// A wrong element stored into an array through a value whose type the checker does not know (`any`): TC001 says so ("cannot assign a value whose type is not known",
+// a warning in lax mode, an error in strict mode), and the run time checks the element type all the same - the ArgumentException of a typed array, the same in the VM
+// and in the native build. A value of a KNOWN wrong type is an error at compile time in both modes (tests/cases/types/3021, 3022).
+class K {
+    public int slots[]
+    public static int[] Make() { return new int[2] }
+    public undefined Put(any value) { this.slots = new int[2]; this.slots[0] = value }
+}
+any text = "text"
+any yes = true
+var v = new int[2]
+try { v[0] = text } catch (e) { print("var: " + e.Message) }
+try { (new int[2])[0] = text } catch (e) { print("temporary: " + e.Message) }
+try { K.Make()[1] = text } catch (e) { print("returned: " + e.Message) }
+try { new K().Put(text) } catch (e) { print("field: " + e.Message) }
+float f[2]
+try { f[0] = yes } catch (e) { print("float: " + e.Message) }
+any untyped = new int[2]
+try { untyped[0] = text } catch (e) { print("any: " + e.Message) }
+print("done")

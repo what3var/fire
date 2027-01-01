@@ -59,11 +59,20 @@
 #define FIRE_DISPLAY_TEXT_INPUT_RECT 1
 #define FIRE_DISPLAY_BACKDROP 1
 #define FIRE_DISPLAY_PLACEMENT 1
+#define FIRE_DISPLAY_TITLE 1
 #define FIRE_DISPLAY_FULLSCREEN 1
 #define FIRE_DISPLAY_SCALE 1
 #define FIRE_DISPLAY_PRESENT_AREA 1
 #define FIRE_DISPLAY_START_DRAG 1
 #define FIRE_DISPLAY_CAN_START_DRAG 1
+#define FIRE_DISPLAY_CAPTION 1
+#define FIRE_DISPLAY_CLASS 1
+#define FIRE_DISPLAY_DARK 1
+#define FIRE_DISPLAY_OWNER 1
+#define FIRE_DISPLAY_LIMITS 1
+#ifdef FIRE_DD_WIN32
+#define FIRE_DISPLAY_LIVE_RESIZE 1
+#endif
 
 enum { FIRE_DD_NONE = 0, FIRE_DD_HEADLESS = 1, FIRE_DD_KIND_X11 = 2, FIRE_DD_KIND_WAYLAND = 3, FIRE_DD_KIND_WIN32 = 4, FIRE_DD_KIND_COCOA = 5, FIRE_DD_KIND_WEB = 6 };
 
@@ -271,6 +280,44 @@ static int fire_display_beginMove(FireDisplayWindow* w) {
 #undef FIRE_DD_B
     return 0;
 }
+/* Window.Minimize/Maximize/Restore/BeginResize (FIRE_WINOP_*): what a frameless window's own title bar does; FIRE_WINOP_STATE only asks. The answer is the
+ * state now: 1 maximized, 2 minimized, 0 neither (cheap: the displays keep it from their events). */
+static int fire_display_windowOp(FireDisplayWindow* w, int op) {
+#define FIRE_DD_B(m, p) return fire_##p##_windowOp(&w->u.m, op);
+    FIRE_DD_SWITCH(w->kind, FIRE_DD_B)
+#undef FIRE_DD_B
+    return 0;
+}
+/* Window.Resizable, MinWidth, MinHeight, MaxWidth, MaxHeight (0: no limit): see fire_display_c.h. Also for a window that is not open yet. */
+static void fire_display_setLimits(FireDisplayWindow* w, int resizable, int minW, int minH, int maxW, int maxH) {
+#define FIRE_DD_B(m, p) fire_##p##_setLimits(&w->u.m, resizable, minW, minH, maxW, maxH); break;
+    FIRE_DD_SWITCH(w->kind, FIRE_DD_B)
+#undef FIRE_DD_B
+}
+/* Window.Title: the new text of the title bar (UTF-8), for a window that is open. */
+static void fire_display_setTitle(FireDisplayWindow* w, const char* title) {
+#define FIRE_DD_B(m, p) fire_##p##_setTitle(&w->u.m, title); return;
+    FIRE_DD_SWITCH(w->kind, FIRE_DD_B)
+#undef FIRE_DD_B
+}
+/* The parts of a title bar the program draws itself (FIRE_STYLE_CUSTOMCAPTION): only Windows asks for them (its hit test); X11, Wayland and macOS take such
+ * a window as frameless - the program moves and resizes it (Window.BeginMove, BeginResize) - and keep nothing of them. */
+static void fire_display_setCaption(FireDisplayWindow* w, const int* areas, int count) {
+#ifdef FIRE_DD_WIN32
+    if (w->kind == FIRE_DD_KIND_WIN32) { fire_dw32_setCaption(&w->u.w32, areas, count); return; }
+#endif
+    (void)w; (void)areas; (void)count;
+}
+/* Window.AutoResize = Fluent: the function the display calls from inside the loop the desktop runs while the user drags the edge of the window (Windows; the others
+ * have no such loop: their events keep coming, a cycle of the program runs anyway). NULL: none. */
+#ifdef FIRE_DISPLAY_LIVE_RESIZE
+static void fire_display_setLive(FireDisplayWindow* w, void (*fn)(void*), void* ctx) {
+#ifdef FIRE_DD_WIN32
+    if (w->kind == FIRE_DD_KIND_WIN32) { fire_dw32_setLive(&w->u.w32, fn, ctx); return; }
+#endif
+    (void)w; (void)fn; (void)ctx;
+}
+#endif
 /* Where the window takes clicks: rectangles x, y, w, h in framebuffer pixels (count -1: everywhere). */
 static void fire_display_setInputShape(FireDisplayWindow* w, const int* rects, int count, int fbW, int fbH) {
 #define FIRE_DD_B(m, p) fire_##p##_setInputShape(&w->u.m, rects, count, fbW, fbH); return;
@@ -296,6 +343,114 @@ static int fire_display_workArea(FireDisplayWindow* w, int* r) {
     FIRE_DD_SWITCH(w->kind, FIRE_DD_B)
 #undef FIRE_DD_B
     return 0;
+}
+
+/* The size of the window on the screen (width, height in screen pixels: with the frame on Windows and macOS, the content on X11); 0 where the display does not
+ * say (Wayland, the browser). */
+static int fire_display_frameSize(FireDisplayWindow* w, int* r) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: return fire_dhl_frameSize(&w->u.hl, r);
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return fire_dx11_frameSize(&w->u.x11, r);)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_frameSize(&w->u.w32, r);)
+        FIRE_DD_IF_NS(case FIRE_DD_KIND_COCOA: return fire_dns_frameSize(&w->u.ns, r);)
+        default: (void)r; return 0;
+    }
+}
+/* Before the window opens (Window.StartupPosition): where it opens (`hasPos`: x, y - its top left corner in screen pixels, as fire_display_move) and how
+ * (`state`: FIRE_WINOP_MINIMIZE, FIRE_WINOP_MAXIMIZE; 0 as usual). The answer says what the display took: 1 the position, 2 the state - what it does not take
+ * the bridge asks for after the opening (Wayland: the compositor places its windows; its maximize comes with the first configure all the same). */
+static int fire_display_prepare(FireDisplayWindow* w, int hasPos, int x, int y, int state) {
+    switch (w->kind) {
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return fire_dx11_prepare(&w->u.x11, hasPos, x, y, state);)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_prepare(&w->u.w32, hasPos, x, y, state);)
+        FIRE_DD_IF_NS(case FIRE_DD_KIND_COCOA: return fire_dns_prepare(&w->u.ns, hasPos, x, y, state);)
+        default: (void)hasPos; (void)x; (void)y; (void)state; return 0;
+    }
+}
+/* Before the window opens: what it must be made with (`style`: FIRE_STYLE_*). Window.ActivateOnShow false shows it without taking the activation. TopMost on
+ * Windows: a program that is not in front may not lift its window later (SetWindowPos), but one that is made topmost stays above the others. The rest of the style comes after the
+ * opening: Windows gives a window without a frame no place of its own. Wayland, macOS and the browser decide themselves. */
+static void fire_display_openStyle(FireDisplayWindow* w, int style) {
+    switch (w->kind) {
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: w->u.x11.style = style & FIRE_STYLE_NOACTIVATE; return;)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: w->u.w32.style = style & (FIRE_STYLE_NOACTIVATE | FIRE_STYLE_TOPMOST); return;)
+        default: return;
+    }
+}
+/* Window.WindowClass (UTF-8; "": the default of the display - the program's name): X11 WM_CLASS, Wayland app_id, Windows the AppUserModelID of the window; macOS
+ * and the browser have no such thing. Before the window opens it is kept and the window is made with it. */
+static void fire_display_setClass(FireDisplayWindow* w, const char* cls) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: fire_dhl_setClass(&w->u.hl, cls); return;
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: fire_dx11_setClass(&w->u.x11, cls); return;)
+        FIRE_DD_IF_WL(case FIRE_DD_KIND_WAYLAND: fire_dwl_setClass(&w->u.wl, cls); return;)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: fire_dw32_setClass(&w->u.w32, cls); return;)
+        default: (void)cls; return;
+    }
+}
+/* Window.Dark: the window shows itself light (1) or dark (2), 0: as the system - the desktop draws its frame and what lies behind the window (Mica) to fit.
+ * Wayland and the browser have no such thing. Before the window opens it is kept and the window is made with it. */
+static void fire_display_setDark(FireDisplayWindow* w, int dark) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: fire_dhl_setDark(&w->u.hl, dark); return;
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: fire_dx11_setDark(&w->u.x11, dark); return;)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: fire_dw32_setDark(&w->u.w32, dark); return;)
+        FIRE_DD_IF_NS(case FIRE_DD_KIND_COCOA: fire_dns_setDark(&w->u.ns, dark); return;)
+        default: (void)dark; return;
+    }
+}
+/* Window.Owner: the window stays above the window with the handle `owner` (fire_display_handle of it; 0: none) - Windows: an owned window (GWLP_HWNDPARENT)
+ * and, `modal`, the owner disabled while it is open (clicking it brings this one forward and flashes it, as with the dialogs of Windows); X11: WM_TRANSIENT_FOR,
+ * _NET_WM_WINDOW_TYPE_DIALOG and, `modal`, _NET_WM_STATE_MODAL. Before the window opens it is kept and the window is made with it. Wayland (each window has a
+ * connection of its own: xdg_toplevel.set_parent cannot name a window of another one) and macOS keep nothing - the program's own blocking still holds. */
+static void fire_display_setOwner(FireDisplayWindow* w, long long owner, int modal) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: fire_dhl_setOwner(&w->u.hl, owner, modal); return;
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: fire_dx11_setOwner(&w->u.x11, owner, modal); return;)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: fire_dw32_setOwner(&w->u.w32, owner, modal); return;)
+        default: (void)owner; (void)modal; return;
+    }
+}
+/* Window.Activate: the window comes forward and has the keyboard - Windows SetForegroundWindow, X11 _NET_ACTIVE_WINDOW; Wayland (no program may take the focus) and
+ * macOS leave it to the desktop. Window.IsActive: 1 / 0 when the display knows, -1 when it does not (the program then keeps its own guess). */
+static void fire_display_activate(FireDisplayWindow* w) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: fire_dhl_activate(&w->u.hl); return;
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: fire_dx11_activate(&w->u.x11); return;)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: fire_dw32_activate(&w->u.w32); return;)
+        default: return;
+    }
+}
+static int fire_display_isActive(FireDisplayWindow* w) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: return fire_dhl_isActive(&w->u.hl);
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return fire_dx11_isActive(&w->u.x11);)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_isActive(&w->u.w32);)
+        default: return -1;
+    }
+}
+/* Window.WindowHandle: the system's handle of the window - HWND, the XID of X11, the NSWindow, Wayland's wl_surface (opaque), headless its number; 0 before it
+ * is open and in the browser. */
+static long long fire_display_handle(FireDisplayWindow* w) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: return fire_dhl_handle(&w->u.hl);
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return fire_dx11_handle(&w->u.x11);)
+        FIRE_DD_IF_WL(case FIRE_DD_KIND_WAYLAND: return fire_dwl_handle(&w->u.wl);)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_handle(&w->u.w32);)
+        FIRE_DD_IF_NS(case FIRE_DD_KIND_COCOA: return fire_dns_handle(&w->u.ns);)
+        default: return 0;
+    }
+}
+/* The work area (x, y, w, h in screen pixels, without the task bar and panels) of the monitor the mouse is on - without a window (Window.StartupPosition asks it
+ * before its window opens); 0 where the display does not say (Wayland, the browser). */
+static int fire_display_pointerWorkArea(int* r) {
+    switch (fire_display_kind()) {
+        case FIRE_DD_HEADLESS: r[0] = 0; r[1] = 0; fire_dhl_screen(&r[2], &r[3]); return 1;
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return fire_dx11_pointerWorkArea(r);)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_pointerWorkArea(r);)
+        FIRE_DD_IF_NS(case FIRE_DD_KIND_COCOA: return fire_dns_pointerWorkArea(r);)
+        default: (void)r; return 0;
+    }
 }
 
 static double fire_display_scale(FireDisplayWindow* w) {
@@ -333,6 +488,28 @@ static void fire_display_presentArea(FireDisplayWindow* w, const uint32_t* rgba,
     }
 }
 
+/* A frame in which nothing changed since the last one: 1 when the window keeps that one (the wait for the screen is done, no pixels are needed), 0 when the display
+ * wants the frame (a new size; a display that does not say). */
+#define FIRE_DISPLAY_PRESENT_SAME 1
+static int fire_display_presentSame(FireDisplayWindow* w, int width, int height) {
+    switch (w->kind) {
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return fire_dx11_presentSame(&w->u.x11, width, height);)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_presentSame(&w->u.w32, width, height);)
+        FIRE_DD_IF_WL(case FIRE_DD_KIND_WAYLAND: return fire_dwl_presentSame(&w->u.wl, width, height);)
+        default: (void)width; (void)height; return 0;
+    }
+}
+
+/* Has another window's pump taken events for this one already (Windows: the messages of a thread are read once for all its windows)? A wait for new events must not
+ * begin then. */
+#define FIRE_DISPLAY_QUEUED 1
+static int fire_display_queued(const FireDisplayWindow* w) {
+    switch (w->kind) {
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return w->u.w32.closed || w->u.w32.queue.quit || w->u.w32.queue.events.count > 0;)
+        default: return 0;
+    }
+}
+
 static int fire_display_native(FireDisplayWindow* w, fire_native_window* out) {
     memset(out, 0, sizeof *out);
 #define FIRE_DD_B(m, p) if (!fire_##p##_native(&w->u.m, out)) return 0; out->vsync = w->vsync; return 1;
@@ -350,12 +527,13 @@ static int fire_display_presentPath(FireDisplayWindow* w) {
     }
 }
 
-/* What a wait for the window's events can poll (X11: the connection to the server); -1 where there is none (the waits of the program then look again now
+/* What a wait for the window's events can poll (X11, Wayland: the connection to the server); -1 where there is none (the waits of the program then look again now
  * and then). */
 #define FIRE_DISPLAY_WAIT_FD 1
 static int fire_display_waitFd(FireDisplayWindow* w) {
     switch (w->kind) {
         FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return w->u.x11.d != NULL ? w->u.x11.x->ConnectionNumber(w->u.x11.d) : -1;)
+        FIRE_DD_IF_WL(case FIRE_DD_KIND_WAYLAND: return fire_dwl_waitFd(&w->u.wl);)
         default: return -1;
     }
 }

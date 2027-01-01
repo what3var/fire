@@ -1,0 +1,1 @@
+{ "name": "lib", "type": "library", "settings": { "noWarn": ["W300"] } }

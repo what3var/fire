@@ -40,8 +40,8 @@ dev.Close()                                        // also done by the destructo
 | Member | |
 |---|---|
 | `static bool Available()` | libusb / WinUSB is there |
-| `static List Devices()` | `Usb.DeviceInfo` of every device, `"sim"` first |
-| `static List Find(int vendorId, int productId, string serialNumber = "")` | the matching devices |
+| `static List<Usb.DeviceInfo> Devices()` | `Usb.DeviceInfo` of every device, `"sim"` first |
+| `static List<Usb.DeviceInfo> Find(int vendorId, int productId, string serialNumber = "")` | the matching devices |
 
 `Usb.DeviceInfo`: `Id`, `VendorId`, `ProductId`, `DeviceClass`, `Manufacturer`, `Product`, `SerialNumber`, `Bus`, `Address`
 (the strings are empty when the device cannot be opened to read them, e.g. without permission).
@@ -50,23 +50,23 @@ dev.Close()                                        // also done by the destructo
 
 | Member | |
 |---|---|
-| `new Usb.Device(id)` / `new Usb.Device(vendorId, productId, serial = "")` | opens the device (`NotFoundException`, `PermissionException`, `BusyException`) |
-| `List Endpoints()` | `Usb.Endpoint`: `Interface`, `AlternateSetting`, `Address`, `Type` (`Usb.TransferType`), `MaxPacketSize`, `InterfaceClass`, `IsIn` |
-| `ClaimInterface(n = 0)`, `ReleaseInterface(n = 0)`, `SetAlternateSetting(itf, alt)` | an interface must be claimed before its endpoints are used; on Linux a kernel driver that holds it is detached meanwhile |
+| `new Usb.Device(id)` / `new Usb.Device(vendorId, productId, serialNumber = "")` | opens the device (`NotFoundException`, `PermissionException`, `BusyException`) |
+| `List<Usb.Endpoint> Endpoints()` | `Usb.Endpoint`: `Interface`, `AlternateSetting`, `Address`, `Type` (`Usb.TransferType`), `MaxPacketSize`, `InterfaceClass`, `IsIn` |
+| `ClaimInterface(number = 0)`, `ReleaseInterface(number = 0)`, `SetAlternateSetting(interfaceNumber, alternate)` | an interface must be claimed before its endpoints are used; on Linux a kernel driver that holds it is detached meanwhile |
 | `int Control(requestType, request, value, index, byte data[], offset = 0, length = -1, timeout = 1000)` | a control transfer; bit 7 of `requestType` gives the direction |
 | `byte[] ControlIn(requestType, request, value, index, length, timeout = 1000)` | reads up to `length` bytes |
 | `int ControlOut(requestType, request, value, index, byte data[] = undefined, timeout = 1000)` | sends `data` |
-| `int BulkRead(ep, byte buffer[], offset, count, timeout = undefined)` / `byte[] BulkRead(ep, count = 512, timeout = undefined)` | what came in the first packet(s) |
-| `int BulkWrite(ep, byte buffer[], offset = 0, count = -1, timeout = undefined)` | sends everything |
+| `int BulkRead(endpoint, byte buffer[], offset, count, timeout = undefined)` / `byte[] BulkRead(endpoint, count = 512, timeout = undefined)` | what came in the first packet(s) |
+| `int BulkWrite(endpoint, byte buffer[], offset = 0, count = -1, timeout = undefined)` | sends everything |
 | `InterruptRead` / `InterruptWrite` | the same for interrupt endpoints |
-| `ClearHalt(ep)` | a stalled endpoint goes on |
-| `UsbStream OpenStream(itf = 0)` | claims the interface; its first bulk OUT / IN endpoints as a stream |
-| `UsbStream EndpointStream(outEp, inEp, maxPacketSize = 512)` | two given endpoints (`-1`: none); the interface must be claimed |
+| `ClearHalt(endpoint)` | a stalled endpoint goes on |
+| `UsbStream OpenStream(interfaceNumber = 0)` | claims the interface; its first bulk OUT / IN endpoints as a stream |
+| `UsbStream EndpointStream(outEndpoint, inEndpoint, maxPacketSize = 512)` | two given endpoints (`-1`: none); the interface must be claimed |
 | `Close()` | releases the claimed interfaces and closes the device |
 
 `Usb.Request` has the usual request types: `StandardIn`/`StandardOut`, `ClassIn`/`ClassOut`, `VendorIn`/`VendorOut`.
 
-**Timeouts** are milliseconds (an `int`) or a value with a time unit (`250ms`, `2s`); `undefined` means no limit. Transfers run in
+**Timeouts** are milliseconds (an `int`), a value with a time unit (`250ms`, `2s`) or a `TimeSpan`; `undefined` means no limit. Transfers run in
 slices of 20 ms, so a long wait never blocks the VM in one native call: other threads, the debugger and Stop keep working.
 A transfer that does not finish in time throws `Usb.TimeoutException`; a write that timed out after some bytes counts what was sent.
 
@@ -78,7 +78,7 @@ it reads whole packets into an internal buffer, so asking for fewer bytes than a
 
 ### Errors
 
-`Usb.UsbException` (with `code`) and its subclasses: `NotFoundException` (3), `BusyException` (4), `PermissionException` (5),
+`Usb.UsbException` and its subclasses (in brackets its `Code`): `NotFoundException` (3), `BusyException` (4), `PermissionException` (5),
 `UnsupportedException` (6), `TimeoutException` (8), `StallException` (9), `DisconnectedException` (10). Other codes: 1 invalid
 argument, 2 invalid handle (closed device), 7 other, 11 overflow (the device sent more than the buffer holds).
 
@@ -86,7 +86,8 @@ argument, 2 invalid handle (closed device), 7 other, 11 overflow (the device sen
 
 `#import "usb"` also brings `UsbDriver` ([Devices](README.md)): `DeviceManager.AddDriver(new UsbDriver())` lists every device of the bus as `usb:<id>`, a `Usb.Port`
 whose `Read`/`Write` go to the bulk endpoints of its first interface that has some. The package names the driver in its project (`"drivers": ["UsbDriver"]`), so the device
-manager of spark lists the USB devices too, and its terminal talks to them.
+manager of spark lists the USB devices too, and its terminal talks to them. The import itself adds no driver: a program that imports `usb` and makes nothing of it
+(no `new UsbDriver()`, no `Usb.Device`) gets the warning `E6004` ([Devices](README.md#drivers-in-packages-and-the-device-manager-of-spark)).
 
 ## The simulated device `"sim"`
 
@@ -115,8 +116,8 @@ then `sudo udevadm control --reload && sudo udevadm trigger`. Install libusb wit
 
 **Windows**: WinUSB talks only to devices whose driver is `WinUSB`. Devices with a Microsoft OS descriptor get it automatically;
 for others install it once with [Zadig](https://zadig.akeo.ie/) (choose the device, then "WinUSB"). The device id is the device
-interface path; `Usb.Bus.Find(vid, pid)` is the easy way to get it. A composite device lists its interfaces as associated
-interfaces of the first one, which `ClaimInterface(n)` opens.
+interface path; `Usb.Bus.Find(vendorId, productId)` is the easy way to get it. A composite device lists its interfaces as associated
+interfaces of the first one, which `ClaimInterface(number)` opens.
 
 ## Status
 

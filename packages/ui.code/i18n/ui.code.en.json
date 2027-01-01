@@ -1,0 +1,18 @@
+{
+  "find.hint": "Find",
+  "find.matchCase": "Match case (Alt+C)",
+  "find.wholeWord": "Whole word (Alt+W)",
+  "find.regex": "Regular expression (Alt+R)",
+  "find.previous": "Previous (Shift+Enter)",
+  "find.next": "Next (Enter)",
+  "find.close": "Close (Escape)",
+  "find.error": "Error",
+  "find.none": "No results",
+  "find.position": "{current} of {total}",
+  "find.found.one": "{count} found",
+  "find.found.other": "{count} found",
+  "replace.hint": "Replace",
+  "replace.one": "Replace",
+  "replace.all": "All",
+  "replace.allTip": "Replace all (Ctrl+Alt+Enter)"
+}

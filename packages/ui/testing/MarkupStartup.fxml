@@ -1,0 +1,5 @@
+<Window Class="MarkupStartup" Title="Startup" Width="320" Height="200" UIRoot.StartupPosition="ScreenCenter">
+  <StackPanel Width="320" Height="200">
+    <Label Text="centred"/>
+  </StackPanel>
+</Window>

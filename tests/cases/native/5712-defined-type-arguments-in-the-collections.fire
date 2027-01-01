@@ -1,0 +1,67 @@
+#import "linq"
+#import "reflection"
+#import "json"
+class Dog { public string name = "rex"
+ public bool operator<(Dog o) { return this.name < o.name } }
+var h = new HashSet<defined int>()
+h.Add(3)
+h.Add(3)
+print(h.Count)
+foreach (x in h) { defined int q = x
+ print(q) }
+var d = new Dictionary<defined string, defined int>()
+d["a"] = 1
+foreach (kv in d) { defined string k = kv.Key
+ defined int v = kv.Value
+ print(k + v) }
+foreach (k in d.Keys) { print(k) }
+var l = new List<defined int>()
+l.Add(5)
+l.Add(2)
+l.Sort()
+print(l[0] + l[1])
+print(l.Sum())
+print(l.Average())
+print(l.Where(x => x > 2).ToList().Count)
+print(l.Select(x => x * 2).ToList()[0])
+defined int m = l.Min()
+print(m)
+print(l.OrderBy(x => x).First())
+l.Insert(1, 9)
+l.RemoveAt(0)
+foreach (x in l) { print(x) }
+var ds = new List<defined Dog>(Owns.Values)
+ds.Add(new Dog())
+defined Dog f = ds[0]
+print(f.name)
+print(Type.Of(ds).Name)
+print(Json.Serialize(l))
+print(Json.Deserialize<List<defined int>>("[1,2]")[1])
+try { print(Json.Deserialize<List<defined int>>("[1,null]")[1]) } catch (e) { print(e.Message) }
+List<List<defined int>> ll = new List<List<defined int>>()
+ll.Add(l)
+print(ll[0][0])
+fire with l { l.Add(4) }
+any a = l
+try { a.Add(undefined) } catch (e) { print(e.Message) }
+try { a.Add("x") } catch (e) { print(e.Message) }
+try { Reflect.Call(l, "Add", [undefined]) } catch (e) { print(e.Message) }
+generic List g = l
+try { g[0] = undefined } catch (e) { print(e.Message) }
+var c = copy l
+print(c is of List<defined int>)
+
+class Animal { public string n = "a" }
+class Wolf : Animal { }
+class W1<T> where T is of Animal { public undefined T v
+ public static undefined Say<U>(U x) where U is of int, is of Animal { print(x is of Animal) } }
+print(new W1<defined Wolf>().v)
+class S1 { public static undefined Say<U>(U x) where U is of int, is of Animal { print(x is of Animal) } }
+S1.Say<defined Wolf>(new Wolf())
+S1.Say<defined int>(3)
+any bad = l
+try { print(bad.Median()) } catch (e) { print(e.Message) }
+var sl = new List<defined string>()
+any sa = sl
+try { print(sa.Sum()) } catch (e) { print(e.Message) }
+//# name: defined type arguments in HashSet, Dictionary, linq, JSON, reflection, a thread, conditions

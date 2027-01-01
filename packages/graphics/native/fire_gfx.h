@@ -1,5 +1,5 @@
 /* fire native graphics: framebuffers (RGBA or palette), the palette, drawing (lines, rectangles, circles, ellipses, triangles, polygons, flood fill, text), blitting.
- * Ported from the graphics of the C# VM (Framebuffer, Palette, Paint, Surface, Shapes, Brush, Pen, Blitter, Renderer; gone since M1) - the same pixels came out. No operating system, no exceptions: it runs on
+ * No operating system, no exceptions: it runs on
  * a microcontroller; a platform package only has to put the pixels on a screen (see ../../windows/native/fire_bridge_windows.h).
  *
  * A color is a "paint": a number 0..255 is an index into the palette of the framebuffer, anything else is a direct value r + g*256 + b*65536 + a*16777216.
@@ -99,13 +99,14 @@ typedef struct FireGfxFramebuffer {
     void (*presentFn)(void);   /* a presenter of a package that the windows showing it call instead (a fire_present_fn, fire_display_c.h; scene3d DirectDrawing), or NULL */
     void* presentCtx;
     void* gpu;   /* its twin on the GPU (fire_gfx_gpu.h), or NULL */
+    uint32_t changes;   /* counts what writes the pixels or the palette (fire_gfx_fbCpu): a window shows a framebuffer anew only when it moved on */
 } FireGfxFramebuffer;
 
 /* The GPU backend (fire_gfx_gpu.h) is asked before the CPU reads (`writes` 0) or draws (1) the pixels of a framebuffer that has a twin there - it fetches them back
  * when the GPU drew since - and when a framebuffer goes. NULL without it. */
 static void (*g_fireGfxCpuHook)(FireGfxFramebuffer* fb, fire_gfx_int writes);
 static void (*g_fireGfxFreeHook)(FireGfxFramebuffer* fb);
-static void fire_gfx_fbCpu(const FireGfxFramebuffer* fb, fire_gfx_int writes) { if (fb->gpu != NULL && g_fireGfxCpuHook != NULL) g_fireGfxCpuHook((FireGfxFramebuffer*)fb, writes); }
+static void fire_gfx_fbCpu(const FireGfxFramebuffer* fb, fire_gfx_int writes) { if (writes) ((FireGfxFramebuffer*)fb)->changes++; if (fb->gpu != NULL && g_fireGfxCpuHook != NULL) g_fireGfxCpuHook((FireGfxFramebuffer*)fb, writes); }
 
 #define FIRE_GFX_MAX_SIDE ((int64_t)16384)
 #define FIRE_GFX_MAX_PIXELS ((int64_t)64 * 1024 * 1024)
@@ -119,6 +120,7 @@ static void fire_gfx_fbInit(FireGfxFramebuffer* fb) {
     fb->refs = 1;
     fb->presentFn = NULL; fb->presentCtx = NULL;
     fb->gpu = NULL;
+    fb->changes = 0;
 }
 /* A new empty framebuffer (malloc), NULL without memory. */
 static FireGfxFramebuffer* fire_gfx_fbNew(void) {
@@ -913,6 +915,7 @@ typedef struct FireGfxRenderer {
     FireGfxPaint background;
     fire_gfx_int hasBackground;
     fire_gfx_int clipLeft, clipTop, clipRight, clipBottom;
+    fire_gfx_int textFlags, textContrast;   /* TrueType text: FIRE_GFX_TEXT_* (fire_gfx_text.h) and the contrast for small sizes (0..100) */
 } FireGfxRenderer;
 
 /* A new renderer on `fb` (it holds a reference of the framebuffer), NULL without memory. */
@@ -927,6 +930,7 @@ static FireGfxRenderer* fire_gfx_rendererNew(FireGfxFramebuffer* fb, fire_gfx_in
     r->background = fire_gfx_paintRgba(fire_gfx_rgb(0, 0, 0));
     r->hasBackground = 1;
     r->clipLeft = 0; r->clipTop = 0; r->clipRight = 0x7FFFFFFF; r->clipBottom = 0x7FFFFFFF;
+    r->textFlags = 1 | 2 | 4 | 8; r->textContrast = 50;   /* (FIRE_GFX_TEXT_DEFAULT, FIRE_GFX_TEXT_DEFAULT_CONTRAST) */
     fire_gfx_fbRetain(fb);
     return r;
 }
@@ -946,7 +950,7 @@ static void fire_gfx_rendererClampCursor(FireGfxRenderer* r) {
     r->cursorRow = fire_gfx_imax(0, fire_gfx_imin(r->cursorRow, fire_gfx_imax(0, fire_gfx_rendererRows(r) - 1)));
     r->cursorColumn = fire_gfx_imax(0, fire_gfx_imin(r->cursorColumn, fire_gfx_imax(0, fire_gfx_rendererColumns(r) - 1)));
 }
-static const uint8_t* fire_gfx_rendererGlyph(const FireGfxRenderer* r, uint32_t c) { uint32_t i = c < 256 ? c : '?'; return r->smallFont ? g_fireGfxGlyphs8x8[i] : g_fireGfxGlyphs8x14[i]; }
+static const uint8_t* fire_gfx_rendererGlyph(const FireGfxRenderer* r, uint32_t c) { uint32_t i = fire_gfx_character(c); return r->smallFont ? g_fireGfxGlyphs8x8[i] : g_fireGfxGlyphs8x14[i]; }
 
 static void fire_gfx_rendererLocate(FireGfxRenderer* r, fire_gfx_int row, fire_gfx_int column) {
     r->cursorRow = fire_gfx_imax(0, fire_gfx_imin(row, fire_gfx_imax(0, fire_gfx_rendererRows(r) - 1)));

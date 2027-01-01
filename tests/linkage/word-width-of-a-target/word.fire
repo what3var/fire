@@ -1,0 +1,1 @@
+print("" + Word.Bits + " " + word.Bits + " " + (Word.Bits == word.Bits))

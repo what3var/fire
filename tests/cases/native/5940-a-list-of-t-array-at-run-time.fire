@@ -1,0 +1,86 @@
+#import "json"
+class Animal { public int n = 1 }
+class Dog : Animal { }
+class Cat : Animal { }
+class P { public static undefined Try(string what, string lambda<> f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message) } } }
+class Gen<T> {
+	public List<T> Fld[]
+	public string Own(List<T> l[]) { return "own " + l.length }
+	public string Pass(List<T> l[]) { this.Fld = l; return this.Own(this.Fld) + Holder.S<T>(l) }
+	public string Lit(List<T> a) { List<T> l[] = [a, a]; any x = l; return x.GetType() + "" }
+	public string Arr(List<T[]> l[]) { return "arr " + l.length }
+	public string Def(defined List<T> l[]) { return "def " + l.length }
+	public string Nest(List<List<T>> l[]) { return "nest " + l.length }
+	public string Lam(List<T> l[]) { return (() => { List<T> k[] = l; return "lam " + k.length })() }
+}
+class Sub : Gen<Dog> { }
+class Holder {
+	public static string S<T>(List<T> l[]) { return " s " + l.length }
+	public string O<T>(List<T> l[]) { return "O list[]" }
+	public string O(string s) { return "O string" }
+	public string O(int l[]) { return "O int[]" }
+	public string D<K, V>(Dictionary<K, V> l[]) { return "D " + l.length }
+	public string DS<V>(Dictionary<string, V> l[]) { return "DS " + l.length }
+	public undefined Ref<T>(ref List<T> l[]) { print("ref " + l.length) }
+	public string Write<T>(List<T> l[]) { l[0] = undefined; return "w" }
+	public string TA<T>(List<T[]> l[]) { return "TA " + l.length }
+}
+Holder h = new Holder()
+List<Dog> rows[] = [new List<Dog>()]
+List<Cat> crows[] = [new List<Cat>()]
+Gen<Dog> g = new Gen<Dog>()
+any ag = g
+any ah = h
+any a = rows
+any c = crows
+P.Try("pass", () => g.Pass(rows))
+P.Try("sub", () => new Sub().Own(rows))
+any sub = new Sub()
+P.Try("sub cat", () => sub.Own(c)!string)
+P.Try("lam", () => g.Lam(rows))
+P.Try("lam cat", () => ag.Lam(c)!string)
+any lit = [new List<Cat>()]
+P.Try("lit cat", () => ag.Own(lit)!string)
+any lit2 = [new List<Dog>(), undefined]
+P.Try("lit dog", () => ag.Own(lit2)!string)
+print(lit2 is of List[])
+any lit3 = [new Dog()]
+P.Try("lit wrong", () => ag.Own(lit3)!string)
+P.Try("not an array", () => ag.Own(5)!string)
+P.Try("S lit open", () => ah.O(lit)!string)
+P.Try("DS", () => ah.DS([new Dictionary<int, int>()])!string)
+List<Dog[]> lda[] = [new List<Dog[]>()]
+P.Try("arr", () => g.Arr(lda))
+P.Try("TA", () => h.TA(lda))
+P.Try("arr of cats", () => ag.Arr(c)!string)
+defined List<Dog> dr[] = [new List<Dog>()]
+P.Try("def", () => g.Def(dr))
+P.Try("def into plain", () => g.Own(dr))
+P.Try("write", () => h.Write(dr))
+print(dr[0] == undefined)
+P.Try("def plain", () => ag.Def(a)!string)
+List<List<Dog>> n[] = [new List<List<Dog>>()]
+P.Try("nest", () => g.Nest(n))
+P.Try("nest no", () => ag.Nest(a)!string)
+Gen<any> ga = new Gen<any>()
+List<any> anys[] = [new List<any>()]
+P.Try("any", () => ga.Own(anys))
+any aga = ga
+P.Try("any no", () => aga.Own(a)!string)
+P.Try("O", () => h.O(rows) + ", " + h.O("s") + ", " + h.O([1]))
+P.Try("O any", () => ah.O(a) + ", " + ah.O("s"))
+Dictionary<string, Dog> dd[] = [new Dictionary<string, Dog>()]
+P.Try("D", () => h.D(dd) + h.DS(dd))
+h.Ref(rows)
+Gen<int[8]> gw = new Gen<int[8]>()
+List<int[8]> w8[] = [new List<int[8]>()]
+List<int> w[] = [new List<int>()]
+any aw = w
+any agw = gw
+P.Try("w8", () => gw.Own(w8))
+P.Try("w8 no", () => agw.Own(aw)!string)
+g.Fld = [new List<Dog>()]
+g.Fld[0].Add(new Dog())
+string js = Json.Serialize(g)
+print(js)
+//# name: List<T> l[] as a parameter, a field and a local: the element type is made of what T stands for, a wrong one is refused

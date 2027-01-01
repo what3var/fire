@@ -37,9 +37,10 @@ static int fire_fs_fail(FireFsStatus* st, int code, const char* format, const ch
 /* An error of the operating system (errno) as an error of the language: always 0. */
 static int fire_fs_fromErrno(FireFsStatus* st, int err, const char* path, int parentMissing) {
     switch (err) {
-        case ENOENT: return parentMissing ? fire_fs_fail(st, FIRE_FS_E_NODIR, "Could not find a part of the path '%s'.", path) : fire_fs_fail(st, FIRE_FS_E_NOFILE, "Could not find file '%s'.", path);
-        case ENOTDIR: return fire_fs_fail(st, FIRE_FS_E_NODIR, "Could not find a part of the path '%s'.", path);
-        case EACCES: case EPERM: case EROFS: case EISDIR: return fire_fs_fail(st, FIRE_FS_E_PERMISSION, "Access to the path '%s' is denied.", path);
+        case ENOENT: return parentMissing ? fire_fs_fail(st, FIRE_FS_E_NODIR, "The folder of '%s' does not exist.", path) : fire_fs_fail(st, FIRE_FS_E_NOFILE, "The file '%s' does not exist.", path);
+        case ENOTDIR: return fire_fs_fail(st, FIRE_FS_E_NODIR, "The folder of '%s' does not exist.", path);
+        case EISDIR: return fire_fs_fail(st, FIRE_FS_E_PERMISSION, "'%s' is a folder, not a file.", path);
+        case EACCES: case EPERM: case EROFS: return fire_fs_fail(st, FIRE_FS_E_PERMISSION, "'%s' cannot be opened or changed: no permission, write-protected or in use.", path);
         case EEXIST: return fire_fs_fail(st, FIRE_FS_E_EXISTS, "The file '%s' already exists.", path);
         default:
             st->code = FIRE_FS_E_OTHER;

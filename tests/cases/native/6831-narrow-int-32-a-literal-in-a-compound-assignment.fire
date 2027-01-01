@@ -1,0 +1,5 @@
+#intwidth 32
+int n = 1
+n += 3000000000
+print(n)
+//# name: #intwidth 32: a literal that does not fit, in a compound assignment

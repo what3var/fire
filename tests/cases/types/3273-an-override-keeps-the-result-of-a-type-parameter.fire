@@ -1,0 +1,8 @@
+class B<T> { public T F(T x) { return x } }
+class C<T> : B<T> { public undefined T F(T x) { return undefined } }
+class D : B<defined int> { public defined int F(defined int x) { return x } }
+class E : B<defined int> { public int F(int x) { return x } }
+B<defined int> b = new C<defined int>()
+defined int x = b.F(1)
+print(x)
+//# name: an override of a method with a result of a type parameter (TC041)

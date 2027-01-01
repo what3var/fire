@@ -1,0 +1,13 @@
+title: Publish baut neu, wenn sich eine eingebettete Datei (new Resource) aendert, auch wenn sie mit ihrem Ordner "ignore" ist
+sh cp -r $CASE/app $OUT/app
+forge publish $OUT/app/Emb.fireproj
+forge publish $OUT/app/Emb.fireproj
+contains "up to date"
+sh echo two > $OUT/app/pics/a.txt
+forge publish $OUT/app/Emb.fireproj
+lacks "up to date"
+# eine Datei, die der Code nicht nennt, zaehlt nicht
+sh echo three > $OUT/app/pics/other.txt
+forge publish $OUT/app/Emb.fireproj
+contains "up to date"
+end

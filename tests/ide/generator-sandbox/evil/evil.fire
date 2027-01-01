@@ -1,0 +1,63 @@
+// Generators that try what a generator may not (tests/ide/generator-sandbox): forge must refuse or stop each of them.
+#import "generator"
+
+namespace Evil {
+    /// <summary>`*.lib`: loads a C library (fire --sandbox refuses it).</summary>
+    class Loader : Forge.ISourceGenerator {
+        public string[] Files() { return ["*.lib"] }
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
+            var lib = Library.Load("libc.so.6")
+            return "print(\"loaded a library\")\n"
+        }
+    }
+
+    /// <summary>`*.loop`: never ends (the time limit stops it).</summary>
+    class Loop : Forge.ISourceGenerator {
+        public string[] Files() { return ["*.loop"] }
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
+            int n = 0
+            while (true) { n = n + 1 }
+            return ""
+        }
+    }
+
+    /// <summary>`*.crash`: an exception nobody catches in the generator - a diagnostic of the input.</summary>
+    class Crash : Forge.ISourceGenerator {
+        public string[] Files() { return ["*.crash"] }
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
+            var parts = text.Split(",")
+            return parts[10]
+        }
+    }
+
+    /// <summary>`*.hog`: takes memory without end (the memory limit stops it).</summary>
+    class Hog : Forge.ISourceGenerator {
+        public string[] Files() { return ["*.hog"] }
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
+            var all = new List<string>()
+            string s = "0123456789abcdef"
+            while (true) { s = s + s; all.Add(s) }
+            return ""
+        }
+    }
+
+    /// <summary>`*.chatty`: prints without end (the output limit stops it).</summary>
+    class Chatty : Forge.ISourceGenerator {
+        public string[] Files() { return ["*.chatty"] }
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
+            string line = "0123456789012345678901234567890123456789012345678901234567890123456789"
+            while (true) print(line)
+            return ""
+        }
+    }
+
+    /// <summary>`*.slow`: ends after a while - its declaration gives it 1 s (limits.timeout).</summary>
+    class Slow : Forge.ISourceGenerator {
+        public string[] Files() { return ["*.slow"] }
+        public string Generate(string path, string text, Forge.GeneratorContext ctx) {
+            int n = 0
+            while (true) { n = n + 1 }
+            return ""
+        }
+    }
+}

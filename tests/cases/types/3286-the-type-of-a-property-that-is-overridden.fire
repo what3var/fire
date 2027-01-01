@@ -1,0 +1,27 @@
+// TC041: a property of a base class that is overridden - the rule of a property an interface declares (E4066): a value type is the same, with its unit; a class
+// may be a derived one where the base class's property has only 'get'
+class Animal { }
+class Dog : Animal { }
+class B {
+    public int Text { get { return 1 } }
+    public Animal Pet { get { return new Animal() } }
+    public Dog Hound { get { return new Dog() } }
+    public Animal Both { get; set }
+    public int:m Length { get; set }
+    public float Half { get { return 1.5 } }
+    public int Same { get; set }
+    public any Free { get { return 1 } }
+}
+class D : B {
+    public override string Text { get { return "" } }
+    public override Dog Pet { get { return new Dog() } }
+    public override Animal Hound { get { return new Animal() } }
+    public override Dog Both { get; set }
+    public override int:cm Length { get; set }
+    public override int Half { get { return 1 } }
+    public override int Same { get; set }
+    public override string Free { get { return "" } }
+}
+class Box<T> { public T Value { get; set } }
+class Ints : Box<int> { public override string Value { get; set } }
+class Texts : Box<string> { public override string Value { get; set } }

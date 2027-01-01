@@ -1,13 +1,13 @@
-/* fire VM in C: fire plugins (docs/spec/NATIVE_BACKEND.md "Plugins", docs/spec/VM_C.md "Plugins") - VM.Plugins.cs of the C# VM. `Library.Load` of a
- * `.fireplugin` file (or of a native library with one next to it: `kit.so`, `kit.dll`, `kit.dylib`) reads the plugin's bytecode (PluginBytecode: "FIREPLG2", the
+/* fire VM in C: fire plugins (docs/spec/NATIVE_BACKEND.md "Plugins", docs/spec/VM_C.md "Plugins"). `Library.Load` of a
+ * `.fireplugin` file (or of a native library with one next to it: `kit.so`, `kit.dll`, `kit.dylib`) reads the plugin's bytecode ("FIREPLG2", the
  * length of a JSON header, the header - its module, the interfaces of the modules it needs, its classes, its natives by number, its natives in C++ and their
  * libraries, what its `class extends` adds, its own sources -, then a program file); `__LibCall(5, handle)` links its classes into the running program:
  *
  *   - the interfaces of the modules it was built against must be the program's (ROADMAP 9.6, the hashes only: the program file carries the interfaces of its
- *     modules - ProgramFile flag 8; a program file without them is not checked, like a packed program of the C# VM);
+ *     modules - flag 8; a program file without them is not checked);
  *   - its classes must be new to the program, its base classes are the program's (the copies it was compiled with have the same interface);
  *   - its natives in C++ the program does not have come from the libraries next to its bytecode (C ABI, like those of a package), the native calls of its
- *     code get the program's numbers (by name); code that uses variables of the top level or tryable/extern natives does not load;
+ *     code get the program's numbers (by name); code that uses variables of the top level or extern functions does not load;
  *   - what its `class extends` adds to classes of the program, of libraries and of base types: the methods (a method the class has already: refused);
  *   - its units and enums become the program's (by dimensions, scale, symbol, offset and the classes of their conversion functions; by name), the units a text
  *     may name join the program's;
@@ -18,12 +18,12 @@
  *
  * What the static fields hold joins the globals' domain with its scope (markOwnedShared; the strings need nothing: FIRE_STR_CROSS is off).
  *
- * The errors are the texts of the C# VM ("The plugin 'Kit' cannot be loaded: ..."), which `Library.Load` throws as a LibraryException. Its code is not
- * unloaded while its program runs (neither in the C# VM); everything it brought goes when the program ends (vmPluginsEnd). */
+ * The errors ("The plugin 'Kit' cannot be loaded: ..."), which `Library.Load` throws as a LibraryException. Its code is not
+ * unloaded while its program runs; everything it brought goes when the program ends (vmPluginsEnd). */
 
-#define VM_PLUGIN_FORMAT 1          /* ModuleInterface.Format */
+#define VM_PLUGIN_FORMAT 1          /* the format of the interface of a module */
 
-/* ---- the header (a small reader of the JSON that PluginBytecode.Write writes) ---- */
+/* ---- the header (a small reader of the JSON that forge/build/plugin.c writes) ---- */
 typedef struct VmStrs { const char** s; uint32_t n, cap; } VmStrs;
 typedef struct VmPluginFile {
     char* path;                 /* as Library.Load got it */
@@ -44,7 +44,7 @@ typedef struct VmPluginFile {
     struct VmPluginFile* next;
 } VmPluginFile;
 
-/* (`initing`: its static initialisers run - on the strand `initBy`; another `Library.Load` of it waits for them, as the lock of the C# VM makes it.
+/* (`initing`: its static initialisers run - on the strand `initBy`; another `Library.Load` of it waits for them.
  * `scope`: the plugin's own global scope - what its static fields hold (docs/spec/PLUGINS.md); `unloaded`: lib.Unload() destroyed it, a Load fills it again) */
 typedef struct VmLinked { VmPluginFile* file; VmProgram* prog; VmClass** own; uint32_t nown; fire_atomic32 initing; Vm* initBy; OwnList scope; bool unloaded;
     struct VmLinked* next; } VmLinked;
@@ -63,7 +63,7 @@ static void vmPlGarbage(void* p) {
     if (!p) return;
     if (g_vmPl.ngarbage == g_vmPl.capGarbage) {
         g_vmPl.capGarbage = g_vmPl.capGarbage ? g_vmPl.capGarbage * 2 : 32;
-        g_vmPl.garbage = (void**)realloc(g_vmPl.garbage, g_vmPl.capGarbage * sizeof(void*));
+        g_vmPl.garbage = (void**)fire_realloc(g_vmPl.garbage, g_vmPl.capGarbage * sizeof(void*));
         if (!g_vmPl.garbage) outOfMemory();
     }
     g_vmPl.garbage[g_vmPl.ngarbage++] = p;
@@ -211,7 +211,7 @@ static bool vmPlHeader(VmPluginFile* f, const char* text, size_t n) {
     return !j.bad && vjIs(&j, '}');
 }
 
-static char* vmPlDup(const char* s) { size_t n = strlen(s); char* d = (char*)malloc(n + 1); if (!d) outOfMemory(); memcpy(d, s, n + 1); return d; }
+static char* vmPlDup(const char* s) { size_t n = strlen(s); char* d = (char*)fire_malloc(n + 1); if (!d) outOfMemory(); memcpy(d, s, n + 1); return d; }
 static char* vmPlFmt(const char* fmt, const char* a) { char t[1400]; snprintf(t, sizeof t, fmt, a); return vmPlDup(t); }
 static bool vmPlEndsWith(const char* s, const char* tail) {
     size_t n = strlen(s), m = strlen(tail), i;
@@ -230,7 +230,7 @@ static char* vmPluginFileFor(const char* path) {
     for (i = 0; i < 3; i++)
         if (vmPlEndsWith(path, exts[i])) {
             size_t m = strlen(exts[i]);
-            char* bc = (char*)malloc(n - m + 12);
+            char* bc = (char*)fire_malloc(n - m + 12);
             if (!bc) outOfMemory();
             memcpy(bc, path, n - m);
             memcpy(bc + n - m, ".fireplugin", 12);
@@ -245,7 +245,7 @@ static int64_t vmPluginLoad(const char* path) {
     char* file = vmPluginFileFor(path);
     VmPluginFile* f;
     if (!file) return 0;
-    f = (VmPluginFile*)calloc(1, sizeof(VmPluginFile));
+    f = (VmPluginFile*)fire_calloc(1, sizeof(VmPluginFile));
     if (!f) outOfMemory();
     f->path = vmPlDup(path);
     {
@@ -254,7 +254,7 @@ static int64_t vmPluginLoad(const char* path) {
         const char* back = strrchr(file, '\\');
         if (back && (!slash || back > slash)) slash = back;
 #endif
-        f->dir = slash ? (char*)malloc((size_t)(slash - file) + 1) : vmPlDup(".");
+        f->dir = slash ? (char*)fire_malloc((size_t)(slash - file) + 1) : vmPlDup(".");
         if (!f->dir) outOfMemory();
         if (slash) { memcpy(f->dir, file, (size_t)(slash - file)); f->dir[slash - file] = 0; }
     }
@@ -281,12 +281,6 @@ static VmPluginFile* vmPluginOf(int64_t handle) {
 }
 
 /* ---- the native calls of its code: the program's numbers (Renumber) ---- */
-static const char* const g_vmOpOperands[] = {
-#define FIRE_OP(name, number, operands) operands,
-#include "../tables/opcodes.def"
-#undef FIRE_OP
-};
-#define VM_NOPS ((uint32_t)(sizeof g_vmOpOperands / sizeof g_vmOpOperands[0]))
 
 /* The host's number of a native of the plugin (by name; -1: the program does not have it). */
 static int32_t vmPlNativeIndex(const char* name) {
@@ -305,7 +299,7 @@ static const char* vmPlRenumber(VmChunk* c, const VmPluginFile* f, char* why, si
         uint32_t op = code[ip], at = ip, k;
         const char* sizes;
         uint32_t operands[8];
-        if (op >= VM_NOPS) { snprintf(why, cap, "its code has an instruction this VM does not know (%u).", op); return why; }
+        if (op >= VM_NOPS || !g_vmOpOperands[op]) { snprintf(why, cap, "its code has an instruction this VM does not know (%u).", op); return why; }
         sizes = g_vmOpOperands[op];
         ip++;
         for (k = 0; sizes[k] && k < 8; k++) {
@@ -327,8 +321,8 @@ static const char* vmPlRenumber(VmChunk* c, const VmPluginFile* f, char* why, si
                 code[at + 2] = (uint8_t)(index >> 8);
                 break;
             }
-            case OP_CallTryableNative: case OP_CallExtern:
-                return "its code calls natives that a plugin cannot call in the VM yet (tryable or extern functions).";
+            case OP_CallExtern:
+                return "its code calls natives that a plugin cannot call in the VM yet (extern functions).";
             case OP_LoadGlobal: case OP_StoreGlobal: case OP_StoreGlobalPop: case OP_AddressOfGlobal: case OP_ArithGlobalConstPop:
                 return "its classes use variables of the top level of its file (a plugin has no top level).";
             default: break;
@@ -344,7 +338,7 @@ static bool vmPlSeen(VmPlVisit* v, VmChunk* c) {
     for (i = 0; i < v->nseen; i++) if (v->seen[i] == c) return true;
     if (v->nseen == v->capSeen) {
         v->capSeen = v->capSeen ? v->capSeen * 2 : 256;
-        v->seen = (VmChunk**)realloc(v->seen, v->capSeen * sizeof(VmChunk*));
+        v->seen = (VmChunk**)fire_realloc(v->seen, v->capSeen * sizeof(VmChunk*));
         if (!v->seen) outOfMemory();
     }
     v->seen[v->nseen++] = c;
@@ -368,7 +362,7 @@ static void vmPlVisitClass(VmPlVisit* v, VmClass* c) {
     vmPlVisit(v, c->dtor);
 }
 
-/* An extension method of a plugin belongs to the class it extends: its access checks are that class's (Chunk.OwnerClass). */
+/* An extension method of a plugin belongs to the class it extends: its access checks are that class's. */
 static void vmPlOwnTo(VmProto* p, VmClass* c, int depth) {
     uint32_t i;
     if (!p || depth > 64) return;
@@ -418,8 +412,8 @@ static Value vmPlMapValue(Value v, const uint32_t* units, uint32_t nunits, const
 static const char* vmPlUnitsAndEnums(Vm* top, VmProgram* pp, const VmPluginFile* f) {
     VmProgram* hp = top->prog;
     int32_t place[FIRE_NDIMS];
-    uint32_t* rows = (uint32_t*)calloc(pp->unitRows + 1, sizeof(uint32_t));
-    uint16_t* emap = (uint16_t*)calloc(pp->nenums + 1, sizeof(uint16_t));
+    uint32_t* rows = (uint32_t*)fire_calloc(pp->unitRows + 1, sizeof(uint32_t));
+    uint16_t* emap = (uint16_t*)fire_calloc(pp->nenums + 1, sizeof(uint16_t));
     uint32_t r, i, k;
     if (!rows || !emap) outOfMemory();
     if (pp->ndims > FIRE_NDIMS || !vmPlDims(pp, place, false)) { free(rows); free(emap); return "its units need more dimensions than this VM has room for (16 in all)."; }
@@ -454,7 +448,7 @@ static const char* vmPlUnitsAndEnums(Vm* top, VmProgram* pp, const VmPluginFile*
         uint32_t e;
         for (e = 0; e < hp->nenums && strcmp(hp->enums[e].name, pp->enums[i].name) != 0; e++) { }
         if (e == hp->nenums) {
-            FireEnum* grown = (FireEnum*)malloc((hp->nenums + 1) * sizeof(FireEnum));
+            FireEnum* grown = (FireEnum*)fire_malloc((hp->nenums + 1) * sizeof(FireEnum));
             if (!grown) outOfMemory();
             if (hp->nenums) memcpy(grown, hp->enums, hp->nenums * sizeof(FireEnum));
             grown[hp->nenums] = pp->enums[i];
@@ -477,7 +471,7 @@ static const char* vmPlUnitsAndEnums(Vm* top, VmProgram* pp, const VmPluginFile*
     /* the units a text may name (`"7in".ToFloat()`): those of the plugin the program does not know by that symbol */
     if (pp->ncustomUnits) {
         uint32_t nt = g_textUnitCount;
-        TextUnit* text = (TextUnit*)malloc((nt + 2 * pp->ncustomUnits + 1) * sizeof(TextUnit));
+        TextUnit* text = (TextUnit*)fire_malloc((nt + 2 * pp->ncustomUnits + 1) * sizeof(TextUnit));
         if (!text) outOfMemory();
         if (nt) memcpy(text, g_textUnits, nt * sizeof(TextUnit));
         for (k = 0; k < pp->ncustomUnits; k++) {
@@ -510,9 +504,9 @@ static int32_t vmPlRank(const VmChunk* top, VmClass* c, const char* field) {
     int32_t n = 0;
     if (!top) return 0x7FFFFFFF;
     while (ip < top->ncode) {
-        uint32_t op = top->code[ip], k, operands[8];
+        uint32_t op = vmFileOp(top->code[ip]), k, operands[8];
         const char* sizes;
-        if (op >= VM_NOPS) return 0x7FFFFFFF;
+        if (op >= VM_NOPS || !g_vmOpOperands[op]) return 0x7FFFFFFF;
         sizes = g_vmOpOperands[op];
         ip++;
         for (k = 0; sizes[k] && k < 8; k++) {
@@ -570,7 +564,7 @@ static const char* vmPlStatics(Vm* vm, VmProgram* pp, VmClass** own, uint32_t no
     uint32_t n = 0, i, k;
     for (i = 0; i < nown; i++) for (k = 0; k < own[i]->nstatic; k++) if (own[i]->sinit[k]) n++;
     if (!n) return NULL;
-    inits = (VmPlInit*)malloc(n * sizeof(VmPlInit));
+    inits = (VmPlInit*)fire_malloc(n * sizeof(VmPlInit));
     if (!inits) outOfMemory();
     n = 0;
     for (i = 0; i < nown; i++)
@@ -596,7 +590,7 @@ static const char* vmPlStatics(Vm* vm, VmProgram* pp, VmClass** own, uint32_t no
             free(inits);
             return why;
         }
-        /* (also when a fire thread loads it: the plugin's scope, not the thread's global scope - its end does not take it along; VM.Plugins.cs the same) */
+        /* (also when a fire thread loads it: the plugin's scope, not the thread's global scope - its end does not take it along) */
         vmPlClaim(vm, r, scope);
         adopt(r, scope);   /* (a string: the count it came with goes to the pool) */
         {
@@ -639,14 +633,15 @@ static void vmPlShort(char* out, const char* abi) { snprintf(out, 15, "%s", abi 
 /* the debugger (vm_debug.c): a plugin's sources got these indexes */
 static void vmDbgPluginSources(const char* plugin, int32_t first, uint32_t n, const char** files, const char** hashes);
 
-/* Forgets what was found for every class (RuntimeClass.ForgetFoundMethods): the candidates of methods and the inline caches of the code. */
+/* Forgets what was found for every class: the candidates of methods, the operators it has not, and the inline caches of the code. */
 static void vmPlForget(VmProgram* hp) {
     VmLinked* l;
     uint32_t i;
-    for (i = 0; i < hp->nclasses; i++) hp->classes[i]->cands = NULL;
+    vmSpecsForget();
+    for (i = 0; i < hp->nclasses; i++) { hp->classes[i]->cands = NULL; hp->classes[i]->noOps = 0; }
     for (i = 0; i < hp->nchunks; i++) if (hp->chunks[i]->icCls) memset(hp->chunks[i]->icCls, 0xFF, (hp->chunks[i]->ncode + 1) * sizeof(uint32_t));
     for (l = g_vmPl.linked; l; l = l->next) {
-        for (i = 0; i < l->prog->nclasses; i++) l->prog->classes[i]->cands = NULL;
+        for (i = 0; i < l->prog->nclasses; i++) { l->prog->classes[i]->cands = NULL; l->prog->classes[i]->noOps = 0; }
         for (i = 0; i < l->prog->nchunks; i++) if (l->prog->chunks[i]->icCls) memset(l->prog->chunks[i]->icCls, 0xFF, (l->prog->chunks[i]->ncode + 1) * sizeof(uint32_t));
     }
 }
@@ -666,10 +661,12 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
     VmClass** reg;
     uint32_t nown, nreg = 0, i, k;
     char error[400], t[900];
+    char* other = NULL;
     const char* problem;
     VmPlVisit visit;
     struct VmPlExt { VmClass* target; VmClass* copy; VmProto** protos; const char** names; uint32_t n; } * exts = NULL;
     uint32_t nexts = 0;
+    memset(&visit, 0, sizeof visit);   /* (`refused` frees what it noted) */
     if (!f) return Undef();
     if (f->error) return vmPlText(f->error, list);
     top = vm->top ? vm->top : vm;
@@ -704,18 +701,40 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
             if (!f->deps.s[i + 1] || strcmp(has, f->deps.s[i + 1]) != 0) {
                 vmPlShort(a, f->deps.s[i + 1]); vmPlShort(b, has);
                 snprintf(t, sizeof t, "it was built against another interface of the module '%s' (%s, the program has %s) - build it again against the libraries of this program.", m, a, b);
-                return vmPlRefused(f, t, list);
+                other = vmPlDup(t);   /* (other widths of the numbers make another interface of the prelude too: those are named first, below) */
+                break;
             }
         }
-    for (i = 0; i < f->classes.n; i++)
+    for (i = 0; !other && i < f->classes.n; i++)
         if (f->classes.s[i] && fbMapGet(&hp->classByName, f->classes.s[i])) { snprintf(t, sizeof t, "the program has a class '%s' already.", f->classes.s[i]); return vmPlRefused(f, t, list); }
     /* its program: read with the names of the program (a name compares by its pointer) */
     pp = vmLoadWith(f->bytes + f->body, f->len - f->body, hp, error, sizeof error);
+    if (!pp && other) {
+        Value refusal = vmPlRefused(f, other, list);
+        free(other);
+        return refusal;
+    }
     if (!pp) { snprintf(t, sizeof t, "The plugin '%s' cannot be read: %s", f->path, error); return vmPlText(t, list); }
     nown = f->classes.n;
-    own = (VmClass**)calloc(nown + 1, sizeof(VmClass*));
-    reg = (VmClass**)calloc(nown + 17, sizeof(VmClass*));
+    own = (VmClass**)fire_calloc(nown + 1, sizeof(VmClass*));
+    reg = (VmClass**)fire_calloc(nown + 17, sizeof(VmClass*));
     if (!own || !reg) outOfMemory();
+    if (pp->arrayWide != hp->arrayWide) {   /* (its code takes the length of an array as another type) */
+        snprintf(t, sizeof t, "it is built for arrays of %u bits, the program for arrays of %u (#arraywidth) - build it again with the width of the program.",
+            (unsigned)(pp->arrayWide ? pp->arrayWide : pp->intWidth), (unsigned)(hp->arrayWide ? hp->arrayWide : hp->intWidth));
+        if (pp->intWidth == hp->intWidth) goto refused;
+    }
+    if (pp->intWidth != hp->intWidth || pp->floatWidth != hp->floatWidth || pp->wordWidth != hp->wordWidth) {   /* (its numbers are cut to its own widths, the program's to the program's) */
+        snprintf(t, sizeof t, "it is built for int %u, float %u and word %u, the program for int %u, float %u and word %u (#intwidth, #floatwidth, the target) - "
+            "build it again with the widths of the program.", (unsigned)pp->intWidth, (unsigned)pp->floatWidth, (unsigned)pp->wordWidth, (unsigned)hp->intWidth,
+            (unsigned)hp->floatWidth, (unsigned)hp->wordWidth);
+        goto refused;
+    }
+    if (other) { snprintf(t, sizeof t, "%s", other); goto refused; }
+    if (pp->nresources > 0 && fireResourceTaken(f->name)) {
+        snprintf(t, sizeof t, "its resources have the numbers of those of the plugin '%s' - give one of the two another name.", fireResourceTaken(f->name));
+        goto refused;
+    }
     for (i = 0; i < nown; i++) {
         own[i] = f->classes.s[i] ? (VmClass*)fbMapGet(&pp->classByName, f->classes.s[i]) : NULL;
         if (!own[i]) { snprintf(t, sizeof t, "The plugin '%s' cannot be read: its class '%s' is missing.", f->path, f->classes.s[i] ? f->classes.s[i] : ""); goto refusedText; }
@@ -739,15 +758,14 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
             snprintf(path, sizeof path, "%s/%s", f->dir, lib);
             lib = absolute ? lib : vmPlExists(path) ? fbStrDup(&hp->arena, path, strlen(path)) : lib;
         }
-        vmNatAdd(&n, vmName(hp, name), lib);
+        vmNatAdd(&n, vmName(hp, name), lib, NULL);
         g_vmNatCount = n;
     }
-    memset(&visit, 0, sizeof visit);
     visit.f = f;
     for (i = 0; i < nown && !visit.problem; i++) vmPlVisitClass(&visit, own[i]);
     /* what its `class extends` adds to classes of the program, of libraries and of base types (no fields: the build refuses them) */
     if (f->exts.n >= 3) {
-        const char** groups = (const char**)calloc(f->exts.n / 3 + 1, sizeof(char*));
+        const char** groups = (const char**)fire_calloc(f->exts.n / 3 + 1, sizeof(char*));
         uint32_t ng = 0, g;
         if (!groups) outOfMemory();
         for (i = 0; i + 2 < f->exts.n; i += 3) {
@@ -760,15 +778,15 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
             groups[g] = cn;
             ng++;
         }
-        exts = (struct VmPlExt*)calloc(ng + 1, sizeof *exts);
+        exts = (struct VmPlExt*)fire_calloc(ng + 1, sizeof *exts);
         if (!exts) outOfMemory();
         for (g = 0; g < ng; g++) {
             VmClass* rc;
             VmClass* target;
             struct VmPlExt* x = &exts[nexts];
             if (vmPlHasClass(f, groups[g]) || !(rc = (VmClass*)fbMapGet(&pp->classByName, groups[g]))) continue;
-            x->protos = (VmProto**)calloc(f->exts.n / 3 + 1, sizeof(VmProto*));
-            x->names = (const char**)calloc(f->exts.n / 3 + 1, sizeof(char*));
+            x->protos = (VmProto**)fire_calloc(f->exts.n / 3 + 1, sizeof(VmProto*));
+            x->names = (const char**)fire_calloc(f->exts.n / 3 + 1, sizeof(char*));
             if (!x->protos || !x->names) outOfMemory();
             for (i = 0; i + 2 < f->exts.n; i += 3) {
                 uint32_t m, o;
@@ -817,9 +835,9 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
     if (hp->nsources > 0 && f->sources.n >= 3) {
         uint32_t nsrc = 0;
         int32_t first;
-        const char** files = (const char**)calloc(f->sources.n / 3 + 1, sizeof(char*));
-        const char** hashes = (const char**)calloc(f->sources.n / 3 + 1, sizeof(char*));
-        int32_t* from = (int32_t*)calloc(f->sources.n / 3 + 1, sizeof(int32_t));
+        const char** files = (const char**)fire_calloc(f->sources.n / 3 + 1, sizeof(char*));
+        const char** hashes = (const char**)fire_calloc(f->sources.n / 3 + 1, sizeof(char*));
+        int32_t* from = (int32_t*)fire_calloc(f->sources.n / 3 + 1, sizeof(int32_t));
         if (!files || !hashes || !from) outOfMemory();
         for (i = 0; i + 2 < f->sources.n; i += 3) {
             if (!f->sources.s[i]) continue;
@@ -847,11 +865,11 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
     for (k = 0; k < nexts; k++) {
         struct VmPlExt* x = &exts[k];
         if (!x->target) {
-            static const uint8_t kinds[] = { K_String, K_Char, K_Int, K_Float, K_Bool, K_Array };
-            static const char* const names[] = { "$string", "$char", "$int", "$float", "$bool", "$array" };
+            static const uint8_t kinds[] = { K_String, K_Char, K_Int, K_Float, K_Bool, K_Array, K_Buffer };
+            static const char* const names[] = { "$string", "$char", "$int", "$float", "$bool", "$array", "$array" };
             uint32_t q;
             fbMapPut(&hp->classByName, x->copy->name, x->copy);
-            for (q = 0; q < 6; q++) if (!strcmp(x->copy->name, names[q])) hp->extClass[kinds[q]] = x->copy;
+            for (q = 0; q < 7; q++) if (!strcmp(x->copy->name, names[q])) hp->extClass[kinds[q]] = x->copy;
             if (x->copy->base && !vmPlHasClass(f, x->copy->base->name)) { VmClass* hb = (VmClass*)fbMapGet(&hp->classByName, x->copy->base->name); if (hb) x->copy->base = hb; }
             if (nreg < nown + 16) reg[nreg++] = x->copy;
             continue;
@@ -880,7 +898,7 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
     }
     if (nexts > 0) vmPlForget(hp);
     vmRegisterMore(top, reg, nreg);
-    l = (VmLinked*)calloc(1, sizeof(VmLinked));
+    l = (VmLinked*)fire_calloc(1, sizeof(VmLinked));
     if (!l) outOfMemory();
     l->file = f; l->prog = pp; l->own = own; l->nown = nown;
     ownListInit(&l->scope, 0, NULL);
@@ -889,6 +907,11 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
     fire_atomic_storeRelease(&l->initing, 1);
     l->next = g_vmPl.linked;
     g_vmPl.linked = l;
+    if (pp->nresources > 0) {   /* (the files of its `new Resource("path")`; kept as its code is: until the program ends) */
+        ResEntry* rows = (ResEntry*)vmAlloc(&pp->arena, pp->nresources * sizeof *rows);
+        for (i = 0; i < pp->nresources; i++) { rows[i].name = pp->resources[i].name; rows[i].data = pp->resources[i].data; rows[i].length = pp->resources[i].len; }
+        fireResourceAdd(f->name, rows, (int)pp->nresources);
+    }
     for (k = 0; k < nexts; k++) { free(exts[k].protos); free((void*)exts[k].names); }
     free(exts);
     free(reg);
@@ -904,7 +927,7 @@ refused:
     {
         Value r = vmPlRefused(f, t, list);
         if (exts) for (k = 0; k <= nexts; k++) { free(exts[k].protos); free((void*)exts[k].names); }   /* (and the one that was refused) */
-        free(exts); free(own); free(reg); free(visit.seen);
+        free(exts); free(own); free(reg); free(visit.seen); free(other);
         vmUnload(pp);
         return r;
     }
@@ -951,7 +974,7 @@ static void vmPluginsReleaseStatics(void) {
     VmLinked** order;
     for (l = g_vmPl.linked; l; l = l->next) n++;
     if (!n) return;
-    order = (VmLinked**)malloc(n * sizeof(VmLinked*));
+    order = (VmLinked**)fire_malloc(n * sizeof(VmLinked*));
     if (!order) outOfMemory();
     for (l = g_vmPl.linked, i = n; l; l = l->next) order[--i] = l;
     for (i = 0; i < n; i++) if (!order[i]->unloaded) { order[i]->unloaded = true; vmPlScopeEnd(order[i]); }

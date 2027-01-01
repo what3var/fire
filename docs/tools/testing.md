@@ -11,7 +11,7 @@ fire has a small test framework, built into the language and the compiler:
 #import "testing"
 
 class Calc {
-    static int Add(int a, int b) { return a + b }
+    public static int Add(int a, int b) { return a + b }
 }
 
 class CalcTests {
@@ -55,6 +55,16 @@ With `--filter`, a class without a chosen test is left out completely (no object
 tests ran will of course complain when only some of them run.
 
 `-m`, `-f`, `-D`, `--types`, `--config` and `--toolchain` work as with `run`/`build`. The tests run in the virtual machine unless `--engine native` is given.
+
+**The linkage of a native test program.** With `--engine native` the test program of a project is built with the project's setting `linkage`, as
+`forge build` builds the program (`--linkage` on the command line wins). A project of linkage `shared` (spark) is a host for plugins, and so are its tests:
+the libraries and the description for plugins (`tests.firehost`) lie next to the test program, and a plugin a test builds with
+`--linkage plugin --host <the test program>` (`Environment.ProgramPath`) loads into it with `Library.Load`. A project of linkage `plugin` is not a program:
+its tests are built as an ordinary one.
+
+**Tests that start forge or the VM.** The test program (VM or native) gets `FIRE_FORGE` (the path of the forge that runs the tests) and `FIRE_VM` (the VM `fire`
+next to that forge, when there is one) in its environment, unless they are already set - so a test that starts forge or a program file (spark's services,
+`UI.Host.HostView`) finds them although a native test program has neither next to it.
 
 While the tests run, a console shows a spinner (`\ - / |`) with the test that is running and the count so far. At the end comes the list of the tests:
 `ok`, `FAILED` (an `Assertion`: a check did not hold) or `ERROR` (any other exception, or a `[CleanTest]` that threw), with the message and its stack trace (docs/spec/STACKTRACE.md: from the test on - the frames of `Assert` and of the driver are left out, so a `FAILED` starts at the line of the `Assert`), the description of the
@@ -109,64 +119,47 @@ By convention the tests of a project are in the folder **`testing/`** of the pro
 for `forge test`: `build`, `run` and the package of a library leave them out. Tests may stand in any other file, too - then they are also part of the program
 (they do not run, they are just classes).
 
-The template **Test Class** (Add > New Item) makes a class with a test and a test with parameters; a new **Library** project brings `testing/` with a first test.
+The template **Test Class** (*Add > Add new file...* in the Solution Explorer) makes a class with a test and a test with parameters; a new **Library** project brings `testing/` with a first test.
 
 ## The Test Explorer (spark)
 
-**Test > Test Explorer** (or View > Test Explorer) opens the tests in the editor, a panel next to the Solution Explorer. The box at the top picks the scope:
+**Test > Test Explorer** (or *View > Test Explorer*) opens the panel with the tests. The *Test* menu picks the scope:
 
-- **Solution** - every project of the open solution (one group per project);
-- **Project** - the project of the active document (also when the document is in its `testing/` folder), else the one selected in the Solution Explorer,
+- **Scope: Solution** - every project of the open solution;
+- **Scope: Project** - the project of the active document (also when the document is in its `testing/` folder), else the one selected in the Solution Explorer,
   else the startup project;
-- **Current File** - the tests of the active file: in a project, the project is compiled with its tests and only the tests of this file run; a file that belongs
+- **Scope: Current File** - the tests of the active file: in a project, the project is compiled with its tests and only the tests of this file run; a file that belongs
   to no project runs alone (like `forge test file.fire`).
 
-The tree shows project, class and test, with the title of `[Test]`. The explorer finds the tests without compiling anything (it only parses the files, also the
-unsaved text of open documents) and looks again when a file is saved, the workspace changes or - for Project and Current File - another document becomes active.
-
-The buttons: **Run all** (Ctrl+R, also Test > Run All Tests), **Run selected** (the tests below the selected row: a test, a class or a project), **Run failed**,
-**Stop** and **Refresh**. Each group runs in the virtual machine, like `forge test` (the same driver, so `[PrepareTesting]`, `[PrepareTest]` and the others
-work the same). The results come in while the tests run: ✔ passed, ✖ failed (an `Assertion`), ⚠ error (another exception), ▶ running, ◌ waiting, ○ not run.
-A test with `[Parameters]` gets one row per set of values. Below the tree, the details of the selected row: the description, the message, what the test printed
-and the file and line; for a class or a project the tests that failed and the problems of the run (a program that does not compile, an attribute in the wrong
-place). A double click (or Enter) opens the test in the editor.
-
-Stop ends the run at the next instruction of the VM; the test that was running is an error "cancelled". A program that is started with F5 and a test run do
-not run at the same time - stop the program first.
+The tree shows project, class and test, with the title of `[Test]`, before anything ran: the files are only read, also the unsaved text of open documents. The buttons
+run all tests (`Ctrl+R`, also *Test > Run All Tests*), the selected class or test, or the failed ones again, debug the selected test, stop the run, go to a test and find the tests
+again. The tests run like `forge test` (`[PrepareTesting]`, `[PrepareTest]` and the others work the same), and the results come in while they run. A test with
+`[Parameters]` gets one row per set of values. The details of the selected row show the description, the message with its call stack, what the test printed and the file and line. A double
+click opens the test in the editor. More about it: [spark](spark.md#tests).
 
 
 ## The tests of fire itself
 
-Since milestone M3 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md) forge and the VM are C programs and their tests are **data**: the cases of `tests/cases`
-(below), run by **`forge conformance`** without .NET. The checks in C# that tested the C# forge - the native backend against the VM with its sanitizer runs,
-windows, FreeRTOS and Wine, the linkages, the C# frontend (`DiagnosticTests`, `TypeTests`, `SyntaxTests`), the program file, the stack traces, the packer,
-the registry of the C# ember, BIOS under QEMU, scene3d, the AI programs - went with it; most of what they checked is data again: the sanitizer runs,
-`-Werror`, the patterns in the generated C, Wine and the cases whose source the test program made are options and cases of `conformance`, the linkages,
-plugins and programs for Windows are its suites (`tests/linkage`, `tests/wine`, below), debugging across modules is part of the group `debugger`. What is
-still missing is listed in [FORGE_C.md](../spec/FORGE_C.md#phase-d-schritt-6-conformance-und-die-distribution-ohne-net) ("Was in fire.Testing blieb").
+The compiler (forge) and the VM are C programs and their tests are **data**: the cases of `tests/cases` (below), run by **`forge conformance`**. The sanitizer runs, `-Werror`,
+the patterns in the generated C, Wine and the cases whose source is made for the run are options and cases of `conformance`; the linkages, plugins and programs
+for Windows are its suites (`tests/linkage`, `tests/wine`, below); debugging across modules is part of the group `debugger`. What has no such test yet is listed in
+[FORGE_C.md](../spec/FORGE_C.md#phase-d-schritt-6-conformance-und-die-distribution-ohne-net) ("Was in fire.Testing blieb").
 
-### The test program of spark (`src/fire.Testing`)
+### The tests of spark
 
-`fire.Testing` checks spark and the C# libraries it keeps (`fire.Tooling`, `fire.Project`, `fire.Git`, `fire.Imaging`, `fire.UI.Markup`): its build puts forge,
-the VM, `native/`, `Source/` and ember next to it (`src/ForgeDist.targets`; `FIRE_FORGE` names another forge), it installs the standard packages into a store
-of its own for the run (`forge install-standard`, `FIRE_PACKAGES`) and runs its groups - all of them, or one with `FIRE_TESTS_ONLY=<group>`:
+spark is written in fire (`tools/spark`) and its tests are fire tests, run by `forge test` like those of any project:
 
-| Group | What it checks |
-|---|---|
-| `resume` | the key and the records of resume and shards (a second, nothing built) |
-| `startproject` | the start project of a solution, the order of Build Solution and Clean |
-| `explorer` | the filter, Sync and Show All Files of the solution explorer (the folders of a project: forge compiles it) |
-| `forgereport` | spark's runner of `forge build --report json`: the report written and read, a fake forge with Cancel, the real forge on a library |
-| `editorchecks` | how spark checks documents in the background (debounce, cancellation, stale results, the gate) and the protocol of `forge serve` |
-| `cvmrun` | spark's Run and Debug in `fire`: a fake `fire`, then forge and `fire` (an overlay, an error, a console and a window program, the debugger) |
-| `previews` | the design view of markup and the block preview, drawn by programs forge compiles and `fire` runs |
-| `projects` | projects, solutions, templates, samples, packing a library and installing it (forge and ember), the analysis of a project's documents (forge serve) |
-| `serve`, `completion` | the language services over `forge serve`: diagnostics of cases and of projects (what each must say), the completion (visibility, the type of `x.`, the order) |
-| `notes`, `git`, `circuiteditor`, `blocks`, `mesh`, `setupwizard`, `mcpserver`, `aimodels`, `image` | the notes, git and the git panel, the circuit editor (its view in `fire`), the block and mesh models, the setup wizard (its downloads are `forge toolchain-setup`), the MCP server, the model catalog, the image codecs |
-| `debugger` | spark's `DebugSession` against a fake agent and on programs in `fire` (and natively built by forge, when there is a C compiler); across modules: a plugin debugged natively and in `fire` (its sources, a breakpoint by file in it, Step Into/Out), a breakpoint in a static library, `profile`, `pause` and `terminate` of the agent |
-| `drivers` | the device drivers of the installed packages in spark's driver agent (compiled by forge) |
+```
+forge test tools/spark/services/services.fireproj     the services without a window (tools/spark/services/testing)
+forge test tools/spark/app/spark.fireproj             the windows, menus and editors, headless against the real forge (tools/spark/app/testing)
+forge test tools/spark/api/spark.api.fireproj         the interface of the extensions (tools/spark/api/testing)
+```
 
-`FIRE_TESTS_RESUME`, `FIRE_TESTS_SHARD`, `FIRE_TESTS_FILTER` (where a group reads it) and the progress lines are as they were (below).
+The processes underneath are suites of `forge conformance` (below): `ide` (`tests/ide`: `forge serve`, the plan, markup, templates, generators) and `spark`
+(`tests/spark`: spark's frame driven by `spark --play`). The documentation is checked in `ide` as well: `docs-links` (every link) and `docs-examples` (every `fire` block is compiled;
+[the markers of a block](../README.md#about-these-pages)); both need Python 3. The packages have their own tests (`packages/<name>/testing`).
+
+`forge test <project> --filter <Class>` runs one of them (`--filter Class.Method,Other` several).
 
 ### The cases as files (`tests/cases`)
 
@@ -179,59 +172,53 @@ tests/cases/native/0420-records-gleichheit-nach-inhalt.expected    what the prog
 tests/cases/native/0420-records-gleichheit-nach-inhalt.unhandled   only if the program ends with an exception nothing catches: the line of the command line
 ```
 
-A `.fire` file ends with its **title** - `//# name: Records: Gleichheit nach Inhalt` (the name `FIRE_TESTS_FILTER` looks at; a title that starts with
-`Abbruch:`, `Threads:`, ... is treated as before) - and may have `//# note: ...` lines before it (a remark) and `//# output: varies` (what the program
+A `.fire` file ends with its **title** - `//# name: Records: Gleichheit nach Inhalt` (the name `--filter` looks at; a title that starts with
+`Abbruch:`, `Threads:`, ... is compared by its own rules, below) - and may have `//# note: ...` lines before it (a remark) and `//# output: varies` (what the program
 prints differs from run to run or from machine to machine: no expected output, the VM and the native program are only compared with each other). These
 lines are not part of the program: the source is everything before them, so the lines of the program keep their numbers. The files are UTF-8 with line
 feeds and git never converts them (`.gitattributes`: an output may hold a carriage return on purpose). The cases run in the order of their file names; the numbers leave room to put a case between two others.
 
-The native group checks every such case three ways: the VM prints the expected output (`OK: VM: <title>: die erwartete Ausgabe`), the native program
-prints what the VM printed, and - as before - the special runs (sanitizers, FreeRTOS, tcc, ...) pick their cases by title.
+The native group checks every such case twice: the VM prints the expected output, and the native program prints what the VM printed; the special runs
+(sanitizers, tcc, ...) take their cases with `--filter`.
 
 **A new case:** write `<number>-<name>.fire` with its title line, then record what the VM prints and look at it before you check it in:
 
 ```
-tests/tools/cases.py record <forge> tests/cases/native       # writes what forge and the VM say of the cases (M3: the C# test program is gone)
+tests/tools/cases.py record <forge> tests/cases/native       # writes what forge and the VM say of the cases
 forge conformance native --filter "<title>" --engine all
 ```
 
-A case without an expected output is a failed check that says so, and so is a case the compiler refuses (`WIRD NICHT UEBERSETZT: <errors>`).
+A case without an expected output is wrong and the list says so, and so is a case the compiler refuses.
 
-**The cases that only run in the VM** are files too, one folder per check of the test program (`tests/cases/vm-perf`, `vm-life`, `vm-shutdown`, `vm-gl`,
+**The cases that only run in the VM** are files too, one folder per subject (`tests/cases/vm-perf`, `vm-life`, `vm-shutdown`, `vm-gl`,
 `vm-lq`, `vm-rf`, `vm-sc`, `vm-sc-checked`, `vm-ext`, `vm-arr`, `vm-clone` and `vm-ext-error`, `vm-arr-error`, `vm-clone-error`): the same `.fire` and
 `.expected` - an exception nothing catches is the last line there, `UNBEHANDELT: <message>` - and, for a case that is no program, `.error` instead of
 `.expected`: a part of the compiler's message. More lines about a case: `//# modes: Debug Release` (the execution modes of the VM it runs in; without the
-line those of its check, usually all three) and `//# packed` (it also runs as a packed program does: written as a program file and read back). The test
-program runs each folder with the check it came from (`foreach (var c in TestCases.Load("vm-perf")) CheckPerf(...)`), in the place the calls were. These
-expected outputs are written by hand, as they were in the code; `FIRE_TESTS_UPDATE` does not touch them. What hangs on the host - the UI with its fake
-renderer, the device manager, host callbacks, the rules for files and the network - stays code. `FIRE_TESTS_COLLECT=<file>` writes what every such check
-checks (title, source, expected lines) as one JSON object per line: the list before and after moving cases must be the same.
+line usually all three) and `//# packed` (it also runs as a packed program does: written as a program file and read back). These
+expected outputs are written by hand.
 
 `tests/cases/smoke` holds the oldest tests of the language - one small program per feature, run the way `forge run` runs it, compared with the output
-next to it (`//# note:` keeps the sentence the test program used to print for a reader instead of checking).
+next to it (`//# note:` holds what a reader has to look at himself).
 
-`tests/cases/diag`, `types` and `syntax` hold every source the checks of `DiagnosticTests`, `TypeTests` and `SyntaxTests` compile, each with what forge
+`tests/cases/diag`, `types` and `syntax` hold sources for the messages, the type checker and the syntax, each with what forge
 says about it: `.diagnostics` is the error output (the warnings and errors with their codes and lines, an exception nothing catches), `.expected` what
 the program prints; `//# types: strict` runs the case with `--types strict`. These files are recorded, not written by hand
-(`tests/tools/cases.py record <forge> tests/cases/types`): they say what the compiler does today, the checks in C# say what is meant - a new message or
-a moved line shows up as a difference to look at.
+(`tests/tools/cases.py record <forge> tests/cases/types`): they say what the compiler does today - a new message or a moved line shows up as a difference to
+look at.
 
-**Without the test program:** `tests/run-cases.sh <forge> [<group>...]` runs every case with `forge run` and compares what it prints - the check a forge
-and a VM in C will be measured with, and a quick one for the ones in C# (all 630 cases: a few minutes). A case that only makes sense inside the test
-program says so: `//# skip: forge run - <why>`. `tests/reference.sh <forge> <folder>` writes what the compiler makes of every case (the program as
+**As a shell script:** `tests/run-cases.sh <forge> [<group>...]` runs every case with `forge run` and compares what it prints - the quick check of a forge and a VM
+(`forge conformance` below does the same with more options). A case that `forge run` cannot run says so: `//# skip: forge run - <why>`. `tests/reference.sh <forge> <folder>` writes what the compiler makes of every case (the program as
 text, the program file, the C) to compare two compilers.
 
 **Exceptions of package natives:** `tests/package-native-errors.sh <forge> [--vm-only]` installs a package of its own whose natives fail into a
 temporary store and checks that the VM in C and the native build throw the same catchable exception (class, message, index and length; [VM_C.md](../spec/VM_C.md)).
 
 **With the VM in C:** `tests/run-cases-vm.sh <forge> [<group>...] [--cache <dir>] [--fire <fire>]` compiles every case with the forge to a program file
-(`forge bytecode`, in each mode of the case) and runs it with the VM in C (`native/vm`, built with `cc` unless `--fire` names one), by the same rules -
-the measure of phase B of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md); `--cache` keeps the program files between runs ([VM_C.md](../spec/VM_C.md)). The
+(`forge bytecode`, in each mode of the case) and runs it with the VM in C (`native/vm`, built with `cc` unless `--fire` names one), by the same rules; `--cache` keeps the program files between runs ([VM_C.md](../spec/VM_C.md)). The
 libraries of the packages' natives come from the folder of the forge (its `Packages/` and `Prebuilt/`: `FIRE_PKG_PATH`).
 
-**Without .NET at all: `forge-c conformance`** (`native/forge/tools/conformance.c`, [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md) phase D step 6) is the same
-runner inside the forge in C - the core of this test program that is data: the cases of `tests/cases` by the rules of the two scripts (and of `TestCasesVm`),
-and with `--engine native` the cases "native == VM" of the group native built as native programs and compared the way `Program.cs` compares them
+**`forge conformance`** (`native/forge/tools/conformance.c`) is the same runner inside forge: the cases of `tests/cases` by the rules of the two scripts,
+and with `--engine native` the cases "native == VM" of the group native built as native programs and compared
 (`Abbruch:` with its exit code 1 and the line on stderr, `(Meldung auf stderr)`, `(Http.Pages-Zeile auf stderr)`, `Threads:` with `terminate(n)`; a case with
 `//# output: varies` against what the VM prints of it).
 
@@ -241,6 +228,8 @@ forge-c conformance smoke vm-gl native/04 -j 2        groups, or the cases of a 
 forge-c conformance native --engine native            the group native as native programs (the C compiler forge chooses; --toolchain gcc)
 forge-c conformance --engine all --filter "Records"   both engines, only the cases whose title or name contains the text (| between several)
 forge-c conformance --cache ~/.cache/fire-cases       keeps the program files; a second run only runs the VM
+forge-c conformance native --engine all -D listgeneric   every case compiled with the symbol `listgeneric` (`-D name`, several allowed): the prelude's `#if`
+                                                      choices, here the enumerator of List that reads every element through the list (not with --cache)
 ```
 
 Every case is compiled by forge-c in a process of its own (`forge-c bytecode`, `forge-c build --engine native`) in the folder of the case, and run as a
@@ -252,16 +241,33 @@ builds the VM of its own sources (`forge-c build-vm`). On 23.11.2026: 1173 of 11
 
 **More lines about a case, for `conformance`:** `//# needs: <need>...` - what the machine must have, else the case is not run and the list says why:
 `linux`, `windows`, `macos`, `posix` (the system), `mingw` (x86_64-w64-mingw32-gcc and -g++), `wine`, `watcom` (Open Watcom, where a build finds it), `asan`/`tsan` (gcc builds and runs a program with
-the sanitizer), `env:NAME` (a variable is set - a database server of the machine: `FIRE_TEST_MYSQL`, `FIRE_TEST_SQLSERVER`, `FIRE_TEST_POSTGRES`), `file:PATH`,
+the sanitizer), `env:NAME` (a variable is set - a database server of the machine: `FIRE_TEST_MYSQL`, `FIRE_TEST_SQLSERVER`, `FIRE_TEST_POSTGRES`), `file:PATH`, `memory:N`
+(so many GB are free now, on a system with 64 bits - arrays longer than 2^31; such cases never run at the same time),
 any other word a program on the PATH. `//# windows: <why>` - the output differs on Windows by the nature of the system (`--wine` counts the case apart when
 it differs); `//# windows: not run - <why>`: it cannot end there (it waits for `/bin/sh`), `--wine` leaves it out. The files a case reads with
-`new Resource("resources/...")` (and the fonts of "the system", `FIRE_FONT_DIRS`) are in `tests/cases/native/resources/`.
+`new Resource("resources/...")` (and the fonts of "the system", `FIRE_FONT_DIRS`) are in `tests/cases/native/resources/`. `//# build: <options>` - what the
+native build of the case gets after its own options (`--stack-guard off`, `-m performance`); `//# engine: native` - a case of the native build only, the VM
+does not run it (a property of the generated code, such as the native stack guard), `//# engine: vm` - a case of the VM only (what holds with the GIL); `//# sandbox: <spec>` - the VM runs the case under that [sandbox policy](../spec/SANDBOX.md)
+(`fire --sandbox=<spec>`; the native build has no sandbox, so the case is not built natively; the folder `tests/cases/sandbox` holds such cases).
+`//# env: NAME=VALUE` - the variable is set for the compiler of the case (`forge bytecode`, the native build), e.g. one of the hooks
+below.
+
+**Hooks of the program file (internal, for these cases only).** forge writes a program file with another
+[feature level](../spec/BYTECODE.md#formatversion-und-feature-stufe) or flag bits when `FIRE_TEST_PROGRAM_LEVEL=<n>` (also `max`: the highest this forge
+knows, `max+1`: one more) or `FIRE_TEST_PROGRAM_FLAGS=<n>` (bits added to the flags) is set - a file a VM must refuse, to test that it does (smoke 0640-0660).
+They are not for programs: a file written with them is not what the program needs.
+
+**The types in the generated C.** `FIRE_TYPE_ASSERT=1 forge conformance native --engine native --toolchain tcc` builds every case with a test of each static type
+the generator relies on; a value that is something else ends the program with `FIRE_TYPE_ASSERT: <function>, address <n>: the type is ..., the value ...`
+([types of the checker in the code](../spec/TYPED_CODEGEN.md#was-gebaut-ist-paket-b)). After a change of the type checker, of the compiler or of the generator's types. The cases with
+`.cgen-contains` may differ in this mode: the tests stand in the C as well.
 
 **The generated C of a case:** `<case>.cgen-contains` next to a case of the group native holds patterns the C that `forge native` writes for it must hold
-(the checks of the generator that were code in `Program.cs`): a line is a text the C contains (`*` is any text within a line, `\b` at the start: the match
+(the checks of the generator): a line is a text the C contains (`*` is any text within a line, `\b` at the start: the match
 starts a word), `!<text>` one it does not, `=<n> <text>` one it contains exactly n times; `@<text>` makes the lines that follow look only at the function
 whose definition starts there (to its `}`), `/<text>` leaves the lines with that text out of what they look at (the rare paths a function keeps), `@` alone
-goes back to the whole C. The check runs with the case (`[cgen]` in the list):
+goes back to the whole C. Made of modules (`FIRE_MODULES=1`) a program has other C: the lines after `%one piece` count for a program in one piece only,
+those after `%modules` for one of modules only, `%` alone ends that. The check runs with the case (`[cgen]` in the list):
 
 ```
 # the call through the interface: its own dispatcher over the implementing classes
@@ -289,6 +295,8 @@ cache). `--fire <fire.exe>` takes a VM for Windows that is there; `--engine nati
 of Ubuntu (9.0) aborts every program with "free(): invalid pointer" while `TMPDIR` is set: `conformance` starts wine without it (and so should anyone by hand:
 `env -u TMPDIR WINEPREFIX=... wine ...`).
 
+`--cache <folder>` keeps the program files of the cases; they are made again when the case, forge or an installed standard package is newer.
+
 **The suites** - checks that are more than one program and its output: projects and solutions built with a linkage, plugins loaded by programs, C libraries,
 programs for Windows. A suite is a folder next to `tests/cases` (`tests/linkage`, `tests/wine`), a case a folder in it with its sources and a file `steps`;
 a suite runs only when it is named:
@@ -299,10 +307,10 @@ forge-c conformance linkage/plugins wine    one case, and the suite wine
 ```
 
 `steps` is a list of steps, one per line (`#` a comment): the processes - `forge <arguments>` (this forge-c), `run <program> <arguments>`,
-`vm <arguments>` (the VM), `wine <program.exe> <arguments>` (the prefix of the run, the libraries of the packages for Windows), `sh <command line>` (copying,
+`vm <arguments>` (the VM), `spark <spark.fbc> <arguments>` (spark's bytecode in the VM, or the native spark of `--spark`), `wine <program.exe> <arguments>` (the prefix of the run, the libraries of the packages for Windows), `sh <command line>` (copying,
 editing a copy of a source, building a C library) - each must end with 0 (`forge!`: with anything else, `run=70`: with that code); the checks of the last
 process - `expect <file>`, `expect-text "<text>"`, `contains "<text>"`, `lacks "<text>"`, `err-contains "<text>"`, `count "<text>" >=5`, `under <seconds>`,
-`save <name>`/`same <name>`; `env NAME=VALUE`, `winenv NAME=VALUE` (only for the programs under Wine), `unenv NAME`, `cd <folder>`, `input "<text>"` (the
+`save <name>`/`same <name>`; `env NAME=VALUE`, `winenv NAME=VALUE` (only for the programs under Wine), `unenv NAME`, `line NAME` (the first line of the last output as `$NAME`), `cd <folder>`, `input "<text>"` (the
 standard input of the next process), `timeout <seconds>`, `pack <out.exe> <vm> <program.fbc> <library>...` (a packed program with its DLLs), `when <need>...`
 ... `end` (steps only for a machine that meets the needs). `title:` and `needs:` lines say what the case is and needs. The variables: `$CASE`, `$OUT` (a fresh
 folder of the case in the cache), `$FORGE`, `$FIRE`, `$WINFIRE`, `$WINLIBS`, `$WINEPREFIX`, `$MINGW`, `$EXE`, `$SO` and the environment; `win:<path>` is a path as
@@ -322,12 +330,35 @@ forge build cli.fire --engine native --toolchain gcc --linkage static -o $OUT/st
 count ": built in " =0
 ```
 
+**Shared objects.** Every suite starts with an empty cache (`FIRE_NATIVE_CACHE=$OUT/cache`), and every one needs the standard libraries. So that they are not
+compiled again for each, the run gives its suites a common folder of finished objects, `FIRE_OBJECT_STORE` (in the cache of the run). It sits directly in front of
+the C compiler and changes nothing above it: forge decides what to build as before, writes the same messages and fills the cache of the suite - only the
+compiler itself is not started when the same source went through the same compiler with the same options already. What is the same is decided by the
+preprocessed source (all headers in it), the options and the compiler (path, size, time). Only silent, successful runs of gcc (MinGW too) and clang over one C
+file are kept; debug and coverage builds, TinyCC, Watcom, linking and a source that takes in a file with `.incbin` (large resources) are not. An entry is written beside and renamed, so `-j` and several runs at once are safe.
+
+- `FIRE_OBJECT_STORE=<absolute folder>` before `conformance` uses that folder: several runs one after another or at the same time share it. At the end
+  of a run the objects used longest ago go until it is under `FIRE_OBJECT_STORE_MB` megabytes (default 2048); other files in the folder stay. Delete it when you like. `FIRE_OBJECT_STORE=` (empty) switches it off, e.g. to measure compile times.
+- What it saves (enums, lambda-fields, foreach-try and cli with `-j 2`, CPU time): without 963 s, within one run 814 s, a second run with the same folder
+  103 s. Within one run it is only what the programs really have in common: a library is generated for its program, with the instantiations that one needs,
+  so most libraries of two suites differ. The gain is in repeating: a run after a change that leaves the generated C alone, or the same suite again.
+- A suite whose subject is the C compiler's own run takes it off with `unenv FIRE_OBJECT_STORE` (`tests/linkage/pch`).
+
+`tests/spark`: spark's frame headless in the VM, driven by `spark --play <script>` (tools/spark/app/Play.fire) - a solution, an error typed, the
+completion, F12, F5 with an input line. The same cases with a native spark: build it, then hand it to the suite with `--spark` (the step `spark` runs it
+instead of the bytecode; one at a time - a native spark builds plugins and runs programs of its own):
+
+```
+forge build tools/spark/app/spark.fireproj --engine native --quick -o /tmp/spark-native/spark
+forge-c conformance spark --spark /tmp/spark-native/spark -j 1
+```
+
 `tests/linkage`: the CLI program with source, static (the cache, the interfaces) and shared, the classes of program and libraries meeting, stripping with
-static, values across modules (arrays of classes, JSON into a class of the program, `FIRE_MODULES=1`), channel ends in libraries, modules without the GIL
+static, values across modules (arrays of classes, JSON into a class of the program, `FIRE_MODULES=1`, an enum a library gets but never makes, a field with a lambda called like a method through a module's dispatcher, a probe on an object whose class of another module writes its private packed field), channel ends in libraries, modules without the GIL
 (threads in natives, 400 sleeping threads under 10 s, 300000 global writes under 5 s; gcc static/shared, TinyCC), a project whose library changes (code,
 interface) and its shared libraries (another interface: exit code 70), the fallback to source, TinyCC (static, shared falls back), `Library.Load`/`Get` with
-`release:` (also under ASan), the plugins (interface hashes, units, natives in C++ and C, JSON, the errors; in threads, `Unload`, packed objects; twice in one
-VM process under ASan), `Tls.Engine` on OpenSSL and mbedTLS. `tests/wine`: the command line of `fire.exe` (Unicode arguments and paths, two programs, the
+`release:` (also under ASan), the plugins (interface hashes, a refused one let go for a new build at its path, units, natives in C++ and C, JSON, the errors; in threads, `Unload`, packed objects, their classes at places
+in the code that saw others before; twice in one VM process under ASan), `Tls.Engine` on OpenSSL and mbedTLS. `tests/wine`: the command line of `fire.exe` (Unicode arguments and paths, two programs, the
 variant of 32-bit ints, the input), packed programs (with their DLLs in the cache of the user), forge-c.exe (MinGW) under Wine (bytecode byte for byte the one
 of Linux, dump, run, build, test), the linkages, `Library.Load`, the plugins and `Tls.Engine` (SChannel) for Windows.
 
@@ -335,7 +366,7 @@ of Linux, dump, run, build, test), the linkages, `Library.Load`, the plugins and
 DOS in DOSBox-X, Windows 3.x under Wine (its 32-bit part) in Xvfb, a PC without an operating system booted from its floppy in QEMU (the output over COM1, the end
 through `isa-debug-exit`), the long mode under FreeDOS in QEMU. The small scripts in `tests/retro/tools` start them (`dosbox.sh`, `win16.sh`, `qemu-bios.sh`,
 `freedos.sh`) and print what the program wrote; the case compares it with its `prog.expected`. `needs: watcom` is Open Watcom where a build finds it (the
-PATH, `WATCOM`, `Toolchain/watcom` next to forge, `/opt/watcom`). **`tools/setup-retro.sh`** installs and sets up all of it on Ubuntu 24.04 or Debian
+PATH, `WATCOM`, `Toolchains/watcom` (or the old `Toolchain/watcom`) next to forge, `/opt/watcom`). **`tools/setup-retro.sh`** installs and sets up all of it on Ubuntu 24.04 or Debian
 (packages, the snapshot of Open Watcom v2 into `/opt/watcom`, the prefix of Wine in `~/.cache/fire/retro-wine`; `--check` only reports, `--freedos` also loads
 the image of FreeDOS 1.4 - the two cases under FreeDOS run when `FIRE_FREEDOS_IMAGE` names it):
 
@@ -348,6 +379,10 @@ tools/setup-retro.sh --forge ~/fire-forge    once (as root or with sudo): the to
 A forge-c without its distribution around it (`cc native/forge/forge.c`) does not find the standard packages: `FIRE_PACKAGES` is the *store* they are installed
 into (from `Source/` next to forge-c, `forge-c install-standard`), not the folder `packages/` of the repository - `--forge` lays that out.
 
+**Debugging over the serial line** (`retro/dos16-debug`, `retro/dos32-debug`, `retro/bios16-debug`; `needs: watcom dosbox-x python3`, QEMU for `bios16`): the debug build runs in the emulator with COM1 connected to a TCP port (`tests/retro/tools/dosbox-serial.sh`, `qemu-bios-serial.sh`) and `tests/retro/tools/dbgclient.py` is the debugger - hello, breakpoint, variables, `evaluate`, step, input line, console output, exit ([old PCs](../targets/dos.md)).
+
+**Debugging an ESP32 in QEMU** (`tools/tests/esp32-qemu-debug.sh <forge> [<work folder>]`; needs ESP-IDF 5.x with its environment and Espressif's `qemu-system-xtensa`, says *skipped* without them): builds a debug build into an ESP-IDF project as spark does, merges the flash image and runs spark's test `DebugTests.UartEsp32Qemu` - QEMU's UART on TCP, spark's `DebugUart` on the other end: hello, breakpoint, scopes, call stack, step, evaluate, output, the end ([ESP32](../targets/esp32.md#the-debugger-in-qemu)).
+
 The cases: the program of objects, strings, units, exceptions, `word` and a fire thread on each target (the widths of the target: `word` has 16 bits on dos16,
 win16 and bios16); DOS paths, arrays and buffers over 64 KB, scene3d, `machine`, `dos` and `xms`, `x86` (the protected mode; the long mode under FreeDOS and
 the stubs booted without DOS), the serial and the parallel port (into files of DOSBox-X), graphics (checksums of the framebuffers, PNG), `windows` in Mode 13h
@@ -356,62 +391,10 @@ DPMI; on win16 the huge model, scene3d, a window over GDI read back with `GetPix
 nasm makes of `fire_bios16_boot.asm`), the timer of the BIOS that switches threads, and the mini-DOS that reads files from the floppy (which `fsck.fat` and
 `mtype` read as well).
 
-**Cases that master adds.** As long as master holds these cases as text in `Program.cs`, `tests/tools/merge-master.sh` merges it: the cases master added
-or changed go into the files (`tests/tools/cases.py`: a new case gets a number between its neighbours, a changed one loses its expected output, a case
-keeps its file as long as it keeps its title), the rest of `Program.cs` is merged as usual. Then build, record with `FIRE_TESTS_UPDATE=1`, look, commit.
- Cases whose source is made at run time (a certificate, a folder of the run, a database
-server of the machine) stay in `Program.cs` (`natCases`), next to the place that makes what they need. `FIRE_TESTS_LISTING=<file>` (with
-`FIRE_TESTS_ONLY=native`) writes the titles and sources of all cases as one text and runs nothing - to compare the set of cases before and after moving some.
+### The baseline (`tests/baseline`)
 
-**Progress.** Every check line carries its number and the number of checks of the last run with the same `FIRE_TESTS_ONLY` and `FIRE_TESTS_FILTER`:
-`OK: [123/530] Native == VM: ...`, `FEHLER: [124/530] ...` (`?` on the first run; the counts are kept in `~/.cache/fire-tests/totals.json`). The status word stays first,
-so `grep '^OK:'`, `grep -c FEHLER` and the like keep working. Every line is written at once (a log of a run in the background grows line by line), and while a long
-phase prints no check, a line `[ .. ] native Faelle gebaut und gelaufen 37/212 (120 s)` appears every 10 seconds.
-
-### Resume and shards
-
-A full run of the native group takes hours on a small machine. Two switches let it be stopped and continued, and split:
-
-**`FIRE_TESTS_RESUME=<dir>`** (or `1` for `~/.cache/fire-tests/resume`) records every check line in `<dir>/<time>-<pid>.jsonl` the moment it is printed -
-one JSON object per line, flushed per line: the title, OK or FEHLER (with the lines after it), the **unit** the check belongs to and the unit's **key**.
-When a unit has printed all its checks, a line marks it finished (synced to the disk). A run that is killed (a restart of the session, a full disk) keeps
-everything finished so far. The next run with the same folder skips every unit whose last finished run with the same key had only OK checks and prints
-its checks again as `OK (fortgesetzt): [n/total] title` (counted like `OK:`; `grep '^OK'` finds both); a unit that failed, did not finish or whose key
-changed runs again. At the end: `[ resume ] 412 Einheit(en) fortgesetzt (830 Pruefung(en) 'OK (fortgesetzt)'), 17 gelaufen`.
-
-The units are where the work is, not every single check:
-
-| Unit | Key (besides the build, below) |
-|---|---|
-| a case "native == VM" (`Native == VM: <title>`, with its `VM: <title>: die erwartete Ausgabe`) | its source, `.expected`, `.unhandled`, `output: varies`, the sanitizer flags |
-| a debugger case (`Native-Debugger: <case>`, `VM-Debugger: <case>`), a check of the protocol | the script, breakpoints and plan; the title |
-| a window case (`Fenster: <title>`, also Wayland), a device case (`Geraete nativ: <title>`), FreeRTOS and green threads per case | what is built and run, the expected lines (for FreeRTOS: what the VM printed) |
-| the checks of the native group that stand under a title of their own (ThreadSanitizer, TinyCC, Teilen, Weglassen, console, the clipboard under Xvfb/Wayland/Wine, UI nativ == VM, ESP32) | the title |
-| a group of a test class (`ProjectTests`, `TypeTests`, ... - in the full run and with `FIRE_TESTS_ONLY`) | the files of `tests/cases` |
-
-The key of every unit also holds a hash of **the build**: the MVID of `fire.Testing.dll` and the contents of the files next to it (the fire assemblies,
-forge, the standard packages as `Source/` - not the .NET runtime), the files of `native/` and `packages/` of the repository, the variables `FIRE_TESTS_ONLY`,
-`FIRE_SPLIT`, `FIRE_SPLIT_UNIT_KB`, `FIRE_MODULES`, `FIRE_TEST_OPT`, `FIRE_TEST_SANITIZE`, `FIRE_TEST_NO_NATIVE`, `FIRE_TEST_GIL`, `FIRE_S3D_GPU`, `FIRE_GFX_GPU`,
-`FIRE_TEST_WIN_FORGE`, `IDF_PATH`, `CC`, `CXX`, and the compilers on the PATH (gcc, g++, clang, tcc, MinGW, wine, ccache: the file each resolves to, its size
-and time). So a rebuilt test program or compiler runs everything again, while a changed `.expected` reruns only its case. `FIRE_TESTS_FILTER` is not part
-of the key: a run with a filter continues a full one and the other way round; `FIRE_TESTS_ONLY` is, so `FIRE_TESTS_ONLY=native` does not continue a full run.
-The checks that stand alone in `Program.cs` (no unit) always run - their work is done before the check line is printed, so there is nothing to skip; they
-are recorded (unit `""`, for the reader of the file) but never resumed. With a narrow filter they are most of the time of a resumed run (about a minute). `FIRE_TESTS_UPDATE=1` ignores the records.
-
-**`FIRE_TESTS_SHARD=<i>/<n>`** runs only the units whose title hash (SHA-256 of the title, modulo n) is part i: `1/2` and `2/2` together run every unit
-once, on two machines or in two sessions (the parts are as big as the hash makes them, not balanced by time); the checks outside units run in every part. A unit inside a unit (a group) is not split again. Combined with
-resume, every part records into the same folder (each run its own file) and a later run without a shard continues from all of them. At the end:
-`[ shard ] Teil 1/2: 214 Einheit(en) hier, 209 in den anderen Teilen (Einheiten je Teil - 1/2: 214, 2/2: 209)`.
-
-```
-FIRE_TESTS_ONLY=native FIRE_TESTS_RESUME=1 dotnet fire.Testing.dll                          # stop it any time, start it again: it goes on
-FIRE_TESTS_ONLY=native FIRE_TESTS_RESUME=1 FIRE_TESTS_SHARD=1/2 dotnet fire.Testing.dll     # session A
-FIRE_TESTS_ONLY=native FIRE_TESTS_RESUME=1 FIRE_TESTS_SHARD=2/2 dotnet fire.Testing.dll     # session B
-```
-
-The folder is never cleaned by the test program: delete it (or a file of an old run) to start from zero. The VM part of the "native == VM" cases runs for
-every case even when its unit is skipped - the sections after it take their expected outputs from there; it is the cheap part.
-
-**Disk.** The native group deletes the program, objects and sources of a case as soon as it passed (unless `FIRE_TESTS_KEEP=1`), and the object files of
-every build once it ran (only the ones its own commands wrote); a failed case keeps its files in `/tmp/fire-native-test-*` for a look. Before a build it checks the free space
-(`FIRE_TESTS_MIN_FREE_MB`, `FIRE_TESTS_DISK_WAIT`) and waits for space rather than letting every build fail.
+The results of the last runs of `forge conformance` (VM, `vm-life`, the native group with gcc and with tcc) and of the benchmarks are files in
+[tests/baseline](../../tests/baseline/README.md): one line per case with its verdict, sorted, without times or paths, so `git diff` shows what changed.
+`tools/tests/baseline.py convert` turns the output of `forge conformance ... --list` into such a file, `compare` lists the cases that became wrong or right
+against it (exit code 1 for a newly wrong one). Each branch updates the baseline with its own state when it runs the tests; the last commit that touches
+`tests/baseline/` is the state the files belong to.

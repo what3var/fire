@@ -1,0 +1,22 @@
+// SPEC 4.2.2, 5.5.2: a method of `class extends IEnumerable<T>` as a value, on an interface that holds an array or a string; a string a lambda is bound to lives with it
+class extends IEnumerable<T> { public int Many() { int n = 0; foreach (x in this) { n = n + 1 } return n } public T Fst(T d) { foreach (x in this) { return x } return d } }
+class T1 { public static undefined Go(IEnumerable<int> e) { try { int lambda<> f = e.Many; print(f()) } catch (x) { print(x.Message) }  try { int lambda<int> g = e.Fst; print(g(9)) } catch (x) { print(x.Message) } } }
+T1.Go(new List<int>([4, 5]))
+T1.Go([1,2,3])
+IEnumerable<char> c = "abcd"
+try { int lambda<> h = c.Many; print(h()) } catch (x) { print(x.Message) }
+class H { public int lambda<> f; public undefined Set(IEnumerable<char> x) { this.f = x.Many } }
+var o = new H()
+class Mk { public static undefined Do(H o) { string t = "ab"; t = t + "cd" + o.f; o.Set(t) } public static undefined Ar(H o) { int loc[] = [1, 2]; IEnumerable<int> e = loc; o.f = e.Many }
+ public static undefined Mix(IEnumerable<int> e) { int lambda<> f = e.Many; print(f()); int lambda<> g = e.Many; print(f == g) } }
+Mk.Do(o); print(o.f() > 3)
+Mk.Ar(o); try { print(o.f()) } catch (e) { print(e.Message) }
+Mk.Mix([1, 2]); Mk.Mix(new HashSet<int>())
+IEnumerable<int> un = undefined
+try { int lambda<> z = un.Many } catch (e) { print(e.Message) }
+class A { public int V = 3 }
+class H2 { public any f; public undefined S(string s) { this.f = func () on s => { print(this) } } public undefined Ar() { int l[] = [1,2]; this.f = func () on l => { print(this[0]) } } }
+var h2 = new H2()
+class M { public static undefined Do(H2 o) { string t = "ab"; t = t + "cd"; o.S(t) } }
+M.Do(h2); h2.f()
+//# name: a method reference on an interface that holds an array or a string

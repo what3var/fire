@@ -1,0 +1,13 @@
+char True y
+call False
+str True abc
+cond False 2
+String index 9 out of range (length 3).
+f
+call False
+s
+s
+str False undefined
+c
+c
+Type Undefined is not numeric.

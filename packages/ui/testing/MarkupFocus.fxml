@@ -1,0 +1,8 @@
+<Window Class="MarkupFocus" Title="Focus" Width="300" Height="200">
+  <StackPanel Width="300" Height="200">
+    <TextBox Name="first" HasFocus="true"/>
+    <TextBox Name="second"/>
+    <TextBox Name="third" HasFocus="true"/>
+    <Label Name="caption" Text="not focusable" HasFocus="true"/>
+  </StackPanel>
+</Window>

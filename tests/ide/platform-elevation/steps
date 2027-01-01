@@ -1,0 +1,27 @@
+title: platform: an installation for everybody - this program is started once more for the part with the rights, reports its progress and its log, can be cancelled, and leaves no files of the talk behind
+needs: linux
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/from/data $OUT/tmp && printf 'program' > $OUT/from/Shop && chmod +x $OUT/from/Shop && for n in 1 2 3 4 5 6 7 8 9; do head -c 20000000 /dev/zero > $OUT/from/data/$n; done
+env ROOT=$OUT
+env HOME=$OUT/home
+env TMPDIR=$OUT/tmp
+forge build setup.fire --engine native -o $OUT/setup
+env CANCEL=1
+run=3 $OUT/setup --scope machine --from $OUT/from
+expect cancelled.expected
+unenv CANCEL
+run=0 $OUT/setup --scope machine --from $OUT/from
+expect installed.expected
+# a folder in the way of the command of the program: the cause and the place come over from the other process
+sh rm -rf $OUT/machine && mkdir -p $OUT/machine/usr/local/bin/Shop/x
+run=1 $OUT/setup --scope machine --from $OUT/from
+expect failed.expected
+sh rm -rf $OUT/machine && mkdir -p $OUT/machine
+run=0 $OUT/setup --scope machine --from $OUT/from
+env REMOVE=1
+sh echo mine > $OUT/machine/opt/shop/mine.txt
+run=0 $OUT/setup --folder $OUT/machine/opt/shop
+expect removed.expected
+# only the files of the log stay (of what did not end in an installation), no plan
+sh test -z "$(ls -d $OUT/tmp/fire-plan-* 2>/dev/null)"
+sh test "$(ls $OUT/machine/opt/shop)" = mine.txt

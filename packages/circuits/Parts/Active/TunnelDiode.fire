@@ -1,0 +1,8 @@
+namespace Circuits {
+    /// <summary>A tunnel diode (Falstad's model): A is the anode; the current rises to 4.7 mA at 0.1 V, falls to a valley near 0.37 V, then rises
+    /// again like a diode.</summary>
+    class TunnelDiode : Formula {
+        construct() : base("ip*exp(-vpp/vtd)*(exp(V/vtd)-1) + ip*(V/vp)*exp(1-V/vp) + iv*exp(V-vv) - iv*exp(-vv)",
+                           "ip=0.0047 vp=0.1 vv=0.37 vtd=0.026 vpp=0.525 iv=0.00037") { }
+    }
+}

@@ -1,0 +1,24 @@
+// SPEC 5.8: a declared type whose type argument does not satisfy the where condition (E4013): a variable, a parameter, a field, a property, a return type, a cast, 'is of', a type argument
+class Animal { }
+class Dog : Animal { }
+class Kennel<T> where T is of Animal { public T resident }
+interface IPen<T> where T is of Animal { Kennel<T> Get() }
+interface IBad<T> { Kennel<T> Get() }
+class A1 { public Kennel<string> field }
+class A2 { public Kennel<string> Prop { get; set; } }
+class A3 { public undefined F(Kennel<int> k) { } public static Kennel<int[]> G() { return undefined } }
+class A4 { construct(IPen<string> p) { } }
+class A5<U> { public Kennel<U> k; public undefined M<V>(Kennel<V> v) where V is of Dog { Kennel<V> w = v; Kennel<U> x = undefined } }
+class A6<U> where U is of Dog { public Kennel<U> k; public undefined M<U2>(Kennel<U2> v) { } }
+Kennel<string> k = undefined
+Kennel<Dog> good = undefined
+Kennel<string> ks[] = []
+List<Kennel<string>> l = undefined
+var nl = new List<Kennel<string>>()
+any a = good
+print(a is of Kennel<string>)
+if (a is of Kennel<string> pat) { print("no") }
+try { var c = a!Kennel<string> } catch (e) { }
+undefined lambda<Kennel<string>> f = undefined
+Kennel<string> lambda<int> g = undefined
+var lam = (Kennel<string> x) => 5

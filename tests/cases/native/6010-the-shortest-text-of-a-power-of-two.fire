@@ -1,0 +1,26 @@
+// The text of a number is the shortest one that reads back as the number. Below a power of two the numbers lie twice as close: there the nearest text of a
+// length can belong to the number below while the next one of the same length is right (2^-24: ...062 is not the number, ...063 is).
+print(1.0 / 16777216.0)
+print(-1.0 / 16777216.0)
+print("" + 1.0 / 16777216.0 == "5.960464477539063E-08")
+
+float p = 1.0
+int wrong = 0
+int most = 0
+for (int i = 1; i <= 1000; i = i + 1) {
+    p = p / 2.0
+    string t = "" + p
+    if (float.Parse(t) != p) { wrong = wrong + 1 }
+    string d = t.Split("E")[0].Replace(".", "")
+    if (d.Length > most && t.IndexOf("E") > 0) { most = d.Length }
+}
+print(wrong + " " + most)
+
+p = 1.0
+wrong = 0
+for (int i = 1; i <= 1000; i = i + 1) { p = p * 2.0; string t = "" + p; if (float.Parse(t) != p) { wrong = wrong + 1 } }
+print(wrong)
+print(p)
+
+// others stay as they are
+print(1024.0); print(0.5); print(0.1); print(1.0 / 3.0); print(9007199254740992.0); print(9007199254740993.0 * 4.0); print(1.0 / 0.0000152587890625)

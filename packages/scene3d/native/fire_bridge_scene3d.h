@@ -37,6 +37,9 @@
 #ifndef FIRE_S3D_EFFECTS_H
 #include "s3d_effects.h"
 #endif
+#ifndef FIRE_S3D_SIMPLIFY_H
+#include "s3d_simplify.h"
+#endif
 #ifndef FIRE_S3D_PHYSICS_H
 #include "s3d_physics.h"
 #endif
@@ -82,8 +85,8 @@ static Value fire_s3d_meshHandle(S3dMesh* m) {
 /* The numbers of a mesh (Model.FromArrays): an array - a typed one is read in place (`float[32] p[]`: the floats as they are), nothing is unpacked -, or a byte
  * buffer of float32 numbers (the indices: uint32), little endian like glTF. The count of numbers; -1 for anything else. */
 static int64_t fire_s3d_len(Value v) {
-    if (v.kind == K_Array) return arrOf(v)->length;
-    if (v.kind == K_Buffer && bufOf(v)->elem == 1) return (int64_t)(bufOf(v)->length / 4u);
+    if (v.kind == K_Array) return (int64_t)arrOf(v)->length;
+    if (v.kind == K_Buffer && bufIsBytes(bufOf(v))) return (int64_t)(bufOf(v)->length / 4u);
     return -1;
 }
 static uint32_t fire_s3d_le32(Value v, uint32_t i) {
@@ -152,15 +155,15 @@ static Value fire_s3dL_MeshTemplate(Value kind, Value detail) { return fire_s3d_
 static Value fire_s3dL_MeshFromObj(Value text) {
     const Str* s;
     char* ascii;
-    uint32_t i;
+    FireLen i;
     S3dMesh* m;
     if (text.kind != K_String) return Int(0);
     s = strOf(text);
-    ascii = (char*)S3D_MALLOC((s3d_size)s->length + 1);
+    ascii = (char*)S3D_MALLOC(blockSize(1, s->length, 1));
     if (ascii == NULL) return Int(0);
     for (i = 0; i < s->length; i++) ascii[i] = s->data[i] < 128 ? (char)s->data[i] : '?';
     ascii[s->length] = 0;
-    m = s3d_parseObj(ascii, s->length);
+    m = s3d_parseObj(ascii, (s3d_size)s->length);
     S3D_FREE(ascii);
     return fire_s3d_lockedMesh(m);
 }
@@ -190,6 +193,9 @@ static Value fire_s3d_lockedTexture(S3dTexture* t) {
     s3d_texPrepare(t);
     t->refs = 1;
     t->strength = 1.0f;
+#ifndef S3D_MIPS_ASKED
+    t->mipOn = 1;   /* (a small machine: only when the program asks for them) */
+#endif
     fire_s3d_lock();
     h = fire_s3d_add(&g_s3dTextures, t);
     fire_s3d_unlock();
@@ -303,6 +309,17 @@ static Value fire_s3d_TexSetFilter(Value h, Value v) {
     return Bool(t != NULL);
 }
 
+/* Texture.Mipmaps */
+static bool fire_s3d_TexMips(int32_t h) { S3dTexture* t = (S3dTexture*)fire_s3d_find(&g_s3dTextures, Int(h)); return t != NULL && t->mipOn; }
+static bool fire_s3d_TexSetMips(int32_t h, bool on) {
+    S3dTexture* t = (S3dTexture*)fire_s3d_find(&g_s3dTextures, Int(h));
+    if (t) t->mipOn = on;
+#ifdef S3D_MIPS_ASKED
+    if (on) g_s3dMipsMake = s3d_texMipsMake;
+#endif
+    return t != NULL;
+}
+
 /* ---- the scene: objects, lights, cameras, materials and scenes live here as items (the fire objects hold their handles) --------------------------------------------------------
  * An item is a block of numbers (`f`: floats, `n`: integers and flags; the slots are listed below and in the prelude) and what its kind needs besides. The properties of the fire
  * classes read and write the slots; Render draws a scene in one call: the objects, lights and settings are taken from here, nothing is put together in fire for every picture.
@@ -321,9 +338,10 @@ enum { ON_COLOR = 0, ON_VISIBLE, ON_TWOSIDED, ON_LIT, ON_CAST, ON_RECEIVE, ON_LA
 /* light: f = intensity, x, y, z, direction x, y, z, range, cutoff (a point light lights nothing beyond it; 0: no end); n = kind, colour, enabled, casts shadows, layers */
 enum { LF_INTENSITY = 0, LF_X, LF_Y, LF_Z, LF_DX, LF_DY, LF_DZ, LF_RANGE, LF_CUTOFF };
 enum { LN_KIND = 0, LN_COLOR, LN_ENABLED, LN_CAST, LN_LAYERS };
-/* camera: f = x, y, z, rotation x, y, z, field of view, near, far; n = background, direct drawing */
+/* camera: f = x, y, z, rotation x, y, z, field of view, near, far; n = background, direct drawing (and what the last picture says, see CN_*) */
 enum { CF_X = 0, CF_RX = 3, CF_FOV = 6, CF_NEAR, CF_FAR };
-enum { CN_BACKGROUND = 0, CN_DIRECT, CN_LAST };   /* (CN_LAST: who drew the last picture - 0 software, 1 GPU, 2 GPU into the windows, 3 the lean renderer) */
+enum { CN_BACKGROUND = 0, CN_DIRECT, CN_LAST, CN_DRAWN, CN_CULLED };   /* (CN_LAST: who drew the last picture - 0 software, 1 GPU, 2 GPU into the windows, 3 the lean renderer;
+                                                                          CN_DRAWN, CN_CULLED: the objects it drew, and the ones that were outside the view) */
 /* scene: f = ambient intensity, fog start, fog end, tint amount, gravity (m/s^2, down); n = ambient colour, shadows, shadow resolution, threads, renderer, fog colour, tint colour,
  *        light culling (the point lights with an end are culled per tile: Scene.LightCulling) */
 enum { SF_AMBIENT = 0, SF_FOGSTART, SF_FOGEND, SF_TINT, SF_GRAVITY };
@@ -331,6 +349,16 @@ enum { SN_AMBIENT = 0, SN_SHADOWS, SN_SHADOWRES, SN_THREADS, SN_RENDERER, SN_FOG
 /* material: f = specular, shininess; n = smooth, two sided, emissive */
 enum { MN_SMOOTH = 0, MN_TWOSIDED, MN_EMISSIVE };
 
+/* A coarser mesh for an object: from this distance to the camera on (0: nothing is drawn there). */
+typedef struct FireS3dLod { Real from; int64_t mesh; } FireS3dLod;
+/* What only some objects have: a parent they go along with, parts that go along with them (Object.Parent). `base`: the scale of the parent when the part was attached - the part
+ * keeps its meters, only what the parent grows after that makes it grow. Coarser meshes for the distance (Object.AddLod), the near ones first; `lodNow`: the one the last picture
+ * took (0: the object's own mesh). */
+typedef struct FireS3dMore {
+    int64_t parent; int parts;
+    Real base[3];
+    FireS3dLod* lods; s3d_size lodCap; int lodN, lodNow;
+} FireS3dMore;
 typedef struct FireS3dItem {
     int kind, refs, alive;
     Real f[FIRE_S3D_FLOATS];
@@ -349,6 +377,7 @@ typedef struct FireS3dItem {
     struct FireS3dJointRec* joints; s3d_size jointN, jointCap;     /* scene: its joints (scene3d.physics) */
     struct FireS3dShot* shot; int busy;                            /* camera: its RenderAsync picture (drawn now or done, until RenderEnd takes it); a picture of it is drawn now */
     uint8_t* spare; s3d_size spareCap;                             /* camera: the memory of a picture that was taken (the next RenderAsync draws into it) */
+    FireS3dMore* more;                                             /* object: what only some have (made when it is first used), or NULL */
 } FireS3dItem;
 /* a joint as the scene keeps it: the objects by their handles (b 0: lb is a point of the world) */
 typedef struct FireS3dJointRec { int kind, alive; int64_t a, b; S3dVec3 la, lb; float length, stiffness, damping; } FireS3dJointRec;
@@ -363,6 +392,12 @@ static int (*g_s3dFxOf)(const FireS3dItem* s, const S3dCamera* cam, int w, int h
 static void (*g_s3dLeanFx)(void* ctx, S3dLean* L, int top, int rows);
 static void (*g_s3dFxApply)(const S3dFxTarget* t, S3dFx* fx);
 static void fire_s3d_effectsOn(void);
+/* the hierarchy, once an object gets a parent: the place of a part in the world (into what the renderer takes), and its parts let go when an object ends */
+static int (*g_s3dPlaceOf)(const FireS3dItem* o, S3dMat4* frame);
+static void (*g_s3dPartsGo)(int64_t h);
+/* the coarser meshes, once an object has some: 1 the object is drawn with `*mesh` (NULL: not at all), 0 it is drawn as it is; and their end */
+static int (*g_s3dLodOf)(FireS3dItem* o, const S3dCamera* cam, const S3dObjectParams* op, const S3dSurface* s, S3dMesh** mesh);
+static void (*g_s3dLodsGo)(FireS3dMore* more);
 static FireS3dTable g_s3dItems;
 
 static FireS3dItem* fire_s3d_itemAt(int64_t h, int kind) {
@@ -400,6 +435,12 @@ static void fire_s3d_itemDestroy(int64_t h, FireS3dItem* it) {
     if (it->emitter && g_s3dEmitterFree) g_s3dEmitterFree(it->emitter);
     S3D_FREE(it->joints);
     if (it->body && g_s3dBodyFree) g_s3dBodyFree(it->body);
+    if (it->more) {
+        FireS3dItem* p = fire_s3d_itemAt(it->more->parent, FIRE_S3D_OBJECT);
+        if (p && p->more) p->more->parts--;
+        if (g_s3dLodsGo) g_s3dLodsGo(it->more);
+        S3D_FREE(it->more);
+    }
     S3D_FREE(it);
 }
 static void fire_s3d_itemRelease(int64_t h) {
@@ -448,7 +489,10 @@ static Value fire_s3d_New(Value kind) {
 /* The fire object is gone: the item is no longer drawn, and it goes when nobody else uses it. */
 static Value fire_s3d_Free(Value h) {
     FireS3dItem* it = fire_s3d_itemAt(h.i, 0);
-    if (it) { it->alive = 0; fire_s3d_itemRelease(h.i); }
+    if (it) {
+        if (it->more && it->more->parts > 0 && g_s3dPartsGo) g_s3dPartsGo(h.i);   /* (they stay where they are, without a parent) */
+        it->alive = 0; fire_s3d_itemRelease(h.i);
+    }
     return Bool(true);
 }
 
@@ -487,6 +531,114 @@ static bool fire_s3d_SetI(int32_t h, int32_t slot, int64_t v) {
 }
 
 /* ---- objects ---- */
+/* Where an object is in the world: its position, or - a part - what its parents make of it. */
+static S3dVec3 fire_s3d_placeOf(const FireS3dItem* o) {
+    S3dMat4 m;
+    if (g_s3dPlaceOf && g_s3dPlaceOf(o, &m)) return s3d_v3(S3D_AT(m, 0, 3), S3D_AT(m, 1, 3), S3D_AT(m, 2, 3));
+    return s3d_v3((float)o->f[OF_PX], (float)o->f[OF_PX + 1], (float)o->f[OF_PX + 2]);
+}
+/* Whether an object is drawn: it is there and visible, and so are the ones it is a part of. */
+static int fire_s3d_shown(const FireS3dItem* o) {
+    if (o == NULL || !o->alive) return 0;
+    while (o->n[ON_VISIBLE]) {
+        if (o->more == NULL || o->more->parent == 0) return 1;
+        if ((o = fire_s3d_itemAt(o->more->parent, FIRE_S3D_OBJECT)) == NULL) return 1;
+    }
+    return 0;
+}
+/* What an object has besides (made when it is first asked for); NULL: no object, no memory. */
+static FireS3dMore* fire_s3d_moreOf(FireS3dItem* o) {
+    if (o != NULL && o->more == NULL) o->more = (FireS3dMore*)s3d_calloc(1, sizeof(FireS3dMore));
+    return o ? o->more : NULL;
+}
+
+/* ---- parts (Object.Parent) ---- */
+/* The frame of an object in the world: where its position is and how it is turned (and what the growth of its parents makes of its size), without its own scale. A part: 1, and the
+ * chain of its parents is walked; an object without a parent: 0 (`frame` untouched) - `any`: its frame all the same. */
+static int fire_s3d_frameOf(const FireS3dItem* o, S3dMat4* frame, int any) {
+    const FireS3dItem* p = o->more && o->more->parent ? fire_s3d_itemAt(o->more->parent, FIRE_S3D_OBJECT) : NULL;
+    S3dMat4 own, up;
+    if (p == NULL && !any) return 0;
+    own = s3d_mul(s3d_translation(s3d_v3((float)o->f[OF_PX], (float)o->f[OF_PX + 1], (float)o->f[OF_PX + 2])),
+                  s3d_rotationXYZ((float)o->f[OF_RX], (float)o->f[OF_RX + 1], (float)o->f[OF_RX + 2]));
+    if (p == NULL) { *frame = own; return 1; }
+    fire_s3d_frameOf(p, &up, 1);
+    if (p->f[OF_SX] != o->more->base[0] || p->f[OF_SX + 1] != o->more->base[1] || p->f[OF_SX + 2] != o->more->base[2]) {
+        float k[3];
+        int i;
+        for (i = 0; i < 3; i++) k[i] = o->more->base[i] != 0 ? (float)(p->f[OF_SX + i] / o->more->base[i]) : (float)p->f[OF_SX + i];
+        up = s3d_mul(up, s3d_scaling(s3d_v3(k[0], k[1], k[2])));
+    }
+    *frame = s3d_mul(up, own);
+    return 1;
+}
+static int fire_s3d_partFrame(const FireS3dItem* o, S3dMat4* frame) { return fire_s3d_frameOf(o, frame, 0); }
+/* A part is on its own again: it stays where it is, turned and as big as it is now - its numbers become those of the world. */
+static void fire_s3d_partGo(FireS3dItem* o) {
+    S3dMat4 m;
+    FireS3dItem* p;
+    int i;
+    if (!fire_s3d_frameOf(o, &m, 0)) { if (o->more) o->more->parent = 0; return; }
+    p = fire_s3d_itemAt(o->more->parent, FIRE_S3D_OBJECT);
+    if (p && p->more) p->more->parts--;
+    o->more->parent = 0;
+    for (i = 0; i < 3; i++) {
+        float l = s3d_length(s3d_v3(S3D_AT(m, 0, i), S3D_AT(m, 1, i), S3D_AT(m, 2, i)));
+        int r;
+        o->f[OF_PX + i] = (Real)S3D_AT(m, i, 3);
+        if (l > 1.00001f || l < 0.99999f) o->f[OF_SX + i] *= (Real)l;
+        for (r = 0; r < 3 && l > 0; r++) S3D_AT(m, r, i) /= l;
+    }
+    /* (the angles of Ry * Rx * Rz: s3d_rotationXYZ) */
+    {
+        float sx = -S3D_AT(m, 1, 2);
+        if (sx > 0.99999f || sx < -0.99999f) {   /* (straight up or down: the turns about y and z are the same one) */
+            o->f[OF_RX] = sx > 0 ? (Real)1.5707963267948966 : (Real)-1.5707963267948966;
+            o->f[OF_RX + 1] = (Real)atan2f(-S3D_AT(m, 2, 0), S3D_AT(m, 0, 0)); o->f[OF_RX + 2] = 0;
+        } else {
+            o->f[OF_RX] = (Real)asinf(sx);
+            o->f[OF_RX + 1] = (Real)atan2f(S3D_AT(m, 0, 2), S3D_AT(m, 2, 2));
+            o->f[OF_RX + 2] = (Real)atan2f(S3D_AT(m, 1, 0), S3D_AT(m, 1, 1));
+        }
+    }
+}
+static void fire_s3d_partsGo(int64_t h) {
+    s3d_size i;
+    for (i = 1; i < g_s3dItems.count; i++) {
+        FireS3dItem* o = (FireS3dItem*)g_s3dItems.items[i];
+        if (o && o->more && o->more->parent == h) fire_s3d_partGo(o);
+    }
+}
+/* Object.Parent: `h` becomes a part of `parent` (0: of nothing - it stays where it is). 0 done, 1 the parent is the object itself or one of its parts, 2 the object has a body, 3 the
+ * memory, 4 no such object. */
+static Value fire_s3d_ObjParent(Value h, Value parent) {
+    FireS3dItem* o = fire_s3d_itemAt(h.i, FIRE_S3D_OBJECT);
+    FireS3dItem* p = parent.i ? fire_s3d_itemAt(parent.i, FIRE_S3D_OBJECT) : NULL;
+    const FireS3dItem* up;
+    int i;
+    if (!o || (parent.i && (!p || !p->alive))) return Int(4);
+    if (p == NULL) { if (o->more && o->more->parent) fire_s3d_partGo(o); return Int(0); }
+    if (o->body) return Int(2);
+    for (up = p; up; up = up->more && up->more->parent ? fire_s3d_itemAt(up->more->parent, FIRE_S3D_OBJECT) : NULL) if (up == o) return Int(1);
+    if (!fire_s3d_moreOf(o) || !fire_s3d_moreOf(p)) return Int(3);
+    if (o->more->parent == parent.i) return Int(0);
+    if ((up = o->more->parent ? fire_s3d_itemAt(o->more->parent, FIRE_S3D_OBJECT) : NULL) != NULL) up->more->parts--;
+    o->more->parent = parent.i;
+    p->more->parts++;
+    for (i = 0; i < 3; i++) o->more->base[i] = p->f[OF_SX + i];
+    g_s3dPlaceOf = fire_s3d_partFrame; g_s3dPartsGo = fire_s3d_partsGo;
+    return Int(0);
+}
+/* Whether the object has a parent now (a parent that ended let it go). */
+static bool fire_s3d_ObjIsPart(int32_t h) { FireS3dItem* o = fire_s3d_itemAt(h, FIRE_S3D_OBJECT); return o && o->more && o->more->parent != 0; }
+/* The position of an object in the world: axis 0 x, 1 y, 2 z. */
+static Real fire_s3d_ObjWorld(int32_t h, int32_t axis) {
+    FireS3dItem* o = fire_s3d_itemAt(h, FIRE_S3D_OBJECT);
+    S3dMat4 m;
+    if (!o || axis < 0 || axis > 2) return 0;
+    if (g_s3dPlaceOf && g_s3dPlaceOf(o, &m)) return (Real)m.m[axis * 4 + 3];
+    return o->f[OF_PX + axis];
+}
 /* The mesh of an object: it becomes one of the mesh's users (0: none). */
 static Value fire_s3d_ObjMesh(Value h, Value mesh) {
     FireS3dItem* it = fire_s3d_itemAt(h.i, FIRE_S3D_OBJECT);
@@ -557,7 +709,7 @@ static Value fire_s3d_ModelInfo(Value h, Value what) {
 }
 static Value fire_s3d_strOf(const char* text, OwnList* list) {
     s3d_size len = strlen(text), i;
-    Str* str = allocStr((uint32_t)len, list);
+    Str* str = allocStr((FireLen)len, list);
     for (i = 0; i < len; i++) strChars(str)[i] = (fire_char16)(uint8_t)text[i];
     return StrV(str);
 }
@@ -686,7 +838,7 @@ static Value fire_s3d_EmitterBurst(Value h, Value count) {
     FireS3dItem* it = fire_s3d_itemAt(h.i, FIRE_S3D_OBJECT);
     if (!it || !it->emitter) return Bool(false);
     if (count.i < 0) { it->emitter->n = 0; it->emitter->due = 0; }
-    else s3d_emitterBurst(it->emitter, s3d_v3((float)it->f[OF_PX], (float)it->f[OF_PX + 1], (float)it->f[OF_PX + 2]), (int)(count.i > 16000 ? 16000 : count.i));
+    else s3d_emitterBurst(it->emitter, fire_s3d_placeOf(it), (int)(count.i > 16000 ? 16000 : count.i));
     return Bool(true);
 }
 
@@ -697,7 +849,7 @@ static void fire_s3d_objAdvance(int64_t h, FireS3dItem* o, Real dt) {
     if (o->model) fire_s3d_ObjAnimate(Int(h), Int(0), Float(dt));
     for (i = 0; i < 3; i++) o->f[OF_RX + i] += o->f[OF_SPIN + i] * dt;
     o->f[OF_TX] += o->f[OF_SCROLL] * dt; o->f[OF_TY] += o->f[OF_SCROLL + 1] * dt;
-    if (o->emitter && g_s3dEmitterAdvance) g_s3dEmitterAdvance(o->emitter, s3d_v3((float)o->f[OF_PX], (float)o->f[OF_PX + 1], (float)o->f[OF_PX + 2]), (float)dt);
+    if (o->emitter && g_s3dEmitterAdvance) g_s3dEmitterAdvance(o->emitter, fire_s3d_placeOf(o), (float)dt);
 }
 static Value fire_s3d_ObjAdvance(Value h, Value dt) {
     FireS3dItem* it = fire_s3d_itemAt(h.i, FIRE_S3D_OBJECT);
@@ -1109,19 +1261,32 @@ static int fire_s3d_objectOf(FireS3dItem* o, S3dMesh** mesh, S3dTexture** textur
     s.emissiveTex = o->glow > 0 ? (S3dTexture*)g_s3dTextures.items[o->glow] : NULL;
     s.emissiveStrength = (float)F[OF_GLOW];
     s.reflect = F[OF_REFLECT] <= 0 ? 0.0f : F[OF_REFLECT] >= 1 ? 1.0f : (float)F[OF_REFLECT];
+    if (g_s3dPlaceOf) {
+        /* a part: its place in the world (a billboard: where it is and how big, it turns to the camera by itself) */
+        S3dMat4 m;
+        if (g_s3dPlaceOf(o, &m)) {
+            if (s.billboard) {
+                op.pos = s3d_v3(S3D_AT(m, 0, 3), S3D_AT(m, 1, 3), S3D_AT(m, 2, 3));
+                op.scale.x *= s3d_length(s3d_v3(m.m[0], m.m[4], m.m[8])); op.scale.y *= s3d_length(s3d_v3(m.m[1], m.m[5], m.m[9])); op.scale.z *= s3d_length(s3d_v3(m.m[2], m.m[6], m.m[10]));
+            } else {
+                op.hasMatrix = 1;
+                op.model = s3d_mul(m, s3d_mul(s3d_scaling(op.scale), s3d_translation(s3d_scale(op.pivot, -1.0f))));
+                op.normalM = s3d_normalMatrix(&op.model);
+            }
+        }
+    }
     if (N[ON_BACKGROUND]) { s.background = 1; s.castShadows = 0; s.receiveShadows = 0; s.reflect = 0; }   /* (a backdrop: no shadows, no reflection) */
     *mesh = m; *texture = tex; *opOut = op; *sOut = s;
     return 1;
 }
 
-/* One mesh of an object to a renderer: the full one queues it into `f`, the lean one (`L`) transforms and lights it at once. */
-static void fire_s3d_queueMesh(S3dFrame* f, S3dLean* L, const S3dCamera* cam, S3dMesh* m, const S3dObjectParams* op, const S3dSurface* s, S3dTexture* tex) {
+/* One mesh of an object to a renderer: the full one queues it into `f`, the lean one (`L`) transforms and lights it at once. 0: it is outside the view. */
+static int fire_s3d_queueMesh(S3dFrame* f, S3dLean* L, const S3dCamera* cam, S3dMesh* m, const S3dObjectParams* op, const S3dSurface* s, S3dTexture* tex) {
 #ifdef FIRE_S3D_LEAN_ONLY
     (void)f; (void)cam;
-    if (L) s3d_leanObject(L, m, op, s, tex);
+    return L ? s3d_leanObject(L, m, op, s, tex) : 0;
 #else
-    if (L) s3d_leanObject(L, m, op, s, tex);
-    else s3d_queueMesh(f, cam, m, op, s, tex);
+    return L ? s3d_leanObject(L, m, op, s, tex) : s3d_queueMesh(f, cam, m, op, s, tex);
 #endif
 }
 
@@ -1139,17 +1304,78 @@ static S3dMat4* fire_s3d_partMatrices(FireS3dItem* o, S3dModel* md, const S3dCam
     return mats;
 }
 
-/* An object to a renderer: its mesh, or the parts of its model (each with the object's look; a part with a colour of its own keeps it). */
-static void fire_s3d_queueObject(S3dFrame* f, S3dLean* L, const S3dCamera* cam, FireS3dItem* o) {
+/* ---- coarser meshes for the distance (Object.AddLod) ---- */
+static int fire_s3d_lodOf(FireS3dItem* o, const S3dCamera* cam, const S3dObjectParams* op, const S3dSurface* s, S3dMesh** mesh) {
+    FireS3dMore* e = o->more;
+    S3dVec3 lo, hi, mid;
+    S3dMat4 model, normalM;
+    float d;
+    int i, level = 0;
+    if (e == NULL || e->lodN == 0 || !fire_s3d_bounds(o, &lo, &hi)) return 0;
+    s3d_objectMatrices(cam, op, s, &model, &normalM);
+    mid = s3d_transformPoint(&model, s3d_scale(s3d_add(lo, hi), 0.5f));
+    d = s3d_length(s3d_sub(mid, cam->pos));
+    /* (back to a finer mesh only a tenth nearer: at the limit the picture does not flicker between two) */
+    for (i = 0; i < e->lodN; i++) if (d >= (float)e->lods[i].from * (i < e->lodNow ? 0.9f : 1.0f)) level = i + 1;
+    e->lodNow = level;
+    if (level == 0) return 0;
+    *mesh = e->lods[level - 1].mesh > 0 ? (S3dMesh*)g_s3dMeshes.items[e->lods[level - 1].mesh] : NULL;
+    return 1;
+}
+static void fire_s3d_lodsGo(FireS3dMore* e) {
+    int i;
+    for (i = 0; i < e->lodN; i++) fire_s3d_meshRelease(e->lods[i].mesh);
+    S3D_FREE(e->lods);
+    e->lods = NULL; e->lodCap = 0; e->lodN = e->lodNow = 0;
+}
+/* From `from` meters on the object is drawn with this mesh (it becomes one of its users; 0: with none); a negative distance: no coarser meshes any more. False: no such object or
+ * mesh, or no memory. */
+static bool fire_s3d_ObjLod(int32_t h, Real from, int32_t mesh) {
+    FireS3dItem* o = fire_s3d_itemAt(h, FIRE_S3D_OBJECT);
+    S3dMesh* m = mesh > 0 ? (S3dMesh*)fire_s3d_find(&g_s3dMeshes, Int(mesh)) : NULL;
+    FireS3dMore* e;
+    int i;
+    if (!o || (mesh > 0 && !m)) return false;
+    if (from < 0) { if (o->more) fire_s3d_lodsGo(o->more); return true; }
+    if ((e = fire_s3d_moreOf(o)) == NULL) return false;
+    if (!S3D_GROW(e->lods, e->lodCap, (s3d_size)e->lodN + 1)) return false;
+    for (i = e->lodN; i > 0 && e->lods[i - 1].from > from; i--) e->lods[i] = e->lods[i - 1];
+    e->lods[i].from = from; e->lods[i].mesh = m ? mesh : 0;
+    if (m) m->refs++;
+    e->lodN++; e->lodNow = 0;
+    g_s3dLodOf = fire_s3d_lodOf; g_s3dLodsGo = fire_s3d_lodsGo;
+    return true;
+}
+/* Which of its meshes the last picture drew the object with: 0 its own, 1 the first coarser one ... */
+static int32_t fire_s3d_ObjLodLevel(int32_t h) { FireS3dItem* o = fire_s3d_itemAt(h, FIRE_S3D_OBJECT); return o && o->more ? o->more->lodNow : 0; }
+/* A coarser mesh with about `keep` of the triangles (s3d_simplify.h): its handle, 0 when the memory is gone. */
+static int32_t fire_s3dL_MeshSimplify(int32_t h, Real keep) {
+    S3dMesh *m, *r;
+    fire_s3d_lock();
+    m = (S3dMesh*)fire_s3d_find(&g_s3dMeshes, Int(h));
+    if (m) m->refs++;   /* (it works without the lock) */
+    fire_s3d_unlock();
+    if (m == NULL) return 0;
+    r = s3d_meshSimplify(m, (float)keep);
+    fire_s3d_lock();
+    fire_s3d_meshRelease(h);
+    fire_s3d_unlock();
+    return r ? (int32_t)fire_s3d_lockedMesh(r).i : 0;
+}
+
+/* An object to a renderer: its mesh, or the parts of its model (each with the object's look; a part with a colour of its own keeps it). `counts`: the camera, which counts the
+ * objects that it draws and the ones outside its view. */
+static void fire_s3d_queueObject(S3dFrame* f, S3dLean* L, const S3dCamera* cam, FireS3dItem* o, FireS3dItem* counts) {
     S3dMesh* m;
     S3dTexture* tex;
     S3dObjectParams op;
     S3dSurface s;
     S3dModel* md;
+    int seen = 0;
     if (!fire_s3d_objectOf(o, &m, &tex, &op, &s)) return;
-    md = fire_s3d_objModel(o);
-    if (md == NULL) { if (m) fire_s3d_queueMesh(f, L, cam, m, &op, &s, tex); return; }
-    {
+    md = g_s3dLodOf && g_s3dLodOf(o, cam, &op, &s, &m) ? NULL : fire_s3d_objModel(o);
+    if (md == NULL) { if (m) seen = fire_s3d_queueMesh(f, L, cam, m, &op, &s, tex); }
+    else {
         S3dMat4* mats = fire_s3d_partMatrices(o, md, cam, &op, &s);
         int i;
         if (mats == NULL) return;
@@ -1163,10 +1389,11 @@ static void fire_s3d_queueObject(S3dFrame* f, S3dLean* L, const S3dCamera* cam, 
             pp.normalM = s3d_normalMatrix(&mats[i]);
             ps.billboard = 0;
             if (p->hasColor) ps.color = p->color;
-            fire_s3d_queueMesh(f, L, cam, p->mesh, &pp, &ps, tex);
+            seen |= fire_s3d_queueMesh(f, L, cam, p->mesh, &pp, &ps, tex);
         }
         S3D_FREE(mats);
     }
+    counts->n[seen ? CN_DRAWN : CN_CULLED]++;
 }
 
 /* The lean renderer's shadow map covers the objects that cast shadows (their boxes in the world). */
@@ -1183,7 +1410,7 @@ static void fire_s3d_leanShadows(S3dLean* L, const S3dCamera* cam, const FireS3d
         S3dMat4 model, normalM;
         int c;
         S3dVec3 blo, bhi;
-        if (!o || !o->alive || !o->n[ON_VISIBLE] || !fire_s3d_objectOf(o, &m, &tex, &op, &s) || !s.castShadows || s.opacity < 1 || !fire_s3d_bounds(o, &blo, &bhi)) continue;
+        if (!fire_s3d_shown(o) || !fire_s3d_objectOf(o, &m, &tex, &op, &s) || !s.castShadows || s.opacity < 1 || !fire_s3d_bounds(o, &blo, &bhi)) continue;
         s3d_objectMatrices(cam, &op, &s, &model, &normalM);
         for (c = 0; c < 8; c++) {
             S3dVec3 q = s3d_transformPoint(&model, s3d_v3((c & 1) ? bhi.x : blo.x, (c & 2) ? bhi.y : blo.y, (c & 4) ? bhi.z : blo.z));
@@ -1439,6 +1666,7 @@ static Value fire_s3d_Body(Value h, Value kind, Value shape) {
     S3dBody* b;
     if (!it || kind.i < 0 || kind.i > 3 || shape.i < 0 || shape.i > 3) return Bool(false);
     if ((b = s3d_bodyNew()) == NULL) return Bool(false);
+    if (it->more && it->more->parent) fire_s3d_partGo(it);   /* (the physics places it from now on: it falls off its parent, where it is) */
     g_s3dPhysics = fire_s3d_physicsAdvance; g_s3dBodyFree = s3d_bodyFree;
     b->id = h.i;
     b->kind = kind.i == 3 ? S3D_BODY_DYNAMIC : (int)kind.i;
@@ -1652,6 +1880,92 @@ static Real fire_s3d_RayInfo(int32_t k) {
     return (Real)v;
 }
 
+/* ---- picking (Camera.Pick): what the camera shows at a point of the picture, without physics ---- */
+/* The nearest triangle of a mesh that the ray from `eye` along `d` (its length: one meter of depth) meets nearer than *best (depths): 1 and *best, *normal. The ball around the box first, then the
+ * triangles in the world - a mesh that is flat, turned over or part of something needs nothing of its own. */
+static int fire_s3d_pickMesh(const S3dMesh* m, const S3dMat4* model, int twoSided, S3dVec3 eye, S3dVec3 d, float nearest, float* best, S3dVec3* normal) {
+    s3d_size n = m->posN / 3, t;
+    S3dVec3 mid = s3d_scale(s3d_add(m->bmin, m->bmax), 0.5f), half = s3d_scale(s3d_sub(m->bmax, m->bmin), 0.5f), c = s3d_transformPoint(model, mid), to = s3d_sub(c, eye), off;
+    S3dVec3 *w, ax = s3d_transformDir(model, s3d_v3(half.x, 0, 0)), ay = s3d_transformDir(model, s3d_v3(0, half.y, 0)), az = s3d_transformDir(model, s3d_v3(0, 0, half.z));
+    float r = s3d_length(ax) + s3d_length(ay) + s3d_length(az);
+    int hit = 0;
+    off = s3d_sub(to, s3d_scale(d, s3d_dot(to, d) / s3d_dot(d, d)));   /* (from the ray to the middle) */
+    if (s3d_length(off) > r) return 0;
+    w = (S3dVec3*)S3D_MALLOC((n + 1) * sizeof(S3dVec3));
+    if (w == NULL) return 0;
+    for (t = 0; t < n; t++) w[t] = s3d_transformPoint(model, s3d_meshPos(m, t));
+    for (t = 0; t + 2 < m->idxN; t += 3) {
+        uint32_t i0 = s3d_meshIdx(m, t), i1 = s3d_meshIdx(m, t + 1), i2 = s3d_meshIdx(m, t + 2);
+        S3dVec3 e1, e2, nn, s, q;
+        float det, u, v, depth;
+        if (i0 >= n || i1 >= n || i2 >= n) continue;
+        e1 = s3d_sub(w[i1], w[i0]); e2 = s3d_sub(w[i2], w[i0]);
+        nn = s3d_cross(e1, e2);
+        det = -s3d_dot(nn, d);                       /* (above 0: its front shows) */
+        if (det == 0 || (det < 0 && !twoSided)) continue;
+        s = s3d_sub(eye, w[i0]);
+        q = s3d_cross(s, d);
+        u = s3d_dot(e2, q) / det; v = -s3d_dot(e1, q) / det;
+        if (u < 0 || v < 0 || u + v > 1) continue;
+        depth = s3d_dot(nn, s) / det;
+        if (depth < nearest || depth >= *best) continue;
+        *best = depth;
+        *normal = s3d_normalize(det > 0 ? nn : s3d_scale(nn, -1.0f));
+        hit = 1;
+    }
+    S3D_FREE(w);
+    return hit;
+}
+/* The object that the camera shows at (x, y) of a picture of w x h: its handle, 0 none (RayInfo tells the rest). What Render would draw there: visible objects between Near and Far, a model at
+ * its place in the animation, a coarser mesh in the distance, billboards; not backdrops. */
+static Value fire_s3d_Pick(Value camera, Value scene, Value width, Value height, Value x, Value y) {
+    FireS3dItem* c = fire_s3d_itemAt(camera.i, FIRE_S3D_CAMERA);
+    FireS3dItem* s = fire_s3d_itemAt(scene.i, FIRE_S3D_SCENE);
+    S3dCamera cam;
+    S3dVec3 d, n;
+    S3dMat4 turn;
+    float best, tf;
+    s3d_size i;
+    int64_t result = 0;
+    memset(&g_s3dRay, 0, sizeof g_s3dRay);
+    if (!c || !s || width.i <= 0 || height.i <= 0) return Int(0);
+    cam = fire_s3d_cameraOf(c);
+    tf = tanf(cam.fovY * 0.5f);
+    d = s3d_v3((2 * (float)toR(x) / (float)width.i - 1) * tf * (float)width.i / (float)height.i, (1 - 2 * (float)toR(y) / (float)height.i) * tf, -1);
+    turn = s3d_rotationXYZ(cam.rx, cam.ry, cam.rz);
+    d = s3d_transformDir(&turn, d);
+    best = cam.farPlane;
+    for (i = 0; i < s->objectN; i++) {
+        FireS3dItem* o = fire_s3d_itemAt(s->objects[i], FIRE_S3D_OBJECT);
+        S3dMesh* m;
+        S3dTexture* tex;
+        S3dObjectParams op;
+        S3dSurface sf;
+        S3dMat4 model, normalM;
+        S3dModel* md;
+        int hit = 0;
+        if (!fire_s3d_shown(o) || !fire_s3d_objectOf(o, &m, &tex, &op, &sf) || sf.background || sf.opacity <= 0) continue;
+        md = g_s3dLodOf && g_s3dLodOf(o, &cam, &op, &sf, &m) ? NULL : fire_s3d_objModel(o);
+        if (md == NULL) {
+            if (m == NULL) continue;
+            s3d_objectMatrices(&cam, &op, &sf, &model, &normalM);
+            hit = fire_s3d_pickMesh(m, &model, sf.twoSided, cam.pos, d, cam.nearPlane, &best, &n);
+        } else {
+            S3dMat4* mats = fire_s3d_partMatrices(o, md, &cam, &op, &sf);
+            int k;
+            for (k = 0; mats && k < md->partN; k++)
+                if (md->parts[k].mesh) hit |= fire_s3d_pickMesh(md->parts[k].mesh, &mats[k], sf.twoSided, cam.pos, d, cam.nearPlane, &best, &n);
+            S3D_FREE(mats);
+        }
+        if (hit) { result = s->objects[i]; g_s3dRay.normal = n; }
+    }
+    if (result) {
+        g_s3dRay.dist = best * s3d_length(d);
+        g_s3dRay.point = s3d_add(cam.pos, s3d_scale(d, best));
+    }
+    return Int(result);
+}
+
 /* ---- the effects of a picture (s3d_effects.h): fog, particles, tint ---- */
 /* The time goes on for all objects of a scene by dt seconds (Object.Advance for each of them). */
 static Value fire_s3d_SceneAdvance(Value scene, Value dt) {
@@ -1674,7 +1988,7 @@ static int fire_s3d_fxOf(const FireS3dItem* s, const S3dCamera* cam, int w, int 
     fx->tint = (float)s->f[SF_TINT]; fx->tintColor = (uint32_t)s->n[SN_TINTCOLOR];
     for (i = 0; i < s->objectN && en < 64; i++) {
         FireS3dItem* o = fire_s3d_itemAt(s->objects[i], FIRE_S3D_OBJECT);
-        if (o && o->alive && o->n[ON_VISIBLE] && o->emitter && o->emitter->n > 0) list[en++] = o->emitter;
+        if (fire_s3d_shown(o) && o->emitter && o->emitter->n > 0) list[en++] = o->emitter;
     }
     if (en) fx->splats = s3d_splatsOf(list, en, cam, w, h, &fx->splatN);
     return fx->fogEnd > fx->fogStart || fx->tint > 0 || fx->splatN > 0;
@@ -1750,16 +2064,18 @@ static int fire_s3d_shoot(FireS3dShot* sh, int64_t camera, int64_t scene, int w,
     sh->clearDepth = 1;
     if (f->w != w || f->h != h) { if (!s3d_frameResize(f, w, h)) return -2; sh->clearDepth = 0; }
     else s3d_frameEmpty(f);   /* (the depth is cleared when the picture is drawn) */
-    if (!S3D_GROW(sh->pins, sh->pinCap, s->objectN * 4 + 1)) return -2;
+    if (!S3D_GROW(sh->pins, sh->pinCap, s->objectN * 5 + 1)) return -2;
     if ((sh->lights = fire_s3d_lightsOf(s, &sh->lightN)) == NULL) return -2;
     f->clearColor = (uint32_t)c->n[CN_BACKGROUND];
     sh->camera = camera; sh->f = f; sh->w = w; sh->h = h; sh->clear = (uint32_t)c->n[CN_BACKGROUND];
     sh->cam = fire_s3d_cameraOf(c);
+    c->n[CN_DRAWN] = c->n[CN_CULLED] = 0;
     for (i = 0; i < s->objectN; i++) {
         FireS3dItem* o = fire_s3d_itemAt(s->objects[i], FIRE_S3D_OBJECT);
-        if (!o || !o->alive || !o->n[ON_VISIBLE]) continue;
-        fire_s3d_queueObject(f, NULL, &sh->cam, o);
+        if (!fire_s3d_shown(o)) continue;
+        fire_s3d_queueObject(f, NULL, &sh->cam, o, c);
         fire_s3d_pin(sh, o->mesh, 1); fire_s3d_pin(sh, o->tex, 2); fire_s3d_pin(sh, o->glow, 2); fire_s3d_pin(sh, o->model, 3);
+        if (o->more && o->more->lodNow) fire_s3d_pin(sh, o->more->lods[o->more->lodNow - 1].mesh, 1);
     }
     sh->fs.shadows = s->n[SN_SHADOWS] != 0;
     sh->fs.shadowResolution = (int)(float)s->n[SN_SHADOWRES];
@@ -2041,9 +2357,10 @@ static Value fire_s3dL_RenderLean(Value camera, Value scene, Value fb, Value wid
     if (!s3d_leanBegin(c->lean, w, h, bpp, pal, &cam, ls, n, (uint32_t)c->n[CN_BACKGROUND], s->n[SN_SHADOWS] != 0)) { S3D_FREE(ls); fire_s3d_unlock(); return Int(-2); }
     S3D_FREE(ls);
     fire_s3d_leanShadows(c->lean, &cam, s);
+    c->n[CN_DRAWN] = c->n[CN_CULLED] = 0;
     for (i = 0; i < s->objectN; i++) {
         FireS3dItem* o = fire_s3d_itemAt(s->objects[i], FIRE_S3D_OBJECT);
-        if (o && o->alive && o->n[ON_VISIBLE]) fire_s3d_queueObject(NULL, c->lean, &cam, o);
+        if (fire_s3d_shown(o)) fire_s3d_queueObject(NULL, c->lean, &cam, o, c);
     }
     {
         S3dFx fx;
@@ -2078,7 +2395,7 @@ static void fire_s3d_reset(void) {
 static Value fire_s3d_HardwareName(OwnList* list) {
     const char* name = s3d_gpu_deviceName();
     s3d_size len = strlen(name), i;
-    Str* s = allocStr((uint32_t)len, list);
+    Str* s = allocStr((FireLen)len, list);
     for (i = 0; i < len; i++) strChars(s)[i] = (fire_char16)(uint8_t)name[i];
     return StrV(s);
 }
@@ -2087,7 +2404,7 @@ static Value fire_s3d_HardwareName(OwnList* list) {
 static Value fire_s3d_HardwareError(OwnList* list) {
     const char* text = s3d_gpu_error();
     s3d_size len = strlen(text), i;
-    Str* s = allocStr((uint32_t)len, list);
+    Str* s = allocStr((FireLen)len, list);
     for (i = 0; i < len; i++) strChars(s)[i] = (fire_char16)(uint8_t)text[i];
     return StrV(s);
 }
@@ -2104,6 +2421,8 @@ static Value fire_s3dL_TexBumpClear(Value a0) { Value r; FIRE_S3D_LOCKED(fire_s3
 static Value fire_s3dL_TexHasBump(Value a0) { Value r; FIRE_S3D_LOCKED(fire_s3d_TexHasBump(a0)); return r; }
 static Value fire_s3dL_TexStrength(Value a0) { Value r; FIRE_S3D_LOCKED(fire_s3d_TexStrength(a0)); return r; }
 static Value fire_s3dL_TexSetStrength(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_TexSetStrength(a0, a1)); return r; }
+static bool fire_s3dL_TexMips(int32_t a0) { bool r; FIRE_S3D_LOCKED(fire_s3d_TexMips(a0)); return r; }
+static bool fire_s3dL_TexSetMips(int32_t a0, bool a1) { bool r; FIRE_S3D_LOCKED(fire_s3d_TexSetMips(a0, a1)); return r; }
 static Value fire_s3dL_TexFilter(Value a0) { Value r; FIRE_S3D_LOCKED(fire_s3d_TexFilter(a0)); return r; }
 static Value fire_s3dL_TexSetFilter(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_TexSetFilter(a0, a1)); return r; }
 static Value fire_s3dL_New(Value a0) { Value r; FIRE_S3D_LOCKED(fire_s3d_New(a0)); return r; }
@@ -2115,6 +2434,11 @@ static int64_t fire_s3dL_GetI(int32_t a0, int32_t a1) { int64_t r; FIRE_S3D_LOCK
 static bool fire_s3dL_GetB(int32_t a0, int32_t a1) { bool r; FIRE_S3D_LOCKED(fire_s3d_GetB(a0, a1)); return r; }
 static bool fire_s3dL_SetI(int32_t a0, int32_t a1, int64_t a2) { bool r; FIRE_S3D_LOCKED(fire_s3d_SetI(a0, a1, a2)); return r; }
 static Value fire_s3dL_ObjMesh(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_ObjMesh(a0, a1)); return r; }
+static Value fire_s3dL_ObjParent(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_ObjParent(a0, a1)); return r; }
+static bool fire_s3dL_ObjIsPart(int32_t a0) { bool r; FIRE_S3D_LOCKED(fire_s3d_ObjIsPart(a0)); return r; }
+static bool fire_s3dL_ObjLod(int32_t a0, Real a1, int32_t a2) { bool r; FIRE_S3D_LOCKED(fire_s3d_ObjLod(a0, a1, a2)); return r; }
+static int32_t fire_s3dL_ObjLodLevel(int32_t a0) { int32_t r; FIRE_S3D_LOCKED(fire_s3d_ObjLodLevel(a0)); return r; }
+static Real fire_s3dL_ObjWorld(int32_t a0, int32_t a1) { Real r; FIRE_S3D_LOCKED(fire_s3d_ObjWorld(a0, a1)); return r; }
 static Value fire_s3dL_ObjTexture(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_ObjTexture(a0, a1)); return r; }
 static Value fire_s3dL_ObjEmissiveTexture(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_ObjEmissiveTexture(a0, a1)); return r; }
 static Value fire_s3dL_ObjMaterial(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_ObjMaterial(a0, a1)); return r; }
@@ -2148,6 +2472,7 @@ static Real fire_s3dL_BodyGet(int32_t a0, int32_t a1) { Real r; FIRE_S3D_LOCKED(
 static Value fire_s3dL_BodyTouch(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_BodyTouch(a0, a1)); return r; }
 static Value fire_s3dL_BodyTouches(Value a0, Value a1) { Value r; FIRE_S3D_LOCKED(fire_s3d_BodyTouches(a0, a1)); return r; }
 static Value fire_s3dL_Raycast(Value a0, Value a1, Value a2, Value a3, Value a4, Value a5, Value a6, Value a7) { Value r; FIRE_S3D_LOCKED(fire_s3d_Raycast(a0, a1, a2, a3, a4, a5, a6, a7)); return r; }
+static Value fire_s3dL_Pick(Value a0, Value a1, Value a2, Value a3, Value a4, Value a5) { Value r; FIRE_S3D_LOCKED(fire_s3d_Pick(a0, a1, a2, a3, a4, a5)); return r; }
 static Real fire_s3dL_RayInfo(int32_t a0) { Real r; FIRE_S3D_LOCKED(fire_s3d_RayInfo(a0)); return r; }
 static Value fire_s3dL_Joint(Value a0, Value a1, Value a2, Value a3, Value a4, Value a5, Value a6, Value a7, Value a8, Value a9) { Value r; FIRE_S3D_LOCKED(fire_s3d_Joint(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9)); return r; }
 static Value fire_s3dL_JointSet(Value a0, Value a1, Value a2, Value a3) { Value r; FIRE_S3D_LOCKED(fire_s3d_JointSet(a0, a1, a2, a3)); return r; }

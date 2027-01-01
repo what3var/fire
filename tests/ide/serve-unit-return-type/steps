@@ -1,0 +1,7 @@
+title: forge serve - a member whose type names a unit (`float:mm Width()`, `float : m/s^2 Acc`, `int : any ToInt()` of the prelude) is a member like others
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"method":"open","params":{"path":"$OUT/a.fire","version":1,"text":"class A {\n public static float:mm Width() { return 1mm }\n public static float : m/s^2 Acc { get { return 1m/s^2 } }\n}\nA."}}' '{"id":2,"method":"completion","params":{"path":"$OUT/a.fire","offset":120}}' '{"method":"open","params":{"path":"$OUT/b.fire","version":1,"text":"string s = \"x\"\ns.ToI"}}' '{"id":3,"method":"completion","params":{"path":"$OUT/b.fire","offset":20}}' '{"id":7,"method":"shutdown"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+contains "{\"text\":\"Width\",\"kind\":\"method\""
+contains "{\"text\":\"Acc\",\"kind\":\"property\""
+contains "{\"text\":\"ToInt\",\"kind\":\"method\""

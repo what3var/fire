@@ -1,0 +1,6 @@
+# the traffic light
+state Red -> Green
+state Green -> Yellow
+state Yellow -> Red
+start Red
+note three states are enough

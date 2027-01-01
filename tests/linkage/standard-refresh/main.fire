@@ -1,0 +1,2 @@
+#import "stale"
+print(Stale.Native.Version())

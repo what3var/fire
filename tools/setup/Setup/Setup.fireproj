@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "name": "Setup",
+  "type": "exe",
+  "tag": "installer",
+  "settings": {
+    "subsystem": "gui",
+    "engine": "vm",
+    "icon": "images/icon.ico",
+    "description": "spark Setup",
+    "defaultNamespace": "Installer"
+  },
+  "automation": { "needs": { "read": [ { "name": "../../../out/spark", "why": "the build of spark that is packed" } ] } }
+}

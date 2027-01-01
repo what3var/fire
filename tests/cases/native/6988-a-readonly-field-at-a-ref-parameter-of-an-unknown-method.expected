@@ -1,0 +1,8 @@
+21
+Parameter 'x' is declared 'ref': pass a variable, a field or an array element, not a value.
+Parameter 'x' is declared 'ref': pass a variable, a field or an array element, not a value.
+read 1
+read 21
+1 21 5
+bare: Parameter 'x' is declared 'ref': pass a variable, a field or an array element, not a value.
+21 5

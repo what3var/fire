@@ -1,0 +1,4 @@
+error TC056: Argument 1 of 'F' does not say which overload is meant: the empty literal '[]' fits more than one of them - write a cast ('[]!int[]') or pass a variable of the type. (line 17)
+error TC056: Argument 1 of 'W' does not say which overload is meant: the literal, which takes the element type of its parameter, fits more than one of them - write a cast ('[1, 2]!byte[]') or pass a variable of the type. (line 18)
+error TC056: Argument 1 of 'L' does not say which overload is meant: a lambda whose parameters have no types fits more than one of them - write the types of its parameters ('(int x) => ...') or a cast ('f!(int lambda<int>)'). (line 19)
+error TC056: Argument 1 of 'new K' does not say which overload is meant: the empty literal '[]' fits more than one of them - write a cast ('[]!int[]') or pass a variable of the type. (line 20)

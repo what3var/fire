@@ -142,10 +142,29 @@ print(20dB:unitless)          // 10
 float:dB g = 2                // a plain number goes the other way: 6.020599913279624dB
 ```
 
+### The electrical units
+
+The package `units.electrical` declares `V`, `A`, `Ohm` (V/A), `F` (A\*s/V), `H` (V\*s/A), `W` (V\*A) and `Hz`, all with prefixes:
+
+```fire
+#import "units.electrical"
+
+print((12V / 4.7kOhm):mA)     // 2.553191489361702mA
+print((5.0V * 200mA):W)       // 1W
+print(2kHz:Hz)                // 2000Hz
+```
+
+`circuits` and `gpio` import it, so a program with one of them has these units already. A unit is declared once in a program: with this package a
+declaration of `V` or `W` of your own is an error (`E3000`).
+
 ## Calculating with units
 
 - `+`, `-`, `%` and the comparisons need the **same dimension**. Different scales are converted automatically: two `int`s are converted into the **finer** unit
   (`2m + 500mm` is `2500mm`); with a `float` the result is a `float` in the unit of the left operand (`1.5mm + 1m` is `1001.5mm`).
+- An **array literal** without a declared unit takes the finest unit of its elements, nested literals included: `[1m, 50cm]` is `[100cm, 50cm]` and
+  `[1m, 50cm].Sum()` is `150cm`. A declared unit decides instead: `float:m a[] = [1m, 50cm]` is `[1m, 0.5m]`; with `int:m` the `50cm` lose their
+  fraction (`TC007`). With units of different dimensions, a number without a unit among them, or an element whose unit is known only at run time
+  (a value of type `any`), every element keeps its own unit, as in `any a[] = [1m, 50cm]`.
 - `*` and `/` combine the dimensions: `3m * 2m` is `6m^2`, `10m / 2s` is `5m/s`. With a number without a unit the unit stays: `20mm / 2` is `10mm`.
 - The **name** of a product or a quotient keeps the symbols of its operands: `5kg * 2m / 1s / 1s` is `10kg*m/s^2`, `2km / 1h` is `2km/h`,
   `1m * 1mm` is `1m*mm`; the same symbol is counted once (`3mm * 2mm` is `6mm^2`). Everything after the `/` divides, like in a declaration; a
@@ -159,7 +178,7 @@ float:dB g = 2                // a plain number goes the other way: 6.0205999132
 - Different dimensions (`5mm + 2kg`, `5mm + 2`) throw an `UnitMismatchException`. The type checker reports it already where it knows both units (`TC006`).
 - `x++` and `x--` count in the unit of `x`: `5cm` becomes `6cm`.
 
-```fire
+```fire error TC006
 var a = 1500mm
 var b = 2m
 print(a < b)                    // True
@@ -167,7 +186,7 @@ print(b - a)                    // 500mm
 try {
     print(5mm + 2kg)
 } catch (UnitMismatchException e) {
-    print("caught: " + e.message)
+    print("caught: " + e.Message)
 }
 ```
 
@@ -179,11 +198,14 @@ try {
 | `90min:h` | `2h` | an `int` stays an `int` (rounded; `TC007` warns) - convert a float for `1.5h`: `90min!float:h` |
 | `12mm:unitless` | `0.012` | the value in the base unit, without a unit |
 | `7:s` | `7s` | give a number without unit a unit |
-| `5mm:kg` | `0.005kg` | another dimension: the number in the base unit, with the new unit |
+| `5mm:kg` | `0.005kg` | another dimension: the number in the base unit, with the new unit (warning `TC053`) |
 | `12mm::m` | `12m` | **relabel**: same number, other unit, nothing is calculated |
 | `12mm::unitless` | `12` | remove the unit, keep the number |
 
 `:` never fails; use it only when you really mean a conversion. `value:` without a unit takes the unit from the other operand (see below).
+A conversion into another dimension is allowed - it is a cast - but the compiler warns where it knows both units (`TC053`, also in strict mode):
+`5kg:cm` is `5000cm`, which is rarely meant; `::cm` relabels instead. There is no warning for `::`, for a number without a unit (`7:s`), for the
+target `unitless`, and for a value from `any` whose unit the compiler does not know (the run time converts it the same way).
 
 ```fire
 var distance = 2.5km
@@ -215,13 +237,15 @@ A unit after the name (`int length : mm`) or at the type (`float:m width`) fixes
 - `: any` accepts every unit unchanged; `: any m` accepts every unit of the dimension of `m` without converting it.
 - A declaration **without** a unit takes the unit of its initializer: after `int e = 5mm`, `e = 2cm` holds `20mm`. Without an initializer (or with a
   number without unit) it is unitless. `var` is free: `var x = 5mm` and later `x = 3s` is allowed.
-- The return type of a method and a property can have a unit too: `float:m Length()` converts its result into metres.
+- The compiler remembers the unit of the last value of a `var` and of an `any` variable. It reports a wrong unit where it knows it (`TC006`).
+- The return type of a method, a property and a [lambda type](12-lambdas.md#lambda-types) can have a unit too: `float:m Length()` and `float:m lambda<int>`
+  convert their result into metres.
 
 An **array** with a unit (`float:km/h speeds[]`, `float speeds[] : km/h`, `int sizes[3] : mm`, a parameter `float v[] : m`, a field, a return
 type `float:cm[] Sizes()`) fixes the unit of its elements: the elements of an initializer or of an array stored there are converted (where they
 are - the array is the same), and so is every element stored through the name (`speeds[i] = 5m / 1s`, also `+=` and inner arrays of `float:m
 grid[][]`). An element of another dimension is a `UnitMismatchException`, and `TC006` where the type checker knows the unit. An array declared
-without a unit says nothing about its elements. A `List` takes a unit at its type argument: `new List<float : cm>()`.
+without a unit says nothing about its elements. With `: any` (`int a[] : any = [2cm, 3kg]`) every element keeps its unit. A `List` takes a unit at its type argument: `new List<float : cm>()`.
 
 ```fire
 float:km/h speeds[] = [36m / 1s, 10km / 1h]
@@ -245,9 +269,21 @@ class Run {
     float:m dist
     float:s time
     construct(float:km d, float:min t) { dist = d; time = t }
-    float:km/h Speed() { return dist / time }
+    public float:km/h Speed() { return dist / time }
 }
 print(new Run(10km, 48min).Speed())   // 12.5km/h
+```
+
+```fire error TC006
+any u = 3
+var numbers = new List<int>()
+numbers.Add(u)                  // 3 has no unit
+u = 5cm
+try {
+    numbers.Add(u)              // TC006: the list takes numbers without a unit
+} catch (UnitMismatchException e) {
+    print(e.Message)            // Expected unit 'unitless', got: cm.
+}
 ```
 
 ```fire
@@ -260,12 +296,12 @@ float len : any m = 3km
 print(len)                      // 3km
 
 class Board {
-    float:mm thickness
-    construct(float t : mm) { this.thickness = t }
-    float:cm Thickness() { return this.thickness }
+    public float:mm ThicknessMm
+    construct(float t : mm) { this.ThicknessMm = t }
+    public float:cm Thickness() { return this.ThicknessMm }
 }
 var board = new Board(0.02m)
-print(board.thickness)          // 20mm
+print(board.ThicknessMm)          // 20mm
 print(board.Thickness())        // 2cm
 ```
 
@@ -274,7 +310,7 @@ print(board.Thickness())        // 2cm
 When one operand asks for automatic conversion with `:` (no unit after it), the **other** operand decides the unit; when both operands ask for it, the
 result is unitless. `!` asks for the type the same way, `:!` for both:
 
-```fire
+```fire error TC007
 float b = 2km
 int a = 500m
 var c = b + a:!         // b decides: 2.5km (a is converted, and to float with !) - c is a float in km
@@ -293,7 +329,7 @@ print(i)
   `word`) and the declared unit: `float:km d = a:!`, `area.Resize(w:!)`, `return x:!`. A declaration without a unit, a `string`, a class or `any` is
   no context.
 - Without a context (`var x = a:!`) the type stays and the unit is removed (`a:unitless`).
-- `:` never fails: a value of another dimension gets its number in the base unit (`500m: + 2kg` is `502kg`). `!` next to a string or a bool converts
+- `:` never fails: a value of another dimension gets its number in the base unit (`500m: + 2kg` is `502kg`, with the warning `TC053`). `!` next to a string or a bool converts
   nothing and throws (`TC013` where the compiler sees it).
 - A whole number that leaves its dimension is the number in the base unit - whole or not (`5mm:unitless` is `0.005`, `2km:unitless` is `2000`): the
   compiler does not know which, so `int n = a:unitless` is checked at run time (`Variable 'n' is an int, not Float.` for 5mm). Declare a float for it

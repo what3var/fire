@@ -1,0 +1,8 @@
+#import "Lib"
+namespace Plug {
+    class P {
+        construct() { }
+        public string Text(any x) { return __t_pass(x) }
+        public int[] Ints(any x) { return __t_ints(x) }
+    }
+}

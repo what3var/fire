@@ -1,0 +1,4 @@
+before: True False | Type Class is not numeric. | 3 | a2
+tiny: True True | 5 | Type Class is not numeric. | same | 7
+bolt: False True | Type Class is not numeric.
+in a condition

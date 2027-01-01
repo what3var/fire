@@ -1,13 +1,13 @@
 class A {
-    int a = 3
-    string s = "q"
-    bool b = true
-    float f = 1.5
-    int none
-    int c = 2 + 3
-    int d = this.a * 2
-    string t
-    int neg = -4
+    public int a = 3
+    public string s = "q"
+    public bool b = true
+    public float f = 1.5
+    public int none
+    public int c = 2 + 3
+    public int d = this.a * 2
+    public string t
+    public int neg = -4
 }
 var o = new A()
 print(o.a + " " + o.s + " " + o.b + " " + o.f + " " + o.c + " " + o.d + " " + o.neg)

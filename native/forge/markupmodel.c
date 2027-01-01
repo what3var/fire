@@ -1,9 +1,9 @@
-/* native/forge/markupmodel.c - port of src/fire.UI.Markup/MarkupModel.cs (commit 7a594769): MarkupDiagnostic, MarkupException (FC_ERR_MARKUP
- * with the diagnostics in `list`), the values of attributes, elements, the resources and MarkupDocument; plus the helpers of the markup port
- * that stand for .NET (OrdinalIgnoreCase, Trim, Regex `$`). Texts are fc8 (forge.h). */
+/* native/forge/markupmodel.c - the model of a markup file: its diagnostics (FC_ERR_MARKUP
+ * with the diagnostics in `list`), the values of attributes, elements, the resources and the document; plus the text helpers of the markup
+ * (comparing without case, trimming, the end of a line). Texts are fc8 (forge.h). */
 
-/* MarkupDiagnostic */
-typedef struct FmDiag { int line; const char* message; } FmDiag;
+/* MarkupDiagnostic. The problems of the Bind step (markupbind.c) carry a code (E8xxx, docs/tools/errors.md) and a column too; the old path leaves both 0. */
+typedef struct FmDiag { int line; const char* message; int col; int code; bool warning; } FmDiag;
 
 static FmDiag* fmDiag(FcCtx* c, int line, const char* message) {
     FmDiag* d = (FmDiag*)fcAlloc(c, sizeof *d);
@@ -11,8 +11,34 @@ static FmDiag* fmDiag(FcCtx* c, int line, const char* message) {
     d->message = message;
     return d;
 }
-/* MarkupDiagnostic.ToString */
-static const char* fmDiagText(FcCtx* c, const FmDiag* d) { return d->line > 0 ? fcFmt(c, "line %d: %s", d->line, d->message) : d->message; }
+static FmDiag* fmDiagAt(FcCtx* c, int code, int line, int col, const char* message) {
+    FmDiag* d = fmDiag(c, line, message);
+    d->col = col;
+    d->code = code;
+    return d;
+}
+/* a problem that does not stop the translation (only the Bind step has them: E8053 for a binding path that names no member of a class that is known completely, in the lax mode) */
+static FmDiag* fmDiagWarn(FcCtx* c, int code, int line, int col, const char* message) {
+    FmDiag* d = fmDiagAt(c, code, line, col, message);
+    d->warning = true;
+    return d;
+}
+/* a warning that the project whose files are read switches off (settings.noWarn: FcCtx.noWarnNow) */
+static bool fmMuted(FcCtx* c, const FmDiag* d) { return d->warning && c->noWarnNow && fcNoWarnHas(c->noWarnNow, fcFmt(c, "E%d", d->code)); }
+static bool fmDiagsHaveErrors(const FcList* list) {
+    int i;
+    for (i = 0; i < list->count; i++) if (!((const FmDiag*)list->items[i])->warning) return true;
+    return false;
+}
+/* MarkupDiagnostic.ToString; a coded problem reads `(line,column) E8014 message` (the file is named by whoever prints it: `file(line,column) E8014 message`) */
+static const char* fmDiagText(FcCtx* c, const FmDiag* d) {
+    if (d->warning) return fcFmt(c, "(%d,%d) warning E%d %s", d->line, d->col, d->code, d->message);
+    if (d->code) return d->line > 0 ? fcFmt(c, "(%d,%d) E%d %s", d->line, d->col, d->code, d->message) : fcFmt(c, "E%d %s", d->code, d->message);
+    return d->line > 0 ? fcFmt(c, "line %d: %s", d->line, d->message) : d->message;
+}
+struct FmElementDef;
+struct FmPropDef;
+struct FmEventDef;
 
 /* throw new MarkupException(diagnostics): the message is the diagnostics joined with "; " */
 static _Noreturn void fmThrow(FcCtx* c, FcList* diagnostics) {
@@ -35,13 +61,16 @@ static _Noreturn void fmThrow1(FcCtx* c, int line, const char* message) {
 }
 
 /* MarkupRootKind, BindingMode */
-typedef enum FmRootKind { FM_WINDOW, FM_VIEW } FmRootKind;
+typedef enum FmRootKind { FM_WINDOW, FM_VIEW, FM_ELEMENT } FmRootKind;   /* FM_ELEMENT: any other root - the class is the element (docs/ROADMAP_FXML.md phase 5) */
 typedef enum FmBindingMode { FM_ONEWAY, FM_TWOWAY, FM_ONETIME } FmBindingMode;
 static const char* const fmBindingModeNames[] = { "OneWay", "TwoWay", "OneTime" };
 
 /* MarkupValue: LiteralValue (text), ExpressionValue (code, isRaw), ObjectValue (typeName, code, previewSafe), BindingValue (path, mode, converter,
- * elementName), TemplateBindingValue (ownerProperty, in `text`) */
-typedef enum FmValueKind { FM_LITERAL, FM_EXPRESSION, FM_OBJECT, FM_BINDING, FM_TEMPLATEBINDING } FmValueKind;
+ * elementName), TemplateBindingValue (ownerProperty, in `text`), TextKeyValue (`{I18n domain:key}`: the domain in `text`, the key in `path`) */
+typedef enum FmValueKind { FM_LITERAL, FM_EXPRESSION, FM_OBJECT, FM_BINDING, FM_TEMPLATEBINDING, FM_TEXTKEY } FmValueKind;
+/* where a binding reads from besides the data context (`RelativeSource=` of a binding, docs/ui/markup.md): the element that has it (Self), its parent, the control of a template
+ * (TemplatedParent), its nearest ancestor of a class (Ancestor:Type[:n]) */
+typedef enum FmRelative { FM_REL_NONE, FM_REL_SELF, FM_REL_PARENT, FM_REL_TEMPLATED, FM_REL_ANCESTOR } FmRelative;
 typedef struct FmValue {
     FmValueKind kind;
     const char* text;
@@ -52,6 +81,10 @@ typedef struct FmValue {
     FmBindingMode mode;
     const char* converter;
     const char* elementName;
+    FmRelative relative;
+    const char* relType;        /* Ancestor: the type as written (`ListBox`, `dock:DockManager`) */
+    int relLevel;               /* Ancestor: which of them, 1 = the nearest */
+    const char* relKey;         /* Ancestor: the style key of the class at run time (UI.Element.StyleKeys), set by the Bind step; NULL while it is not known */
 } FmValue;
 
 static FmValue* fmValue(FcCtx* c, FmValueKind kind, const char* text) {
@@ -62,7 +95,8 @@ static FmValue* fmValue(FcCtx* c, FmValueKind kind, const char* text) {
 }
 
 /* MarkupAttribute */
-typedef struct FmAttr { const char* name; FmValue* value; int line; } FmAttr;
+/* (col: the column of the attribute, `prop`: the member the Bind step found - NULL on the old path, which finds it again by the name) */
+typedef struct FmAttr { const char* name; FmValue* value; int line; int col; const struct FmPropDef* prop; } FmAttr;
 static FmAttr* fmAttr(FcCtx* c, const char* name, FmValue* value, int line) {
     FmAttr* a = (FmAttr*)fcAlloc(c, sizeof *a);
     a->name = name;
@@ -70,17 +104,22 @@ static FmAttr* fmAttr(FcCtx* c, const char* name, FmValue* value, int line) {
     a->line = line;
     return a;
 }
-typedef struct FmHandler { const char* event; const char* handler; int line; } FmHandler;
+typedef struct FmHandler { const char* event; const char* handler; int line; int col; const struct FmEventDef* ev; } FmHandler;
 
 /* MarkupElement */
 typedef struct FmElement {
     const char* tag;
     int line;
+    int col;
+    const struct FmElementDef* def;   /* the Bind step: the class the tag stands for (NULL: fmFindDef(tag) finds it) */
     const char* name;
     FcList* attributes;   /* FmAttr* */
     FcList* handlers;     /* FmHandler* */
     FcList* children;     /* FmElement* */
+    const struct FmPropDef* via;   /* a property element (`<Owner.Member>`) made it: the member of the parent that takes it (NULL: an ordinary child, added by the content rule of the parent) */
+    int viaMode;                   /* FM_VIA_ASSIGN: `parent.Member = e`, FM_VIA_ADD: `parent.Member.Add(e)` (a List<T> member), FM_VIA_CALL: `parent.Method(e)` */
 } FmElement;
+enum { FM_VIA_ASSIGN = 1, FM_VIA_ADD = 2, FM_VIA_CALL = 3 };
 
 static FmElement* fmElement(FcCtx* c, const char* tag, int line) {
     FmElement* e = (FmElement*)fcAlloc(c, sizeof *e);
@@ -92,9 +131,9 @@ static FmElement* fmElement(FcCtx* c, const char* tag, int line) {
     return e;
 }
 
-/* ---- what .NET does for the markup ---- */
+/* ---- texts for the markup ---- */
 
-/* a UTF-16 unit in simple upper case (ASCII and Latin-1; what OrdinalIgnoreCase and ToUpperInvariant do with these) */
+/* a UTF-16 unit in simple upper case (ASCII and Latin-1) */
 static uint16_t fmUpper(uint16_t u) {
     if (u >= 'a' && u <= 'z') return (uint16_t)(u - 32);
     if (u >= 0xE0 && u <= 0xFE && u != 0xF7) return (uint16_t)(u - 32);
@@ -154,13 +193,6 @@ static bool fmIsBlank(const char* s) {
     while (*p) if (!fcIsWhiteSpace(fc8Next(&p))) return false;
     return true;
 }
-/* string.Concat of a unit's fc8 */
-static FC_LATER const char* fmUnitText(FcCtx* c, uint16_t u) {
-    FcBuf b = {0};
-    fcBufStr(&b, "");
-    fcBufUnit(&b, u);
-    return fcBufDone(c, &b);
-}
 /* the units of an fc8 text (in the arena) */
 static uint16_t* fmUnits(FcCtx* c, const char* s, int* n) {
     FcU16 u = {0};
@@ -188,26 +220,37 @@ static bool fmRegexEnd(const char* p) { return p[0] == 0 || (p[0] == '\n' && p[1
 
 /* ConverterDeclaration, SetterDeclaration, TriggerDeclaration (a condition: FmCondition), StyleDeclaration, TemplateDeclaration,
  * DataTemplateDeclaration, ViewDeclaration */
-typedef struct FmConverter { const char* key; const char* type; int line; } FmConverter;
-typedef struct FmSetter { const char* property; FmValue* value; const char* target; int line; } FmSetter;
-typedef struct FmCondition { const char* property; FmValue* value; const char* source; int line; } FmCondition;
-typedef struct FmTrigger { int line; FcList* conditions; FcList* setters; } FmTrigger;
-typedef struct FmStyle { const char* key; const char* target; const char* basedOn; int line; FcList* setters; FcList* triggers; } FmStyle;
-typedef struct FmTemplate { const char* key; const char* target; int line; FmElement* root; FcList* triggers; } FmTemplate;
-typedef struct FmDataTemplate { const char* key; int line; FmElement* root; } FmDataTemplate;
-typedef struct FmView { const char* key; int line; FmElement* element; } FmView;
+typedef struct FmConverter { const char* key; const char* type; int line; int col; } FmConverter;
+typedef struct FmSetter { const char* property; FmValue* value; const char* target; int line; int col; } FmSetter;
+typedef struct FmCondition { const char* property; FmValue* value; const char* source; int line; int col; } FmCondition;
+typedef struct FmTrigger { int line; int col; FcList* conditions; FcList* setters; } FmTrigger;
+typedef struct FmStyle { const char* key; const char* target; const struct FmElementDef* def; /* the element the target names (Bind; NULL: found by `target`) */ const char* basedOn; int line; int col; FcList* setters; FcList* triggers; } FmStyle;
+typedef struct FmTemplate { const char* key; const char* target; const struct FmElementDef* def; int line; int col; FmElement* root; FcList* triggers; } FmTemplate;
+typedef struct FmDataTemplate {
+    const char* key; int line; int col; FmElement* root;
+    const char* dataType;      /* `DataType="local:Person"`: the qualified class of the item (the Bind step; NULL: none written, or it could not be told) */
+    const char* dataTypeText;  /* as written */
+    int dataTypeLine, dataTypeCol;
+} FmDataTemplate;
+typedef struct FmView { const char* key; int line; int col; FmElement* element; } FmView;
 
 /* MarkupDocument */
 typedef struct FmDocument {
     FmRootKind kind;
+    struct FmElement* root;    /* FM_ELEMENT: the root element (the only one of `children`): the generated class derives from its class and the element is `this` */
     const char* className;
     const char* baseName;
     const char* title;
     const char* ns;            /* NULL: none */
     FcList* nsPrefixes;        /* Namespaces: prefix -> namespace, in the order of the dictionary */
     FcList* nsValues;
+    FcList* imports;           /* the packages the namespaces of the markup come from (`namespace:dock="UI.Docking"` imports ui.docking): const char* - Bind (the derived path) fills it */
     int width, height;
+    int binding;               /* the binding mode the root asked for (`Binding="lax|strict"`): 0 none (the default of the project), 1 lax, 2 strict */
+    const char* dataType;      /* `DataType="local:Person"` of the root: the qualified class the data context is declared to be (the Bind step; NULL: none, or it could not be told) */
+    const char* dataTypeText;  /* as written */
     FcList* rootAttributes;    /* FmAttr* */
+    struct FmElement* rootEvents;   /* the handlers of `<Window On...="...">` and `<View On...="...">` as an element of its own (no element of the interface; `def`: the events of the root); NULL: none */
     FcList* converters;
     FcList* styles;
     FcList* templates;
@@ -224,6 +267,7 @@ static FmDocument* fmDocument(FcCtx* c) {
     d->height = 480;
     d->nsPrefixes = fcListNew(c);
     d->nsValues = fcListNew(c);
+    d->imports = fcListNew(c);
     d->rootAttributes = fcListNew(c);
     d->converters = fcListNew(c);
     d->styles = fcListNew(c);
@@ -246,6 +290,12 @@ static FcList* fmAllElements(FcCtx* c, const FmDocument* d) {
     FcList* out = fcListNew(c);
     int i;
     for (i = 0; i < d->children->count; i++) fmWalkInto(c, out, (FmElement*)d->children->items[i]);
+    return out;
+}
+/* the elements that can have handlers: all of them and the root of a window or a view */
+static FcList* fmHandlerElements(FcCtx* c, const FmDocument* d) {
+    FcList* out = fmAllElements(c, d);
+    if (d->rootEvents) fcListAdd(c, out, d->rootEvents);
     return out;
 }
 static FcList* fmTemplateElements(FcCtx* c, const FmDocument* d) {

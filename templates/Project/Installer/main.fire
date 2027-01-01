@@ -1,0 +1,46 @@
+// $name$: installs, updates and repairs the program that Product.fire describes.
+//
+//     $name$                                        the assistant
+//     $name$ --silent --scope user --log setup.log  without a window; the exit code says how it went (0: done)
+//     $name$ --from ../pub/linux-x64                installs a folder, to try it out
+//
+// automation/build.fire packs the files into the program when the solution is published. Without them - after F5 or a plain Build - it runs in test mode: every page works, nothing on the
+// system changes.
+#import "platform"
+#import "time"
+#import "ui"
+
+var line = Platform.CommandLine.Parse(Environment.Args)
+var product = Installer.Product.Describe()
+Installer.Texts.Load(product)
+
+defined int code = 0
+if (line.IsApply || line.Silent) {
+    var installation = Installer.Prepared.Find(take product, line)
+    if (line.IsApply) { code = trust installation.Apply(line)!int }  // the part that needs the rights of an administrator: no window
+    else {
+        code = trust installation.RunSilent(line)!int
+        if (installation.Error != "") { print(installation.Error) }
+    }
+} else {
+    var ready = new Channel<Installer.Prepared>()
+    fire with ready handover product taking line { ready.Send(Installer.Prepared.Make(take product, line)) }
+    // (mostly it is there at once, and no other window flashes up before the assistant)
+    Installer.Prepared prepared = undefined
+    try { prepared = ready.Receive(250ms) } catch (TimeoutException e) { }
+    if (prepared == undefined) {
+        var preparing = new Installer.PreparingWindow(ready)
+        preparing.Run()                                              // (until the assistant is closed as well)
+        prepared = take preparing.Prepared
+        code = preparing.Setup != undefined ? preparing.Setup.ExitCode : Platform.Result.Cancelled!int
+    } else if (prepared.Wrong == "") {
+        var window = prepared.Open()
+        window.Run()
+        code = window.ExitCode
+    }
+    if (prepared != undefined && prepared.Wrong != "") {
+        print(prepared.Wrong)
+        code = Platform.Result.Usage!int
+    }
+}
+terminate(code)

@@ -1,7 +1,7 @@
-/* native/forge/gen/stats.c - src/fire.Native/CppGenerator.Stats.cs (commit 808e9788): `forge build --stats` (docs/ROADMAP.md section 16) - what the generator
- * made of each fire function (FuncStat of NativeStats.cs); build/stats.c puts it together with the linker's map. ModuleOfStat is in split.c. */
+/* native/forge/gen/stats.c - `forge build --stats` (docs/ROADMAP.md section 16) - what the generator
+ * made of each fire function (FgFuncStat); build/stats.c puts it together with the linker's map. ModuleOfStat is in split.c. */
 
-/* NativeStats.FuncStat */
+/* what the generator made of one function */
 struct FgFuncStat {
     const char* cname;
     const char* fireName;
@@ -19,8 +19,7 @@ static const char* NoCAbiReason(FgGen* g, FgFunc* f) {
     bool unitAny = false;
     if (DebugBuild) return "debug build";
     if (!ScalarsOn) return "no scalars";
-    if (Modular || LibraryRole) return "module";
-    if (f->external || f->exportName) return "exported";
+    if (f->external && !(f->exportName && CExports(g, f->proto))) return "function of another module";
     if (!(f->kind == FK_Method || f->kind == FK_Static))
         switch (f->kind) {
             case FK_Main: return "the top level";
@@ -30,6 +29,7 @@ static const char* NoCAbiReason(FgGen* g, FgFunc* f) {
             case FK_Lambda: return "lambda";
             default: return "fire thread";
         }
+    if (f->numberCopy) return "copy for numbers";
     if (f->specParams || f->specTArgs || f->specClassOwner) return "copy of a generic method";
     if (f->chunk->handlers->count > 0) return "try/catch";
     if (f->proto && MethodKey(g, f->proto, &mname, &margc) && fcStartsWith(mname, "set_")) return "property setter";

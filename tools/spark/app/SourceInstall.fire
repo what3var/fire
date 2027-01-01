@@ -1,0 +1,93 @@
+#import "ui"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // Tools > Install Changed Packages of the Solution: the libraries of the open solution (or project) with what is in the package store of forge - not
+    // installed, changed since they were installed, another version, or up to date (Spark.Services.PackageSources) - in a CheckList, the ones that are due ticked.
+    // Install packs the ticked ones with forge and installs them with ember (SetupActions.InstallSources: the progress popup with Cancel, the Build Log).
+    class SourceInstallDialog : SparkDialog {
+        public UI.Label Info
+        public UI.Label Problem
+        public UI.Label Count
+        public UI.TextBox Filter
+        public CheckList Files
+        // the libraries in the order of the rows (the order of the build of the solution)
+        public List<Spark.Services.PackageSource> Packages
+
+        construct(Workbench bench, List<Spark.Services.PackageSource> packages, string store) : base(bench, I18n.Text("spark", "packages.title"), 600, 520) {
+            this.Packages = new List<Spark.Services.PackageSource>(Owns.Values)
+            foreach (p in packages) { this.Packages.Add(p) }
+            this.Info = this.AddLabel(I18n.Format("spark", "packages.prompt", "store", store))
+            this.Info.WordWrap = true
+            var bar = new UI.StackPanel(0, 0, -1, 28, true, 8, 0)
+            this.Filter = new UI.TextBox("", 0, 0, 240, 28)
+            this.Filter.Hint = I18n.Text("spark", "packages.filter")
+            this.Filter.OnChange = func () on this => { this.Files.SetFilter(this.Filter.Text) }
+            bar.Add(this.Filter)
+            var all = new UI.Button(I18n.Text("spark", "refactor.all"), 0, 0, 80, 28)
+            all.OnClick = func () on this => { this.Files.All(true) }
+            bar.Add(all)
+            var none = new UI.Button(I18n.Text("spark", "refactor.none"), 0, 0, 80, 28)
+            none.OnClick = func () on this => { this.Files.All(false) }
+            bar.Add(none)
+            var changed = new UI.Button(I18n.Text("spark", "packages.changed"), 0, 0, 110, 28)
+            changed.OnClick = func () on this => { this.TickDue() }
+            bar.Add(changed)
+            this.AddElement(bar)
+            this.Files = new CheckList(280)
+            this.Files.OnTick = func () on this => { this.Counted() }
+            this.AddElement(this.Files)
+            this.Count = this.AddLabel("", true)
+            this.Problem = this.AddLabel("", true)
+            this.Problem.WordWrap = true
+            this.AddButton(I18n.Text("spark", "packages.install"), "install")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.DefaultResult = "install"
+            var rows = new List<string>()
+            foreach (p in this.Packages) { rows.Add(SourceInstallDialog.RowText(p)) }
+            this.Files.Load(rows, false)
+            this.TickDue()
+        }
+
+        // The text of a row: the name, the version of the project, the state.
+        public static string RowText(Spark.Services.PackageSource p) {
+            var version = p.Version == "" ? "" : " " + p.Version
+            var state = I18n.Format("spark", "packages.state." + p.State, "installed", p.InstalledVersion == undefined ? "" : p.InstalledVersion)
+            return p.Name + version + "  -  " + state
+        }
+
+        // Ticks the libraries that are due (new, changed, another version) and no other.
+        public undefined TickDue() {
+            for (var i = 0; i < this.Packages.Count; i = i + 1) { this.Files.SetTick(i, this.Packages[i].IsDue) }
+            this.Counted()
+        }
+
+        undefined Counted() {
+            this.Count.Text = I18n.Format("spark", "packages.count", "ticked", this.Files.TickedCount, "total", this.Files.Total)
+            this.Problem.Text = ""
+        }
+
+        // The names of the ticked libraries, in the order of the build.
+        public List<string> Names() {
+            var names = new List<string>()
+            for (var i = 0; i < this.Packages.Count; i = i + 1) { if (this.Files.IsTicked(i)) { names.Add(this.Packages[i].Name) } }
+            return names
+        }
+
+        public override bool Accept(string result) {
+            if (result != "install") { return true }
+            if (this.Files.TickedCount == 0) {
+                this.Problem.Text = I18n.Text("spark", "packages.nothing")
+                return false
+            }
+            return true
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "install") { return }
+            this.Bench.Setup.InstallSources(this.Names())
+        }
+    }
+}

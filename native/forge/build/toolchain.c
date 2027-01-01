@@ -1,9 +1,6 @@
-/* native/forge/build/toolchain.c - the toolchains of a native build (Phase D 2, commit 6f21d1a4): src/fire.Native/Toolchain.cs (ToolchainDef with its built-in
- * toolchains, WithBase, EffectiveCompiler, CCompilerFor; ToolchainDetector.Find/FindC), ToolchainSetup.cs (Root, SearchDirectories, FindProgram, Detect,
- * LoadMachineToolchain), MachineToolchains.cs (the compilers the machine chose for building and publishing: toolchain.json), Toolchains/ToolchainDriver.cs and
- * Toolchains/WatcomToolchain.cs (Open Watcom: its command line, where it is, its environment, the startup code), NativeConfig.cs (fire.native.json: the
- * switches, the targets of the configuration - TargetDef.Apply -, ResolveTarget, ResolveToolchain), src/fire/Runtime/TargetProfile.cs (AllowsToolchain) and
- * from src/fire.Compiler/PackageLibrary.cs OptimizingToolchain. POSIX only for now (Linux, macOS): a build on Windows is not ported yet. */
+/* native/forge/build/toolchain.c - the toolchains of a native build: the built-in ones and those of the configuration, which compilers this machine has, the ones
+ * the machine chose for building and publishing (toolchain.json), Open Watcom (its command line, where it is, its environment, the startup code), MSVC outside a
+ * developer prompt (vswhere), and fire.native.json (the switches, the targets of the configuration, which target and which toolchain a build takes). */
 
 /* ---- ToolchainDef ---- */
 typedef struct NbToolchain {
@@ -36,7 +33,7 @@ static FcList* nbStrings(FcCtx* c, int n, ...) {
 static NbToolchain* nbToolchainNew(FcCtx* c) { NbToolchain* t = (NbToolchain*)fcAlloc(c, sizeof *t); t->strip = -1; return t; }
 static const char* nbKind(const NbToolchain* t) { return t->kind ? t->kind : "gcc"; }
 
-/* The built-in toolchains, in the order of ToolchainDef.BuiltIn (the drivers - Open Watcom - after the first ones). */
+/* The built-in toolchains, in the order of nbBuiltIn (the drivers - Open Watcom - after the first ones). */
 static const char* const nbBuiltInNames[] = { "gcc", "clang", "msvc", "emscripten", "tcc", "files", "esp-idf", "watcom" };
 #define NB_BUILTIN_COUNT 8
 static NbToolchain* nbBuiltIn(FcCtx* c, const char* name) {
@@ -57,7 +54,7 @@ static NbToolchain* nbBuiltIn(FcCtx* c, const char* name) {
         case 4: t->kind = "tcc"; t->compiler = "tcc"; t->ccompiler = "tcc"; t->cstd = "c11"; t->optimization = "-O2"; t->args = nbStrings(c, 1, "-w"); break;
         case 5: t->kind = "files"; t->layout = "flat"; break;
         case 6: t->kind = "files"; t->layout = "idf-component"; break;
-        /* WatcomToolchain.Default (the direction - -Os or -Ot - comes from the build) */
+        /* Open Watcom (the direction - -Os or -Ot - comes from the build) */
         case 7: t->kind = "watcom"; t->compiler = "owcc"; t->ccompiler = "owcc"; t->cstd = "c99"; break;
     }
     return t;
@@ -162,24 +159,64 @@ static const char* nbCCompilerFor(FcCtx* c, const char* cxx) {
 }
 static const char* nbEffectiveCCompiler(FcCtx* c, const NbToolchain* t) { return t->ccompiler ? t->ccompiler : nbCCompilerFor(c, nbEffectiveCompiler(t)); }
 
-/* ---- ToolchainSetup ---- */
-/* AppContext.BaseDirectory: the folder of forge-c (set by main) */
+/* ---- where toolchains are ---- */
+/* the folder of forge-c (set by main) */
 static const char* nbBaseDirectory = ".";
-/* Toolchain/ next to the program */
-static const char* nbToolchainRoot(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Toolchain"); }
+/* Toolchains/ next to the program: the portable toolchains, shared by the users of the machine (the setup gives users write access to it) */
+static const char* nbToolchainRoot(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Toolchains"); }
+/* Toolchain/ next to the program: where fire kept them before - still looked in (read only) */
+static const char* nbToolchainRootOld(FcCtx* c) { return nbCombine(c, nbBaseDirectory, "Toolchain"); }
+/* Toolchains/ of the user (%LOCALAPPDATA%\fire\Toolchains on Windows, else $XDG_DATA_HOME/fire/Toolchains or ~/.local/share/fire/Toolchains; NULL without
+ * a home): where spark's first start puts a target (Open Watcom) when Toolchains/ next to the program cannot be written - looked in after it, read only here. */
+static const char* nbToolchainRootUser(FcCtx* c) {
+    const char* xdg = getenv("XDG_DATA_HOME");
+    const char* home = getenv("HOME");
 #ifdef _WIN32
-static const char* const nbWatcomFolders[] = { "binnt64", "binnt" };   /* WatcomToolchain.CompilerFolders (Windows) */
+    const char* local = getenv("LOCALAPPDATA");
+    if (local && *local) return nbCombine(c, nbCombine(c, local, "fire"), "Toolchains");
+    if (!home || !*home) home = getenv("USERPROFILE");
+#endif
+    if (xdg && *xdg && nbIsRooted(xdg)) return nbCombine(c, nbCombine(c, xdg, "fire"), "Toolchains");
+    if (home && *home) return nbCombine(c, nbCombine(c, nbCombine(c, home, ".local"), "share"), nbCombine(c, "fire", "Toolchains"));
+    return NULL;
+}
+/* The folder "fire" of the user's configuration (spark's settings are in its spark/): %APPDATA%\fire on Windows, else $XDG_CONFIG_HOME/fire or ~/.config/fire;
+ * NULL without a home. */
+static const char* nbUserConfigDir(FcCtx* c) {
+    const char* xdg = getenv("XDG_CONFIG_HOME");
+    const char* home = getenv("HOME");
+#ifdef _WIN32
+    const char* appData = getenv("APPDATA");
+    if (appData && *appData) return nbCombine(c, appData, "fire");
+    if (!home || !*home) home = getenv("USERPROFILE");
+#endif
+    if (xdg && *xdg && nbIsRooted(xdg)) return nbCombine(c, xdg, "fire");
+    if (home && *home) return nbCombine(c, nbCombine(c, home, ".config"), "fire");
+    return NULL;
+}
+/* toolchain.json of the user - the choice of the compilers (spark's toolchain panel, forge toolchain-setup write it); NULL without a home */
+static const char* nbUserToolchainFile(FcCtx* c) {
+    const char* dir = nbUserConfigDir(c);
+    return dir ? nbCombine(c, dir, "toolchain.json") : NULL;
+}
+/* toolchain.json to read: the user's, else the one of the machine next to forge (Toolchains/, else the old Toolchain/) - only read, never written */
+static const char* nbMachineToolchainFile(FcCtx* c) {
+    const char* user = nbUserToolchainFile(c);
+    const char* shared = nbCombine(c, nbToolchainRoot(c), "toolchain.json");
+    const char* old = nbCombine(c, nbToolchainRootOld(c), "toolchain.json");
+    if (user && nbFileExists(user)) return user;
+    if (nbFileExists(shared)) return shared;
+    if (nbFileExists(old)) return old;
+    return user ? user : shared;
+}
+#ifdef _WIN32
+static const char* const nbWatcomFolders[] = { "binnt64", "binnt" };   /* the folders of its compilers (Windows) */
 #define NB_EXE ".exe"
 #else
-static const char* const nbWatcomFolders[] = { "binl64", "binl" };   /* WatcomToolchain.CompilerFolders (Linux) */
+static const char* const nbWatcomFolders[] = { "binl64", "binl" };   /* the folders of its compilers (Linux) */
 #define NB_EXE ""
 #endif
-static int nbCmpOrdinalIgnoreCase(const void* a, const void* b) { return fcCmpIgnoreCase(a, b); }
-/* The bin folders of the toolchains to look in before the PATH: the portable ones next to the program (Directory.GetDirectories: in the order of the file system,
- * here by name). */
-static FcList* nbSearchDirectories(FcCtx* c) {
-    FcList* r = fcListNew(c);
-    const char* root = nbToolchainRoot(c);
+static void nbSearchRoot(FcCtx* c, FcList* r, const char* root) {
     const char* w64 = nbCombine(c, root, "w64devkit");
     const char* w = nbCombine(c, w64, "bin");
     DIR* d;
@@ -211,6 +248,15 @@ static FcList* nbSearchDirectories(FcCtx* c) {
             if (nbDirExists(bin)) fcListAdd(c, r, (void*)bin);
         }
     }
+}
+/* The bin folders of the toolchains to look in before the PATH: the portable ones next to the program - Toolchains/, then the old Toolchain/
+ * (Directory.GetDirectories: in the order of the file system, here by name). */
+static FcList* nbSearchDirectories(FcCtx* c) {
+    FcList* r = fcListNew(c);
+    const char* user = nbToolchainRootUser(c);
+    nbSearchRoot(c, r, nbToolchainRoot(c));
+    nbSearchRoot(c, r, nbToolchainRootOld(c));
+    if (user) nbSearchRoot(c, r, user);
 #ifdef _WIN32
     {
         /* (Windows: the well-known places of MinGW, MSYS2 and LLVM) */
@@ -224,7 +270,6 @@ static FcList* nbSearchDirectories(FcCtx* c) {
         for (i = 0; i < n; i++) if (nbDirExists(known[i])) fcListAdd(c, r, (void*)known[i]);
     }
 #endif
-    (void)nbCmpOrdinalIgnoreCase;
     return r;
 }
 /* The full path of the program name in the toolchain folders or on the PATH, or NULL. */
@@ -260,7 +305,7 @@ static const char* nbFindProgram(FcCtx* c, const char* name) {
     return NULL;
 }
 
-/* ---- Open Watcom (Toolchains/WatcomToolchain.cs) ---- */
+/* ---- Open Watcom ---- */
 static const char* nbWatcomCompilerIn(FcCtx* c, const char* root, const char* name) {
     int i;
     for (i = 0; i < 2; i++) {
@@ -276,6 +321,8 @@ static const char* nbWatcomLocate(FcCtx* c, const NbToolchain* t) {
     if ((found = nbFindProgram(c, name)) != NULL) return found;
     if (env && *env && (found = nbWatcomCompilerIn(c, env, name)) != NULL) return found;
     if ((found = nbWatcomCompilerIn(c, nbCombine(c, nbToolchainRoot(c), "watcom"), name)) != NULL) return found;
+    if ((found = nbWatcomCompilerIn(c, nbCombine(c, nbToolchainRootOld(c), "watcom"), name)) != NULL) return found;
+    if (nbToolchainRootUser(c) && (found = nbWatcomCompilerIn(c, nbCombine(c, nbToolchainRootUser(c), "watcom"), name)) != NULL) return found;
 #ifdef _WIN32
     return nbWatcomCompilerIn(c, "C:/WATCOM", name);
 #else
@@ -295,7 +342,11 @@ static FcList* nbWatcomStartupSources(FcCtx* c, const FgTarget* target, const ch
     if (r->count > 1) qsort(r->items, (size_t)r->count, sizeof(void*), fcCmpOrdinal);
     return r;
 }
-typedef struct NbCommand { const char* exe; const char* args; } NbCommand;
+/* (objKey, obj: a unit whose object the object cache keeps - the file in the cache and the object the command writes; NULL: not cached - builder.c;
+ * objKept: the same object in the folder of the project's build, obj/<arch>/<type>/, NULL: none) */
+/* source, output: what a command that compiles one C file to an object compiles and writes (nbCompilerCommand; NULL otherwise) - the precompiled header of
+ * the runtime looks at them (build/pch.c); plainArgs: the arguments without the precompiled header (NULL: it has none), pchDir: its folder in the cache */
+typedef struct NbCommand { const char* exe; const char* args; const char* objKey; const char* objKept; const char* obj; const char* source; const char* output; const char* plainArgs; const char* pchDir; } NbCommand;
 static NbCommand* nbCommand(FcCtx* c, const char* exe, const char* args) { NbCommand* k = (NbCommand*)fcAlloc(c, sizeof *k); k->exe = exe; k->args = args; return k; }
 /* CompileRequest -> the command of owcc */
 static NbCommand* nbWatcomCommand(FcCtx* c, const NbToolchain* t, const FgTarget* target, const char* sourceFile, const char* includeDir, const char* output,
@@ -367,7 +418,7 @@ static void nbMsvcEnvironment(FcCtx* c) {
     if (!nbFileExists(vswhere)) return;
     fcBufStr(&out, "");
     fcBufStr(&err, "");
-    if (fwRun(vswhere, "-nologo -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath", NULL, NULL, &out, &err) != 0) {
+    if (fwRun(vswhere, "-nologo -utf8 -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath", NULL, NULL, &out, &err) != 0) {
         fcBufFree(&out);
         fcBufFree(&err);
         return;
@@ -384,7 +435,8 @@ static void nbMsvcEnvironment(FcCtx* c) {
     fcBufStr(&out, "");
     fcBufStr(&err, "");
     /* cmd /s /c "<line>": the outer quotes go, the line keeps the quotes around the path of the batch file */
-    if (fwRun(comspec && *comspec ? comspec : "cmd.exe", fcFmt(c, "/d /s /c \"\"%s\" >nul 2>&1 && set\"", vcvars), NULL, NULL, &out, &err) == 0) {
+    if (fwRun(comspec && *comspec ? comspec : "cmd.exe", fcFmt(c, "/d /u /s /c \"\"%s\" >nul 2>&1 && set\"", vcvars), NULL, NULL, &out, &err) == 0) {   /* (/u: `set` writes UTF-16, not the code page of a console) */
+        fwFromUtf16(&out);
         const char* line = out.p;
         while (line && *line) {
             const char* end = strchr(line, '\n');
@@ -396,7 +448,7 @@ static void nbMsvcEnvironment(FcCtx* c) {
                 const char* name = fcStrN(c, line, (size_t)(eq - line));
                 const char* value = fcStrN(c, eq + 1, len - (size_t)(eq - line) - 1);
                 const char* had = getenv(name);
-                if (!had || strcmp(had, value) != 0) _putenv_s(name, value);
+                if (!had || strcmp(had, value) != 0) fwSetVariable(name, value);
             }
             line = end ? end + 1 : NULL;
         }
@@ -549,7 +601,7 @@ static NbMachine nbMachineLoad(FcCtx* c, const char* file) {
     const char* b;
     const char* p;
     int i;
-    if (!file) file = nbCombine(c, nbToolchainRoot(c), "toolchain.json");
+    if (!file) file = nbMachineToolchainFile(c);
     if (!nbFileExists(file) || !(json = nbReadJson(c, file)) || json->kind != FJ_OBJ) return m;
     if (fcJsonGet(json, "kind") || fcJsonGet(json, "compiler") || fcJsonGet(json, "extends")) {
         NbToolchain* def = nbToolchainFromJson(c, json);
@@ -599,7 +651,7 @@ static NbToolchain* nbMachineCppFallback(FcCtx* c, const NbMachine* m) {
     for (i = 0; i < 4; i++) if (!streq0(nbOrderPublish[i], "tcc") && nbMachineFound(c, m, nbOrderPublish[i])) return nbMark(c, nbMachineDefFor(c, m, nbOrderPublish[i]));
     return NULL;
 }
-/* ToolchainSetup.LoadMachineToolchain, Detect */
+/* nbLoadMachineToolchain, Detect */
 static NbToolchain* nbLoadMachineToolchain(FcCtx* c) { return nbMachineLoad(c, NULL).legacy; }
 static NbToolchain* nbDetect(FcCtx* c) {
     NbToolchain* chosen = nbLoadMachineToolchain(c);
@@ -624,7 +676,7 @@ static NbToolchain* nbDetect(FcCtx* c) {
     return NULL;
 }
 
-/* ---- the targets of a configuration (NativeConfig.Targets, TargetDef.Apply) ---- */
+/* ---- the targets of a configuration ("targets" of fire.native.json) ---- */
 typedef struct NbTargetDef { const char* name; const FcJson* json; } NbTargetDef;
 static const char* const* nbJsonArray(FcCtx* c, const FcJson* o, const char* key, int* count) {
     FcList* l = nbJsonList(c, o, key);
@@ -643,6 +695,10 @@ static FgTarget* nbApplyTargetDef(FcCtx* c, const FcJson* d, const FgTarget* b, 
     if ((list = nbJsonArray(c, d, "symbols", &n)) != NULL) { int i; t->symbolCount = n < 4 ? n : 4; for (i = 0; i < t->symbolCount; i++) t->symbols[i] = list[i]; }
     if ((v = fcJsonGet(d, "floatWidth")) && v->kind == FJ_NUM) t->floatWidth = (int)v->n;
     if ((v = fcJsonGet(d, "intWidth")) && v->kind == FJ_NUM) t->intWidth = (int)v->n;
+    if ((v = fcJsonGet(d, "arrayWidth")) != NULL) {
+        t->arrayWidth = v->kind == FJ_NUM ? fcArrayWidthParse(fcFmt(c, "%d", (int)v->n)) : v->kind == FJ_STR ? fcArrayWidthParse(v->s) : FC_ARRAY_BAD;
+        if (t->arrayWidth == FC_ARRAY_BAD) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: Target '%s': \"arrayWidth\" must be native, 32 or 64.", name));
+    }
     if ((v = fcJsonGet(d, "wordWidth")) && v->kind == FJ_NUM) {
         int w = (int)v->n;
         if (w != 16 && w != 32 && w != 64) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: Target '%s': \"wordWidth\" must be 16, 32 or 64, not %d.", name, w));
@@ -653,6 +709,10 @@ static FgTarget* nbApplyTargetDef(FcCtx* c, const FcJson* d, const FgTarget* b, 
         else fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: Target '%s': \"optimize\" must be \"speed\" or \"size\", not \"%s\".", name, s));
     }
     if ((v = fcJsonGet(d, "stackBytes")) && v->kind == FJ_NUM) t->defaultStackBytes = (int)v->n;
+    if ((v = fcJsonGet(d, "memoryReserve")) != NULL) {
+        t->memoryReserve = v->kind == FJ_NUM ? (int)v->n : v->kind == FJ_STR ? fcMemoryReserveParse(v->s) : FC_RESERVE_BAD;
+        if (t->memoryReserve < 0) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "native-config: Target '%s': \"memoryReserve\" must be a size (bytes, or \"4 KB\"), 0 for none.", name));
+    }
     if ((list = nbJsonArray(c, d, "imports", &n)) != NULL) { t->imports = list; t->importCount = n; }
     if ((v = fcJsonGet(d, "embedded")) && v->kind == FJ_BOOL) t->isEmbedded = v->b;
     s = fcJsonStr(d, "displayName");
@@ -694,8 +754,9 @@ typedef struct NbConfig {
     const char* globalJobs;
     const char* linkage;
     int split;                  /* FG_SPLIT_* (SplitValue: auto when not given) */
-    bool splitGiven;            /* `"split"` was in the file (Split ?? ...: publish, Phase D 3) */
+    bool splitGiven;            /* `"split"` was in the file (else publish decides) */
     int quick;                  /* -1: a normal build, else the level */
+    int pch;                    /* `"pch"`: the precompiled header of the runtime (build/pch.c) - -1 not given, 0 false, 1 true */
     const char* host;
     FcList* targets;            /* NbTargetDef* */
     FcList* toolchainNames;     /* the keys of Toolchains */
@@ -704,7 +765,7 @@ typedef struct NbConfig {
 } NbConfig;
 static NbConfig* nbConfigNew(FcCtx* c) {
     NbConfig* k = (NbConfig*)fcAlloc(c, sizeof *k);
-    k->stripping = -1; k->optimize = -1; k->split = FG_SPLIT_AUTO; k->quick = -1;
+    k->stripping = -1; k->optimize = -1; k->split = FG_SPLIT_AUTO; k->quick = -1; k->pch = -1;
     k->targets = fcListNew(c); k->toolchainNames = fcListNew(c); k->toolchains = fcListNew(c);
     return k;
 }
@@ -759,6 +820,10 @@ static NbConfig* nbConfigLoad(FcCtx* c, const char* path) {
         if ((k->split = fgSplitModeParse(s)) < 0) NB_CONFIG_FAIL("fire.native.json: \"split\": '%s' is not one of: auto, on, off.", s);
         k->splitGiven = true;
     }
+    if ((v = fcJsonGet(json, "pch")) != NULL && v->kind != FJ_NULL) {
+        if (v->kind != FJ_BOOL) NB_CONFIG_FAIL("fire.native.json: \"pch\" is not true or false.");
+        k->pch = v->b ? 1 : 0;
+    }
     if ((v = fcJsonGet(json, "targets")) && v->kind == FJ_OBJ)
         for (i = 0; i < v->keys->count; i++) {
             NbTargetDef* d = (NbTargetDef*)fcAlloc(c, sizeof *d);
@@ -803,13 +868,34 @@ static const FgTarget* nbResolveTargetIn(FcCtx* c, NbConfig* k, const char* name
     }
     return def ? nbApplyTargetDef(c, def->json, base, name) : base;
 }
+/* The native defines of the command line (`-D NAME=VALUE`: a macro of the generated C, like "defines" of a target in fire.native.json; `-D NAME` alone is a symbol for
+ * `#if` only): added to the defines of the resolved target. */
+static FcList* nbCliDefines = NULL;
 /* The target name (NULL: the configured default target, else this machine), with the configuration's changes applied. */
 static const FgTarget* nbResolveTarget(FcCtx* c, NbConfig* k, const char* name) {
+    const FgTarget* t;
     if (!name) name = k->target;
-    if (!name) return fgHostTarget();
-    return nbResolveTargetIn(c, k, name, fcListNew(c));
+    if (!name) t = fgHostTarget();
+    else {
+        t = nbResolveTargetIn(c, k, name, fcListNew(c));
+        /* (the folder of a build has the name of the target: out/debug/, out/natives-.../ and pub/packages/ are others) */
+        if (fcAsciiIEq(name, "debug") || fcAsciiIEq(name, "packages") || fcAsciiIEq(name, "generated") || (strlen(name) >= 7 && fcAsciiIEq(fcStrN(c, name, 7), "natives")))
+            NB_CONFIG_FAIL("a target cannot be called '%s' (out/ and pub/ have a folder of this name)", name);
+    }
+    if (nbCliDefines && nbCliDefines->count > 0) {
+        FgTarget* copy = (FgTarget*)fcAlloc(c, sizeof *copy);
+        const char** all;
+        int i, n = 0;
+        *copy = *t;
+        all = (const char**)fcAlloc(c, sizeof(const char*) * (size_t)(t->defineCount + nbCliDefines->count));
+        for (i = 0; i < t->defineCount; i++) all[n++] = t->defines[i];
+        for (i = 0; i < nbCliDefines->count; i++) all[n++] = (const char*)nbCliDefines->items[i];
+        copy->defines = all; copy->defineCount = n;
+        return copy;
+    }
+    return t;
 }
-/* TargetProfile.AllowsToolchain */
+/* nbAllowsToolchain */
 static bool nbAllowsToolchain(const FgTarget* t, const char* kind) {
     int i;
     if (!t->toolchains || fcAsciiIEq(kind, "files")) return true;
@@ -849,7 +935,7 @@ static NbToolchain* nbResolveToolchain(FcCtx* c, NbConfig* k, const FgTarget* ta
     return nbResolveToolchainNamed(c, k, target, own, -1);
 }
 
-/* PackageLibrary.OptimizingToolchain: the compiler for the natives of the virtual machine - the machine's toolchain, unless that is TinyCC: then the machine's
+/* nbOptimizingToolchain: the compiler for the natives of the virtual machine - the machine's toolchain, unless that is TinyCC: then the machine's
  * compiler for publishing, else any optimising compiler found. TinyCC only when there is nothing else. */
 static NbToolchain* nbOptimizingToolchain(FcCtx* c, NbConfig* k, const FgTarget* target) {
     NbToolchain* chosen = nbResolveToolchain(c, k, target, NULL, -1);

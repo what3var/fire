@@ -1,0 +1,28 @@
+namespace Circuits {
+    /// <summary>A voltage that is a triangle (`sawtooth` false) or a sawtooth between offset - amplitude and offset + amplitude, as in Falstad's simulator.</summary>
+    class TriangleSource : VoltageSource {
+        construct(defined float amplitude : any, defined float frequency : any, defined float offset : any = 0, defined float phase = 0.0, bool sawtooth = false) : base(0) {
+            this.Wave = 3
+            if (sawtooth) { this.Wave = 4 }
+            this.P0 = Circuits.Units.Volts(amplitude)
+            this.P1 = Circuits.Units.Hertz(frequency)
+            this.P2 = Circuits.Units.Volts(offset)
+            this.P3 = phase
+        }
+
+        public defined float:any Amplitude {
+            get { return this.P0 * 1V }
+            set {
+                this.P0 = Circuits.Units.Volts(value)
+                this.Update()
+            }
+        }
+        public defined float:any Frequency {
+            get { return this.P1 * 1Hz }
+            set {
+                this.P1 = Circuits.Units.Hertz(value)
+                this.Update()
+            }
+        }
+    }
+}

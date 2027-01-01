@@ -1,0 +1,28 @@
+{
+  "title": "Profile",
+  "editor": "Profile View",
+  "setting": {
+    "top": "Lines in the list of the most expensive"
+  },
+  "none": "This is no profile (a .fireprofile of a profiled run).",
+  "heading": "Profile: {what}",
+  "summary": "{seconds} s, {total}",
+  "coverage": "{ran} of {code} lines with code ran, {never} never",
+  "top": "Where the time goes: the lines that cost the most",
+  "file": "{file}: {ran} of {code} lines with code ran",
+  "never": "Never ran: lines {lines}",
+  "col": {
+    "instructions": "Instructions",
+    "hits": "Entered",
+    "line": "Line",
+    "code": "Code"
+  },
+  "tool": {
+    "fallow": "Only what never ran",
+    "fallow.tip": "Show only the lines with code that never ran",
+    "reload": "Reload",
+    "reload.tip": "Read the file again"
+  },
+  "noFile": "This source has no file (the program's unsaved document).",
+  "status": "Profile (read only)"
+}

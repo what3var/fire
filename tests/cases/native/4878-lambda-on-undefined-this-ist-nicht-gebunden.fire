@@ -1,0 +1,14 @@
+class C {
+    public int n = 5
+    public any lambda Make() { return func () on this => n }
+}
+var c1 = new C()
+var f = c1.Make()
+print(f())
+try { var g = f on undefined; print(g()) } catch (ArgumentException e) { print("rebound: " + e.Message) }
+try { var h = func () on undefined => this; print(h()) } catch (ArgumentException e) { print("bound: " + e.Message) }
+try { var k = (() => n) on undefined; print(k()) } catch (ArgumentException e) { print("literal: " + e.Message) }
+var c2 = new C()
+c2.n = 9
+print(((() => n) on c2)())
+//# name: ein Lambda mit 'on undefined' (auch neu gebunden): 'this' und ein Member darin sind die ArgumentException "'this' is not bound at this point." - VM und nativ gleich

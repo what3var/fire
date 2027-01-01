@@ -43,10 +43,10 @@ static char* fire_net_utf8(Value v) {
     const Str* s;
     char* out;
     size_t n = 0;
-    uint32_t i;
+    FireLen i;
     if (v.kind != K_String) { out = (char*)malloc(1); if (out) out[0] = 0; return out; }
     s = strOf(v);
-    out = (char*)malloc((size_t)s->length * 3 + 1);
+    out = (char*)malloc(blockSize(1, s->length, 3));
     if (out == NULL) return NULL;
     for (i = 0; i < s->length; i++) {
         uint32_t c = s->data[i];
@@ -63,7 +63,7 @@ static char* fire_net_utf8(Value v) {
 /* (host names and messages are ASCII or UTF-8 from the system; a byte above 127 becomes the Latin-1 character of the same number) */
 static Value fire_net_str8(const char* text, OwnList* list) {
     size_t n = strlen(text), i;
-    Str* s = allocStr((uint32_t)n, list);
+    Str* s = allocStr((FireLen)n, list);
     for (i = 0; i < n; i++) strChars(s)[i] = (fire_char16)(uint8_t)text[i];
     return StrV(s);
 }
@@ -299,7 +299,7 @@ static Value fire_net_Send(Value h, Value buffer, Value offset, Value count, Val
     if (!fire_net_checkRange(b.length, offset.i, count.i)) return Int(-1);
     s = fire_net_findKind(h, FIRE_NET_K_TCP, "a connection");
     if (s == NULL) return Int(-1);
-    if (!fire_net_sendBytes(s->fd, b.data + offset.i, (int)count.i, timeoutMs.i, &sent, &st)) return Int(fire_net_errorStatus(&st));
+    if (!fire_net_sendBytes(s->fd, b.data + offset.i, bytesStep(count.i), timeoutMs.i, &sent, &st)) return Int(fire_net_errorStatus(&st));
     fire_net_ok();
     return Int(sent);
 }
@@ -314,7 +314,7 @@ static Value fire_net_Recv(Value h, Value buffer, Value offset, Value count, Val
     if (!fire_net_checkRange(b->length, offset.i, count.i)) return Int(-1);
     s = fire_net_findKind(h, FIRE_NET_K_TCP, "a connection");
     if (s == NULL) return Int(-1);
-    if (!fire_net_recvBytes(s->fd, b->data + offset.i, (int)count.i, timeoutMs.i, &got, &st)) return Int(fire_net_errorStatus(&st));
+    if (!fire_net_recvBytes(s->fd, b->data + offset.i, bytesStep(count.i), timeoutMs.i, &got, &st)) return Int(fire_net_errorStatus(&st));
     fire_net_ok();
     return Int(got);
 }
@@ -343,6 +343,7 @@ static Value fire_net_SendTo(Value h, Value buffer, Value offset, Value count, V
     FireBytes b;
     if (!bytesArg(buffer, "Net.UdpSocket.SendTo", &b)) return Undef();
     if (!fire_net_checkRange(b.length, offset.i, count.i)) return Int(-1);
+    if (count.i > 65535) return Int(fire_net_error(FIRE_NET_E_INVALID_ARGUMENT, "A datagram is at most 65535 bytes."));
     if (!fire_net_checkPort(port.i, 0)) return Int(-1);
     s = fire_net_findKind(h, FIRE_NET_K_UDP, "a datagram socket");
     if (s == NULL) return Int(-1);
@@ -367,7 +368,7 @@ static Value fire_net_RecvFrom(Value h, Value buffer, Value offset, Value count,
     if (!fire_net_checkRange(b->length, offset.i, count.i)) return Int(-1);
     s = fire_net_findKind(h, FIRE_NET_K_UDP, "a datagram socket");
     if (s == NULL) return Int(-1);
-    if (!fire_net_recvDatagram(s->fd, b->data + offset.i, (int)count.i, timeoutMs.i, &got, from, sizeof from, &fromPort, &st)) return Int(fire_net_errorStatus(&st));
+    if (!fire_net_recvDatagram(s->fd, b->data + offset.i, bytesStep(count.i), timeoutMs.i, &got, from, sizeof from, &fromPort, &st)) return Int(fire_net_errorStatus(&st));
     snprintf(s->peerHost, sizeof s->peerHost, "%s", from);
     s->peerPort = fromPort;
     fire_net_ok();
@@ -470,7 +471,7 @@ static Value fire_net_Resolve(Value host, OwnList* list) {
     if (!fire_net_resolve(h, &addresses, &st)) { free(h); fire_net_listFree(&addresses); fire_net_errorStatus(&st); return Undef(); }
     free(h);
     fire_net_ok();
-    a = allocArr((uint32_t)addresses.count, list);
+    a = allocArr((FireLen)addresses.count, list);
     for (i = 0; i < addresses.count; i++) { arrItems(a)[i] = fire_net_str8(addresses.items[i], list); retain(arrItems(a)[i]); }
     fire_net_listFree(&addresses);
     return ArrV(a);

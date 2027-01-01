@@ -1,0 +1,16 @@
+// The electrical units (docs/language/05-units.md "The electrical units"). A unit may be declared once in a program: the packages that need these import this one
+// (`circuits`, `gpio`), so they go together. (`dB` stands in
+// `circuits`: its conversion needs a power and a logarithm, 6 KB in every program with `gpio`.)
+prefixed unit Volt: V
+
+prefixed unit Ampere: A
+
+prefixed unit Ohm: Ohm { coerce V/A => 1 }
+
+prefixed unit Farad: F { coerce A*s/V => 1 }
+
+prefixed unit Henry: H { coerce V*s/A => 1 }
+
+prefixed unit Watt: W { coerce V*A => 1 }
+
+prefixed unit Hertz: Hz

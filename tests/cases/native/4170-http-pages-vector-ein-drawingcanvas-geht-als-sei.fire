@@ -3,16 +3,16 @@
 #import "time"
 [Page "/draw"]
 class DrawPage {
-    UI.Panel view
-    [Vector] UI.DrawingCanvas canvas
+    public UI.Panel View
+    [Vector] public UI.DrawingCanvas canvas
     UI.DrawingCanvas picture
     int clicks = 0
     construct() {
-        this.view = new UI.Panel(0, 0, 400, 300)
+        this.View = new UI.Panel(0, 0, 400, 300)
         var stack = new UI.StackPanel(0, 0, -1, -1)
         var c = new UI.DrawingCanvas(0, 0, 120, 80)
         c.OnPaint = func (UI.DrawingCanvas dc) on this => {
-            var r = dc.renderer
+            var r = dc.Renderer
             r.ClearTo(0xFFFFFFFF)
             r.FillRect(10, 10, 40 + this.clicks * 10, 20, new SolidBrush(0xFF0000FF))
             r.DrawLine(0, 79, 119, 0, new Pen(0xFF00AA00, 2))
@@ -26,10 +26,10 @@ class DrawPage {
         stack.Add(c)
         this.canvas = c
         var p = new UI.DrawingCanvas(0, 0, 40, 40)
-        p.OnPaint = func (UI.DrawingCanvas dc) => { dc.renderer.ClearTo(0xFF00FF00) }
+        p.OnPaint = func (UI.DrawingCanvas dc) => { dc.Renderer.ClearTo(0xFF00FF00) }
         stack.Add(p)
         this.picture = p
-        this.view.Add(stack)
+        this.View.Add(stack)
     }
 }
 var server = new Http.AppServer("127.0.0.1", 0)

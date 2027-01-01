@@ -1,0 +1,49 @@
+// A 'List<any>' is only a 'List<any>' (DECISIONS Nachtrag 22.12.2026 (4): no exception from the invariance): tests, casts, parameters and elements of
+// an array refuse a 'List<int>'; 'generic List' is a List with whatever type arguments, 'IEnumerable<any>' ('out T') reads every list, 'ISink<any>'
+// ('in T') takes only a sink of 'any'
+class Animal { }
+class Dog : Animal { }
+interface ISink<in T> { undefined Put(T x) }
+class Sink<T> : ISink<T> { public undefined Put(T x) { } }
+class U {
+    public static undefined Take(List<any> l) { print("took " + l.Count) }
+    public static undefined TakeG(generic List l) { print("tookg " + l.Count) }
+    public static undefined Try(string what, undefined lambda f) { try { f(); print(what + ": ok") } catch (Exception e) { print(what + ": " + e.Message) } }
+}
+any li = new List<int>()
+any la = new List<any>()
+any si = new Sink<int>()
+any sa = new Sink<any>()
+any nn = new List<List<int>>()
+any na = new List<List<any>>()
+any di = new Dictionary<string, int>()
+print(li is of List<any>)
+print(la is of List<any>)
+print(li is generic List)
+print(la is generic List)
+print(li is of IEnumerable<any>)
+print(la is of IEnumerable<int>)
+print(si is of ISink<any>)
+print(sa is of ISink<int>)
+print(nn is of List<List<any>>)
+print(na is of List<List<any>>)
+print(di is of Dictionary<string, any>)
+U.Try("cast li", () => { List<any> x = li!List<any> })
+U.Try("cast la", () => { List<any> x = la!List<any> })
+U.Try("param li", () => { U.Take(li!List<any>) })
+U.Try("param la", () => { U.Take(la!List<any>) })
+U.Try("paramg li", () => { U.TakeG(li!generic List) })
+U.Try("enum li", () => { IEnumerable<any> x = li!IEnumerable<any> })
+U.Try("enum la int", () => { IEnumerable<int> x = la!IEnumerable<int> })
+U.Try("sink si", () => { ISink<any> x = si!ISink<any> })
+U.Try("sink sa", () => { ISink<int> x = sa!ISink<int> })
+any arr = [1, 2]
+int ia[] = [1, 2]
+any oa = ia
+U.Try("arr enum any", () => { IEnumerable<any> x = oa!IEnumerable<any> })
+print(oa is of IEnumerable<any>)
+print(arr is of IEnumerable<any>)
+List<any> las[] = [new List<any>()]
+U.Try("store li", () => { any z = las; z[0] = li })
+U.Try("store la", () => { any z = las; z[0] = la })
+//# name: List<any> takes only a List<any> at run time; generic List and the variance of an interface do the rest

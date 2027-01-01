@@ -1,0 +1,25 @@
+#intwidth 16
+#import "ui"
+namespace Mine {
+    [Markup] class Swatch : UI.Element { public int[32] Tint { get; set } }
+    class Model { public int[32] Tint { get; set }  public any Loose { get; set }  construct() { this.Tint = 0xFF202020; this.Loose = 5 } }
+}
+// A colour through a binding of the markup (its value is an `any` on the way): the bits stay; a number that has more than 32 bits' range is no colour and is an exception, never cut.
+#include "markup/Colours6926.fxml"
+class Row : Colours6926Base { }
+var root = new UI.Root(new Framebuffer(200, 100), systemScale: false)
+var row = new Row()
+root.Add(row)
+var m = new Mine.Model()
+row.SetDataContext(m)
+root.Update()
+print("" + (row.a.Tint == 0xFF202020) + " " + row.b.Tint + " " + (row.c.Tint == 0xFF336699))
+m.Tint = 0xFFFFFFFF
+root.Update()
+print(row.a.Tint)
+try {
+    m.Loose = 4280295456
+    root.Update()
+    print("taken: " + row.b.Tint)
+} catch (OverflowException e) { print(e.Message) }
+//# name: #intwidth 16: Markup: a colour through a binding keeps its 32 bits

@@ -1,0 +1,66 @@
+namespace UI {
+    // What the screen of a scope keeps from picture to picture: the afterglow (the element's `persistence`: the time in which a light falls to an eighth) and the
+    // strongest line of a spectrum. CircuitView and ScopeFace draw a picture between Begin and End; without an afterglow (no Begin) End does nothing.
+    class ScopeGlow {
+        /// The element it belongs to (CircuitView).
+        public Circuits.Element Of = undefined
+        public defined bool Used = true
+        Framebuffer fresh
+        Framebuffer glow
+        Renderer canvas
+        string key = ""
+        defined float last = 0.0
+        defined float lastCircuit = 0.0
+        defined float reference = 0.0
+        // between Begin and End
+        public defined bool IsOn = false
+        defined bool started = false
+        defined float persistence = 0.0
+        /// Seconds since the picture before (0 while the picture stands still), for the eye and in the circuit.
+        public defined float Elapsed = 0.0
+        public defined float CircuitTime = 0.0
+
+        /// The setting of an element in seconds, 0: no afterglow.
+        public static defined float Persistence(Circuits.Element e) { return Math.Max(0.0, Circuits.Symbols.Number(e.Get("persistence").Replace("s", "")) ?? 0.0)!float }
+
+        /// A new picture is made: `runs`, or the same one again.
+        public undefined Step(defined bool runs, defined float circuitTime) {
+            var now = Circuits.RealTimeClock.Now()
+            this.Elapsed = runs && this.last > 0.0 ? Math.Max(0.0, now - this.last)!float : 0.0
+            this.CircuitTime = Math.Max(0.0, circuitTime - this.lastCircuit)!float
+            this.last = now
+            this.lastCircuit = circuitTime
+        }
+
+        /// The canvas for a picture of w x h pixels. With another `key` (what is shown, and how) nothing shines on.
+        public defined Renderer Begin(defined int w, defined int h, string key, defined float persistence) {
+            this.persistence = persistence
+            if (this.canvas == undefined || this.fresh.Width() != w || this.fresh.Height() != h) {
+                this.canvas = undefined
+                this.fresh = new Framebuffer(w, h)
+                this.glow = new Framebuffer(w, h)
+                this.canvas = new Renderer(this.fresh)
+                this.started = false
+            }
+            if (key != this.key) { this.started = false }
+            this.key = key
+            this.IsOn = true
+            return trust this.canvas
+        }
+
+        /// The picture joins what still shines, and all of it goes to (x, y) of `target`.
+        public undefined End(Renderer target, defined int x, defined int y) {
+            if (!this.IsOn) { return }
+            this.IsOn = false
+            this.glow.Afterglow(this.fresh, this.started && this.persistence > 0.0 ? Math.Exp(-Math.Log(8.0) * this.Elapsed / this.persistence)!float : 0.0)
+            this.started = true
+            target.Blit(this.glow, x, y)
+        }
+
+        /// What 0 dB is: the strongest line, or one that was there a moment ago (it halves in a second).
+        public defined float Reference(defined float peak) {
+            this.reference = Math.Max(peak, this.reference * Math.Exp(-Math.Log(2.0) * this.Elapsed))!float
+            return this.reference
+        }
+    }
+}

@@ -1,0 +1,5 @@
+{ "format": 1, "name": "Ring", "type": "library", "settings": { "version": "1.0.0" },
+  "native": { "language": "c", "functions": [
+    { "name": "__ring_call", "arguments": 2, "returns": "undefined", "c": "ring_call" },
+    { "name": "__ring_tick", "arguments": 0, "returns": "undefined", "c": "ring_tick" },
+    { "name": "__ring_rest", "arguments": 1, "returns": "undefined", "c": "ring_rest" } ] } }

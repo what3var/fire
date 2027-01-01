@@ -1,0 +1,2 @@
+class B { [RawList] private static int x[] }
+//# name: syntax: RawList before a static array

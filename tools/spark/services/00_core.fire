@@ -1,0 +1,421 @@
+#import "json"
+#import "process"
+#import "filesystem"
+#import "time"
+#import "io"
+
+// spark.services (docs/spark/SERVICES.md): the clients of spark without a user interface - forge serve, the plan of a solution, templates,
+// run/build/test, the settings. Everything here runs on the thread that calls it: a client is pumped (Pump(), or a Dispatcher that pumps all of
+// them from the loop of the window) and calls its handlers from there - so a handler of the UI runs on the UI thread and never waits for a process.
+namespace Spark.Services {
+    /// <summary>Something a Dispatcher pumps: reads what its processes wrote (without waiting) and calls its handlers. true when something happened.</summary>
+    interface IPumped {
+        bool Pump()
+    }
+
+    /// <summary>An exception that a handler threw (a lambda of the frame that a client or the Dispatcher called): where it happened, the exception as
+    /// text (`Class: message`) and its stack trace. A client does not let it end its own work - it hands it to its `OnFault` (undefined: the text goes
+    /// to the output of the program) and goes on with the next message.</summary>
+    class HandlerFault {
+        /// What called the handler ("serve: completion", "dispatcher: pump", "dispatcher: post", ...).
+        public string Source
+        /// The exception as text: `Class: message`.
+        public string Error
+        /// The message of the exception.
+        public string Message
+        /// Its stack trace (a line `   at Function (file:line)` per frame; "" when the program shows no traces).
+        public string StackTrace
+
+        construct(string source, Exception e) {
+            this.Source = source
+            this.Error = "" + e
+            this.Message = e.Message
+            this.StackTrace = e.StackTrace
+            if (this.StackTrace == undefined) { this.StackTrace = "" }
+        }
+
+        /// The fault as text for a log: a line with the source and the exception, then the trace.
+        public string Text() {
+            var head = "spark.services: a handler of " + this.Source + " failed: " + this.Error
+            if (this.StackTrace == "") { return head }
+            return head + "\n" + this.StackTrace
+        }
+
+        /// Hands the fault of `e` in `source` to `sink`; without one (or when the sink itself throws) the text goes to the output of the program - a
+        /// fault is never lost.
+        public static undefined Report(any lambda<HandlerFault> sink, string source, Exception e) {
+            var fault = new HandlerFault(source, e)
+            if (sink != undefined) {
+                try {
+                    sink(fault)
+                    return
+                } catch (Exception again) {
+                    print(new HandlerFault("the fault handler", again).Text())
+                }
+            }
+            print(fault.Text())
+        }
+    }
+
+    /// <summary>The place where the clients deliver: the frame calls `Drain()` from the loop of its window (Root.onTick) - every client added with `Add`
+    /// is pumped, then what was posted with `Post` runs, all on the thread of the caller.
+    ///
+    ///     var dispatcher = new Spark.Services.Dispatcher()
+    ///     dispatcher.Add(serve)
+    ///     root.onTick = func () on dispatcher => { Drain() }
+    ///
+    /// An exception of a client's Pump or of a posted action does not leave Drain: it goes to `OnFault` (with its trace; undefined: the output of the
+    /// program), the other clients and actions still run.
+    /// </summary>
+    class Dispatcher {
+        private List<IPumped> sources
+        private List<any lambda> queue
+        /// Gets what a Pump or a posted action threw (undefined: the text goes to the output of the program).
+        public undefined lambda<HandlerFault> OnFault
+        /// How many faults Drain caught.
+        public int Faults = 0
+
+        construct() {
+            this.sources = new List<IPumped>()
+            this.queue = new List<any lambda>(Owns.Values)
+        }
+
+        /// Adds a client that Drain pumps (only referred to: the client belongs to its owner and must be removed before it ends).
+        public undefined Add(IPumped source) {
+            if (!this.sources.Contains(source)) { this.sources.Add(source) }
+        }
+
+        /// Removes a client.
+        public undefined Remove(IPumped source) { this.sources.Remove(source) }
+
+        /// The number of clients.
+        public defined int Clients { get { return this.sources.Count } }
+
+        /// Runs `action` at the next Drain (on the thread that drains). The dispatcher keeps the lambda.
+        public undefined Post(undefined lambda action) { this.queue.Add(try take action) }
+
+        /// The number of posted actions that wait.
+        public int Pending { get { return this.queue.Count } }
+
+        /// Pumps every client once and runs the actions posted until now (one posted while they run waits for the next Drain). true when something happened.
+        public bool Drain() {
+            var busy = false
+            var i = 0
+            while (i < this.sources.Count) {
+                var began = SparkTrace.Begin()
+                try {
+                    if (this.sources[i].Pump()) { busy = true }
+                } catch (Exception e) {
+                    this.Faults = this.Faults + 1
+                    HandlerFault.Report(this.OnFault, "dispatcher: pump", e)
+                    busy = true
+                }
+                SparkTrace.End("dispatcher: client " + i + " pumped", began)
+                i = i + 1
+            }
+            var n = this.queue.Count
+            while (n > 0 && this.queue.Count > 0) {
+                var action = this.queue.TakeAt(0)
+                var began = SparkTrace.Begin()
+                try { action() } catch (Exception e) {
+                    this.Faults = this.Faults + 1
+                    HandlerFault.Report(this.OnFault, "dispatcher: post", e)
+                }
+                SparkTrace.End("dispatcher: posted action", began)
+                busy = true
+                n = n - 1
+            }
+            return busy
+        }
+
+        /// Drains until `condition()` is true or `timeoutMs` passed (tests, a synchronous caller). true when the condition came.
+        public bool RunUntil(bool lambda condition, int timeoutMs = 10000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (true) {
+                if (condition()) { return true }
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Drain()) { Sleep(1) }
+            }
+        }
+    }
+
+    /// <summary>The time of the clients in milliseconds: `Now()` is the real clock; a test gives a client a FakeClock to move the time of the debounce itself.</summary>
+    class Clock {
+        construct() { }
+        /// Milliseconds (since some start; only differences count).
+        public int Now() { return DateTime.UtcNow.Ticks / 10000 }
+        /// The real clock in milliseconds.
+        public static defined int Ticks() { int ms = DateTime.UtcNow.Ticks / 10000; return trust ms }
+    }
+
+    /// <summary>A clock that only moves when told (tests of the debounce).</summary>
+    class FakeClock : Clock {
+        int time = 1000
+        construct() { }
+        public override int Now() { return this.time }
+        /// Moves the time on by `ms`.
+        public undefined Advance(int ms) { this.time = this.time + ms }
+    }
+
+    /// <summary>A writer of compact JSON text (the messages to forge serve, the settings): names and values in order, commas by itself.
+    ///
+    ///     var w = new Spark.Services.JsonWriter()
+    ///     w.BeginObject().Name("path").String(p).Name("offset").Int(9).EndObject()
+    ///     send(w.ToString())
+    /// </summary>
+    class JsonWriter {
+        private StringBuilder text
+        private List<bool> first
+        private bool afterName = false
+
+        construct() {
+            this.text = new StringBuilder()
+            this.first = new List<bool>()
+        }
+
+        private undefined Before() {
+            if (this.afterName) {
+                this.afterName = false
+                return
+            }
+            var n = this.first.Count
+            if (n == 0) { return }
+            if (this.first[n - 1]) { this.first[n - 1] = false } else { this.text.Append(",") }
+        }
+
+        public JsonWriter BeginObject() {
+            this.Before()
+            this.text.Append("{")
+            this.first.Add(true)
+            return this
+        }
+        public JsonWriter EndObject() {
+            this.text.Append("}")
+            this.first.RemoveAt(this.first.Count - 1)
+            return this
+        }
+        public JsonWriter BeginArray() {
+            this.Before()
+            this.text.Append("[")
+            this.first.Add(true)
+            return this
+        }
+        public JsonWriter EndArray() {
+            this.text.Append("]")
+            this.first.RemoveAt(this.first.Count - 1)
+            return this
+        }
+        /// The name of the next member of an object.
+        public JsonWriter Name(string name) {
+            this.Before()
+            this.text.Append(JsonWriter.Quote(name))
+            this.text.Append(":")
+            this.afterName = true
+            return this
+        }
+        /// A string (undefined: null).
+        public JsonWriter String(string value) {
+            this.Before()
+            if (value == undefined) { this.text.Append("null") } else { this.text.Append(JsonWriter.Quote(value)) }
+            return this
+        }
+        /// A whole number (undefined: null).
+        public JsonWriter Int(int value) {
+            this.Before()
+            if (value == undefined) { this.text.Append("null") } else { this.text.Append("" + value) }
+            return this
+        }
+        /// A number (undefined: null).
+        JsonWriter Number(float value) {
+            this.Before()
+            if (value == undefined) { this.text.Append("null") } else { this.text.Append(Json.Serialize(value)) }
+            return this
+        }
+        public JsonWriter Bool(bool value) {
+            this.Before()
+            if (value == undefined) { this.text.Append("null") } else if (value) { this.text.Append("true") } else { this.text.Append("false") }
+            return this
+        }
+        public JsonWriter Null() {
+            this.Before()
+            this.text.Append("null")
+            return this
+        }
+        /// A piece of JSON as it is (a value made elsewhere).
+        public JsonWriter Raw(string json) {
+            this.Before()
+            this.text.Append(json)
+            return this
+        }
+        /// An array of strings (a List<string> or a string[]; undefined: null).
+        public JsonWriter Strings(any list) {
+            if (list == undefined) { return this.Null() }
+            this.BeginArray()
+            foreach (s in list) { this.String(s) }
+            return this.EndArray()
+        }
+        /// The text written so far.
+        public string ToString() { return this.text.ToString() }
+
+        /// A value of Json.Parse written back: a JsonObject (its members in order), an array, a string, a number, a bool, undefined (null).
+        public JsonWriter Value(any v) {
+            if (v == undefined) { return this.Null() }
+            if (v is of string) { return this.String(v) }
+            if (v is of bool) { return this.Bool(v) }
+            if (v is of int) { return this.Int(v) }
+            if (v is of float) { return this.Number(v) }
+            if (v is of JsonObject) {
+                this.BeginObject()
+                foreach (k in v.Keys()) { this.Name(k).Value(v.Get(k)) }
+                return this.EndObject()
+            }
+            if (v is generic IEnumerable) {
+                this.BeginArray()
+                foreach (x in v) { this.Value(x) }
+                return this.EndArray()
+            }
+            return this.String("" + v)
+        }
+
+        /// The JSON text of a value of Json.Parse.
+        public static string ToJson(any v) {
+            var w = new JsonWriter()
+            w.Value(v)
+            return w.ToString()
+        }
+
+        /// A string as JSON with its quotes.
+        public static string Quote(string s) { return Json.Serialize(s) }
+    }
+
+    /// <summary>Reading what Json.Parse gives (a JsonObject, arrays, numbers, strings, bools, undefined for null) without a check at every step: each
+    /// accessor gives the default for a member that is missing or of another kind.</summary>
+    class J {
+        public static any Get(any o, string key) {
+            if (o == undefined || !(o is of JsonObject)) { return undefined }
+            return o.Get(key)
+        }
+        public static string Str(any o, string key, string fallback = undefined) {
+            any v = J.Get(o, key)
+            if (v == undefined || !(v is of string)) { return fallback }
+            return v
+        }
+        public static defined int Int(any o, string key, defined int fallback = 0) {
+            any v = J.Get(o, key)
+            if (v == undefined) { return fallback }
+            if (v is of int) { return trust v }
+            if (v is of float) { return trust v!int }
+            return fallback
+        }
+        public static defined float Float(any o, string key, defined float fallback = 0.0) {
+            any v = J.Get(o, key)
+            if (v == undefined) { return fallback }
+            if (v is of int || v is of float) { float f = v + 0.0; return trust f }
+            return fallback
+        }
+        public static defined bool Bool(any o, string key, defined bool fallback = false) {
+            any v = J.Get(o, key)
+            if (v == undefined || !(v is of bool)) { return fallback }
+            return trust v
+        }
+        /// Whether an object has the member (also with the value null).
+        public static bool Has(any o, string key) {
+            if (o == undefined || !(o is of JsonObject)) { return false }
+            return o.Has(key)
+        }
+        /// The array of a member (an empty array when there is none).
+        public static any Arr(any o, string key) {
+            any v = J.Get(o, key)
+            if (v == undefined || v is of string || v is of JsonObject || !(v is generic IEnumerable)) { return [] }
+            return v
+        }
+        /// The strings of an array member.
+        public static List<string> Strings(any o, string key) {
+            var list = new List<string>()
+            foreach (s in J.Arr(o, key)) { if (s is of string) { list.Add(s) } }
+            return list
+        }
+        /// Whether a value is a JsonObject.
+        public static bool IsObject(any v) { return v != undefined && v is of JsonObject }
+        /// Whether a value is an array.
+        public static bool IsArray(any v) { return v != undefined && !(v is of string) && !(v is of JsonObject) && v is generic IEnumerable }
+    }
+
+    /// <summary>Where spark finds forge and the VM: FIRE_FORGE, next to the running program, then PATH;
+    /// the VM `fire` next to forge (FIRE_VM before it).</summary>
+    class Tools {
+        static string Exe(string name) {
+            if (Environment.Platform == "windows") { return name + ".exe" }
+            return name
+        }
+
+        /// The program forge; undefined when there is none.
+        public static string Forge() {
+            string env = Environment.Get("FIRE_FORGE")
+            if (env != undefined && env != "" && IO.File.Exists(env)) { return env }
+            string program = Environment.ProgramPath
+            if (program != undefined && program != "") {
+                var next = IO.Path.Combine(IO.Path.GetDirectoryName(program), Tools.Exe("forge"))
+                if (IO.File.Exists(next)) { return next }
+            }
+            return Process.Which("forge")
+        }
+
+        /// The package manager ember: next to forge (FIRE_EMBER before it), else on the PATH; undefined when there is none.
+        public static string Ember(string forge = undefined) {
+            var env = Environment.Get("FIRE_EMBER")
+            if (env != undefined && env != "" && IO.File.Exists(env)) { return env }
+            if (forge == undefined) { forge = Tools.Forge() }
+            if (forge != undefined) {
+                var next = IO.Path.Combine(IO.Path.GetDirectoryName(forge), Tools.Exe("ember"))
+                if (IO.File.Exists(next)) { return next }
+            }
+            return Process.Which("ember")
+        }
+
+        /// The VM `fire` (to run a .fbc); undefined when there is none.
+        public static string Vm(string forge = undefined) {
+            var env = Environment.Get("FIRE_VM")
+            if (env != undefined && env != "" && IO.File.Exists(env)) { return env }
+            if (forge == undefined) { forge = Tools.Forge() }
+            if (forge != undefined) {
+                var next = IO.Path.Combine(IO.Path.GetDirectoryName(forge), Tools.Exe("fire"))
+                if (IO.File.Exists(next)) { return next }
+            }
+            var program = Environment.ProgramPath
+            if (program != undefined && program != "" && IO.Path.GetFileNameWithoutExtension(program) == "fire") { return program }
+            return Process.Which("fire")
+        }
+
+        /// The subsystem of a Windows program (its PE header): "gui" (a program with a window), "console"; undefined when it is no PE file (a Linux or
+        /// macOS program, a missing file) - for Job.ConsoleProgram.
+        public static string Subsystem(string exe) {
+            try {
+                if (exe == undefined || !IO.File.Exists(exe)) { return undefined }
+                var head = new byte[4096]
+                var s = IO.File.OpenRead(exe)
+                defined int n = 0
+                try {
+                    while (n < 4096) {
+                        var got = s.Read(head, n, 4096 - n)
+                        if (got <= 0) { break }
+                        n = n + got
+                    }
+                } finally { s.Close() }
+                return Tools.SubsystemOf(head, n)
+            } catch (Exception e) { return undefined }
+        }
+
+        /// The subsystem in the first `n` bytes of a PE file (see Subsystem).
+        public static string SubsystemOf(byte head[], defined int n) {
+            if (n < 64 || head[0] != 77 || head[1] != 90) { return undefined }
+            defined int pe = head[60] | (head[61] << 8) | (head[62] << 16) | (head[63] << 24)
+            if (pe < 0 || pe + 24 + 70 > n) { return undefined }
+            if (head[pe] != 80 || head[pe + 1] != 69 || head[pe + 2] != 0 || head[pe + 3] != 0) { return undefined }
+            defined int sub = head[pe + 24 + 68] | (head[pe + 24 + 69] << 8)
+            if (sub == 2) { return "gui" }
+            if (sub == 3) { return "console" }
+            return undefined
+        }
+    }
+}

@@ -1,0 +1,85 @@
+#import "linq"
+class P { public static undefined A(any a) { string s = ""
+ foreach (x in a) { s = s + x + " " }
+ print(s) }
+ public static undefined AA(any a) { foreach (x in a) { P.A(x) } }
+ public static T Last<T>(T a[]) { return a[a.length - 1] }
+ public static undefined TA<T>(T a[]) { P.A(a) }
+ public static int:mm[] Mk() { return [1m, 5cm] }
+ public static undefined M(int:m a[]) { P.A(a) }
+ public static undefined Un(any a[]) { P.A(a) }
+ public int:cm f[] = [1m, 50cm]
+}
+class T { public static undefined Do(string n, undefined lambda<> f) { try { print(n)
+ f() } catch (e) { print("  throws " + e.Message) } } }
+T.Do("var", () => { var a = [1m, 50cm]
+ P.A(a)
+ a[0] = 2m
+ P.A(a)
+ int:cm q = a[1]
+ print(q)
+ var e = [1m, undefined, 5cm]
+ P.A(e) })
+T.Do("float", () => { var a = [1.5m, 0.5cm]
+ P.A(a)
+ var b = [1.5m, 50cm]
+ P.A(b)
+ P.A([1.5m, 50cm])
+ print([1.5m, 50cm].Sum()) })
+T.Do("linq", () => { print([1m, 50cm].Sum())
+ print([1m, 50cm].Average())
+ print([1m, 50cm, 3mm].Max())
+ print([1m, 50cm].Select(x => x * 2).ToList()[0])
+ print(Math.Sum([1m, 50cm])) })
+T.Do("nested", () => { var d = [[1m], [50cm, 1m]]
+ P.AA(d)
+ print(d[0][0])
+ P.AA([[1m, 5cm], [3mm]])
+ P.AA([[[1km]], [[1m], undefined]]) })
+T.Do("generic", () => { P.TA([1m, 50cm])
+ print(P.Last([50cm, 1m])) })
+T.Do("targets", () => { P.A(P.Mk())
+ P.M([1m, 50cm])
+ P.M([1m, 200cm])
+ P.Un([1m, 50cm])
+ P.A(new P().f)
+ int:m a[] = [1m, 50cm]
+ P.A(a)
+ int:m aa[][] = [[1m], [2m, 50cm]]
+ P.AA(aa)
+ float:m f[] = [1m, 50cm]
+ P.A(f)
+ any u = [1m, 50cm]
+ P.A(u)
+ any v[] = [1m, 50cm]
+ P.A(v)
+
+ List<int:m> l = new List<int:m>([1m, 50cm])
+ P.A(l) })
+T.Do("single", () => { int:m x = 200cm
+ print(x)
+ int:m y = 50cm
+ print(y) })
+T.Do("rt", () => { any u = 50cm
+ P.A([1m, u])
+ int:m k = 3m
+ P.A([k, 5cm])
+ var q = [k, 5cm]
+ P.A(q)
+ int : any z = 7km
+ P.A([1m, z])
+ k = 9000000000000000000m
+ var r = [k, 5cm]
+ P.A(r) })
+T.Do("other", () => { P.A([1m, 2])
+ P.A([1m, 2kg]) 
+ var s = [1m, 5cm, "x"]
+ P.A(s) })
+T.Do("mixed", () => { P.TA([1.5m, 50cm])
+ var a = [1.5km / 1h, 36m / 1s]
+ P.A(a)
+ P.A([1.5km / 1h, 36m / 1s])
+ float:km/h b[] = [36m / 1s, 10km / 1h]
+ P.A(b)
+ P.A([20C, 280K]) })
+//# name: an array literal with different units of one dimension takes the finest unit; a target with a unit decides, and a constant that loses its fraction there is TC007

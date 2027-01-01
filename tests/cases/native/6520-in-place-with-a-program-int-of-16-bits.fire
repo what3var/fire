@@ -1,0 +1,14 @@
+#intwidth 16
+class H { public static undefined L() { int n = 32767
+try { n++ } catch (e) { print(e.Message) }
+try { n += 5 } catch (e) { print(e.Message) }
+n$ += 5
+print(n)
+int[32] m = 32767
+m += 1
+print(m)
+try { m *= 65536 } catch (e) { print(e.Message) }
+} }
+H.L()
+//# modes: Release
+//# name: #intwidth 16: `+=` checks the program's int

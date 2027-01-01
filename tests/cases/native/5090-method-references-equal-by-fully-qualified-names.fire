@@ -1,0 +1,43 @@
+// Two references compare by fully qualified names (SPEC 4.2.2): an override that spells a parameter type differently (`Point` in its namespace,
+// `Geo.Point` outside) is the same method, so its references through the base class and through the derived class are equal; a static method
+// compares by the class that declares it, whichever class name or object it is reached through. An override with a typed parameter of an untyped one
+// is the same method as well (compared by the declaration it overrides).
+namespace Geo {
+    class Point {
+        public int x
+        construct(int x) { this.x = x }
+    }
+    class Shape {
+        public string Move(Point p) { return "shape to " + p.x }
+        public static string Origin(Point p) { return "origin " + p.x }
+    }
+}
+class Square : Geo.Shape {
+    public override string Move(Geo.Point p) { return "square to " + p.x }
+}
+class Shape2 {
+    public string Describe(any x) { return "any " + x }
+}
+class Circle2 : Shape2 {
+    public override string Describe(int x) { return "int " + x }
+}
+var sq = new Square()
+Geo.Shape asShape = sq
+string lambda<Geo.Point> viaBase = asShape.Move
+string lambda<Geo.Point> viaSquare = sq.Move
+print(viaBase(new Geo.Point(1)) + ", " + viaSquare(new Geo.Point(2)))
+print(viaBase == viaSquare)
+string lambda<Geo.Point> origin1 = Geo.Shape.Origin
+string lambda<Geo.Point> origin2 = Square.Origin
+string lambda<Geo.Point> origin3 = sq.Origin
+print(origin1 == origin2)
+print(origin2 == origin3)
+var keys = new Dictionary<string lambda<Geo.Point>, int>()
+keys[viaBase] = 1
+print(keys.ContainsKey(viaSquare) + " " + keys.ContainsKey(origin1))
+var c2 = new Circle2()
+Shape2 s2 = c2
+string lambda<int> d1 = s2.Describe
+string lambda<int> d2 = c2.Describe
+print(d1(1) + ", " + d2(2) + " " + (d1 == d2))
+//# name: method references: equal by fully qualified names (an override spelling a type differently)

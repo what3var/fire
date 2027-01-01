@@ -1,0 +1,73 @@
+class Ex : Exception {
+    public int code
+    construct(string m, int code) : base(m) { this.code = code }
+    destruct() { print("~Ex" + this.code) }
+}
+class Res {
+    public int n
+    construct(int n) { this.n = n }
+    destruct() { print("~Res" + this.n) }
+}
+class Bad {
+    destruct() {
+        try { throw new Ex("in destruct", 7) } catch (Ex e) { print("caught in destruct " + e.code) }
+    }
+}
+class T {
+    public static undefined Make() { var b = new Bad() }
+    public static undefined Deep(int n) {
+        if (n == 0) { throw new Ex("deep", 9) }
+        T.Deep(n - 1)
+    }
+    public static int A(int c) {
+        var r = new Res(c)
+        try {
+            throw new Ex("a", c)
+        } finally {
+            print("fin A" + c)
+        }
+        return 0
+    }
+    public static int B() {
+        try {
+            return T.A(1)
+        } catch (Ex e) {
+            print("catch B " + e.code)
+            throw e
+        } finally {
+            print("fin B")
+        }
+    }
+    public static int C() {
+        try {
+            return T.B()
+        } catch (Ex e) {
+            print("catch C " + e.code)
+            return e.code + 10
+        } finally {
+            print("fin C")
+        }
+    }
+    public static undefined D() {
+        try { throw new Ex("d", 4) } catch (Exception) { print("catch no var") }
+        print("after D")
+    }
+    public static int E() {
+        try {
+            try { throw new Ex("e", 5) } finally { print("fin E1") }
+        } catch (Ex e) { return e.code }
+        return -1
+    }
+}
+print(T.C())
+T.D()
+print(T.E())
+for (int i = 0; i < 3; i++) {
+    try { var x = T.A(20 + i) } catch (Ex e) { print("loop " + e.code) }
+}
+print("end")
+T.Make()
+try { T.Deep(50) } catch (Ex e) { print("deep " + e.code) }
+print("before the last throw")
+throw new Ex("final", 99)
+//# name: Abbruch: eine Ausnahme mit finally, ohne Variable, im Destruktor, tief und nicht gefangen am Ende

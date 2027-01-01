@@ -2,13 +2,23 @@ namespace UI {
     // The topmost element: draws into `framebuffer` and receives the events from `window` (queue, see Tick).
     // The kept surface of a floating element (Root.PopupSurface): its picture in pixels of the framebuffer, where it was.
     class Surface {
-        Element owner
-        Framebuffer picture
-        Renderer renderer
-        defined int x = 0
-        defined int y = 0
-        defined int w = 0
-        defined int h = 0
+        public Element Owner
+        public Framebuffer Picture
+        public Renderer Renderer
+        public defined int X = 0
+        public defined int Y = 0
+        public defined int W = 0
+        public defined int H = 0
+    }
+
+    // A view of the markup (UI.Markup.ViewPanel) with a handler, as its root knows it: was it told that it is shown, and the size it was told last.
+    class ShownView {
+        public UI.Markup.ViewPanel View
+        public bool Loaded = false
+        public defined int W = 0
+        public defined int H = 0
+
+        construct(UI.Markup.ViewPanel view) { this.View = view }
     }
 
     // Two ways to use it (docs/ui/windows.md): `new UI.Root(framebuffer, window)` - the root serves the window, hooks into its cycle and takes its events
@@ -16,54 +26,94 @@ namespace UI {
     // its own loop (Dispatch), lets it draw into the framebuffer (Update, or Tick for the whole cycle) and shows the framebuffer itself; the shape of the
     // pointer goes to OnCursor.
     class Root {
-        Framebuffer framebuffer
+        public Framebuffer Framebuffer
         // undefined: a root without a window (see Dispatch)
-        Window window
-        Renderer renderer
-        Theme theme
-        Panel content
+        public Window Window
+        public Renderer Renderer
+        public Theme Theme
+        public Panel Content
         // Resources and implicit styles for the whole interface (see ResourceDictionary)
-        ResourceDictionary resources
-        defined int width
-        defined int height
+        public ResourceDictionary Resources
+        // (the cache of Element.StyleKeys)
+        public Dictionary<string, List<string>> StyleChains = new Dictionary<string, List<string>>(Owns.Values)
+        public defined int Width
+        public defined int Height
         // Cell size of the font in pixels (width and height of a character)
-        defined int cw
+        public defined int Cw
         defined int ch
         // The fonts that elements have asked for by name (see FontFor)
-        List fontNames
-        List fontObjects
-        bool closed = false
-        defined int mouseX = 0
-        defined int mouseY = 0
-        Element hoverElement
+        List<string> fontNames
+        List<Font> fontObjects
+        // the bold faces of the fonts asked for (see BoldFontFor): per name the face, or undefined where there is none
+        List<string> boldNames
+        List<any> boldObjects
+        public bool Closed = false
+        public defined int MouseX = 0
+        public defined int MouseY = 0
+        public Element HoverElement
         Element pressedElement
-        Element focusElement
+        public Element FocusedElement
         // Clipping rectangles (Rect), nested: the topmost applies (see PushClip)
-        List clips
+        List<Rect> clips
         defined int clipDepth = 0
+        // the frames (borders) of the elements being drawn: Frame keeps them, DrawChild draws them when the element is done (frameCount: those in use)
+        List<PendingFrame> frames
+        defined int frameCount = 0
+        defined int drawDepth = 0
         // Floating elements above the interface (menus, suggestion lists): the last one is on top (see ShowPopup)
-        List popups
+        public List<Element> Popups
         // Closed floating elements that go with the next cycle - not at once: a menu closes in its own click, and the row that was chosen runs after that
-        List dropped = new List()
+        List<Element> dropped = new List<Element>()
         // Further roots (windows) that this one processes along with it (see Attach)
-        List attached
+        public List<Root> Attached
+        // the menu bars whose rows have short keys (MenuItem.Shortcut): they register themselves when they are polled
+        List<MenuBar> shortcutBars
         // A lambda without parameters that every cycle of this root calls at the end (the markup classes use it for OnTick)
-        lambda onTick
+        public undefined lambda OnTick
+        // ---- the events of the window; in the markup they are attributes of `<Window>` (docs/ui/markup.md, "Events of the window and of a view") ----
+        // The interface was built and painted for the first time, its sizes are known, and the window is about to show it - what the handler changes is still in the
+        // first picture. Once, after the OnLoaded of the views in it. A root without a window: with its first Update.
+        [Markup "Window.OnLoaded"]
+        public undefined lambda OnLoaded
+        // Asked before the window closes, whoever closes it (Window.OnClosing: the frame, Alt+F4, a UI.TitleBar, Window.Close()): false keeps it open. A handler that
+        // throws keeps it open as well (OnFault). Where the program gave the window an OnClosing (OnClosed ...) of its own, that one is used and this one is not.
+        [Markup "Window.OnClosing"]
+        public bool lambda OnClosing
+        // The window has closed (once), after the OnUnloaded of its views.
+        [Markup "Window.OnClosed"]
+        public undefined lambda OnClosed
+        // The window became the active one, or is it no longer (Window.IsActive).
+        [Markup "Window.OnActivated"]
+        public undefined lambda OnActivated
+        [Markup "Window.OnDeactivated"]
+        public undefined lambda OnDeactivated
         // A lambda (width, height) that is called after the interface has been brought to a new window size (see autoResize)
-        lambda<int, int> onResize
+        [Markup "Window.OnResize"]
+        [Names "width", "height"]
+        public undefined lambda<int, int> OnResize
         // Sees every key first (key, modifier): when it returns true, the key is used up and no element gets it (a dialog takes Escape this way)
-        lambda<int, int> onKeyPreview
+        [Markup "Window.OnKeyPreview", "bool"]
+        [Names "key", "mods"]
+        [Default false]
+        public any lambda<UI.Keys, UI.KeyMods> OnKeyPreview
+        // Takes what an element's handler, Poll or Draw throws while the root hands out an event or brings the interface up to date (a lambda with
+        // the exception): the program goes on with the next event and the next cycle - an application with plugins (spark) closes what threw.
+        // Without it an exception goes on to the caller, as before. Clips and the painting mark of the frame that threw are put back.
+        public undefined lambda<Exception> OnFault
+        // Shows the message boxes of this root (ShowMessage) somewhere else than in a window of the desktop: it gets the dialog, runs it until it is
+        // finished and returns its answer (http.pages shows it in the browser). undefined: a window.
+        public any lambda<UI.DialogWindow> OnDialog
         // The key event being handed out now (KeyDown, KeyUp): its scancode (the position of the key on the keyboard, the same whatever the layout; 0 when
         // the event has none) and whether it repeats a held key. An element reads them in its KeyDown (`root.KeyScancode`), and so does onKeyPreview.
-        defined int KeyScancode = 0
-        bool KeyRepeated = false
+        public defined int KeyScancode = 0
+        public bool KeyRepeated = false
         // The pointer moves the focus: hovering a focusable element focuses it, so that hover and focus are one and the same row (a game menu used with the
         // mouse and the gamepad alike). A key that moves the focus elsewhere takes the hover off the element under the pointer until the pointer moves again.
-        bool FocusFollowsPointer = false
+        public bool FocusFollowsPointer = false
         // The mouse pointer the interface wants (a UI.Cursor as int), called when it changes - instead of setting Window.Cursor: for a root without a window,
         // whose program shows the pointer itself (`root.OnCursor = func (int cursor) => { win.Cursor = cursor }`). Without it a root with a window sets
         // window.Cursor.
-        lambda<int> OnCursor
+        public undefined lambda<int> OnCursor
         // Drag & drop between the elements (docs/ui/README.md): the press a drag may start from, what is dragged, its source, the element under the pointer that
         // takes it and what it would do
         Element dragFrom
@@ -73,39 +123,64 @@ namespace UI {
         UI.DragData dragData
         Element dragSource
         Element dragTarget
-        UI.DropEffect dragEffect = UI.DropEffect.None
+        public UI.DropEffect DragEffect = UI.DropEffect.None
         // A lambda (data, x, y) for what another program drops onto the window (files, text) where no element takes it
-        lambda<UI.DragData, int, int> onDrop
+        [Markup "Window.OnDrop"]
+        [Names "data", "x", "y"]
+        public undefined lambda<UI.DragData, int, int> OnDrop
+        // The same place while something of another program is dragged over the window: what a drop there would do (a UI.DropEffect; undefined: Copy; None: OnDrop does not
+        // get it). Before the drop the content is not known yet (data.Pending); with the drop it is asked once more with the content.
+        [Markup "Window.OnDragOver", "UI.DropEffect"]
+        [Names "data", "x", "y"]
+        public any lambda<UI.DragData, int, int> OnDragOver
+        // It left the window, went to an element that takes drops, or was refused
+        [Markup "Window.OnDragLeave"]
+        public undefined lambda OnDragLeave
+        bool hoverWindow = false   // (OnDragOver was called and nothing ended the hover yet)
         // Something of another program dragged over the window (DragHover): the element under it that takes drops, and what it is told (Pending: not known yet)
         Element hoverTarget
         UI.DragData hoverData
         // The label at the pointer while a drag goes on (see MoveDragImage): where it is drawn (dragImageW = 0: nowhere)
-        defined int dragImageX = 0
-        defined int dragImageY = 0
-        defined int dragImageW = 0
-        defined int dragImageH = 0
+        public defined int DragImageX = 0
+        public defined int DragImageY = 0
+        public defined int DragImageW = 0
+        public defined int DragImageH = 0
         // ... or a picture instead of the label (DragData.Image, or the snapshot of the source element that the root made and owns), its top left corner at
         // (dragPicX, dragPicY) from the pointer, dragPicW x dragPicH logical pixels big
         Framebuffer dragPicture
-        Framebuffer dragSnapshot
+        public Framebuffer DragSnapshot
         defined int dragPicX = 0
         defined int dragPicY = 0
         defined int dragPicW = 0
         defined int dragPicH = 0
-        // The modifier keys held now (as KeyDown/KeyUp report them; UI.Keys.Shift/Shortcut read it): a text field copies instead of moving a drop with Ctrl
-        defined int modifiers = 0
+        // The modifier keys held now (as KeyDown/KeyUp report them; UI.Keyboard.Shift/Shortcut read it): a text field copies instead of moving a drop with Ctrl
+        public UI.KeyMods Modifiers = UI.KeyMods.None
         // Counts the cycles of this root (Tick, Cycle): elements measure short intervals with it (a double click)
-        defined int cycles = 0
+        public defined int Cycles = 0
         // Counts the events of the window (mouse, keys, focus, size, ...) that this root distributed: a program that rests while nothing happens (cycles less
         // often, animates slower) sees with it that the user did something
-        defined int Events = 0
+        public defined int Events = 0
         // Clicks in a row, for Element.MouseDown: 1 a single click, 2 a double click, 3 a triple click, ... A press counts on when it is the same button as the one
         // before, within `doubleClickTime` milliseconds and `doubleClickDistance` pixels of it. The time comes from `clock` (a lambda that gives milliseconds, for
         // example `func () => { return DateTime.Now.Ticks / 10000 }` with #import "time"); without it the cycles of the root count (one is about 1/60 s with VSync).
-        defined int clickCount = 0
+        public defined int ClickCount = 0
+        // A frameless window that draws its own title bar (UI.TitleBar): this many pixels at its edges resize it (Window.BeginResize), the pointer shows the
+        // arrows there. 0 (default): none. Not while the window is maximized or in full screen.
+        public defined int ResizeBorder = 0
+        /// <summary>A program that has nothing to do between the events of its window: after a second without anything - no event, nothing painted, no key or button held,
+        /// no drag - the manager's loop waits up to this long (a time value like `100ms`, a TimeSpan or milliseconds; it reads as milliseconds) from one cycle to the next (Window.Rest) instead of running 60 a second. An event of the
+        /// window ends the wait at once, and a second of full speed follows. 0 (default): every cycle comes at the screen's beat. A program whose OnTick does more
+        /// than look at its elements (it animates by counting cycles, it reads a process) sets it to 0 while that goes on, or calls Awake().</summary>
+        public any IdleRest { get { return this.idleRest } set { this.idleRest = UI.M.Milliseconds(value) } }
+        defined int idleRest = 0
+        // the cycles in a row in which nothing happened, and the events and frames as they were then
+        defined int quietCycles = 0
+        defined int quietEvents = 0
+        // (a frame was painted in this cycle)
+        bool paintedNow = false
         defined int doubleClickTime = 400
         defined int doubleClickDistance = 4
-        int lambda clock
+        public int lambda Clock
         defined int lastClickButton = -1
         defined int lastClickX = 0
         defined int lastClickY = 0
@@ -113,22 +188,43 @@ namespace UI {
         // Tooltips (Element.ToolTip): after the pointer rested `toolTipDelay` milliseconds on an element (the time of `clock`, else of the cycles), until it moves on,
         // presses, scrolls or a key comes
         defined int toolTipDelay = 500
-        Element tipElement
+        public Element TipElement
         defined int tipSince = 0
+        // With a menu as TipElement: the row of the menu whose tooltip it is (MenuItem.ToolTip); -1 with every other element
+        defined int tipRow = -1
         UI.ToolTipPopup tipPopup
         // Invalidate: if something has changed, Update arranges anew and repaints - only the area that has changed, as long as no element has moved elsewhere.
-        bool dirty = true
+        public bool Dirty = true
+        // ---- the trace of a program (opt-in: spark with FIRE_SPARK_TRACE; nothing is measured or called while these are not set) ----
+        // A clock in units of 100 ns: with it the root adds up the time of its stages (TimeEvents, TimePoll, TimeLayout, TimePaint).
+        public int lambda Stamp
+        // Called for every change that asks for a repaint: the element that changed (undefined: the root itself, the theme) and what it was - the member whose value
+        // changed ("Text"), "Invalidate" (Element.Invalidate), "Root.Invalidate", "Theme". A program counts them to see who repaints the interface in every cycle.
+        public undefined lambda<any, string> OnInvalidate
+        // The time (Stamp units) the cycles spent in distributing the events, in Poll (bindings, styles, lists), in arranging and in painting, and the frames painted
+        public defined int TimeEvents = 0
+        public defined int TimePoll = 0
+        public defined int TimeLayout = 0
+        public defined int TimePaint = 0
+        public defined int FramesPainted = 0
+        // I18n.Version when the root was last laid out: a change of the culture lays it out again (the texts bound with I18n.Bind changed already)
+        defined int textsVersion = 0
         bool fullRedraw = true
         bool hasDirtyRect = false
         defined int dirtyX0 = 0
         defined int dirtyY0 = 0
         defined int dirtyX1 = 0
         defined int dirtyY1 = 0
+        // the areas of RepaintRect: x0, y0, x1, y1 each, none touches another
+        List<int> areas = new List<int>()
         // while arranging the position or size of an element has changed
-        bool layoutMoved = false
+        public bool LayoutMoved = false
         // while arranging and drawing: write accesses to the fields of the elements are then no changes
-        bool painting = false
-        lambda<any, any, any, any> watcher
+        public bool Painting = false
+        any lambda<any, any, any, any> watcher
+        // the probe of the elements: it reports to the root the element belongs to now (Element.host) - an element can move to another root (a tool window
+        // into a window of its own)
+        any lambda<any, any, any, any> elementWatcher
 
         // Touchscreen: the finger that guides the pointer (-1: none; a second finger next to it is ignored), where it touched down, where it was last, whether it is currently swiping (and which element is then moved)
         defined int touchFinger = -1
@@ -137,6 +233,9 @@ namespace UI {
         defined int touchX = 0
         defined int touchY = 0
         bool touchPanning = false
+        // the further fingers and the element each one is on (Element.TakesFingers)
+        List<int> moreFingers
+        List<Element> moreFingerElements
         Element touchPanner
         // from this many pixels of movement a tap becomes a swipe
         defined int touchSlop = 10
@@ -155,35 +254,44 @@ namespace UI {
         defined int joyStickY = 0
         defined int joyHatX = 0
         defined int joyHatY = 0
-        defined int joyKey = 0
+        UI.Keys joyKey = UI.Keys.None
         defined int joyHold = 0
 
         // The look from the system (SystemTheme.Current()): set them to override it - see Scaling, Dark, Accent
         defined float scaling = 1.0
         bool dark = false
-        defined int accent = 0x0078D7
+        defined int[32] accent = 0x0078D7
         // the text on the accent as 0xRRGGBB; -1: chosen from the accent (see AccentForeground)
-        defined int accentForeground = -1
+        defined int[32] accentForeground = -1
         // a board without a desktop: whole-number scaling, the fast built-in font
         bool embedded = false
         // the materials of the floating elements, kept while nothing behind them is repainted (see PopupSurface)
-        List surfaces
+        List<Surface> surfaces
         Backdrop windowBackdrop = Backdrop.None
         // What fills the window behind the interface: undefined - the background of the theme (translucent where the desktop draws behind the window, see
         // WindowBackdrop); a brush of its own - copied with its alpha: with Backdrop.Transparent and UI.Color.Transparent() only what is drawn is seen (a figure
         // on the desktop).
-        Brush WindowBackground
+        [Markup "UIRoot.WindowBackground"]
+        public Brush WindowBackground
         // After repainting only a part, the window hands over only that part (Window.PresentArea). A program that also draws into the framebuffer of the root
         // itself (outside the elements) switches it off - then every frame goes whole.
-        bool PartialPresent = true
+        public bool PartialPresent = true
         Backdrop givenBackdrop = Backdrop.None
+        // the likeness of the material (BackdropEmulation): its picture in pixels and what it was made for
+        bool emulateBackdrop = false
+        Framebuffer emulated
+        Renderer emulatedRenderer
+        defined int emulatedKind = -1
+        defined int[32] emulatedBack = -1
+        defined int[32] emulatedAccent = -1
 
         // Glass and acrylic behind menus and popups. Starts with UI.Effects.Glass and the system (off where it switched transparency off, and on a board);
         // setting it overrides that. Off: their plain background.
-        bool Glass {
-            get { return this.theme.glass }
+        [Markup "UIRoot.Glass"]
+        public bool Glass {
+            get { return this.Theme.Glass }
             set {
-                this.theme.glass = value
+                this.Theme.Glass = value
                 this.Invalidate()
             }
         }
@@ -193,31 +301,198 @@ namespace UI {
         // interface becomes translucent so that it shows - panels and controls stay as they are. Without transparency (Root.Transparency, or the system's
         // "transparency effects" switched off) the window stays opaque - except for Transparent: that is the shape of the window (only what is drawn is seen,
         // a character on the desktop), not an effect, and stays.
-        Backdrop WindowBackdrop {
+        [Markup "UIRoot.WindowBackdrop"]
+        public Backdrop WindowBackdrop {
             get { return this.windowBackdrop }
             set {
                 this.windowBackdrop = value
-                if (this.window != undefined) {
-                    if (this.BackdropWanted()) { this.window.Backdrop = value }
-                    else { this.window.Backdrop = Backdrop.None }
+                if (this.Window != undefined) {
+                    if (this.BackdropWanted()) { this.Window.Backdrop = value }
+                    else { this.Window.Backdrop = Backdrop.None }
                 }
                 this.Invalidate()
             }
         }
 
+        // Where the desktop draws no material although WindowBackdrop asks for Mica, Acrylic or Blur - Linux and the BSDs (except the blur of KWin), a
+        // desktop that only gives transparency, macOS for Mica, a root without a window - the root paints a likeness of it itself (true; false, the default:
+        // the background of the theme, as before): the background of the theme with soft fields of the accent and a hue next to it, blurred as the desktop
+        // behind a window would be - over Mica faint, over acrylic stronger and with its fine grain. It is opaque and painted once per size (kept as a
+        // picture), and everything that lies open on a material (BackdropShown, the bars of the theme) lies open on it. Where the desktop gives the material,
+        // that is shown; without transparency (Root.Transparency, the system's setting) neither. The dialogs of `dialogs` switch it on.
+        public bool BackdropEmulation {
+            get { return this.emulateBackdrop }
+            set {
+                this.emulateBackdrop = value
+                this.fullRedraw = true
+                this.Invalidate()
+            }
+        }
+
+        // Does the root paint the material itself now (BackdropEmulation, and the desktop gives none of the kind asked for)?
+        public bool BackdropEmulated() {
+            if (!this.emulateBackdrop || !this.Theme.Transparency) { return false }
+            var m = this.windowBackdrop
+            if (m != Backdrop.Mica && m != Backdrop.Acrylic && m != Backdrop.Blur) { return false }
+            if (this.Window == undefined) { return true }
+            var given = this.Window.Backdrop
+            return given != Backdrop.Mica && given != Backdrop.Acrylic && given != Backdrop.Blur
+        }
+
+        StartupPosition startupPosition = StartupPosition.Default
+
+        // How the window comes onto the screen when it is first shown (Window.StartupPosition): Default (the desktop decides), ParentCenter (centred on
+        // window.Owner), ScreenCenter (centred in the work area of the monitor), Minimized, Maximized. Set before the window is shown; a root without a window
+        // keeps it. In the markup `<Window ... UIRoot.StartupPosition="ScreenCenter">`. docs/ui/windows.md.
+        [Markup "UIRoot.StartupPosition"]
+        public StartupPosition StartupPosition {
+            get { return this.Window != undefined ? this.Window.StartupPosition : this.startupPosition }
+            set {
+                this.startupPosition = value
+                if (this.Window != undefined) { this.Window.StartupPosition = value }
+            }
+        }
+
+        // ---- what the user may do with the size of the window (Window.Resizable, MinWidth ... MaxHeight; docs/ui/windows.md, "Window size") ----
+
+        bool resizable = true
+        defined int minWidth = 0
+        defined int minHeight = 0
+        defined int maxWidth = 0
+        defined int maxHeight = 0
+        // (one of them was set: from then on the root says them to the window, also when the scale changes - until then the window keeps what the program gave it)
+        bool limitsSet = false
+
+        // true (default): the user may change the size of the window. false: not - no sizing border, no maximize button (the title bar of the program's own shows
+        // none either, and its edges do not resize); the program (SetSize, AutoSize) still sizes it. Window.Resizable; `<Window ... UIRoot.Resizable="false">` in
+        // the markup. A root without a window keeps the value.
+        [Markup "UIRoot.Resizable"]
+        public bool Resizable {
+            get { return this.Window != undefined ? this.Window.Resizable : this.resizable }
+            set {
+                this.resizable = value
+                this.ApplyWindowLimits()
+            }
+        }
+
+        // The smallest and the largest size of the window (logical pixels as Width and Height - the window gets them times the scale; 0, the default: no limit): for the
+        // user dragging an edge, for SetSize and for the size an AutoSize window takes from its content (it stays inside them, in addition to Content.MinWidth ...
+        // MaxHeight). Window.MinWidth ...; `UIRoot.MinWidth="320"` ... in the markup (a blank MinWidth ... MaxHeight on `<Window>` says the same).
+        [Markup "UIRoot.MinWidth"]
+        public defined int MinWidth {
+            get { return this.minWidth }
+            set {
+                this.minWidth = value < 0 ? 0 : value
+                this.ApplyWindowLimits()
+            }
+        }
+        [Markup "UIRoot.MinHeight"]
+        public defined int MinHeight {
+            get { return this.minHeight }
+            set {
+                this.minHeight = value < 0 ? 0 : value
+                this.ApplyWindowLimits()
+            }
+        }
+        [Markup "UIRoot.MaxWidth"]
+        public defined int MaxWidth {
+            get { return this.maxWidth }
+            set {
+                this.maxWidth = value < 0 ? 0 : value
+                this.ApplyWindowLimits()
+            }
+        }
+        [Markup "UIRoot.MaxHeight"]
+        public defined int MaxHeight {
+            get { return this.maxHeight }
+            set {
+                this.maxHeight = value < 0 ? 0 : value
+                this.ApplyWindowLimits()
+            }
+        }
+
+        // The limits to the window (pixels: logical times the scale) and the AutoSize window follows them.
+        undefined ApplyWindowLimits() {
+            this.limitsSet = true
+            this.fitW = -1
+            this.fitH = -1
+            var win = this.Window
+            if (win == undefined) { return }
+            win.Resizable = this.resizable
+            win.MinWidth = this.LimitPx(this.minWidth)
+            win.MinHeight = this.LimitPx(this.minHeight)
+            win.MaxWidth = this.LimitPx(this.maxWidth)
+            win.MaxHeight = this.LimitPx(this.maxHeight)
+            this.Invalidate()
+        }
+        defined int LimitPx(defined int logical) { return logical <= 0 ? 0 : Math.Round(logical * this.scaling)!int }
+
+        // A width (height) in pixels of the window kept inside the limits of the window - the largest first, the smallest wins (as the window itself does it).
+        defined int LimitWidth(defined int px) {
+            var win = this.Window
+            if (win == undefined) { return px }
+            var v = px
+            if (win.MaxWidth > 0 && v > win.MaxWidth) { v = win.MaxWidth }
+            if (win.MinWidth > 0 && v < win.MinWidth) { v = win.MinWidth }
+            return v
+        }
+        defined int LimitHeight(defined int px) {
+            var win = this.Window
+            if (win == undefined) { return px }
+            var v = px
+            if (win.MaxHeight > 0 && v > win.MaxHeight) { v = win.MaxHeight }
+            if (win.MinHeight > 0 && v < win.MinHeight) { v = win.MinHeight }
+            return v
+        }
+
+        // (a root without a window: the class it keeps)
+        string windowClass = undefined
+
+        // The handle of the window in the window system (Window.WindowHandle: HWND, the XID of X11, the NSWindow, Wayland's wl_surface - opaque); 0 before
+        // it opens and without a window.
+        public int[64] WindowHandle { get { return this.Window != undefined ? this.Window.WindowHandle : 0 } }
+
+        // The class of the window (Window.WindowClass: X11 WM_CLASS, Wayland app_id, the AppUserModelID on Windows); Window.DefaultClass unless it is set.
+        public string WindowClass {
+            get {
+                if (this.Window != undefined) { return this.Window.WindowClass }
+                return this.windowClass != undefined ? this.windowClass : Window.DefaultClass
+            }
+            set {
+                this.windowClass = value
+                if (this.Window != undefined) { this.Window.WindowClass = value }
+            }
+        }
+
+        // Does the desktop draw a material behind the window now (the background of the interface is translucent)? A container that only fills the
+        // background of the theme (a dock manager, the band of tabs) leaves it out then, so that the material shows.
+        public bool BackdropShown() {
+            if (this.BackdropEmulated()) { return true }
+            if (!this.BackdropWanted() || this.Window == undefined) { return false }
+            return this.Window.Backdrop != Backdrop.None
+        }
+
+        // The background of a bar: `translucent` (a brush of the theme with alpha: Theme.bar, Theme.barTray) while the desktop draws a material behind the
+        // window, otherwise - or when the theme has none - the opaque `opaque`.
+        public Brush BarBack(Brush opaque, Brush translucent) {
+            if (translucent != undefined && this.BackdropShown()) { return translucent }
+            return opaque
+        }
+
         // Is the backdrop asked for given to the window? (Transparent always; the materials only with transparency.)
         bool BackdropWanted() {
-            return this.windowBackdrop != Backdrop.None && (this.theme.transparency || this.windowBackdrop == Backdrop.Transparent)
+            return this.windowBackdrop != Backdrop.None && (this.Theme.Transparency || this.windowBackdrop == Backdrop.Transparent)
         }
 
         // Translucent surfaces and shadows at all. Starts with UI.Effects.Transparency and the system; setting it overrides that. Off: everything opaque, no shadows
         // (and no glass).
-        bool Transparency {
-            get { return this.theme.transparency }
+        [Markup "UIRoot.Transparency"]
+        public bool Transparency {
+            get { return this.Theme.Transparency }
             set {
-                this.theme.transparency = value
-                if (this.windowBackdrop != Backdrop.None && this.window != undefined) {
-                    if (this.BackdropWanted()) { this.window.Backdrop = this.windowBackdrop } else { this.window.Backdrop = Backdrop.None }
+                this.Theme.Transparency = value
+                if (this.windowBackdrop != Backdrop.None && this.Window != undefined) {
+                    if (this.BackdropWanted()) { this.Window.Backdrop = this.windowBackdrop } else { this.Window.Backdrop = Backdrop.None }
                 }
                 this.Invalidate()
             }
@@ -227,32 +502,36 @@ namespace UI {
         // (unless the constructor got `systemScale: false`); setting it overrides that (`root.Scaling = 1.0`). The elements keep their sizes in logical pixels,
         // the window and the framebuffer grow with it, text is drawn sharp at the larger size. A root without a window keeps the size of its framebuffer
         // (SetScale with resize false).
-        defined float Scaling {
+        public defined float Scaling {
             get { return this.scaling }
-            set { this.ApplyScaling(value, this.window != undefined) }
+            set { this.ApplyScaling(value, this.Window != undefined) }
         }
 
         // Sets the scale. `resize` true (what Scaling does with a window): the framebuffer and the window grow to the logical size times the scale. false:
         // they keep their size, and the logical size becomes the framebuffer's divided by the scale (a framebuffer of 1920 x 1080 at 2.0 is an interface of
         // 960 x 540; onResize is called) - for a layer whose framebuffer is as big as the picture it lies over.
-        undefined SetScale(defined float scale, bool resize = true) { this.ApplyScaling(scale, resize) }
+        public undefined SetScale(defined float scale, bool resize = true) { this.ApplyScaling(scale, resize) }
 
         // Dark mode. Starts with the setting of the system; setting it overrides that.
-        bool Dark {
+        [Markup "UIRoot.Dark"]
+        public bool Dark {
             get { return this.dark }
             set {
                 this.dark = value
-                this.theme.SetColors(this.dark, this.accent, this.accentForeground)
+                // (its frame and Mica behind it are drawn by the desktop: in the same mode)
+                if (this.Window != undefined) { this.Window.Dark = value }
+                this.Theme.SetColors(this.dark, this.accent, this.accentForeground)
                 this.Invalidate()
             }
         }
 
         // The accent colour as 0xRRGGBB (focus, selection, hovered buttons). Starts with the accent colour of the system; setting it overrides that.
-        defined int Accent {
+        [Markup "UIRoot.Accent"]
+        public defined int[32] Accent {
             get { return this.accent }
             set {
                 this.accent = value
-                this.theme.SetColors(this.dark, this.accent, this.accentForeground)
+                this.Theme.SetColors(this.dark, this.accent, this.accentForeground)
                 this.Invalidate()
             }
         }
@@ -260,15 +539,14 @@ namespace UI {
         // The colour of text on the accent as 0xRRGGBB (selected rows, items and text, the caption of the active pane: theme.accentText, theme.selectionText).
         // Chosen with every accent - the system's or Accent - by contrast: white, or black on a light accent (UI.Theme.ForegroundOn). Setting it overrides
         // that (also for later accents); -1 lets it be chosen again.
-        defined int AccentForeground {
+        public defined int[32] AccentForeground {
             get {
-                if (this.accentForeground >= 0) { return this.accentForeground }
+                if (this.accentForeground != -1) { return this.accentForeground }
                 return UI.Theme.ForegroundOn(this.accent & 0xFFFFFF)
             }
             set {
-                this.accentForeground = value
-                if (value < 0) { this.accentForeground = -1 }
-                this.theme.SetColors(this.dark, this.accent, this.accentForeground)
+                this.accentForeground = value == -1 ? -1 : value & 0xFFFFFF
+                this.Theme.SetColors(this.dark, this.accent, this.accentForeground)
                 this.Invalidate()
             }
         }
@@ -276,58 +554,68 @@ namespace UI {
         // `window`: the window the root serves (undefined: a root without one, see Dispatch). `systemScale` false: the scale stays 1.0 instead of the
         // scaling of the system (dark mode, accent and font still come from it) - `new UI.Root(fb, systemScale: false)`.
         construct(Framebuffer framebuffer, Window window = undefined, bool systemScale = true) {
-            this.framebuffer = try take framebuffer
-            this.window = try take window
-            this.renderer = new Renderer(framebuffer)
-            this.theme = new Theme()
-            this.resources = new ResourceDictionary()
-            this.clips = new List()
-            this.popups = new List()
-            this.attached = new List()
-            this.fontNames = new List()
-            this.fontObjects = new List()
-            this.surfaces = new List()
-            this.cw = this.renderer.CellWidth()
-            this.ch = this.renderer.CellHeight()
-            this.width = framebuffer.Width()
-            this.height = framebuffer.Height()
+            this.Framebuffer = try take framebuffer
+            this.Window = try take window
+            this.Renderer = new Renderer(framebuffer)
+            this.Theme = new Theme()
+            this.Resources = new ResourceDictionary()
+            this.clips = new List<Rect>()
+            this.frames = new List<PendingFrame>()
+            this.Popups = new List<Element>()
+            this.Attached = new List<Root>()
+            this.shortcutBars = new List<MenuBar>()
+            this.fontNames = new List<string>()
+            this.fontObjects = new List<Font>()
+            this.boldNames = new List<string>()
+            this.boldObjects = new List<any>()
+            this.surfaces = new List<Surface>()
+            this.Cw = this.Renderer.CellWidth()
+            this.ch = this.Renderer.CellHeight()
+            this.Width = framebuffer.Width()
+            this.Height = framebuffer.Height()
 
             // the look of the system: dark or light, its accent colour, its font, its scaling (a board: dark violet, the built-in font, whole-number scaling)
             var system = SystemTheme.Current()
-            this.embedded = system.embedded
-            this.dark = system.dark
-            this.accent = system.accent
-            if (system.font != "" && !this.embedded) {
-                this.theme.font = system.font
-                if (system.fontSize > 0) { this.theme.fontSize = system.fontSize }
+            this.embedded = system.Embedded
+            this.dark = system.Dark
+            this.accent = system.Accent
+            if (system.Font != "" && !this.embedded) {
+                this.Theme.Font = system.Font
+                if (system.FontSize > 0) { this.Theme.FontSize = system.FontSize }
             }
-            if (this.dark || this.accent != 0x0078D7) { this.theme.SetColors(this.dark, this.accent, this.accentForeground) }
-            this.theme.transparency = UI.Effects.Transparency && system.transparency && !this.embedded
-            this.theme.glass = UI.Effects.Glass && this.theme.transparency
-            defined float scaleOfSystem = system.scale   // (the scale of the system: always a number)
+            if (this.dark || this.accent != 0x0078D7) { this.Theme.SetColors(this.dark, this.accent, this.accentForeground) }
+            this.Theme.Transparency = UI.Effects.Transparency && system.Transparency && !this.embedded
+            this.Theme.Glass = UI.Effects.Glass && this.Theme.Transparency
+            defined float scaleOfSystem = system.Scale   // (the scale of the system: always a number)
             if (this.embedded) { scaleOfSystem = Math.Max(1.0, Math.Round(scaleOfSystem)) }
             if (!systemScale) { scaleOfSystem = 1.0 }
-            this.content = new Panel(0, 0, this.width, this.height)
-            this.content.Filled = false
+            this.Content = new Panel(0, 0, this.Width, this.Height)
+            this.Content.Filled = false
 
             // (a root without a window leaves all of this to its program: it hands over the events itself and shows the framebuffer)
             if (window != undefined) {
                 // Events are polled, not delivered by callback: this way they run in the main program, and an
-                // onClick lambda sees the real global variables (a callback, by contrast, works on a copy, SPEC 8.1.4)
+                // onClick lambda sees the global variables as they are at that point
                 window.EnableEvents()
+                window.Dark = this.dark
                 // the cycle of the window's manager (Window.Show/Run, WindowManager): the events of the window are distributed and the interface is drawn
-                window.onCycle = func () on this => { this.Cycle() }
-                // If the user drags the window to another size, the framebuffer gets it (as long as it is valid) and the interface arranges itself anew - instead of its image being stretched.
-                // `window.AutoResize = false` leaves it at stretching.
-                window.AutoResize = true
+                window.OnCycle = func () on this => { this.Cycle() }
+                // If the user drags the window to another size, the framebuffer gets it (as long as it is valid) and the interface arranges itself anew - instead of its image being stretched -,
+                // and the interface goes on - lays itself out and draws - while the edge is still dragged (AutoResizeMode.Fluent; where the desktop lets the program do so: Windows,
+                // X11, Wayland). `window.AutoResize = AutoResizeMode.None` leaves it at stretching, Trivial at doing it when the user lets go.
+                window.AutoResize = AutoResizeMode.Fluent
                 // The finger guides the interface itself (tapping, dragging, swiping, see TouchDown): the display should not additionally make mouse events out of it.
                 window.TouchMouse = false
             }
 
             // Every change of a field of an element (and of the theme) is reported by a probe (see SPEC 8.14): the elements call Touched as soon as they are arranged for the first time (Watch)
-            this.watcher = func (o, n, a, b) on this => { this.Touched(o) }
-            Reflect.ProbeAll(this.theme, "changed", this.watcher)
+            this.watcher = func (o, n, a, b) on this => { this.Touched(o, "Theme." + n) }
+            Reflect.ProbeAll(this.Theme, "changed", this.watcher)
+            this.elementWatcher = func (o, n, a, b) => { UI.Root.TouchedElement(o, n) }
             if (scaleOfSystem != 1.0) { this.ApplyScaling(scaleOfSystem, window != undefined) }
+            // the size the window is made with (that of its markup) is what the anchors of its panel's children count from, also when the window opens
+            // bigger - maximized, with a size it had before (docs/ui/containers.md, "Absolute layout and anchors")
+            this.Content.KeepDesignSize()
         }
 
         // A new scale: the renderer draws at it. `resize`: the framebuffer and the window get the logical size times the scale; otherwise the logical size
@@ -337,44 +625,45 @@ namespace UI {
             if (s < 0.25) { s = 0.25 }
             if (this.embedded) { s = trust Math.Max(1.0, Math.Round(s)) }   // (Math gives a number for a number)
             this.scaling = s
-            this.renderer.scale = s
-            this.cw = this.renderer.Logical(this.renderer.CellWidth())
-            this.ch = this.renderer.Logical(this.renderer.CellHeight())
+            this.Renderer.Scale = s
+            // (Cw and ch, the cell of the console font, are logical pixels: its text is drawn at the scale like any other)
             if (!resize) {
                 this.CheckSize()
                 this.Invalidate()
                 return
             }
-            var pw = Math.Round(this.width * s)!int
-            var ph = Math.Round(this.height * s)!int
-            if (pw != this.framebuffer.Width() || ph != this.framebuffer.Height()) {
-                this.framebuffer.Resize(pw, ph)
-                if (this.window != undefined) { this.window.SetSize(pw, ph) }
+            if (this.limitsSet) { this.ApplyWindowLimits() }   // (the limits are logical pixels: the window gets them at the new scale)
+            var pw = this.LimitWidth(Math.Round(this.Width * s)!int)
+            var ph = this.LimitHeight(Math.Round(this.Height * s)!int)
+            if (pw != this.Framebuffer.Width() || ph != this.Framebuffer.Height()) {
+                this.Framebuffer.Resize(pw, ph)
+                if (this.Window != undefined) { this.Window.SetSize(pw, ph) }
             }
             this.Invalidate()
         }
 
         // Brings the interface to a new size (logical pixels) - the framebuffer and the window with it (times the scale): for a window that is as big as what it
         // shows. Everything is arranged anew; onResize is called.
-        undefined SetSize(defined int width, defined int height) {
+        public undefined SetSize(defined int width, defined int height) {
             if (width <= 0 || height <= 0) { return }
-            var pw = Math.Round(width * this.scaling)!int
-            var ph = Math.Round(height * this.scaling)!int
-            if (pw != this.framebuffer.Width() || ph != this.framebuffer.Height()) {
-                this.framebuffer.Resize(pw, ph)
-                if (this.window != undefined) { this.window.SetSize(pw, ph) }
+            // (kept inside Window.MinWidth ... MaxHeight, as the window itself does it: the framebuffer is the size the window gets)
+            var pw = this.LimitWidth(Math.Round(width * this.scaling)!int)
+            var ph = this.LimitHeight(Math.Round(height * this.scaling)!int)
+            if (pw != this.Framebuffer.Width() || ph != this.Framebuffer.Height()) {
+                this.Framebuffer.Resize(pw, ph)
+                if (this.Window != undefined) { this.Window.SetSize(pw, ph) }
             }
             this.CheckSize()
         }
 
         // A position of the window (pixels of the screen) in logical pixels.
-        defined int ToLogical(defined int v) {
+        public defined int ToLogical(defined int v) {
             if (this.scaling == 1.0) { return v }
             return Math.Floor(v / this.scaling)!int
         }
 
         // The font with this name (Fonts.Get; the console font if there is none), looked up once and then kept.
-        Font FontFor(string name) {
+        public Font FontFor(string name) {
             if (name == "") { return undefined }
             for (var i = 0; i < this.fontNames.Count; i = i + 1) {
                 if (this.fontNames[i] == name) { return this.fontObjects[i] }
@@ -386,23 +675,84 @@ namespace UI {
             return found
         }
 
+        // The bold face of the font with this name - "<name> Bold" (Segoe UI Bold, DejaVu Sans Bold, ...) - when there is one, else undefined (the text is then drawn with
+        // the synthetic bold of the renderer, Renderer.TextBold; the console font has none either). Looked up once and then kept.
+        public Font BoldFontFor(string name) {
+            if (name == "") { return undefined }
+            for (var i = 0; i < this.boldNames.Count; i = i + 1) {
+                if (this.boldNames[i] == name) { return this.boldObjects[i] }
+            }
+            any face = undefined
+            if (name.ToLower().IndexOf("bold") < 0 && Fonts.Has(name + " Bold")) {
+                var found = Fonts.Get(name + " Bold")
+                if (!found.IsBitmap() && found.Name().ToLower().IndexOf("bold") >= 0) {
+                    found.TakeTo(this)
+                    face = found
+                }
+            }
+            this.boldNames.Add(name)
+            this.boldObjects.Add(face)
+            return face
+        }
+
         // An element or the theme has changed.
-        undefined Touched(any o) {
-            if (this.painting) { return }
-            this.dirty = true
-            if (o is of Element) { o.Invalidate() } else { this.fullRedraw = true }
+        undefined Touched(any o, string what = "") {
+            if (this.Painting) { return }
+            this.Dirty = true
+            if (o is of Element) {
+                this.Noted(o, what)
+                this.InvalidateRect(o.Ax, o.Ay, o.ActualWidth, o.ActualHeight)
+            } else {
+                this.Noted(undefined, what)
+                this.fullRedraw = true
+            }
+        }
+
+        // The trace wants to know who asks for a repaint (OnInvalidate).
+        public undefined Noted(any source, string what) {
+            var hook = Handler.Live(this.OnInvalidate)
+            if (hook != undefined) { hook(source, what) }
+        }
+
+        // A field of an element changed: the root it belongs to now hears of it.
+        static undefined TouchedElement(any o, string what = "") {
+            any root = o.Host
+            if (root != undefined) { root.Touched(o, what) }
+        }
+
+        /// <summary>The number of elements in the tree of the interface (the content and the floating elements, each with everything below it - what ContextChildren
+        /// lists): a trace that wants to know whether the tree grows from cycle to cycle.</summary>
+        public defined int ElementCount() {
+            var n = UI.Root.CountBelow(this.Content)
+            for (var i = 0; i < this.Popups.Count; i = i + 1) { n = n + UI.Root.CountBelow(this.Popups[i]) }
+            return n
+        }
+
+        static defined int CountBelow(Element e) {
+            var n = 1
+            var kids = e.ContextChildren()
+            if (kids == undefined) { return n }
+            for (var i = 0; i < kids.Count; i = i + 1) { n = n + UI.Root.CountBelow(kids[i]) }
+            return n
+        }
+
+        // The time now in Stamp units (0: no clock, nothing is measured).
+        defined int Mark() {
+            var clock = Handler.Live(this.Stamp)
+            if (clock == undefined) { return 0 }
+            return clock()
         }
 
         // Observes the fields of the element (once).
-        undefined Watch(Element element) {
-            if (element.watched) { return }
-            element.watched = true
-            Reflect.ProbeAll(element, "changed", this.watcher)
+        public undefined Watch(Element element) {
+            if (element.Watched) { return }
+            element.Watched = true
+            Reflect.ProbeAll(element, "changed", this.elementWatcher)
         }
 
         // The area (x, y, w, h) must be repainted.
-        undefined InvalidateRect(defined int x, defined int y, defined int w, defined int h) {
-            this.dirty = true
+        public undefined InvalidateRect(defined int x, defined int y, defined int w, defined int h) {
+            this.Dirty = true
             var x1 = x + w + 1
             var y1 = y + h + 1
             var x0 = x - 1
@@ -421,106 +771,400 @@ namespace UI {
             this.dirtyY1 = UI.M.Max(this.dirtyY1, y1)
         }
 
+        // The area (x, y, w, h) shows something else, nothing in the interface has another size or place: it is painted again without arranging anything. Areas that lie apart are
+        // painted each for itself (InvalidateRect paints one area around all of them); of more than eight the nearest ones are joined.
+        public undefined RepaintRect(defined int x, defined int y, defined int w, defined int h) {
+            if (w <= 0 || h <= 0) { return }
+            this.AddArea(x - 1, y - 1, x + w + 1, y + h + 1)
+        }
+        undefined AddArea(defined int x0, defined int y0, defined int x1, defined int y1) {
+            var a = this.areas
+            // (what it touches goes into it - and may make it touch another one)
+            var i = 0
+            while (i < a.Count) {
+                if (x0 <= a[i + 2] && x1 >= a[i] && y0 <= a[i + 3] && y1 >= a[i + 1]) {
+                    x0 = UI.M.Min(x0, a[i])
+                    y0 = UI.M.Min(y0, a[i + 1])
+                    x1 = UI.M.Max(x1, a[i + 2])
+                    y1 = UI.M.Max(y1, a[i + 3])
+                    for (var n = 0; n < 4; n = n + 1) { a.RemoveAt(i) }
+                    i = 0
+                    continue
+                }
+                i = i + 4
+            }
+            if (a.Count >= 32) {
+                // the one that grows least
+                var best = 0
+                defined float least = 1e30
+                for (var k = 0; k < a.Count; k = k + 4) {
+                    defined float grown = 1.0 * (UI.M.Max(x1, a[k + 2]) - UI.M.Min(x0, a[k])) * (UI.M.Max(y1, a[k + 3]) - UI.M.Min(y0, a[k + 1])) - 1.0 * (a[k + 2] - a[k]) * (a[k + 3] - a[k + 1])
+                    if (grown < least) {
+                        least = grown
+                        best = k
+                    }
+                }
+                var bx = a[best]
+                var by = a[best + 1]
+                var cx = a[best + 2]
+                var cy = a[best + 3]
+                for (var n = 0; n < 4; n = n + 1) { a.RemoveAt(best) }
+                this.AddArea(UI.M.Min(x0, bx), UI.M.Min(y0, by), UI.M.Max(x1, cx), UI.M.Max(y1, cy))
+                return
+            }
+            a.Add(x0)
+            a.Add(y0)
+            a.Add(x1)
+            a.Add(y1)
+        }
+
         // Everything must be repainted (for example after changing a brush that elements use).
-        undefined Invalidate() {
-            this.dirty = true
+        public undefined Invalidate() {
+            this.Noted(undefined, "Root.Invalidate")
+            this.Dirty = true
             this.fullRedraw = true
         }
 
         // Does the rectangle lie in the area that is currently being repainted? (Elements outside do not paint.)
-        bool Needs(defined int x, defined int y, defined int w, defined int h) {
+        public bool Needs(defined int x, defined int y, defined int w, defined int h) {
             if (this.fullRedraw) { return true }
             if (!this.hasDirtyRect) { return false }
             return x < this.dirtyX1 && x + w > this.dirtyX0 && y < this.dirtyY1 && y + h > this.dirtyY0
         }
 
         // Adds an element (or panel) to the top level; it belongs to this root from now on.
-        undefined Add(Element element) { this.content.Add(element) }
+        public undefined Add(Element element) { this.Content.Add(element) }
 
         // Arranges the entire interface and draws it anew completely.
-        undefined Draw() {
+        public undefined Draw() {
             this.fullRedraw = true
-            this.dirty = true
-            this.Update()
+            this.Dirty = true
+            var f = Handler.Live(this.OnFault)
+            if (f == undefined) {
+                this.Update()
+                return
+            }
+            try { this.Update() } catch (Exception x) { this.Faulted(x) }
         }
 
         // Polls the elements (bindings, triggers, styles, lists); everything that changes in the process reports itself via Touched.
-        undefined Poll() {
-            this.content.Poll(this)
-            for (var i = 0; i < this.popups.Count; i = i + 1) { this.popups[i].Poll(this) }
+        public undefined Poll() {
+            this.ForgetDestroyed()
+            this.Content.Poll(this)
+            for (var i = 0; i < this.Popups.Count; i = i + 1) { this.Popups[i].Poll(this) }
         }
 
         // Brings the interface up to date: polls, arranges anew and paints - but only if something has changed, and only the changed area, as long as no element
-        // has changed its position or size. Returns true if painting took place.
-        bool Update() {
+        // has changed its position or size. Returns true if something was painted (a pass that only arranged returns false).
+        public bool Update() {
+            var began = this.Mark()
             this.DropClosed()
             this.CheckSize()
             this.Poll()
+            if (I18n.Version != this.textsVersion) {
+                this.textsVersion = I18n.Version
+                this.Invalidate()
+            }
             // what the desktop gives behind the window can come later (when it opens, with a manager's thread after its cycle): the background follows it
-            if (this.windowBackdrop != Backdrop.None && this.window != undefined) {
-                var given = this.window.Backdrop
+            if (this.windowBackdrop != Backdrop.None && this.Window != undefined) {
+                var given = this.Window.Backdrop
                 if (given != this.givenBackdrop) {
                     this.givenBackdrop = given
                     this.Invalidate()
                 }
             }
-            if (!this.dirty && !this.fullRedraw) { return false }
-            this.painting = true
-            this.layoutMoved = false
-            this.content.Measure(this, this.width, this.height)
-            this.content.Arrange(this, 0, 0, this.width, this.height)
-            this.LayoutPopups()
-            if (this.layoutMoved) { this.fullRedraw = true }
-            this.Paint()
-            this.painting = false
-            this.dirty = false
+            var polled = this.Mark()
+            if (began != 0) { this.TimePoll = this.TimePoll + (polled - began) }
+            if (!this.Dirty && !this.fullRedraw && this.areas.Count == 0) { return this.HasNews() && this.TellLoaded() }
+            var arrange = this.Dirty || this.fullRedraw
+            if (arrange && this.Content.AutoSize) { this.FitWindow() }
+            this.Painting = true
+            this.LayoutMoved = false
+            if (arrange) {
+                this.Content.Measure(this, this.Width, this.Height)
+                this.Content.Arrange(this, 0, 0, this.Width, this.Height)
+                this.LayoutPopups()
+            }
+            if (this.LayoutMoved) { this.fullRedraw = true }
+            var laid = this.Mark()
+            if (began != 0) { this.TimeLayout = this.TimeLayout + (laid - polled) }
+            var painted = this.fullRedraw || this.hasDirtyRect || this.areas.Count > 0
+            this.PaintAreas()
+            if (began != 0) {
+                this.TimePaint = this.TimePaint + (this.Mark() - laid)
+                this.FramesPainted = this.FramesPainted + 1
+            }
+            this.Painting = false
+            // (a layout pass that left nothing to repaint - a size that did not change anything, a pending scroll - paints nothing: the window is told so and hands over
+            // no frame, UpdateAndSay)
+            if (painted) { this.paintedNow = true }
+            this.Dirty = false
             this.fullRedraw = false
             this.hasDirtyRect = false
-            return true
+            if ((this.views.Count > 0 || this.HasNews()) && this.TellLoaded()) { return true }
+            return painted
+        }
+
+        // ---- the events of the window and of the views in it (OnLoaded ...) ----
+
+        bool loaded = false
+        // the views with a handler that were arranged in this root (ViewArranged), and whether one of them was not told yet
+        List<ShownView> views = new List<ShownView>()
+        bool newView = false
+        bool telling = false
+
+        bool HasNews() { return this.newView || (!this.loaded && this.OnLoaded != undefined) }
+
+        // (a view of the markup that has a handler: its root arranged it)
+        public undefined ViewArranged(UI.Markup.ViewPanel view) {
+            for (var i = 0; i < this.views.Count; i = i + 1) { if (this.views[i].View == view) { return } }
+            this.views.Add(new ShownView(view))
+            this.newView = true
+        }
+
+        // After a frame was painted: the views and the window hear that they are shown (OnLoaded), views that got another size (OnResize) and views that are gone
+        // (OnUnloaded). What the handlers change is painted at once - it is still the same frame. With a window not before its first cycle: AutoSize arranges
+        // the interface before the window opens. True when it painted something. `shown`: the caller shows the interface itself (http.pages), nothing is painted here;
+        // true when somebody was told.
+        public bool TellLoaded(bool shown = false) {
+            // (the design view of spark shows the interface, it runs no handlers)
+            if (UI.Design.Active) { return false }
+            if (this.telling || (!shown && this.Window != undefined && this.Cycles == 0)) { return false }
+            this.telling = true
+            var told = false
+            try {
+                this.newView = false
+                var i = 0
+                while (i < this.views.Count) {
+                    ShownView s = this.views[i]
+                    if (!(s.View is alive)) {
+                        this.views.RemoveAt(i)
+                        continue
+                    }
+                    var view = s.View
+                    if (!this.Shows(view)) {
+                        var was = s.Loaded
+                        this.views.RemoveAt(i)
+                        if (was) {
+                            told = true
+                            UI.Root.Tell(view.OnUnloaded)
+                        }
+                        continue
+                    }
+                    if (!s.Loaded) {
+                        s.Loaded = true
+                        told = true
+                        s.W = view.ActualWidth
+                        s.H = view.ActualHeight
+                        UI.Root.Tell(view.OnLoaded)
+                    } else if (s.W != view.ActualWidth || s.H != view.ActualHeight) {
+                        s.W = view.ActualWidth
+                        s.H = view.ActualHeight
+                        var resized = Handler.Live(view.OnResize)
+                        if (resized != undefined) {
+                            told = true
+                            resized(s.W, s.H)
+                        }
+                    }
+                    i = i + 1
+                }
+                if (!this.loaded && this.OnLoaded != undefined) {
+                    this.loaded = true
+                    told = true
+                    UI.Root.Tell(this.OnLoaded)
+                }
+                if (shown) { return told }
+                return this.Dirty && this.Update()
+            } finally { this.telling = false }
+        }
+
+        // Is the element still in the interface of this root (its content, or a floating element)?
+        bool Shows(Element element) {
+            var e = element
+            while (e.Parent != undefined) { e = e.Parent }
+            return e == this.Content || this.IsPopup(e)
+        }
+
+        static undefined Tell(any callback) {
+            var live = Handler.Live(callback)
+            if (live != undefined) { live() }
+        }
+
+        // The window tells the root what its handlers want to know (Window.OnClosing, OnClosed, OnActivated, OnDeactivated) - only where there is one: a window without
+        // them is closed by the display as ever.
+        public undefined Listen() {
+            var win = this.Window
+            if (win == undefined) { return }
+            if (this.OnClosing != undefined && win.OnClosing == undefined) { win.OnClosing = func () on this => { return this.MayClose() } }
+            if ((this.OnClosed != undefined || this.views.Count > 0) && win.OnClosed == undefined) { win.OnClosed = func () on this => { this.TellClosed() } }
+            if (this.OnActivated != undefined && win.OnActivated == undefined) { win.OnActivated = func () on this => { this.TellGuarded(this.OnActivated) } }
+            if (this.OnDeactivated != undefined && win.OnDeactivated == undefined) { win.OnDeactivated = func () on this => { this.TellGuarded(this.OnDeactivated) } }
+        }
+
+        bool MayClose() {
+            var ask = Handler.Live(this.OnClosing)
+            if (ask == undefined) { return true }
+            if (Handler.Live(this.OnFault) == undefined) { return ask() != false }
+            try { return ask() != false } catch (Exception x) { this.Faulted(x) }
+            return false
+        }
+
+        undefined TellGuarded(any callback) {
+            if (Handler.Live(this.OnFault) == undefined) {
+                UI.Root.Tell(callback)
+                return
+            }
+            try { UI.Root.Tell(callback) } catch (Exception x) { this.Faulted(x) }
+        }
+
+        // The interface is not shown any more (the window has closed; http.pages: the page has ended): the views hear it, then OnClosed. Once.
+        public undefined TellClosed() {
+            if (this.closedTold) { return }
+            this.closedTold = true
+            this.Closed = true
+            while (this.views.Count > 0) {
+                ShownView s = this.views[0]
+                any view = s.View
+                var told = s.Loaded && view is alive
+                this.views.RemoveAt(0)
+                if (told) { this.TellGuarded(view.OnUnloaded) }
+            }
+            this.TellGuarded(this.OnClosed)
+        }
+        bool closedTold = false
+
+        // The window is as big as its content (the same as Content.AutoSize; `<Window UIRoot.AutoSize="true">` in markup): its framebuffer - and the window with it - get the
+        // size the content wants (Element.AutoSize: the root's content is a Panel, a canvas: its children at Left/Top, and what they ask for - their Margin counts, so a
+        // Margin on the child is the border around it) at the first show and whenever that size changes - a text that changes, an element that is added or hidden. It
+        // never gets more than the work area of the screen less the frame of the window (what does not fit wraps or scrolls where the elements can, see
+        // Element.AutoSize), and Content.MinWidth/MinHeight/MaxWidth/MaxHeight are the smallest and largest size of the window. The user can still drag the window to
+        // another size (the content stays where it is); the next change of the content makes it the size of the content again. Not while the window is maximized or
+        // in full screen, and not for a root without a window (its framebuffer is the program's). docs/ui/windows.md, "A window as big as its content".
+        [Markup "UIRoot.AutoSize"]
+        public bool AutoSize {
+            get { return this.Content.AutoSize }
+            set {
+                this.Content.AutoSize = value
+                this.fitW = -1
+                this.fitH = -1
+                this.Invalidate()
+            }
+        }
+        // the size of the content that the window was last made for (-1: not yet)
+        defined int fitW = -1
+        defined int fitH = -1
+
+        // The size of the content decides the size of the window (AutoSize): measured against the room of the screen, the window gets it when it differs from what it was last given.
+        // (Update does it before the layout; only with a window, and not maximized or in full screen.)
+        undefined FitWindow() {
+            var win = this.Window
+            if (win == undefined || !this.Content.AutoSize || win.IsMaximized || win.IsFullscreen) { return }
+            var aw = -1
+            var ah = -1
+            // the room: the work area of the screen less the frame of the window (what the desktop says of it; else a guess) - logical pixels
+            var work = win.WorkArea()
+            if (work[2] <= 0 || work[3] <= 0) { work = win.PointerWorkArea() }
+            if (work[2] > 0 && work[3] > 0) {
+                var frameW = 16
+                var frameH = 48
+                var size = win.Size()
+                if (size[0] > 0 && size[1] > 0 && size[0] >= this.Framebuffer.Width() && size[1] >= this.Framebuffer.Height()) {
+                    frameW = size[0] - this.Framebuffer.Width()
+                    frameH = size[1] - this.Framebuffer.Height()
+                }
+                aw = UI.M.Max(1, this.ToLogical(work[2] - frameW))
+                ah = UI.M.Max(1, this.ToLogical(work[3] - frameH))
+            }
+            // the largest size of the window (Window.MaxWidth/MaxHeight, UIRoot.MaxWidth ...) limits the room as the screen does: the content wraps or scrolls there
+            var maxW = win.MaxWidth
+            var maxH = win.MaxHeight
+            if (maxW > 0) { aw = aw < 0 ? UI.M.Max(1, this.ToLogical(maxW)) : UI.M.Min(aw, UI.M.Max(1, this.ToLogical(maxW))) }
+            if (maxH > 0) { ah = ah < 0 ? UI.M.Max(1, this.ToLogical(maxH)) : UI.M.Min(ah, UI.M.Max(1, this.ToLogical(maxH))) }
+            this.Content.Measure(this, aw, ah)
+            var w = UI.M.Max(1, this.Content.Dw)
+            var h = UI.M.Max(1, this.Content.Dh)
+            if (aw >= 0) { w = UI.M.Min(w, aw) }
+            if (ah >= 0) { h = UI.M.Min(h, ah) }
+            // the smallest size of the window (Window.MinWidth/MinHeight): the window is not smaller, whatever the content asks for (it wins over the room, as in the window)
+            var minW = win.MinWidth
+            var minH = win.MinHeight
+            if (minW > 0) { w = UI.M.Max(w, Math.Ceiling(minW / this.scaling)!int) }
+            if (minH > 0) { h = UI.M.Max(h, Math.Ceiling(minH / this.scaling)!int) }
+            if (w == this.fitW && h == this.fitH) { return }
+            this.fitW = w
+            this.fitH = h
+            if (w != this.Width || h != this.Height) { this.SetSize(w, h) }
         }
 
         // Does the framebuffer have a different size than the interface (the window was dragged, see Window.AutoResize)? Then the top level gets the new size, everything is
         // arranged and painted anew, and onResize(width, height) is called. Returns true if the size has changed.
         bool CheckSize() {
-            var w = this.ToLogical(this.framebuffer.Width())
-            var h = this.ToLogical(this.framebuffer.Height())
-            if (w == this.width && h == this.height) { return false }
-            this.width = w
-            this.height = h
-            this.content.Width = w
-            this.content.Height = h
+            var w = this.ToLogical(this.Framebuffer.Width())
+            var h = this.ToLogical(this.Framebuffer.Height())
+            if (w == this.Width && h == this.Height) { return false }
+            this.Width = w
+            this.Height = h
+            this.Content.Width = w
+            this.Content.Height = h
             this.Invalidate()
-            var callback = this.onResize
+            var callback = Handler.Live(this.OnResize)
             if (callback != undefined) { callback(w, h) }
             return true
         }
 
         // Arranges the floating elements (a new or moved one is repainted).
         undefined LayoutPopups() {
-            for (var i = 0; i < this.popups.Count; i = i + 1) {
-                any popup = this.popups[i]
+            for (var i = 0; i < this.Popups.Count; i = i + 1) {
+                var popup = this.Popups[i]
                 popup.Measure(this, -1, -1)
                 // not beyond the edge
-                if (popup.Left + popup.dw > this.width) { popup.Left = UI.M.Max(0, this.width - popup.dw) }
-                if (popup.Top + popup.dh > this.height) { popup.Top = UI.M.Max(0, this.height - popup.dh) }
-                var moved = this.layoutMoved
-                this.layoutMoved = false
-                popup.Arrange(this, popup.Left, popup.Top, popup.dw, popup.dh)
-                if (this.layoutMoved && !this.fullRedraw) { this.InvalidatePopup(popup, popup.rx, popup.ry) }
-                this.layoutMoved = moved
+                if (popup.Left + popup.Dw > this.Width) { popup.Left = UI.M.Max(0, this.Width - popup.Dw) }
+                if (popup.Top + popup.Dh > this.Height) { popup.Top = UI.M.Max(0, this.Height - popup.Dh) }
+                var moved = this.LayoutMoved
+                this.LayoutMoved = false
+                popup.Arrange(this, popup.Left, popup.Top, popup.Dw, popup.Dh)
+                if (this.LayoutMoved && !this.fullRedraw) { this.InvalidatePopup(popup, popup.Rx, popup.Ry) }
+                this.LayoutMoved = moved
             }
         }
 
+        // All of it, or one area after the other.
+        undefined PaintAreas() {
+            if (this.fullRedraw || this.areas.Count == 0) {
+                this.areas.Clear()
+                this.Paint()
+                return
+            }
+            if (this.hasDirtyRect) { this.AddArea(this.dirtyX0, this.dirtyY0, this.dirtyX1, this.dirtyY1) }
+            var a = this.areas
+            for (var i = 0; i + 3 < a.Count; i = i + 4) {
+                this.dirtyX0 = a[i]
+                this.dirtyY0 = a[i + 1]
+                this.dirtyX1 = a[i + 2]
+                this.dirtyY1 = a[i + 3]
+                this.hasDirtyRect = true
+                this.Paint()
+            }
+            a.Clear()
+        }
+
         undefined Paint() {
-            this.renderer.ResetClip()
+            this.Renderer.ResetClip()
             this.clipDepth = 0
+            this.frameCount = 0
+            this.drawDepth = 0
+            // the text options of the theme: LCD only on an opaque window
+            var subpixel = this.Theme.TextSubpixel
+            if (this.BackdropShown()) { subpixel = 0 }
+            if (this.Renderer.TextSubpixel != subpixel) { this.Renderer.TextSubpixel = subpixel }
+            if (this.Renderer.TextContrast != this.Theme.TextContrast) { this.Renderer.TextContrast = this.Theme.TextContrast }
             if (this.fullRedraw) {
-                this.FillBack(0, 0, this.width, this.height)
+                this.FillBack(0, 0, this.Width, this.Height)
             } else if (this.hasDirtyRect) {
                 var x0 = UI.M.Max(0, this.dirtyX0)
                 var y0 = UI.M.Max(0, this.dirtyY0)
-                var x1 = UI.M.Min(this.width, this.dirtyX1)
-                var y1 = UI.M.Min(this.height, this.dirtyY1)
+                var x1 = UI.M.Min(this.Width, this.dirtyX1)
+                var y1 = UI.M.Min(this.Height, this.dirtyY1)
                 if (x1 <= x0 || y1 <= y0) { return }
                 this.dirtyX0 = x0
                 this.dirtyY0 = y0
@@ -529,22 +1173,22 @@ namespace UI {
                 this.PushClip(x0, y0, x1 - x0, y1 - y0)
                 this.FillBack(x0, y0, x1 - x0, y1 - y0)
             } else { return }
-            this.DrawChild(this.content, 0, 0)
-            for (var i = 0; i < this.popups.Count; i = i + 1) {
-                any popup = this.popups[i]
-                this.PopupShadow(popup, popup.rx, popup.ry)
-                this.DrawChild(popup, popup.rx, popup.ry)
+            this.DrawChild(this.Content, 0, 0)
+            for (var i = 0; i < this.Popups.Count; i = i + 1) {
+                var popup = this.Popups[i]
+                this.PopupShadow(popup, popup.Rx, popup.Ry)
+                this.DrawChild(popup, popup.Rx, popup.Ry)
             }
             this.DrawDragImage()
             if (!this.fullRedraw) {
                 this.PopClip()
-                if (this.PartialPresent && this.window != undefined) {
-                    var r = this.renderer
-                    this.window.PresentArea(r.Px(this.dirtyX0), r.Px(this.dirtyY0), r.Px(this.dirtyX1) - r.Px(this.dirtyX0), r.Px(this.dirtyY1) - r.Px(this.dirtyY0))
+                if (this.PartialPresent && this.Window != undefined) {
+                    var r = this.Renderer
+                    this.Window.PresentArea(r.Px(this.dirtyX0), r.Px(this.dirtyY0), r.Px(this.dirtyX1) - r.Px(this.dirtyX0), r.Px(this.dirtyY1) - r.Px(this.dirtyY0))
                 }
-            } else if (this.PartialPresent && this.window != undefined) {
+            } else if (this.PartialPresent && this.Window != undefined) {
                 // (all of it: a part painted after it before the next frame does not shrink what goes)
-                this.window.PresentArea(0, 0, this.framebuffer.Width(), this.framebuffer.Height())
+                this.Window.PresentArea(0, 0, this.Framebuffer.Width(), this.Framebuffer.Height())
             }
         }
 
@@ -553,75 +1197,157 @@ namespace UI {
         undefined FillBack(defined int x, defined int y, defined int w, defined int h) {
             var own = this.WindowBackground
             if (own != undefined) {
-                var was = this.renderer.AlphaBlending
-                this.renderer.AlphaBlending = false
-                this.renderer.FillRect(x, y, w, h, own)
-                this.renderer.AlphaBlending = was
+                var was = this.Renderer.AlphaBlending
+                this.Renderer.AlphaBlending = false
+                this.Renderer.FillRect(x, y, w, h, own)
+                this.Renderer.AlphaBlending = was
+                return
+            }
+            if (this.BackdropEmulated()) {
+                this.FillEmulated(x, y, w, h)
                 return
             }
             var given = Backdrop.None
-            if (this.BackdropWanted() && this.window != undefined) { given = this.window.Backdrop }
+            if (this.BackdropWanted() && this.Window != undefined) { given = this.Window.Backdrop }
             if (given == Backdrop.None) {
-                this.renderer.FillRect(x, y, w, h, this.theme.back)
+                this.Renderer.FillRect(x, y, w, h, this.Theme.Back)
                 return
             }
             var alpha = 0xD0
             if (given == Backdrop.Mica) { alpha = 0 }
             else if (given == Backdrop.Acrylic) { alpha = 0x40 }
             else if (given == Backdrop.Blur) { alpha = 0x80 }
-            var color = (UI.Theme.ColorOf(this.theme.back, 0xF0F0F0) & 0xFFFFFF) + alpha * 0x1000000
-            var blending = this.renderer.AlphaBlending
-            this.renderer.AlphaBlending = false
-            this.renderer.FillRect(x, y, w, h, new SolidBrush(color))
-            this.renderer.AlphaBlending = blending
+            var color = UI.Fluent.Alpha(UI.Theme.ColorOf(this.Theme.Back, 0xF0F0F0), alpha)
+            var blending = this.Renderer.AlphaBlending
+            this.Renderer.AlphaBlending = false
+            this.Renderer.FillRect(x, y, w, h, new SolidBrush(color))
+            this.Renderer.AlphaBlending = blending
+        }
+
+        // The likeness of the material (BackdropEmulation) in the area: copied from its picture, which is made anew when the size, the material, the
+        // background of the theme or the accent changed.
+        undefined FillEmulated(defined int x, defined int y, defined int w, defined int h) {
+            var r = this.Renderer
+            var fw = this.Framebuffer.Width()
+            var fh = this.Framebuffer.Height()
+            defined int[32] back = UI.Theme.RgbOf(UI.Theme.ColorOf(this.Theme.Back, 0xF0F0F0))
+            defined int kind = this.windowBackdrop!int
+            if (this.emulated == undefined || this.emulated.Width() != fw || this.emulated.Height() != fh || kind != this.emulatedKind || back != this.emulatedBack || this.accent != this.emulatedAccent) {
+                this.MakeEmulated(fw, fh, back)
+                this.emulatedKind = kind
+                this.emulatedBack = back
+                this.emulatedAccent = this.accent
+            }
+            var px = r.Px(x)
+            var py = r.Px(y)
+            var pw = UI.M.Min(r.Px(x + w), fw) - px
+            var ph = UI.M.Min(r.Px(y + h), fh) - py
+            if (pw <= 0 || ph <= 0) { return }
+            var scale = r.Scale
+            var blending = r.AlphaBlending
+            r.Scale = 1.0
+            r.AlphaBlending = false
+            r.BlitRegion(this.emulated, px, py, pw, ph, px, py)
+            r.Scale = scale
+            r.AlphaBlending = blending
+        }
+
+        // Paints the likeness (fw x fh pixels) on the background `back` (0xRRGGBB): fields of the accent (top left, a little in the middle) and of a hue
+        // next to it (bottom right) as large soft circles, blurred to a wash - Mica faint (it is dense, only tinted by the wallpaper), acrylic stronger and
+        // grained.
+        undefined MakeEmulated(defined int fw, defined int fh, defined int[32] back) {
+            if (this.emulated == undefined || this.emulated.Width() != fw || this.emulated.Height() != fh) {
+                if (this.emulated != undefined) { delete this.emulated }
+                this.emulated = new Framebuffer(fw, fh)
+                this.emulated.TakeTo(this)
+                this.emulatedRenderer = new Renderer(this.emulated)
+                this.emulatedRenderer.TakeTo(this)
+            }
+            var rr = this.emulatedRenderer
+            rr.ResetClip()
+            rr.AlphaBlending = false
+            rr.ClearTo(UI.Theme.FromRgb(back))
+            bool acrylic = this.windowBackdrop != Backdrop.Mica
+            defined float strength = (this.dark ?? false) ? 0.16 : 0.11
+            if (acrylic) { strength = (this.dark ?? false) ? 0.32 : 0.24 }
+            defined int[32] a = this.accent & 0xFFFFFF
+            // (the hue next to it: the channels of the accent turned once, halfway)
+            defined int[32] turned = ((a & 255) << 16) | ((a >> 16) & 255) << 8 | ((a >> 8) & 255)
+            defined int[32] second = UI.Theme.RgbOf(UI.Theme.Mix(a, turned, 0.5))
+            var big = UI.M.Max(fw, fh)
+            rr.FillCircle(fw * 15 / 100, fh * 5 / 100, big * 55 / 100, new SolidBrush(UI.Theme.Mix(back, a, strength)))
+            rr.FillCircle(fw * 95 / 100, fh * 100 / 100, big * 50 / 100, new SolidBrush(UI.Theme.Mix(back, second, strength * 0.8)))
+            rr.FillCircle(fw * 60 / 100, fh * 40 / 100, big * 22 / 100, new SolidBrush(UI.Theme.Mix(back, a, strength * 0.45)))
+            rr.Blur(0, 0, fw, fh, UI.M.Max(8, big / 5))
+            if (!acrylic) { return }
+            // the grain of acrylic: a tile of faint light and dark dots, laid over it
+            var tile = new Framebuffer(64, 64)
+            var tr = new Renderer(tile)
+            tr.AlphaBlending = false
+            tr.ClearTo(0x00FFFFFF)   // (clear; a plain 0 would be the palette index 0, opaque black)
+            defined int[64] seed = 12345
+            defined int[32] light = (this.dark ?? false) ? 0x0CFFFFFF : 0x12FFFFFF
+            defined int[32] shade = (this.dark ?? false) ? 0x14000000 : 0x0A000000
+            for (var ty = 0; ty < 64; ty = ty + 1) {
+                for (var tx = 0; tx < 64; tx = tx + 1) {
+                    seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+                    defined int[64] pick = (seed >> 16) & 7
+                    if (pick == 0) { tr.SetPixel(tx, ty, light) }
+                    else if (pick == 1) { tr.SetPixel(tx, ty, shade) }
+                }
+            }
+            rr.AlphaBlending = true
+            for (var y = 0; y < fh; y = y + 64) {
+                for (var x = 0; x < fw; x = x + 64) { rr.Blit(tile, x, y, 2) }
+            }
         }
 
         // ---- the style: boxes with the corners of the theme, the surfaces of floating elements ----
 
         // A box of the style: filled with `fill` and outlined with `border` (either may be undefined), with the corners of the theme (`radius` -1) or `radius`.
         // A radius of 0 is the plain rectangle, as before.
-        undefined Box(defined int x, defined int y, defined int w, defined int h, Brush fill, Pen border, defined int radius = -1) {
-            if (radius < 0) { radius = this.theme.radius }
+        public undefined Box(defined int x, defined int y, defined int w, defined int h, Brush fill, Pen border, defined int radius = -1) {
+            if (radius < 0) { radius = this.Theme.Radius }
             if (radius == 0) {
-                if (fill != undefined) { this.renderer.FillRect(x, y, w, h, fill) }
-                if (border != undefined) { this.renderer.DrawRect(x, y, w, h, border) }
+                if (fill != undefined) { this.Renderer.FillRect(x, y, w, h, fill) }
+                if (border != undefined) { this.Renderer.DrawRect(x, y, w, h, border) }
                 return
             }
-            if (fill != undefined) { this.renderer.FillRoundRect(x, y, w, h, radius, fill) }
-            if (border != undefined) { this.renderer.DrawRoundRect(x, y, w, h, radius, border) }
+            if (fill != undefined) { this.Renderer.FillRoundRect(x, y, w, h, radius, fill) }
+            if (border != undefined) { this.Renderer.DrawRoundRect(x, y, w, h, radius, border) }
         }
 
         // How far the shadow of a floating element reaches beyond it (0 without transparency).
         defined int ShadowMargin() {
-            if (!this.theme.transparency) { return 0 }
-            return this.theme.shadowSize + 3
+            if (!this.Theme.Transparency) { return 0 }
+            return this.Theme.ShadowSize + 3
         }
 
         // A floating element and its shadow must be repainted.
         undefined InvalidatePopup(Element popup, defined int x, defined int y) {
             var m = this.ShadowMargin()
-            this.InvalidateRect(x - m, y - m, popup.actualWidth + 2 * m, popup.actualHeight + 2 * m)
+            this.InvalidateRect(x - m, y - m, popup.ActualWidth + 2 * m, popup.ActualHeight + 2 * m)
         }
 
         // The fine shadow under a floating element (before it is drawn; the element says its corners, see Element.PopupRadius).
         undefined PopupShadow(Element popup, defined int x, defined int y) {
-            if (!this.theme.transparency || !popup.Visible) { return }
-            var color = 0x1F000000
+            if (!this.Theme.Transparency || !popup.Visible) { return }
+            defined int[32] color = 0x1F000000
             if (this.dark) { color = 0x48000000 }
-            this.renderer.DrawShadow(x, y, popup.actualWidth, popup.actualHeight, popup.PopupRadius(this), this.theme.shadowSize, color, 2)
+            this.Renderer.DrawShadow(x, y, popup.ActualWidth, popup.ActualHeight, popup.PopupRadius(this), this.Theme.ShadowSize, color, 2)
         }
 
         // The surface of a floating element (a menu): acrylic over what lies behind it - or, without glass, its plain background `back` - with the corners of the
         // theme and a hairline. The acrylic is kept (a framebuffer per element) and only made anew when what lies behind it was repainted around it: a row that
         // changes inside the menu does not blur the menu itself again.
-        undefined PopupSurface(Element popup, defined int x, defined int y, defined int w, defined int h, Brush back) {
-            var t = this.theme
-            var radius = t.popupRadius
-            if (!t.glass || !t.transparency) {
-                this.Box(x, y, w, h, back, t.border, radius)
+        public undefined PopupSurface(Element popup, defined int x, defined int y, defined int w, defined int h, Brush back) {
+            var t = this.Theme
+            var radius = t.PopupRadius
+            if (!t.Glass || !t.Transparency) {
+                this.Box(x, y, w, h, back, t.Border, radius)
                 return
             }
-            var r = this.renderer
+            var r = this.Renderer
             var px = r.Px(x)
             var py = r.Px(y)
             var pw = r.Px(x + w) - px
@@ -629,41 +1355,40 @@ namespace UI {
             var cache = this.SurfaceOf(popup)
             var pad = 16
             bool behindFresh = this.fullRedraw || (this.hasDirtyRect && this.dirtyX0 <= x - pad && this.dirtyY0 <= y - pad && this.dirtyX1 >= x + w + pad && this.dirtyY1 >= y + h + pad)
-            if (!behindFresh && cache.picture != undefined && cache.x == px && cache.y == py && cache.w == pw && cache.h == ph) {
-                var scale = r.scale
-                r.scale = 1.0
-                r.BlitRegion(cache.picture, 0, 0, pw, ph, px, py)
-                r.scale = scale
+            if (!behindFresh && cache.Picture != undefined && cache.X == px && cache.Y == py && cache.W == pw && cache.H == ph) {
+                var scale = r.Scale
+                r.Scale = 1.0
+                r.BlitRegion(cache.Picture, 0, 0, pw, ph, px, py)
+                r.Scale = scale
                 return
             }
             var options = MaterialOptions.Blur + MaterialOptions.Transparency
             if (this.dark) { options = options + MaterialOptions.Dark }
-            var color = UI.Theme.ColorOf(back, UI.Theme.ColorOf(t.menuBack, 0xF8F8F8)) & 0xFFFFFF
-            var tint = color + 0xC8000000
-            if (this.dark) { tint = color + 0xC0000000 }
+            var color = UI.Theme.ColorOf(back, UI.Theme.ColorOf(t.MenuBack, 0xF8F8F8)) & 0xFFFFFF
+            var tint = UI.Fluent.Alpha(color, (this.dark ?? false) ? 0xC0 : 0xC8)
             r.DrawMaterial(MaterialKind.Acrylic, x, y, w, h, radius, tint, color, options)
-            if (cache.picture == undefined || cache.w != pw || cache.h != ph) {
-                if (cache.picture != undefined) { delete cache.picture }
-                cache.picture = new Framebuffer(pw, ph)
-                cache.picture.TakeTo(cache)
-                cache.renderer = new Renderer(cache.picture)
-                cache.renderer.TakeTo(cache)
+            if (cache.Picture == undefined || cache.W != pw || cache.H != ph) {
+                if (cache.Picture != undefined) { delete cache.Picture }
+                cache.Picture = new Framebuffer(pw, ph)
+                cache.Picture.TakeTo(cache)
+                cache.Renderer = new Renderer(cache.Picture)
+                cache.Renderer.TakeTo(cache)
             }
-            cache.x = px
-            cache.y = py
-            cache.w = pw
-            cache.h = ph
-            cache.renderer.AlphaBlending = false
-            cache.renderer.BlitRegion(this.framebuffer, px, py, pw, ph, 0, 0)
+            cache.X = px
+            cache.Y = py
+            cache.W = pw
+            cache.H = ph
+            cache.Renderer.AlphaBlending = false
+            cache.Renderer.BlitRegion(this.Framebuffer, px, py, pw, ph, 0, 0)
         }
 
         // The kept surface of a floating element (made when missing).
         UI.Surface SurfaceOf(Element popup) {
             for (var i = 0; i < this.surfaces.Count; i = i + 1) {
-                if (this.surfaces[i].owner == popup) { return this.surfaces[i] }
+                if (this.surfaces[i].Owner == popup) { return this.surfaces[i] }
             }
             var s = new Surface()
-            s.owner = popup
+            s.Owner = popup
             s.TakeTo(this)
             this.surfaces.Add(s)
             return s
@@ -671,7 +1396,7 @@ namespace UI {
 
         undefined ForgetSurface(Element popup) {
             for (var i = 0; i < this.surfaces.Count; i = i + 1) {
-                if (this.surfaces[i].owner == popup) {
+                if (this.surfaces[i].Owner == popup) {
                     delete this.surfaces[i]
                     this.surfaces.RemoveAt(i)
                     return
@@ -683,25 +1408,85 @@ namespace UI {
         // in pairs (for example a ScrollViewer around its children).
         // Draws an element at (x, y) inside its own rectangle (Element.ClipToBounds, on by default) - and inside the clip that is set already
         // (that of its parent): what a container draws its children with.
-        undefined DrawChild(Element e, defined int x, defined int y) {
+        public undefined DrawChild(Element e, defined int x, defined int y) {
+            var mark = this.frameCount
+            this.drawDepth = this.drawDepth + 1
             if (!e.ClipToBounds) {
                 e.Draw(this, x, y)
+                this.DrawFrames(mark)
+                this.drawDepth = this.drawDepth - 1
                 return
             }
-            this.PushClip(x, y, e.actualWidth, e.actualHeight)
+            this.PushClip(x, y, e.ActualWidth, e.ActualHeight)
             e.Draw(this, x, y)
+            this.DrawFrames(mark)
             this.PopClip()
+            this.drawDepth = this.drawDepth - 1
+        }
+
+        // Paints one element, with what is inside it, with `painter` instead of the renderer of this root - its upper left corner at (0, 0) of that
+        // framebuffer; from then on its Ax/Ay count from there (http.pages shows the elements that HTML has no counterpart for as pictures).
+        public undefined PaintElement(Element e, Renderer painter) {
+            var renderer = this.Renderer
+            var full = this.fullRedraw
+            var painting = this.Painting
+            this.Renderer = painter
+            this.fullRedraw = true
+            this.Painting = true
+            try { this.DrawChild(e, 0, 0) }
+            finally {
+                this.Renderer = renderer
+                this.fullRedraw = full
+                this.Painting = painting
+            }
+        }
+
+        // The border of an element (`pen`, with the corners of the theme for `radius` -1, or `radius`): drawn over its content - when the element is
+        // done (Root.DrawChild), so that what it draws inside (its children, a view that reaches the edge, a frame of focus 2 pixels wide) never covers
+        // it. Outside DrawChild it is drawn at once.
+        public undefined Frame(defined int x, defined int y, defined int w, defined int h, Pen pen, defined int radius = -1) {
+            if (pen == undefined) { return }
+            if (this.drawDepth == 0) {
+                this.Box(x, y, w, h, undefined, pen, radius)
+                return
+            }
+            PendingFrame f = undefined
+            if (this.frameCount < this.frames.Count) { f = this.frames[this.frameCount] }
+            else {
+                f = new PendingFrame()
+                f.TakeTo(this)
+                this.frames.Add(f)
+            }
+            f.X = x
+            f.Y = y
+            f.W = w
+            f.H = h
+            f.Radius = radius
+            f.Pen = pen
+            this.frameCount = this.frameCount + 1
+        }
+
+        // The frames kept since `mark`, in the order they were given.
+        undefined DrawFrames(defined int mark) {
+            var i = mark
+            while (i < this.frameCount) {
+                var f = this.frames[i]
+                this.Box(f.X, f.Y, f.W, f.H, undefined, f.Pen, f.Radius)
+                f.Pen = undefined
+                i = i + 1
+            }
+            this.frameCount = mark
         }
 
         // The clips nest: each one is cut with the one before. (The rectangles stay in `clips` and are used again: clipDepth counts those in use.)
-        undefined PushClip(defined int x, defined int y, defined int w, defined int h) {
+        public undefined PushClip(defined int x, defined int y, defined int w, defined int h) {
             Rect r = undefined
             if (this.clipDepth < this.clips.Count) {
                 r = this.clips[this.clipDepth]
-                r.x = x
-                r.y = y
-                r.w = w
-                r.h = h
+                r.X = x
+                r.Y = y
+                r.W = w
+                r.H = h
             } else {
                 r = new Rect(x, y, w, h)
                 r.TakeTo(this)
@@ -709,35 +1494,39 @@ namespace UI {
             }
             if (this.clipDepth > 0) { r.IntersectWith(this.clips[this.clipDepth - 1]) }
             this.clipDepth = this.clipDepth + 1
-            this.renderer.SetClip(r.x, r.y, r.w, r.h)
+            this.Renderer.SetClip(r.X, r.Y, r.W, r.H)
         }
 
-        undefined PopClip() {
+        public undefined PopClip() {
             if (this.clipDepth <= 0) { return }
             this.clipDepth = this.clipDepth - 1
-            if (this.clipDepth == 0) { this.renderer.ResetClip() }
+            if (this.clipDepth == 0) { this.Renderer.ResetClip() }
             else {
-                any r = this.clips[this.clipDepth - 1]
-                this.renderer.SetClip(r.x, r.y, r.w, r.h)
+                var r = this.clips[this.clipDepth - 1]
+                this.Renderer.SetClip(r.X, r.Y, r.W, r.H)
             }
         }
 
         // Shows an element floating at the screen position (x, y) above everything; it belongs to the root from now on. `transient`: destroy
         // on closing (menus). `owner`: the element that opened it (a click on it only closes, does not reopen right away).
-        undefined ShowPopup(Element popup, defined int x, defined int y, bool transient = true, Element owner = undefined) {
-            popup.TakeTo(this)
+        // A popup that stays (not transient) and belongs to its `owner` (the drop-down list that a combo box made) stays with it: the list goes with the box. The root
+        // would keep it until the window is closed, a list with its rows and scroll bar for each box that was opened once and is gone.
+        public undefined ShowPopup(Element popup, defined int x, defined int y, bool transient = true, Element owner = undefined) {
+            if (transient || owner == undefined || !(popup is under owner)) { popup.TakeTo(this) }
             popup.Left = x
             popup.Top = y
-            popup.transient = transient
-            popup.owner = owner
-            popup.parent = undefined
-            this.popups.Add(popup)
-            this.dirty = true
+            popup.Transient = transient
+            popup.Owner = owner
+            popup.Parent = undefined
+            this.Popups.Add(popup)
+            this.Dirty = true
         }
 
-        bool IsPopup(Element popup) {
-            for (var i = 0; i < this.popups.Count; i = i + 1) {
-                if (this.popups[i] == popup) { return true }
+        // Whether `popup` is an open popup. It takes `any`: callers ask with what they remember of a popup, which may already be closed and destroyed
+        // (a typed parameter would throw the DestroyedException before the question); `==` with a dead reference is simply false.
+        public bool IsPopup(any popup) {
+            for (var i = 0; i < this.Popups.Count; i = i + 1) {
+                if (this.Popups[i] == popup) { return true }
             }
             return false
         }
@@ -745,40 +1534,102 @@ namespace UI {
         // An element leaves the interface - taken out of its panel or destroyed (Panel.Remove, Panel.Clear, the rows of a list made anew, a closed popup): what
         // the root remembers of it or of an element inside it (under the pointer, pressed, focused, dragged, its tool tip) is forgotten - else the next mouse
         // event would reach a destroyed element (a choice that makes its buttons anew in its own click).
-        undefined Forget(Element gone) {
+        public undefined Forget(Element gone) {
+            this.ForgetDestroyed()
             if (gone == undefined) { return }
-            if (this.Holds(this.hoverElement, gone)) { this.hoverElement = undefined }
+            // (the lists that stay with their element - a combo box's drop-down - are closed with it, else the root would show a destroyed list)
+            var p = this.Popups.Count - 1
+            while (p >= 0) {
+                if (p < this.Popups.Count) {
+                    var open = this.Popups[p]
+                    if (!open.Transient && open != gone && open != this.tipPopup && open.Owner != undefined && this.Holds(open.Owner, gone)) { this.ClosePopup(open) }
+                }
+                p = p - 1
+            }
+            if (this.Holds(this.HoverElement, gone)) { this.HoverElement = undefined }
             if (this.Holds(this.pressedElement, gone)) { this.pressedElement = undefined }
-            if (this.Holds(this.focusElement, gone)) { this.focusElement = undefined }
+            if (this.Holds(this.FocusedElement, gone)) { this.FocusedElement = undefined }
             if (this.Holds(this.dragFrom, gone)) { this.dragFrom = undefined }
             if (this.Holds(this.dragSource, gone)) { this.dragSource = undefined }
             if (this.Holds(this.dragTarget, gone)) { this.dragTarget = undefined }
             if (this.Holds(this.hoverTarget, gone)) { this.hoverTarget = undefined }
             if (this.Holds(this.touchPanner, gone)) { this.touchPanner = undefined }
-            if (this.Holds(this.tipElement, gone)) {
-                this.tipElement = undefined
+            var k = this.shortcutBars.Count - 1
+            while (k >= 0) {
+                if (this.Holds(this.shortcutBars[k], gone)) { this.shortcutBars.RemoveAt(k) }
+                k = k - 1
+            }
+            if (this.Holds(this.TipElement, gone)) {
+                this.TipElement = undefined
                 this.HideToolTip()
             }
         }
 
-        // Is `e` the element `outer` or inside it? (not "Inside": that is the point test of the root)
-        bool Holds(Element e, Element outer) {
-            var x = e
-            while (x != undefined) {
-                if (x == outer) { return true }
-                x = x.parent
+        // What the root remembers and is destroyed by now (an element deleted while it was under the pointer, pressed or focused, without Forget - a
+        // destroyed object only answers `is alive`): forgotten, so neither Forget nor the next event touches it.
+        undefined ForgetDestroyed() {
+            var q = this.Popups.Count - 1
+            while (q >= 0) {
+                if (!(this.Popups[q] is alive)) { this.Popups.RemoveAt(q); this.Dirty = true }
+                q = q - 1
+            }
+            if (!(this.HoverElement is alive)) { this.HoverElement = undefined }
+            if (!(this.pressedElement is alive)) { this.pressedElement = undefined }
+            if (!(this.FocusedElement is alive)) { this.FocusedElement = undefined }
+            if (!(this.dragFrom is alive)) { this.dragFrom = undefined }
+            if (!(this.dragSource is alive)) { this.dragSource = undefined }
+            if (!(this.dragTarget is alive)) { this.dragTarget = undefined }
+            if (!(this.hoverTarget is alive)) { this.hoverTarget = undefined }
+            if (!(this.touchPanner is alive)) { this.touchPanner = undefined }
+            var k = this.shortcutBars.Count - 1
+            while (k >= 0) {
+                if (!(this.shortcutBars[k] is alive)) { this.shortcutBars.RemoveAt(k) }
+                k = k - 1
+            }
+            if (this.TipElement != undefined && !(this.TipElement is alive)) {
+                this.TipElement = undefined
+                this.HideToolTip()
+            }
+        }
+
+        // A menu bar takes the short keys of its rows (MenuBar.Poll).
+        public undefined RegisterShortcuts(MenuBar bar) {
+            if (this.shortcutBars.IndexOf(bar) < 0) { this.shortcutBars.Add(bar) }
+        }
+
+        // The short key of a menu row (MenuItem.Shortcut) of a visible menu bar: it runs; true if there was one.
+        bool MenuShortcut(UI.Keys key, UI.KeyMods mod) {
+            for (var i = 0; i < this.shortcutBars.Count; i = i + 1) {
+                var bar = this.shortcutBars[i]
+                if (bar.Visible && bar.Enabled && bar.Host == this && bar.RunShortcut(this, key, mod)) { return true }
             }
             return false
         }
 
-        undefined ClosePopup(Element popup) {
-            for (var i = 0; i < this.popups.Count; i = i + 1) {
-                if (this.popups[i] == popup) {
-                    this.popups.RemoveAt(i)
-                    this.InvalidatePopup(popup, popup.ax, popup.ay)
+        // Is `e` the element `outer` or inside it? (not "Inside": that is the point test of the root)
+        public bool Holds(Element e, Element outer) {
+            var x = e
+            // (a destroyed element - or one whose panel is destroyed - is inside nothing any more)
+            while (x is alive) {
+                if (x == outer) { return true }
+                x = x.Parent
+            }
+            return false
+        }
+
+        public undefined ClosePopup(Element popup) {
+            // (a menu closes: the tooltip of its row goes with it)
+            if (popup == this.TipElement && this.tipRow >= 0) {
+                this.TipElement = undefined
+                this.HideToolTip()
+            }
+            for (var i = 0; i < this.Popups.Count; i = i + 1) {
+                if (this.Popups[i] == popup) {
+                    this.Popups.RemoveAt(i)
+                    this.InvalidatePopup(popup, popup.Ax, popup.Ay)
                     this.ForgetSurface(popup)
                     this.Forget(popup)
-                    if (popup.transient) { this.dropped.Add(popup) }
+                    if (popup.Transient) { this.dropped.Add(popup) }
                     return
                 }
             }
@@ -787,20 +1638,20 @@ namespace UI {
         // The closed floating elements are destroyed (ClosePopup only noted them).
         undefined DropClosed() {
             while (this.dropped.Count > 0) {
-                any gone = this.dropped[0]
+                var gone = this.dropped[0]
                 this.dropped.RemoveAt(0)
                 delete gone
             }
         }
 
         // Closes all floating elements (a click next to them, Escape, a chosen menu row).
-        undefined CloseAllPopups() {
-            while (this.popups.Count > 0) { this.ClosePopup(this.popups[this.popups.Count - 1]) }
+        public undefined CloseAllPopups() {
+            while (this.Popups.Count > 0) { this.ClosePopup(this.Popups[this.Popups.Count - 1]) }
         }
 
         // Shows a menu (list of MenuItem) with its top left corner at (x, y); a chosen row or a click next to it closes it. The list stays its caller's: it has to
         // live as long as the menu is open - a list made in a method goes into a field of the caller (`this.menuRows = take items`), not a local.
-        UI.MenuPopup ShowMenu(List items, defined int x, defined int y, Element owner = undefined) {
+        public UI.MenuPopup ShowMenu(List<MenuItem> items, defined int x, defined int y, Element owner = undefined) {
             var menu = new MenuPopup(items)
             this.ShowPopup(menu, x, y, true, owner)
             return menu
@@ -808,26 +1659,26 @@ namespace UI {
 
         // The element under the mouse pointer: first the floating elements (the topmost first), then the interface.
         UI.Element Hit(defined int px, defined int py) {
-            var i = this.popups.Count - 1
+            var i = this.Popups.Count - 1
             while (i >= 0) {
-                any hit = this.popups[i].HitTest(px, py)
+                var hit = this.Popups[i].HitTest(px, py)
                 if (hit != undefined) { return hit }
                 i = i - 1
             }
-            return this.content.HitTest(px, py)
+            return this.Content.HitTest(px, py)
         }
 
         // One cycle: bring the interface up to date (only what has changed is painted), then let the window run one cycle (show, fetch events)
         // and distribute the events. The attached roots (see Attach) do the same cycle. Returns false as soon as the window of this root has been closed.
         // Without a window: the cycle of the interface only (the repeats of the joystick, the tooltips, Update, onTick) - the events come by Dispatch, and the
         // program shows the framebuffer; false once a Close event was handed over.
-        bool Tick() {
+        public bool Tick() {
             var open = this.TickOne()
             var i = 0
-            while (i < this.attached.Count) {
-                any other = this.attached[i]
+            while (i < this.Attached.Count) {
+                var other = this.Attached[i]
                 if (!other.TickOne()) {
-                    this.attached.RemoveAt(i)
+                    this.Attached.RemoveAt(i)
                     continue
                 }
                 i = i + 1
@@ -835,25 +1686,69 @@ namespace UI {
             return open
         }
 
-        // The interface's part of a cycle of the window's manager (Window.onCycle): distribute the events that came in, bring the interface up to date
+        // The interface's part of a cycle of the window's manager (Window.OnCycle): distribute the events that came in, bring the interface up to date
         // (only what has changed is painted) and call onTick. The manager then shows the frame.
         undefined Cycle() {
-            this.cycles = this.cycles + 1
-            if (this.window != undefined) {
+            this.Cycles = this.Cycles + 1
+            this.Listen()
+            this.ForgetDestroyed()
+            if (this.Window != undefined) {
+                var began = this.Mark()
                 this.DispatchEvents()
-                if (this.window.IsClosed) { this.closed = true }
+                if (began != 0) { this.TimeEvents = this.TimeEvents + (this.Mark() - began) }
+                if (this.Window.IsClosed) { this.Closed = true }
             }
             this.JoyRepeat()
             this.ToolTipTick()
             this.UpdateAndSay()
-            var callback = this.onTick
+            var callback = Handler.Live(this.OnTick)
             if (callback != undefined) { callback() }
+            this.RestWhenQuiet()
+        }
+
+        /// <summary>Something goes on that the root does not see: the next second runs at full speed (see IdleRest).</summary>
+        public undefined Awake() { this.quietCycles = 0 }
+
+        // The end of a cycle of the manager: with IdleRest and nothing going on for a second (60 cycles) the window may rest until the next event.
+        undefined RestWhenQuiet() {
+            var painted = this.paintedNow
+            this.paintedNow = false
+            if (this.idleRest <= 0 || this.Window == undefined) {
+                this.quietCycles = 0
+                return
+            }
+            // (a tooltip that waits for its time, a direction of the joystick that repeats)
+            var tip = this.TipElement != undefined && this.tipPopup == undefined && this.ClickTime() - this.tipSince < this.toolTipDelay
+            if (painted || this.Dirty || this.Events != this.quietEvents || this.pressedElement != undefined || this.dragging || this.hoverTarget != undefined
+                || this.joyKey != UI.Keys.None || tip) {
+                this.quietEvents = this.Events
+                this.quietCycles = 0
+                return
+            }
+            if (this.quietCycles < 60) {
+                this.quietCycles = this.quietCycles + 1
+                return
+            }
+            this.Window.Rest(this.idleRest)
         }
 
         // Shows the window (Window.Show): on its manager, which gets a thread of its own if nobody runs it yet; the events are handled at the program's safe
         // points. `modal`: returns when the window is closed, the other windows of the manager take no input meanwhile.
-        undefined Show(bool modal = false) {
-            if (this.window != undefined) { this.window.Show(modal) }
+        public undefined Show(bool modal = false) {
+            // (a window as big as its content gets its size before it opens: it does not jump)
+            if (this.Content.AutoSize) { this.Update() }
+            this.Listen()
+            if (this.Window != undefined) { this.Window.Show(modal) }
+        }
+
+        // A message box over this root's window (UI.Messages.Show: UI.MessageBox - centred over the window, a symbol of its kind, modal); the answer. A markup window has it too (window.ShowMessage: the same on its UIRoot).
+        public UI.MessageResult ShowMessage(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) {
+            var show = Handler.Live(this.OnDialog)
+            if (show != undefined) {
+                any answer = show(UI.MessageBox.Build(text, caption, buttons, icon))
+                return answer!UI.MessageResult
+            }
+            return UI.Messages.Show(this.Window, text, caption, buttons, icon)
         }
 
         // ---- tooltips ----
@@ -863,32 +1758,72 @@ namespace UI {
             var e = element
             while (e != undefined) {
                 if (e.ToolTip != undefined && e.ToolTip != "") { return e }
-                e = e.parent
+                e = e.Parent
             }
             return undefined
         }
 
         // The pointer moved over `hit`: on another element the tooltip goes and the waiting starts anew; on the same one it stays.
-        undefined ToolTipMove(Element hit) {
+        // Over a menu the row counts: another row (with or without a text) is another tooltip.
+        public undefined ToolTipMove(Element hit) {
             var owner = this.ToolTipOf(hit)
-            if (owner == this.tipElement) { return }
+            defined int row = -1
+            if (owner == undefined && hit is of UI.MenuPopup) {
+                any menu = hit
+                row = menu.TipRowAt(this, this.MouseY)
+                if (row >= 0) { owner = hit }
+            }
+            if (owner == this.TipElement && row == this.tipRow) { return }
             this.HideToolTip()
-            this.tipElement = owner
+            this.TipElement = owner
+            this.tipRow = row
             this.tipSince = this.ClickTime()
+        }
+
+        // A key went to the menu: its chosen row (the keyboard's, Hot) is the one whose tooltip waits - the topmost menu, a submenu that has just opened included.
+        undefined ToolTipByKeys() {
+            var i = this.Popups.Count - 1
+            while (i >= 0) {
+                var popup = this.Popups[i]
+                if (popup is of UI.MenuPopup) {
+                    any menu = popup
+                    if (menu.TipOfRow(menu.Hot)!string != "") {
+                        this.TipElement = popup
+                        this.tipRow = menu.Hot
+                        this.tipSince = this.ClickTime()
+                    }
+                    return
+                }
+                i = i - 1
+            }
         }
 
         // In every cycle: the tooltip appears once the pointer rested long enough (not while a button is held or something is dragged).
         undefined ToolTipTick() {
-            var owner = this.tipElement
+            var owner = this.TipElement
             if (owner == undefined || this.tipPopup != undefined) { return }
             if (this.pressedElement != undefined || this.dragging || !owner.Visible) { return }
             if (this.ClickTime() - this.tipSince < this.toolTipDelay) { return }
+            if (this.tipRow >= 0) {
+                // a row of a menu: next to the row (below it, or above when the window has no room below), not at the pointer - a key may have chosen it
+                any menu = owner
+                if (!this.IsPopup(menu)) { return }
+                string text = menu.TipOfRow(this.tipRow)
+                if (text == "") { return }
+                var rowTip = new ToolTipPopup(text)
+                this.tipPopup = rowTip
+                rowTip.Measure(this, -1, -1)
+                defined int top = menu.TipTop(this, this.tipRow)
+                if (top + rowTip.Dh > this.Height) { top = menu.TipAbove(this, this.tipRow, rowTip.Dh) }
+                this.ShowPopup(rowTip, menu.TipLeft(this), top, false, owner)
+                return
+            }
             var tip = new ToolTipPopup(owner.ToolTip)
             this.tipPopup = tip
-            this.ShowPopup(tip, this.mouseX, this.mouseY + 20, false, owner)
+            this.ShowPopup(tip, this.MouseX, this.MouseY + 20, false, owner)
         }
 
-        undefined HideToolTip() {
+        public undefined HideToolTip() {
             var tip = this.tipPopup
             if (tip == undefined) { return }
             this.tipPopup = undefined
@@ -898,52 +1833,60 @@ namespace UI {
 
         // Update - and when nothing was painted, the window hands over nothing of the next frame (an idle interface costs no copies to the window system).
         undefined UpdateAndSay() {
-            if (!this.Update() && this.PartialPresent && this.window != undefined) { this.window.PresentArea(0, 0, 0, 0) }
+            var f = Handler.Live(this.OnFault)
+            if (f != undefined) {
+                try {
+                    if (!this.Update() && this.PartialPresent && this.Window != undefined) { this.Window.PresentArea(0, 0, 0, 0) }
+                } catch (Exception x) { this.Faulted(x) }
+                return
+            }
+            if (!this.Update() && this.PartialPresent && this.Window != undefined) { this.Window.PresentArea(0, 0, 0, 0) }
         }
 
         // The cycle of this root only (without the attached ones).
         bool TickOne() {
-            this.cycles = this.cycles + 1
+            this.Cycles = this.Cycles + 1
+            this.Listen()
             this.JoyRepeat()
             this.ToolTipTick()
             this.UpdateAndSay()
-            if (this.window == undefined) {
-                var tick = this.onTick
+            if (this.Window == undefined) {
+                var tick = Handler.Live(this.OnTick)
                 if (tick != undefined) { tick() }
-                return !this.closed
+                return !this.Closed
             }
-            var open = this.window.Tick()
+            var open = this.Window.Tick()
             this.DispatchEvents()
-            if (!open) { this.closed = true }
-            var callback = this.onTick
+            if (!open) { this.Closed = true }
+            var callback = Handler.Live(this.OnTick)
             if (callback != undefined) { callback() }
             return open
         }
 
         // Attaches a further root (a further window): Tick and Run process it along with it until its window is closed. The window that runs here determines the end
         // of Run; closing an attached window only removes it. The other root (and what owns it) must live as long as its window.
-        undefined Attach(Root other) {
-            for (var i = 0; i < this.attached.Count; i = i + 1) {
-                if (this.attached[i] == other) { return }
+        public undefined Attach(Root other) {
+            for (var i = 0; i < this.Attached.Count; i = i + 1) {
+                if (this.Attached[i] == other) { return }
             }
-            this.attached.Add(other)
+            this.Attached.Add(other)
             // (roots without a window: only Tick takes the other one along)
-            if (this.window == undefined || other.window == undefined) { return }
+            if (this.Window == undefined || other.Window == undefined) { return }
             // only one window waits for the screen refresh, otherwise every cycle takes as many frame periods as there are windows
-            other.window.VSync = false
+            other.Window.VSync = false
             // the window's manager cycles it too (Run, Show)
-            if (this.window.Manager == undefined) { WindowManager.Default.Attach(this.window) }
-            this.window.Manager.Attach(other.window)
+            if (this.Window.Manager == undefined) { WindowManager.Default.Attach(this.Window) }
+            this.Window.Manager.Attach(other.Window)
         }
 
         // Takes the attached root out again (its window stays open, but nobody processes it any more).
-        undefined Detach(Root other) {
-            for (var i = 0; i < this.attached.Count; i = i + 1) {
-                if (this.attached[i] == other) {
-                    this.attached.RemoveAt(i)
-                    if (other.window == undefined) { return }
-                    var manager = other.window.Manager
-                    if (manager != undefined) { manager.Detach(other.window) }
+        public undefined Detach(Root other) {
+            for (var i = 0; i < this.Attached.Count; i = i + 1) {
+                if (this.Attached[i] == other) {
+                    this.Attached.RemoveAt(i)
+                    if (other.Window == undefined) { return }
+                    var manager = other.Window.Manager
+                    if (manager != undefined) { manager.Detach(other.Window) }
                     return
                 }
             }
@@ -956,7 +1899,7 @@ namespace UI {
             defined int mx = 0   // (the position of a mouse move of the window system: always numbers)
             defined int my = 0
             while (true) {
-                any e = this.window.NextEvent()   // (declared in the loop: the event array belongs to this iteration)
+                any e = this.Window.NextEvent()   // (declared in the loop: the event array belongs to this iteration)
                 if (e == undefined) { break }
                 this.Events = this.Events + 1
                 if (e[0] == 9) {
@@ -967,19 +1910,36 @@ namespace UI {
                 }
                 if (moved) {
                     moved = false
-                    this.MouseMove(this.ToLogical(mx), this.ToLogical(my))
+                    this.Guarded([9, mx, my])
                 }
-                this.DispatchCore(e)
+                this.Guarded(e)
             }
-            if (moved) { this.MouseMove(this.ToLogical(mx), this.ToLogical(my)) }
+            if (moved) { this.Guarded([9, mx, my]) }
         }
 
         // Distributes an event (an array as Window.NextEvent gives it: mouse, wheel, keys, text, touch, joystick, drops, Close) to the element below it or
         // the one with focus; positions in pixels of the framebuffer. With a window the root fetches them itself; a root without a window gets them from the
         // loop of its program (`var e = win.NextEvent()` ... `ui.Dispatch(e)`) - each counts in Events.
-        undefined Dispatch(any e) {
+        public undefined Dispatch(any e) {
             this.Events = this.Events + 1
-            this.DispatchCore(e)
+            this.Guarded(e)
+        }
+
+        // An event through OnFault (when there is one).
+        undefined Guarded(any e) {
+            var f = Handler.Live(this.OnFault)
+            if (f == undefined) {
+                this.DispatchCore(e)
+                return
+            }
+            try { this.DispatchCore(e) } catch (Exception x) { this.Faulted(x) }
+        }
+
+        undefined Faulted(Exception x) {
+            this.Painting = false
+            while (this.clipDepth > 0) { this.PopClip() }
+            var f = Handler.Live(this.OnFault)
+            if (f != undefined) { f(x) }
         }
 
         undefined DispatchCore(any e) {
@@ -990,12 +1950,13 @@ namespace UI {
             else if (type == 12) { this.WheelEvent(e[1], e[2], this.ToLogical(e[3]), this.ToLogical(e[4])) }
             else if (type == 24) {
                 // [type, keycode, scancode, modifier, repeated]
-                this.KeyDown(e[1], e[3], e[2], e.length > 4 && e[4] == true)
+                this.KeyDown(e[1]!UI.Keys, e[3]!UI.KeyMods, e[2], e.length > 4 && e[4] == true)
                 // a key can change what the pointer means (Escape ends a tool): the pointer follows at once, not with the next move
-                this.UpdateCursor(this.mouseX, this.mouseY)
+                this.UpdateCursor(this.MouseX, this.MouseY)
             }
-            else if (type == 25) { this.KeyUp(e[1], e[3], e[2]) }
+            else if (type == 25) { this.KeyUp(e[1]!UI.Keys, e[3]!UI.KeyMods, e[2]) }
             else if (type == 3) { this.TextInput(e[1]) }
+            else if (type == 5) { this.TextEditing(e[1], e[2], e[3]) }
             else if (type == 16) { this.TouchDown(e[1], this.ToLogical(e[2]), this.ToLogical(e[3])) }
             else if (type == 17) { this.TouchMove(e[1], this.ToLogical(e[2]), this.ToLogical(e[3])) }
             else if (type == 18) { this.TouchUp(e[1], this.ToLogical(e[2]), this.ToLogical(e[3])) }
@@ -1006,35 +1967,80 @@ namespace UI {
             else if (type == 40 || type == 41) { this.ExternalDrop(e) }
             else if (type == 42) { this.ExternalHover(this.ToLogical(e[1]), this.ToLogical(e[2])) }
             else if (type == 43) { this.ExternalLeave() }
-            else if (type == 1) { this.closed = true }
+            else if (type == 14) { this.PointerLeft() }
+            else if (type == 1) {
+                // (a root without a window: its program hands the end over, there is nobody else to ask)
+                if (this.Window != undefined) { this.Closed = true }
+                else if (!this.Closed && this.MayClose()) { this.TellClosed() }
+            }
+        }
+
+        // The pointer left the window (EventType.MouseLeave): nothing of the interface is under it any more - the element it was over loses its hover (a
+        // button of the title bar its light), a tooltip that waited does not come. Not while a button is held or something is dragged: the press keeps
+        // its element, the window system brings the release.
+        undefined PointerLeft() {
+            if (this.pressedElement != undefined || this.dragging) { return }
+            var old = this.HoverElement
+            if (old != undefined) {
+                old.Hover = false
+                this.HoverElement = undefined
+            }
+            this.HideToolTip()
+            this.TipElement = undefined
+        }
+
+        // The desktop took the press over (Window.BeginMove: it moves the window and keeps the release for itself): no element holds the button any more -
+        // else the moves after it would all go to that element and none would light up what is under the pointer.
+        public undefined ReleasePress() {
+            this.pressedElement = undefined
+            this.dragFrom = undefined
         }
 
         // Runs until the windows are closed: the window's manager (WindowManager.Default if it has none) runs on this thread (Window.Run). With `other`
         // (a root) it is attached beforehand: `ui.Run(second)` processes both windows.
-        undefined Run(Root other = undefined) {
+        public undefined Run(Root other = undefined) {
             if (other != undefined) { this.Attach(other) }
-            if (this.window != undefined) { this.window.Run() }
+            if (this.Content.AutoSize) { this.Update() }
+            if (other != undefined && other.Content.AutoSize) { other.Update() }
+            this.Listen()
+            if (this.Window != undefined) { this.Window.Run() }
         }
 
-        undefined SetFocus(Element element) {
-            var old = this.focusElement
+        public undefined SetFocus(Element element) {
+            var old = this.FocusedElement
             if (old != undefined) { old.Focused = false }
-            this.focusElement = element
+            this.FocusedElement = element
             if (element != undefined) {
                 element.Focused = true
                 this.Reveal(element)
             }
         }
 
+        // Gives the element the focus if it takes it (Visible, Enabled, Focusable); false when it does not (the focus stays where it was). Behind Element.HasFocus
+        // and Element.Focus; the start focus of the markup's HasFocus="true" goes through here as well (the later one wins).
+        public bool FocusElement(Element element) {
+            if (element == undefined || !element.Visible || !element.Enabled || !element.Focusable()) { return false }
+            if (element != this.FocusedElement) { this.SetFocus(element) }
+            return true
+        }
+
+        // The window of this root becomes the active window (Window.Activate): it comes forward and has the keyboard. The focus element stays as it is.
+        public undefined Activate() {
+            if (this.Window != undefined) { this.Window.Activate() }
+        }
+
+        // Is the window of this root the active one (Window.IsActive)? false for a root without a window.
+        public bool IsActive { get { return this.Window != undefined && this.Window.IsActive } }
+
         // The focus moves by a key (Tab, an arrow, the joystick): with FocusFollowsPointer the element under the pointer loses its hover, so that only the
         // focused one is highlighted - until the pointer moves again.
         undefined KeyFocus(Element element) {
             this.SetFocus(element)
             if (!this.FocusFollowsPointer) { return }
-            var hovered = this.hoverElement
+            var hovered = this.HoverElement
             if (hovered != undefined && (element == undefined || !this.Holds(hovered, element))) {
                 hovered.Hover = false
-                this.hoverElement = undefined
+                this.HoverElement = undefined
             }
         }
 
@@ -1044,14 +2050,14 @@ namespace UI {
             var e = hit
             while (e != undefined) {
                 if (e.Visible && e.Enabled && e.Focusable()) {
-                    if (e == this.focusElement) { return }
-                    var old = this.focusElement
+                    if (e == this.FocusedElement) { return }
+                    var old = this.FocusedElement
                     if (old != undefined) { old.Focused = false }
-                    this.focusElement = e
+                    this.FocusedElement = e
                     e.Focused = true
                     return
                 }
-                e = e.parent
+                e = e.Parent
             }
         }
 
@@ -1062,31 +2068,31 @@ namespace UI {
             var y = 0
             var e = element
             while (e != undefined) {
-                var p = e.parent
+                var p = e.Parent
                 if (p == undefined) { return }
                 if (p is of ScrollViewer) {
                     ScrollViewer sv = p!ScrollViewer
-                    sv.ScrollIntoView(x, y, element.actualWidth, element.actualHeight)
-                    x = x - sv.hbar.offset
-                    y = y - sv.vbar.offset
+                    sv.ScrollIntoView(x, y, element.ActualWidth, element.ActualHeight)
+                    x = x - sv.Hbar.Offset
+                    y = y - sv.Vbar.Offset
                 } else {
-                    x = x + e.rx
-                    y = y + e.ry
+                    x = x + e.Rx
+                    y = y + e.Ry
                 }
                 e = p
             }
         }
 
         // Is this one of the four arrow keys?
-        bool IsArrow(defined int key) {
-            return key == UI.Keys.Left() || key == UI.Keys.Right() || key == UI.Keys.Up() || key == UI.Keys.Down()
+        bool IsArrow(UI.Keys key) {
+            return key == UI.Keys.Left || key == UI.Keys.Right || key == UI.Keys.Up || key == UI.Keys.Down
         }
 
         // Arrow key: the focus moves to the next focusable element in this direction. If there is none, the ScrollViewer around the element (or under the pointer) is scrolled instead.
-        undefined FocusMove(defined int key) {
-            var list = new List()
-            this.content.Collect(list)
-            var current = this.focusElement
+        undefined FocusMove(UI.Keys key) {
+            var list = new List<UI.Element>()
+            this.Content.Collect(list)
+            var current = this.FocusedElement
             var found = false
             for (var i = 0; i < list.Count; i = i + 1) {
                 if (list[i] == current) { found = true }
@@ -1097,36 +2103,36 @@ namespace UI {
             }
             if (!found) {
                 // nothing focused yet: the first element (downwards/right) or the last (upwards/left)
-                if (key == UI.Keys.Up() || key == UI.Keys.Left()) { this.KeyFocus(list[list.Count - 1]) } else { this.KeyFocus(list[0]) }
+                if (key == UI.Keys.Up || key == UI.Keys.Left) { this.KeyFocus(list[list.Count - 1]) } else { this.KeyFocus(list[0]) }
                 return
             }
-            var cx = current.ax + current.actualWidth / 2
-            var cy = current.ay + current.actualHeight / 2
+            var cx = current.Ax + current.ActualWidth / 2
+            var cy = current.Ay + current.ActualHeight / 2
             any best = undefined
             var bestScore = -1
             for (var k = 0; k < list.Count; k = k + 1) {
                 any c = list[k]
-                if (c == current) { continue }
-                any dx = c.ax + c.actualWidth / 2 - cx
-                any dy = c.ay + c.actualHeight / 2 - cy
+                if (current == c) { continue }
+                any dx = c.Ax + c.ActualWidth / 2 - cx
+                any dy = c.Ay + c.ActualHeight / 2 - cy
                 var gap = 0
                 var side = 0
-                if (key == UI.Keys.Right()) {
+                if (key == UI.Keys.Right) {
                     if (dx <= 0) { continue }
-                    gap = UI.M.Max(0, c.ax - (current.ax + current.actualWidth))
-                    side = this.Gap(current.ay, current.ay + current.actualHeight, c.ay, c.ay + c.actualHeight)
-                } else if (key == UI.Keys.Left()) {
+                    gap = UI.M.Max(0, c.Ax - (current.Ax + current.ActualWidth))
+                    side = this.Gap(current.Ay, current.Ay + current.ActualHeight, c.Ay, c.Ay + c.ActualHeight)
+                } else if (key == UI.Keys.Left) {
                     if (dx >= 0) { continue }
-                    gap = UI.M.Max(0, current.ax - (c.ax + c.actualWidth))
-                    side = this.Gap(current.ay, current.ay + current.actualHeight, c.ay, c.ay + c.actualHeight)
-                } else if (key == UI.Keys.Down()) {
+                    gap = UI.M.Max(0, current.Ax - (c.Ax + c.ActualWidth))
+                    side = this.Gap(current.Ay, current.Ay + current.ActualHeight, c.Ay, c.Ay + c.ActualHeight)
+                } else if (key == UI.Keys.Down) {
                     if (dy <= 0) { continue }
-                    gap = UI.M.Max(0, c.ay - (current.ay + current.actualHeight))
-                    side = this.Gap(current.ax, current.ax + current.actualWidth, c.ax, c.ax + c.actualWidth)
+                    gap = UI.M.Max(0, c.Ay - (current.Ay + current.ActualHeight))
+                    side = this.Gap(current.Ax, current.Ax + current.ActualWidth, c.Ax, c.Ax + c.ActualWidth)
                 } else {
                     if (dy >= 0) { continue }
-                    gap = UI.M.Max(0, current.ay - (c.ay + c.actualHeight))
-                    side = this.Gap(current.ax, current.ax + current.actualWidth, c.ax, c.ax + c.actualWidth)
+                    gap = UI.M.Max(0, current.Ay - (c.Ay + c.ActualHeight))
+                    side = this.Gap(current.Ax, current.Ax + current.ActualWidth, c.Ax, c.Ax + c.ActualWidth)
                 }
                 // preferably close in the direction and at the same height/width (overlapping), when tied the nearer centre
                 var score = (gap + 3 * side) * 1000 + UI.M.Abs(dx) + UI.M.Abs(dy)
@@ -1135,7 +2141,7 @@ namespace UI {
                     bestScore = score
                 }
             }
-            if (best != undefined) { this.KeyFocus(best) } else { this.ScrollFrom(current, key) }
+            if (best != undefined) { this.KeyFocus(best!UI.Element) } else { this.ScrollFrom(current, key) }
         }
 
         // The distance of two segments [a0, a1) and [b0, b1) (0 if they overlap).
@@ -1146,26 +2152,29 @@ namespace UI {
         }
 
         // Scrolls (like the mouse wheel) the next ScrollViewer or the list above/around `element` in the direction of the arrow key.
-        undefined ScrollFrom(Element element, defined int key) {
+        undefined ScrollFrom(Element element, UI.Keys key) {
             var dx = 0
             var dy = 0
-            if (key == UI.Keys.Up()) { dy = 1 }
-            else if (key == UI.Keys.Down()) { dy = -1 }
-            else if (key == UI.Keys.Left()) { dx = 1 }
-            else if (key == UI.Keys.Right()) { dx = -1 }
+            if (key == UI.Keys.Up) { dy = 1 }
+            else if (key == UI.Keys.Down) { dy = -1 }
+            else if (key == UI.Keys.Left) { dx = 1 }
+            else if (key == UI.Keys.Right) { dx = -1 }
             var e = element
-            if (e == undefined) { e = this.Hit(this.mouseX, this.mouseY) }
+            if (e == undefined) { e = this.Hit(this.MouseX, this.MouseY) }
             while (e != undefined) {
                 if (e.Enabled && e.MouseWheel(this, dx, dy)) { return }
-                e = e.parent
+                e = e.Parent
             }
         }
 
         // ---- Touchscreen ----
 
         // A finger touches down: like a pressed left mouse button at this place. If it moves no further than `touchSlop`, lifting is a click; if it drags over a list or a ScrollViewer, it becomes a swipe.
-        undefined TouchDown(defined int finger, defined int px, defined int py) {
-            if (this.touchFinger >= 0) { return }
+        public undefined TouchDown(defined int finger, defined int px, defined int py) {
+            if (this.touchFinger >= 0) {
+                this.MoreFingerDown(finger, px, py)
+                return
+            }
             this.touchFinger = finger
             this.touchX0 = px
             this.touchY0 = py
@@ -1177,8 +2186,39 @@ namespace UI {
             this.MouseDown(1, px, py)
         }
 
-        undefined TouchMove(defined int finger, defined int px, defined int py) {
-            if (finger != this.touchFinger) { return }
+        // A further finger, while the first one is down: only for an element that takes one of its own.
+        undefined MoreFingerDown(defined int finger, defined int px, defined int py) {
+            var hit = this.Hit(px, py)
+            if (hit == undefined || !hit.Enabled || hit == this.pressedElement || !hit.TakesFingers()) { return }
+            if (this.moreFingers == undefined) {
+                this.moreFingers = new List<int>()
+                this.moreFingerElements = new List<Element>()
+            }
+            if (this.moreFingerElements.IndexOf(hit) >= 0) { return }
+            this.moreFingers.Add(finger)
+            this.moreFingerElements.Add(hit)
+            hit.FingerDown(this, finger, px, py)
+        }
+
+        // The element a further finger is on (undefined: none, or it is gone); `forget`: the finger is up.
+        Element MoreFingerElement(defined int finger, bool forget) {
+            if (this.moreFingers == undefined) { return undefined }
+            var i = this.moreFingers.IndexOf(finger)
+            if (i < 0) { return undefined }
+            var e = this.moreFingerElements[i]
+            if (forget || !(e is alive)) {
+                this.moreFingers.RemoveAt(i)
+                this.moreFingerElements.RemoveAt(i)
+            }
+            return e is alive ? e : undefined
+        }
+
+        public undefined TouchMove(defined int finger, defined int px, defined int py) {
+            if (finger != this.touchFinger) {
+                var other = this.MoreFingerElement(finger, false)
+                if (other != undefined) { other.FingerMove(this, finger, px, py) }
+                return
+            }
             if (!this.touchPanning) {
                 var dx = px - this.touchX0
                 var dy = py - this.touchY0
@@ -1189,7 +2229,7 @@ namespace UI {
                         // the tap becomes a swipe: the pressed button (etc.) is released without clicking
                         var pressed = this.pressedElement
                         this.pressedElement = undefined
-                        if (pressed != undefined) { pressed.MouseUp(this, 1, -100000, -100000) }
+                        if (pressed != undefined) { pressed.MouseUp(this, 1, -30000, -30000) }
                         this.touchPanner = panner
                         this.touchPanning = true
                         this.touchX = this.touchX0
@@ -1213,13 +2253,17 @@ namespace UI {
             while (e != undefined) {
                 if (e.Dragging()) { return undefined }
                 if (e.Enabled && e.CanPan()) { return e }
-                e = e.parent
+                e = e.Parent
             }
             return undefined
         }
 
-        undefined TouchUp(defined int finger, defined int px, defined int py) {
-            if (finger != this.touchFinger) { return }
+        public undefined TouchUp(defined int finger, defined int px, defined int py) {
+            if (finger != this.touchFinger) {
+                var other = this.MoreFingerElement(finger, true)
+                if (other != undefined) { other.FingerUp(this, finger, px, py) }
+                return
+            }
             this.touchFinger = -1
             if (this.touchPanning) {
                 this.touchPanning = false
@@ -1228,10 +2272,10 @@ namespace UI {
                 this.MouseUp(1, px, py)
             }
             // a finger leaves no hover highlight
-            var old = this.hoverElement
+            var old = this.HoverElement
             if (old != undefined) {
                 old.Hover = false
-                this.hoverElement = undefined
+                this.HoverElement = undefined
             }
         }
 
@@ -1270,28 +2314,28 @@ namespace UI {
             if (x == 0) { x = this.joyStickX }
             var y = this.joyHatY
             if (y == 0) { y = this.joyStickY }
-            var key = 0
-            if (y < 0) { key = UI.Keys.Up() }
-            else if (y > 0) { key = UI.Keys.Down() }
-            else if (x < 0) { key = UI.Keys.Left() }
-            else if (x > 0) { key = UI.Keys.Right() }
+            var key = UI.Keys.None
+            if (y < 0) { key = UI.Keys.Up }
+            else if (y > 0) { key = UI.Keys.Down }
+            else if (x < 0) { key = UI.Keys.Left }
+            else if (x > 0) { key = UI.Keys.Right }
             if (key == this.joyKey) { return }
             this.joyKey = key
             this.joyHold = 0
-            if (key != 0) { this.KeyDown(key, 0) }
+            if (key != UI.Keys.None) { this.KeyDown(key, UI.KeyMods.None) }
         }
 
         // Every cycle: a held direction repeats.
         undefined JoyRepeat() {
-            if (this.joyKey == 0) { return }
+            if (this.joyKey == UI.Keys.None) { return }
             this.joyHold = this.joyHold + 1
-            if (this.joyHold >= this.joyRepeatDelay && (this.joyHold - this.joyRepeatDelay) % this.joyRepeatInterval == 0) { this.KeyDown(this.joyKey, 0) }
+            if (this.joyHold >= this.joyRepeatDelay && (this.joyHold - this.joyRepeatDelay) % this.joyRepeatInterval == 0) { this.KeyDown(this.joyKey, UI.KeyMods.None) }
         }
 
         // A joystick button was pressed.
         undefined JoyButton(defined int button) {
-            if (button == this.joyButtonActivate) { this.KeyDown(UI.Keys.Enter(), 0) }
-            else if (button == this.joyButtonCancel) { this.KeyDown(UI.Keys.Escape(), 0) }
+            if (button == this.joyButtonActivate) { this.KeyDown(UI.Keys.Enter, UI.KeyMods.None) }
+            else if (button == this.joyButtonCancel) { this.KeyDown(UI.Keys.Escape, UI.KeyMods.None) }
             else if (button == this.joyButtonPrevious) { this.FocusStep(true) }
             else if (button == this.joyButtonNext) { this.FocusStep(false) }
         }
@@ -1302,18 +2346,18 @@ namespace UI {
             this.joyStickY = 0
             this.joyHatX = 0
             this.joyHatY = 0
-            this.joyKey = 0
+            this.joyKey = UI.Keys.None
             this.joyHold = 0
         }
 
         // Tab: the focus moves to the next (with Shift: to the previous) focusable element.
         undefined FocusStep(bool backwards) {
-            var list = new List()
-            this.content.Collect(list)
+            var list = new List<UI.Element>()
+            this.Content.Collect(list)
             if (list.Count == 0) { return }
             var index = -1
             for (var i = 0; i < list.Count; i = i + 1) {
-                if (list[i] == this.focusElement) { index = i }
+                if (list[i] == this.FocusedElement) { index = i }
             }
             if (backwards) {
                 index = index - 1
@@ -1351,35 +2395,35 @@ namespace UI {
 
         undefined MouseWheel(defined int dx, defined int dy, defined int px, defined int py) {
             this.HideToolTip()
-            this.mouseX = px
-            this.mouseY = py
+            this.MouseX = px
+            this.MouseY = py
             var e = this.Hit(px, py)
             while (e != undefined) {
                 if (e.Enabled && e.MouseWheel(this, dx, dy)) { return }
-                e = e.parent
+                e = e.Parent
             }
         }
 
-        undefined MouseDown(defined int button, defined int px, defined int py) {
+        public undefined MouseDown(defined int button, defined int px, defined int py) {
             this.HideToolTip()
-            this.tipElement = undefined
+            this.TipElement = undefined
             this.MouseDownCore(button, px, py)
             this.UpdateCursor(px, py)
         }
 
         // The time for counting clicks, in milliseconds: from `clock`, otherwise from the cycles (60 per second).
-        defined int ClickTime() {
-            var c = this.clock
+        public defined int ClickTime() {
+            var c = this.Clock
             if (c != undefined) { return c() }
-            return this.cycles * 1000 / 60
+            return (this.Cycles * 1000!int[64] / 60)$int   // (only differences count)
         }
 
         // Counts the press into clickCount: the same button, soon enough and near enough to the one before makes it a double (triple, ...) click.
         undefined CountClick(defined int button, defined int px, defined int py) {
             var now = this.ClickTime()
             var near = UI.M.Abs(px - this.lastClickX) <= this.doubleClickDistance && UI.M.Abs(py - this.lastClickY) <= this.doubleClickDistance
-            if (button == this.lastClickButton && near && now - this.lastClickTime <= this.doubleClickTime) { this.clickCount = this.clickCount + 1 }
-            else { this.clickCount = 1 }
+            if (button == this.lastClickButton && near && now - this.lastClickTime <= this.doubleClickTime) { this.ClickCount = this.ClickCount + 1 }
+            else { this.ClickCount = 1 }
             this.lastClickButton = button
             this.lastClickX = px
             this.lastClickY = py
@@ -1387,15 +2431,23 @@ namespace UI {
         }
 
         undefined MouseDownCore(defined int button, defined int px, defined int py) {
-            this.mouseX = px
-            this.mouseY = py
+            this.MouseX = px
+            this.MouseY = py
             this.CountClick(button, px, py)
+            // the edge of a frameless window: the desktop resizes it
+            if (button == 1 && this.Popups.Count == 0) {
+                var edge = this.ResizeEdgeAt(px, py)
+                if (edge >= 0) {
+                    this.Window.BeginResize(edge)
+                    return
+                }
+            }
             // a click next to the floating elements: the topmost says whether it closes and whether the click is thereby consumed
-            if (this.popups.Count > 0 && !this.InsidePopup(px, py)) {
+            if (this.Popups.Count > 0 && !this.InsidePopup(px, py)) {
                 var consumed = false
-                var i = this.popups.Count - 1
-                while (i >= 0 && i < this.popups.Count) {
-                    any popup = this.popups[i]
+                var i = this.Popups.Count - 1
+                while (i >= 0 && i < this.Popups.Count) {
+                    var popup = this.Popups[i]
                     if (popup.PopupOutside(this, px, py)) { consumed = true }
                     i = i - 1
                 }
@@ -1406,11 +2458,24 @@ namespace UI {
                 // Context menu: the next element upwards that has one
                 var e = hit
                 while (e != undefined) {
-                    if (e.contextMenu != undefined) {
-                        this.ShowMenu(e.contextMenu, px, py, e)
+                    if (e.ContextMenu != undefined) {
+                        this.ShowMenu(e.ContextMenu, px, py, e)
                         return
                     }
-                    e = e.parent
+                    e = e.Parent
+                }
+                // else the built-in one of the element or one around it (the edit menu of a text field), the focus goes there first
+                var b = hit
+                while (b != undefined) {
+                    if (b.Enabled) {
+                        var rows = b.BuiltInMenu(this)
+                        if (rows != undefined) {
+                            if (b.Focusable()) { this.SetFocus(b) }
+                            this.ShowMenu(rows, px, py, b)
+                            return
+                        }
+                    }
+                    b = b.Parent
                 }
             }
             if (hit != undefined && hit.Enabled) {
@@ -1428,22 +2493,46 @@ namespace UI {
             }
         }
 
+        // The edge of a frameless window under the point (ResizeBorder): 0 top left, 1 top, 2 top right, 3 right, 4 bottom right, 5 bottom, 6 bottom left,
+        // 7 left (as Window.BeginResize counts them); -1: none.
+        defined int ResizeEdgeAt(defined int px, defined int py) {
+            var b = this.ResizeBorder
+            if (b <= 0 || this.Window == undefined) { return -1 }
+            var corner = b * 3
+            var w = this.Width
+            var h = this.Height
+            var left = px < b
+            var right = px >= w - b
+            var top = py < b
+            var bottom = py >= h - b
+            if (!left && !right && !top && !bottom) { return -1 }
+            if (!this.Window.ResizedByProgram || !this.Window.Resizable || this.Window.IsMaximized || this.Window.IsFullscreen) { return -1 }
+            if ((top && px < corner) || (left && py < corner)) { return 0 }
+            if ((top && px >= w - corner) || (right && py < corner)) { return 2 }
+            if ((bottom && px >= w - corner) || (right && py >= h - corner)) { return 4 }
+            if ((bottom && px < corner) || (left && py >= h - corner)) { return 6 }
+            if (top) { return 1 }
+            if (right) { return 3 }
+            if (bottom) { return 5 }
+            return 7
+        }
+
         // Does the point lie in a floating element?
         bool InsidePopup(defined int px, defined int py) {
-            for (var i = 0; i < this.popups.Count; i = i + 1) {
-                if (this.popups[i].HitTest(px, py) != undefined) { return true }
+            for (var i = 0; i < this.Popups.Count; i = i + 1) {
+                if (this.Popups[i].HitTest(px, py) != undefined) { return true }
             }
             return false
         }
 
-        undefined MouseUp(defined int button, defined int px, defined int py) {
+        public undefined MouseUp(defined int button, defined int px, defined int py) {
             this.MouseUpCore(button, px, py)
             this.UpdateCursor(px, py)
         }
 
         undefined MouseUpCore(defined int button, defined int px, defined int py) {
-            this.mouseX = px
-            this.mouseY = py
+            this.MouseX = px
+            this.MouseY = py
             this.dragFrom = undefined
             if (this.dragging) {
                 if (button == 1) { this.FinishDrag(px, py) }
@@ -1454,14 +2543,14 @@ namespace UI {
             if (target != undefined) { target.MouseUp(this, button, px, py) }
         }
 
-        undefined MouseMove(defined int px, defined int py) {
-            this.mouseX = px
-            this.mouseY = py
+        public undefined MouseMove(defined int px, defined int py) {
+            this.MouseX = px
+            this.MouseY = py
             var hit = this.Hit(px, py)
-            var old = this.hoverElement
+            var old = this.HoverElement
             if (hit != old) {
                 if (old != undefined) { old.Hover = false }
-                this.hoverElement = hit
+                this.HoverElement = hit
                 if (hit != undefined) { hit.Hover = true }
                 // (not while a button is held or something is dragged, and not into a floating element)
                 if (this.FocusFollowsPointer && hit != undefined && this.pressedElement == undefined && !this.dragging && !this.InsidePopup(px, py)) { this.PointerFocus(hit) }
@@ -1517,7 +2606,7 @@ namespace UI {
                     }
                 }
                 if (e.Dragging() || e.KeepsMouseDrag()) { return false }
-                e = e.parent
+                e = e.Parent
             }
             return false
         }
@@ -1525,7 +2614,7 @@ namespace UI {
         // The element under the point that takes drops (AllowDrop), or undefined.
         UI.Element DropTargetAt(defined int px, defined int py) {
             var target = this.Hit(px, py)
-            while (target != undefined && !(target.Enabled && target.AcceptsDrops())) { target = target.parent }
+            while (target != undefined && !(target.Enabled && target.AcceptsDrops())) { target = target.Parent }
             return target
         }
 
@@ -1536,8 +2625,8 @@ namespace UI {
             var old = this.dragTarget
             if (old != undefined && old != target) { old.DragLeave(this) }
             this.dragTarget = target
-            if (target == undefined) { this.dragEffect = UI.DropEffect.None }
-            else { this.dragEffect = target.DragOver(this, this.dragData, px, py) }
+            if (target == undefined) { this.DragEffect = UI.DropEffect.None }
+            else { this.DragEffect = target.DragOver(this, this.dragData, px, py) }
         }
 
         // The pointer left the window during a drag (the display keeps reporting the mouse while the button is held): when the data is something other programs can
@@ -1548,13 +2637,13 @@ namespace UI {
             if (this.Inside(px, py)) { return false }
             var data = this.dragData
             if (data == undefined || !data.AllowExternal || (!data.HasText && !data.HasFiles)) { return false }
-            if (this.window == undefined || this.touchFinger >= 0) { return false }
-            if (!this.window.CanStartDrag()) { return false }
+            if (this.Window == undefined || this.touchFinger >= 0) { return false }
+            if (!this.Window.CanStartDrag()) { return false }
             var target = this.dragTarget
             this.dragTarget = undefined
-            this.dragEffect = UI.DropEffect.None
+            this.DragEffect = UI.DropEffect.None
             if (target != undefined) { target.DragLeave(this) }
-            var r = this.window.StartDrag(data.Text, data.Files)
+            var r = this.Window.StartDrag(data.Text, data.Files)
             var effect = UI.DropEffect.None
             if (r == 1) { effect = UI.DropEffect.Copy }
             else if (r == 2) { effect = UI.DropEffect.Move }
@@ -1567,7 +2656,7 @@ namespace UI {
             this.DragMove(px, py)
             var effect = UI.DropEffect.None
             var target = this.dragTarget
-            if (target != undefined && this.dragEffect != UI.DropEffect.None) { effect = target.Drop(this, this.dragData, px, py) }
+            if (target != undefined && this.DragEffect != UI.DropEffect.None) { effect = target.Drop(this, this.dragData, px, py) }
             this.EndDrag(effect)
         }
 
@@ -1584,8 +2673,8 @@ namespace UI {
             this.dragging = false
             this.dragTarget = undefined
             this.dragSource = undefined
-            this.dragEffect = UI.DropEffect.None
-            this.dragImageW = 0
+            this.DragEffect = UI.DropEffect.None
+            this.DragImageW = 0
             this.ReleaseDragImage()
             if (source != undefined) { source.DragDone(this, data, effect) }
             this.dragData = undefined
@@ -1593,27 +2682,42 @@ namespace UI {
         }
 
         // Is a drag going on?
-        bool IsDragging { get { return this.dragging } }
+        public bool IsDragging { get { return this.dragging } }
 
         // Is the point inside the window?
-        bool Inside(defined int px, defined int py) { return px >= 0 && py >= 0 && px < this.width && py < this.height }
+        bool Inside(defined int px, defined int py) { return px >= 0 && py >= 0 && px < this.Width && py < this.Height }
 
         // Something of another program is dragged over the window (an event DragHover): the element under it that takes drops hears OnDragOver with a DragData whose
         // content is not known yet (Pending, External); the element it leaves hears OnDragLeave.
         undefined ExternalHover(defined int px, defined int py) {
-            this.mouseX = px
-            this.mouseY = py
+            this.MouseX = px
+            this.MouseY = py
             var target = this.DropTargetAt(px, py)
             var old = this.hoverTarget
             if (old != undefined && old != target) { old.DragLeave(this) }
             this.hoverTarget = target
-            if (target == undefined) { return }
+            if (target != undefined) { this.LeaveWindow() }
+            var over = Handler.Live(this.OnDragOver)
+            if (target == undefined && over == undefined) { return }
             if (this.hoverData == undefined) {
                 var data = new UI.DragData()
                 data.Pending = true
                 this.hoverData = take data
             }
+            if (target == undefined) {
+                this.hoverWindow = true
+                over(this.hoverData, px, py)
+                return
+            }
             target.DragOver(this, this.hoverData, px, py)
+        }
+
+        // The hover over the window itself (OnDragOver) ends without a drop there
+        undefined LeaveWindow() {
+            if (!this.hoverWindow) { return }
+            this.hoverWindow = false
+            var callback = Handler.Live(this.OnDragLeave)
+            if (callback != undefined) { callback() }
         }
 
         // It left the window without being dropped (DragLeave): the element under it hears OnDragLeave.
@@ -1622,12 +2726,13 @@ namespace UI {
             this.hoverTarget = undefined
             this.hoverData = undefined
             if (old != undefined) { old.DragLeave(this) }
+            this.LeaveWindow()
         }
 
         // ---- the drag image: a small label at the pointer while a drag goes on (DragData.ShowImage = false switches it off) ----
 
         // What the label shows: the text (one line, at most 30 characters), the name of the file or "n files", else the kind of the data; "" shows nothing.
-        string DragImageText(UI.DragData data) {
+        public string DragImageText(UI.DragData data) {
             if (data == undefined || !data.ShowImage) { return "" }
             if (data.HasText) {
                 any text = data.Text.Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ").Replace("\t", " ")
@@ -1657,15 +2762,15 @@ namespace UI {
                 this.dragPicture = image
                 this.dragPicX = data.ImageX
                 this.dragPicY = data.ImageY
-                this.dragPicW = this.renderer.Logical(image.Width())
-                this.dragPicH = this.renderer.Logical(image.Height())
+                this.dragPicW = this.Renderer.Logical(image.Width())
+                this.dragPicH = this.Renderer.Logical(image.Height())
                 return
             }
-            if (!data.Snapshot || source == undefined || !source.DragSnapshot() || this.framebuffer.Mode() != 0) { return }
-            var x0 = UI.M.Max(0, source.ax)
-            var y0 = UI.M.Max(0, source.ay)
-            var x1 = UI.M.Min(this.width, source.ax + source.actualWidth)
-            var y1 = UI.M.Min(this.height, source.ay + source.actualHeight)
+            if (!data.Snapshot || source == undefined || !source.DragSnapshot() || this.Framebuffer.Mode() != 0) { return }
+            var x0 = UI.M.Max(0, source.Ax)
+            var y0 = UI.M.Max(0, source.Ay)
+            var x1 = UI.M.Min(this.Width, source.Ax + source.ActualWidth)
+            var y1 = UI.M.Min(this.Height, source.Ay + source.ActualHeight)
             if (x1 - x0 > 240) {
                 x0 = UI.M.Clamp(this.dragX0 - 120, x0, x1 - 240)
                 x1 = x0 + 240
@@ -1674,21 +2779,21 @@ namespace UI {
                 y0 = UI.M.Clamp(this.dragY0 - 80, y0, y1 - 160)
                 y1 = y0 + 160
             }
-            var r = this.renderer
+            var r = this.Renderer
             var sx = r.Px(x0)
             var sy = r.Px(y0)
-            var sw = UI.M.Min(r.Px(x1), this.framebuffer.Width()) - sx
-            var sh = UI.M.Min(r.Px(y1), this.framebuffer.Height()) - sy
+            var sw = UI.M.Min(r.Px(x1), this.Framebuffer.Width()) - sx
+            var sh = UI.M.Min(r.Px(y1), this.Framebuffer.Height()) - sy
             if (sw <= 0 || sh <= 0) { return }
             var shot = new Framebuffer(sw, sh)
             var painter = new Renderer(shot)
             painter.AlphaBlending = false
-            painter.BlitRegion(this.framebuffer, sx, sy, sw, sh, 0, 0)
+            painter.BlitRegion(this.Framebuffer, sx, sy, sw, sh, 0, 0)
             var bytes = shot.ReadBytes()
             for (var i = 3; i < bytes.length; i = i + 4) { bytes[i] = 150 }
             shot.WriteBytes(bytes)
-            this.dragSnapshot = take shot
-            this.dragPicture = this.dragSnapshot
+            this.DragSnapshot = take shot
+            this.dragPicture = this.DragSnapshot
             this.dragPicX = x0 - this.dragX0
             this.dragPicY = y0 - this.dragY0
             this.dragPicW = x1 - x0
@@ -1697,105 +2802,145 @@ namespace UI {
 
         undefined ReleaseDragImage() {
             this.dragPicture = undefined
-            if (this.dragSnapshot != undefined) {
-                delete this.dragSnapshot
-                this.dragSnapshot = undefined
+            if (this.DragSnapshot != undefined) {
+                delete this.DragSnapshot
+                this.DragSnapshot = undefined
             }
         }
 
         // The label (or the picture) follows the pointer (px, py): only its old and its new place are repainted.
         undefined MoveDragImage(defined int px, defined int py) {
-            if (this.dragImageW > 0) { this.InvalidateRect(this.dragImageX, this.dragImageY, this.dragImageW, this.dragImageH) }
+            if (this.DragImageW > 0) { this.InvalidateRect(this.DragImageX, this.DragImageY, this.DragImageW, this.DragImageH) }
             if (this.dragPicture != undefined) {
                 // (a pointer outside the window: the picture stays at its edge)
-                var cx = UI.M.Clamp(px, 0, this.width - 1)
-                var cy = UI.M.Clamp(py, 0, this.height - 1)
-                this.dragImageX = cx + this.dragPicX
-                this.dragImageY = cy + this.dragPicY
-                this.dragImageW = this.dragPicW
-                this.dragImageH = this.dragPicH
-                this.InvalidateRect(this.dragImageX, this.dragImageY, this.dragImageW, this.dragImageH)
+                var cx = UI.M.Clamp(px, 0, this.Width - 1)
+                var cy = UI.M.Clamp(py, 0, this.Height - 1)
+                this.DragImageX = cx + this.dragPicX
+                this.DragImageY = cy + this.dragPicY
+                this.DragImageW = this.dragPicW
+                this.DragImageH = this.dragPicH
+                this.InvalidateRect(this.DragImageX, this.DragImageY, this.DragImageW, this.DragImageH)
                 return
             }
             var text = this.DragImageText(this.dragData)
             if (text == "") {
-                this.dragImageW = 0
+                this.DragImageW = 0
                 return
             }
-            var font = this.FontFor(this.theme.font)
-            var w = this.renderer.TextWidth(text, font, this.theme.fontSize) + 8
-            var h = this.renderer.TextHeight(font, this.theme.fontSize) + 6
+            var font = this.FontFor(this.Theme.Font)
+            var w = this.Renderer.TextWidth(text, font, this.Theme.FontSize) + 8
+            var h = this.Renderer.TextHeight(font, this.Theme.FontSize) + 6
             // below and to the right of the pointer, inside the window
             var x = px + 12
             var y = py + 16
-            if (x + w > this.width) { x = UI.M.Max(0, this.width - w) }
-            if (y + h > this.height) { y = UI.M.Max(0, py - h - 4) }
-            this.dragImageX = x
-            this.dragImageY = y
-            this.dragImageW = w
-            this.dragImageH = h
+            if (x + w > this.Width) { x = UI.M.Max(0, this.Width - w) }
+            if (y + h > this.Height) { y = UI.M.Max(0, py - h - 4) }
+            this.DragImageX = x
+            this.DragImageY = y
+            this.DragImageW = w
+            this.DragImageH = h
             this.InvalidateRect(x, y, w, h)
         }
 
         // Paints the label (after the floating elements: it lies above everything).
         undefined DrawDragImage() {
-            if (!this.dragging || this.dragImageW <= 0) { return }
-            if (!this.Needs(this.dragImageX, this.dragImageY, this.dragImageW, this.dragImageH)) { return }
+            if (!this.dragging || this.DragImageW <= 0) { return }
+            if (!this.Needs(this.DragImageX, this.DragImageY, this.DragImageW, this.DragImageH)) { return }
             var picture = this.dragPicture
             if (picture != undefined) {
                 // blended: the snapshot is see-through
-                this.renderer.BlitScaled(picture, 0, 0, picture.Width(), picture.Height(), this.dragImageX, this.dragImageY, this.dragImageW, this.dragImageH, 2)
+                this.Renderer.BlitScaled(picture, 0, 0, picture.Width(), picture.Height(), this.DragImageX, this.DragImageY, this.DragImageW, this.DragImageH, 2)
                 return
             }
             var text = this.DragImageText(this.dragData)
             if (text == "") { return }
-            var font = this.FontFor(this.theme.font)
-            this.renderer.FillRect(this.dragImageX, this.dragImageY, this.dragImageW, this.dragImageH, this.theme.menuBack)
-            this.renderer.DrawRect(this.dragImageX, this.dragImageY, this.dragImageW, this.dragImageH, this.theme.border)
-            this.renderer.DrawText(this.dragImageX + 4, this.dragImageY + 3, text, this.theme.text, undefined, font, this.theme.fontSize)
+            var font = this.FontFor(this.Theme.Font)
+            this.Renderer.FillRect(this.DragImageX, this.DragImageY, this.DragImageW, this.DragImageH, this.Theme.MenuBack)
+            this.Renderer.DrawRect(this.DragImageX, this.DragImageY, this.DragImageW, this.DragImageH, this.Theme.Border)
+            this.Renderer.DrawText(this.DragImageX + 4, this.DragImageY + 3, text, this.Theme.Text, undefined, font, this.Theme.FontSize)
         }
 
-        // Something another program dropped onto the window (an event DropFiles/DropText): the element under it that takes drops gets it, else onDrop.
+        // Something another program dropped onto the window (an event DropFiles/DropText): the element under it that takes drops gets it, else OnDrop.
         undefined ExternalDrop(any e) {
             var data = new UI.DragData()
             if (e[0] == 40) { foreach (f in e[1]) { data.Files.Add(f) } }
             else { data.Text = e[1] }
             var px = this.ToLogical(e[2])
             var py = this.ToLogical(e[3])
-            this.mouseX = px
-            this.mouseY = py
+            this.MouseX = px
+            this.MouseY = py
             var target = this.DropTargetAt(px, py)
             // the hover ends with the drop: an element it was over that does not get the drop is left
             var hovered = this.hoverTarget
             this.hoverTarget = undefined
             this.hoverData = undefined
             if (hovered != undefined && hovered != target) { hovered.DragLeave(this) }
+            if (target != undefined) { this.LeaveWindow() }
             if (target != undefined && target.DragOver(this, data, px, py) != UI.DropEffect.None) {
                 target.Drop(this, data, px, py)
                 this.Invalidate()
                 return
             }
-            var fallback = this.onDrop
-            if (fallback != undefined) { fallback(data, px, py) }
+            var fallback = Handler.Live(this.OnDrop)
+            var over = Handler.Live(this.OnDragOver)
+            any effect = undefined
+            if (fallback != undefined && over != undefined) { effect = over(data, px, py) }
+            if (fallback == undefined || effect == UI.DropEffect.None) { this.LeaveWindow() }
+            else {
+                this.hoverWindow = false
+                fallback(data, px, py)
+            }
             this.Invalidate()
         }
 
         // the cursor the window shows now (Inherit: not set yet)
         UI.Cursor shownCursor = UI.Cursor.Inherit
 
+        // How many works are busy (BeginBusy) and the pointer they ask for
+        defined int busyCount = 0
+        UI.Cursor busyCursor = UI.Cursor.Progress
+
+        /// <summary>A work that takes a while begins: the whole window shows the busy pointer (`UI.Cursor.Progress`: the arrow with the spinner - the program still
+        /// answers; `UI.Cursor.Wait` where it does not) over everything, whatever the elements say, until EndBusy. Calls count: the pointer stays until every
+        /// BeginBusy has had its EndBusy (the one that came last decides which of the two it is). A drag still shows its own pointer. Put EndBusy in a
+        /// `finally`, so that an error does not leave the window busy; `BusyCount` says how many works are busy.</summary>
+        public undefined BeginBusy(UI.Cursor cursor = UI.Cursor.Progress) {
+            this.busyCount = this.busyCount + 1
+            this.busyCursor = cursor
+            this.UpdateCursor(this.MouseX, this.MouseY)
+        }
+
+        /// <summary>The work ended (see BeginBusy); more calls than BeginBusy leave the count at 0.</summary>
+        public undefined EndBusy() {
+            if (this.busyCount > 0) { this.busyCount = this.busyCount - 1 }
+            this.UpdateCursor(this.MouseX, this.MouseY)
+        }
+
+        /// <summary>How many works are busy now (BeginBusy without its EndBusy).</summary>
+        public defined int BusyCount { get { return this.busyCount } }
+
         /// <summary>The mouse pointer at (px, py): the element that holds the mouse, else the one below it, asks itself and the elements around it (CursorAt).</summary>
-        UI.Cursor CursorFor(defined int px, defined int py) {
+        public UI.Cursor CursorFor(defined int px, defined int py) {
             // a drag: a hand over a target that takes it, "not allowed" elsewhere
             if (this.dragging) {
-                if (this.dragEffect == UI.DropEffect.None) { return UI.Cursor.No }
+                if (this.DragEffect == UI.DropEffect.None) { return UI.Cursor.No }
                 return UI.Cursor.Hand
             }
+            if (this.busyCount > 0) { return this.busyCursor }
             Element e = this.pressedElement
-            if (e == undefined) { e = this.Hit(px, py) }
+            if (e == undefined) {
+                // the arrows at the edges of a frameless window (ResizeBorder)
+                var edge = this.ResizeEdgeAt(px, py)
+                if (edge == 0 || edge == 4) { return UI.Cursor.SizeNWSE }
+                if (edge == 2 || edge == 6) { return UI.Cursor.SizeNESW }
+                if (edge == 1 || edge == 5) { return UI.Cursor.SizeNS }
+                if (edge == 3 || edge == 7) { return UI.Cursor.SizeWE }
+                e = this.Hit(px, py)
+            }
             while (e != undefined) {
                 var c = e.CursorAt(this, px, py)
                 if (c >= 0) { return c }
-                e = e.parent
+                e = e.Parent
             }
             return UI.Cursor.Arrow
         }
@@ -1804,49 +2949,58 @@ namespace UI {
             var c = this.CursorFor(px, py)
             if (c == this.shownCursor) { return }
             this.shownCursor = c
-            var callback = this.OnCursor
+            var callback = Handler.Live(this.OnCursor)
             if (callback != undefined) { callback(c!int) }
-            else if (this.window != undefined) { this.window.Cursor = c!int }
+            else if (this.Window != undefined) { this.Window.Cursor = c!int }
         }
 
-        // A key went down (`mod`: the modifier keys, see UI.Keys.Shift; `scancode` and `repeated` as the event has them, kept in KeyScancode/KeyRepeated
+        // A key went down (`mod`: the modifier keys, see UI.Keyboard.Shift; `scancode` and `repeated` as the event has them, kept in KeyScancode/KeyRepeated
         // for the elements while they handle it).
-        undefined KeyDown(defined int key, defined int mod, defined int scancode = 0, bool repeated = false) {
+        public undefined KeyDown(UI.Keys key, UI.KeyMods mod = UI.KeyMods.None, defined int scancode = 0, bool repeated = false) {
             this.HideToolTip()
-            this.tipElement = undefined
-            this.modifiers = mod
+            this.TipElement = undefined
+            this.Modifiers = mod
             this.KeyScancode = scancode
             this.KeyRepeated = repeated
             if (this.dragging) {
-                if (key == UI.Keys.Escape()) { this.CancelDrag() }
+                if (key == UI.Keys.Escape) { this.CancelDrag() }
                 else {
                     // Ctrl pressed or let go during a drag: the target says anew what a drop would do (copy or move)
-                    this.DragMove(this.mouseX, this.mouseY)
+                    this.DragMove(this.MouseX, this.MouseY)
                 }
                 return
             }
-            var preview = this.onKeyPreview
+            var preview = Handler.Live(this.OnKeyPreview)
             if (preview != undefined && preview(key, mod) == true) { return }
-            if (key == UI.Keys.Tab()) {
+            // the elements around the focus may take a short key first (Ctrl+Tab of a tab control) - not while a menu has the keys
+            Element around = this.FocusedElement
+            if (this.Popups.Count > 0 && this.Popups[this.Popups.Count - 1].GrabsKeys) { around = undefined }
+            while (around != undefined) {
+                if (around.Enabled && around.PreviewKey(this, key, mod)) { return }
+                around = around.Parent
+            }
+            if (key == UI.Keys.Tab) {
                 // an element that takes Tab itself (a TextArea with AcceptsTab) gets it without Shift and Ctrl; those still move the focus
-                var holder = this.focusElement
-                if (holder != undefined && holder.Enabled && !UI.Keys.Shift(mod) && !UI.Keys.Shortcut(mod) && holder.TakesTab()) {
+                var holder = this.FocusedElement
+                if (holder != undefined && holder.Enabled && (!UI.Keyboard.Shift(mod) || holder.TakesShiftTab()) && !UI.Keyboard.Shortcut(mod) && holder.TakesTab()) {
                     holder.KeyDown(this, key, mod)
                     return
                 }
-                // the shift keys are bits 1 and 2 of mod
-                this.FocusStep(mod % 4 != 0)
+                this.FocusStep(UI.Keyboard.Shift(mod))
                 return
             }
             // a menu or a list that wants keys gets them first
-            if (this.popups.Count > 0) {
-                any top = this.popups[this.popups.Count - 1]
-                if (top.grabsKeys) {
+            if (this.Popups.Count > 0) {
+                var top = this.Popups[this.Popups.Count - 1]
+                if (top.GrabsKeys) {
                     top.KeyDown(this, key, mod)
+                    this.ToolTipByKeys()
                     return
                 }
             }
-            var target = this.focusElement
+            // the short keys of the menus (a key with Ctrl or Alt, or a function key - not a letter typed into a text field)
+            if ((UI.Keyboard.Shortcut(mod) || UI.Keyboard.Alt(mod) || (key >= UI.Keys.F1 && key <= UI.Keys.F12)) && this.MenuShortcut(key, mod)) { return }
+            var target = this.FocusedElement
             // an arrow key that the focused element does not need itself moves the focus
             if (this.IsArrow(key) && (target == undefined || !target.Enabled || !target.WantsKey(key))) {
                 this.FocusMove(key)
@@ -1855,20 +3009,37 @@ namespace UI {
             if (target != undefined && target.Enabled) { target.KeyDown(this, key, mod) }
         }
 
-        // A key was let go: only the modifier keys matter (see KeyDown).
-        undefined KeyUp(defined int key, defined int mod, defined int scancode = 0) {
-            this.modifiers = mod
+        // A key was let go: the modifier keys matter (see KeyDown), and the element with the focus hears it.
+        public undefined KeyUp(UI.Keys key, UI.KeyMods mod, defined int scancode = 0) {
+            this.Modifiers = mod
             this.KeyScancode = scancode
             this.KeyRepeated = false
             if (this.dragging) {
-                this.DragMove(this.mouseX, this.mouseY)
-                this.UpdateCursor(this.mouseX, this.mouseY)
+                this.DragMove(this.MouseX, this.MouseY)
+                this.UpdateCursor(this.MouseX, this.MouseY)
+                return
             }
+            var target = this.FocusedElement
+            if (target != undefined && target.Enabled) { target.KeyUp(this, key, mod) }
         }
 
-        undefined TextInput(string text) {
-            var target = this.focusElement
+        public undefined TextInput(string text) {
+            var target = this.FocusedElement
             if (target != undefined && target.Enabled) { target.TextInput(this, text) }
+        }
+
+        // An input method composes text (EventType.TextEditing: the text, the cursor in it, the marked length; "" when the composition ended): to the element
+        // with the focus.
+        public undefined TextEditing(string text, defined int cursor = 0, defined int length = 0) {
+            var target = this.FocusedElement
+            if (target != undefined && target.Enabled) { target.TextEditing(this, text, cursor, length) }
+        }
+
+        // Where the caret of the text field with the focus is (logical pixels): the window's input method shows its candidates there.
+        public undefined SetTextInputArea(defined int x, defined int y, defined int width, defined int height) {
+            if (this.Window == undefined) { return }
+            var s = this.scaling
+            this.Window.SetTextInputArea(Math.Round(x * s)!int, Math.Round(y * s)!int, Math.Round(width * s)!int, Math.Round(height * s)!int)
         }
     }
 }

@@ -1,0 +1,23 @@
+// SPEC 5.5.1: a method of 'class extends T[]' has a where condition on T - a call on an array of another element type is E4013 (each block has its own name for T)
+class Animal { }
+class extends T[] {
+    public float Total() where T is of float { return 1.0 }
+    public float Twice() { return this.Total() * 2.0 }
+    public float Thrice() where T is of float[32] { return this.Total() * 3.0 }
+}
+class extends E[] {
+    public string Named<R>(R r) where E is of Animal where R is of E { return "named" }
+}
+float fs[] = [1.5]
+print(fs.Total())
+string names[] = ["Ann"]
+print(names.Total())
+int counts[] = [1]
+print(counts.Total())
+print(["Ann"].Total())
+Animal zoo[] = [new Animal()]
+print(zoo.Named(new Animal()))
+print(zoo.Named("x"))
+print(names.Named("x"))
+any unknown[] = ["x"]
+print(unknown.Total())

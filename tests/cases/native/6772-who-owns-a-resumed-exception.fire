@@ -1,0 +1,53 @@
+// After a `resume` the exception belongs again to whoever threw it (SPEC 7.6)
+class X : Exception { public string says = "nothing"; construct(string m) : base(m) { } destruct() { print("  ~exc " + this.Message) } }
+class D { public string n; construct(string n) { this.n = n } destruct() { print("  ~" + this.n) } }
+class Keep { public static X it = undefined; public static List<X> all = new List<X>() }
+class T {
+    static undefined Variable() { var e = new X("variable"); throw e; print("says " + e.says); { D d = new D("block") } print("end of the method") }
+    static undefined Statement() { throw new X("statement"); print("behind the statement") }
+    static undefined Loop() { for (int i = 0; i < 3; i++) { X e = new X("round " + i); throw e; print("says " + e.says) } }
+    static undefined Again() { try { throw new X("again") } catch (X e) { throw e; print("still the one of this catch: " + e.says) } print("behind the catch") }
+    static undefined Parameter(X e) { throw e; print("the caller's: " + e.says) }
+    static undefined Field() { Keep.it = new X("field"); throw Keep.it; print("the field: " + Keep.it.says); Keep.it = undefined; print("gone") }
+    static undefined Expression() { string s = (throw new X("expression")) ?? "a default"; print("got " + s) }
+    static string Result() { return throw new X("result") }
+    static undefined Argument() { print("got " + T.Id(throw new X("argument"))) }
+    static any Id(any a) { return a }
+    static undefined Run(string name, undefined lambda f) {
+        print(name)
+        try { f() } catch (X e) { D d = new D("handler"); e.says = "hello"; e.resume() }
+    }
+    public static undefined Go() {
+        Run("a variable", () => T.Variable())
+        Run("a statement", () => T.Statement())
+        Run("a loop", () => T.Loop())
+        Run("throw e in a catch", () => T.Again())
+        X mine = new X("parameter")
+        try { T.Parameter(mine) } catch (X e) { e.says = "to the caller"; e.resume() }
+        print("alive: " + mine.says)
+        Run("a field", () => T.Field())
+        Run("an expression", () => T.Expression())
+        Run("a result", () => { print("got " + T.Result()) })
+        Run("an argument", () => T.Argument())
+        print("the end of the caller")
+    }
+    public static undefined Given() {
+        print("given away by the handler")
+        X keep = undefined
+        try { T.Variable() } catch (X e) { keep = e; e.says = "kept"; e.resume() }
+        print("kept " + keep.Message + " " + keep.says)
+        try { T.Statement() } catch (X e) { keep = e; e.resume() }
+        print("kept " + keep.Message)
+        try { T.Statement() } catch (X e) { X own = take e; own.resume() }
+        try { T.Statement() } catch (X e) { Keep.all.Add(take e); e.resume() }
+        print("in the list " + Keep.all[0].Message)
+        keep = undefined
+        print("let go")
+        Keep.all.Clear()
+        print("empty")
+    }
+}
+T.Go()
+T.Given()
+print("end")
+//# name: Resume: the exception belongs again to whoever threw it - a variable, a statement, a catch, a parameter, a field, an expression

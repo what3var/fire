@@ -1,0 +1,1113 @@
+#import "io"
+#import "time"
+#import "filesystem"
+#import "process"
+#import "hash"
+
+namespace Platform {
+    // How an installation does its work: played (TestRun), really (FileRun), or by another process with more rights (ElevatedRun).
+    class Run {
+        // works for about `budget`
+        public undefined Work(defined int[64]:ms budget) { }
+        // no way back any more
+        public bool AtEnd { get { return false } }
+        // it waits for something: nothing to do right now
+        public bool Waiting { get { return false } }
+        // nothing has been changed yet, and it cannot say how long that takes (Installation.Starting)
+        public bool Starting { get { return false } }
+        public undefined Announce(Change change) { }
+        public undefined Touching(string kind, string target) { }
+        public undefined Touched(string kind, string target) { }
+    }
+
+    // Before anything else: does a program use the files? A thread asks the system, which can take a moment.
+    class CheckRun : Run {
+        Installation owner
+        bool tidy = true
+
+        construct(Installation owner) { this.owner = owner }
+        public override bool Waiting { get { return true } }
+        public override bool Starting { get { return true } }
+
+        public override undefined Work(defined int[64]:ms budget) {
+            var o = this.owner
+            if (o.Cancelling) {
+                o.End(State.Cancelled, Result.Cancelled, "")
+                return
+            }
+            if (this.tidy) {
+                this.tidy = false
+                var id = o.Product.Id
+                var program = o.Leftover
+                if (program != "") { fire taking id taking program { Aside.Collect(id, program) } }
+            }
+            if (!o.ClosePrograms) {
+                var using = o.TryProgramsInUse()
+                if (using == undefined) { return }
+                if (using.Count > 0) {
+                    o.RefuseFor(using[0])
+                    return
+                }
+            }
+            o.Begin()
+        }
+    }
+
+    // What happens to a file of the folder.
+    class Item {
+        public string Path
+        public PayloadFile File = undefined
+        // "" (not decided), "add", "replace", "remove", "same" (it is there already), "keep" (the one that is there stays)
+        public string Act = ""
+        // the file that is there is not the one the installation brought: it is kept in .install/changed
+        public bool Changed = false
+        public string Sha256 = ""
+        construct(string path) { this.Path = path }
+    }
+
+    enum RunPhase { Recover, Prepare, Unpack, Close, Plan, Move, Undo, Register, Program, Commit }
+
+    // The real installation and removal, with a journal and a way back (docs/spec/AUTOMATION.md, section 7): unpack beside the old files, close programs, exchange the files by renaming
+    // them, change the system, commit, tidy up. Nothing of the old version is deleted before the commit; until then everything is taken back from the journal.
+    class FileRun : Run {
+        Installation owner
+        // only takes back what an earlier run left
+        bool recoverOnly
+        string folder
+        string inst
+        string old = "old"
+        RunPhase phase = RunPhase.Recover
+        int at = 0
+        Manifest before = undefined
+        List<Item> items = new List<Item>()
+        List<string> tops = new List<string>()       // the folders made for .install
+        List<string> dirs = new List<string>()       // the folders made below
+        List<string> made = new List<string>()       // the changes of the system
+        Journal journal
+        bool journaled = false
+        bool committed = false
+        int[64] lock = 0
+        Dictionary<string, bool> touched = new Dictionary<string, bool>()
+        defined int copies = 0
+        // rolling back
+        bool back = false
+        List<string> entries = undefined
+        bool broken = false
+        bool notify = false
+        string failure = ""
+        Result failed = Result.Failed
+        // the file that is being read
+        IO.Stream source = undefined
+        IO.FileStream target = undefined
+        Hash.Hasher hasher = undefined
+        defined int[64] copied = 0
+        string there = ""                            // the hash of the file that is there
+        byte buffer[]
+        // closing programs
+        defined int[64] asked = 0
+        defined int[64] looked = 0
+        // progress in bytes
+        defined float weight = 0.0
+        defined float doneWeight = 0.0
+
+        construct(Installation owner, bool recoverOnly = false) {
+            this.owner = owner
+            this.recoverOnly = recoverOnly
+            this.folder = IO.Path.GetFullPath(owner.Folder)
+            this.inst = IO.Path.Combine(this.folder, ".install")
+            this.journal = new Journal(Journal.FileIn(this.folder))
+            this.buffer = new byte[262144]
+        }
+
+        public override bool AtEnd { get { return this.committed } }
+        public override bool Waiting { get { return this.phase == RunPhase.Close && (this.asked != 0 || this.waits) && !this.back } }
+        // the system is being asked which programs use the files
+        bool waits = false
+        static defined int[64] Now() { return DateTime.UtcNow.Ticks / 10000 }
+
+        public override undefined Work(defined int[64]:ms budget) {
+            var end = FileRun.Now() + budget / 1ms
+            while (true) {
+                try {
+                    if (this.back) { this.Back() }
+                    else if (this.owner.Cancelling && !this.committed && this.phase != RunPhase.Recover) { this.TurnBack("", Result.Cancelled) }
+                    else { this.Next() }
+                } catch (Exception e) {
+                    // (a test that "dies": nothing is tidied up)
+                    if (Points.Stopped) {
+                        if (this.lock != 0) {
+                            this.Release()
+                            IO.File.WriteAllText(IO.Path.Combine(this.inst, "lock"), "")
+                        }
+                        throw new PlatformException("test: the program ended")
+                    }
+                    if (this.back) {
+                        if (this.failure == "" && !this.broken) {
+                            var why = Reason.Other
+                            if (e is of PlatformException p) { why = p.Reason }
+                            this.owner.Explain(why, this.owner.Progress.File)
+                        }
+                        this.broken = true
+                        this.owner.Log("error while taking back: " + e.Message)
+                        this.at = this.at - 1
+                    } else if (this.committed) {
+                        // (everything is there; what is left is tidied up by the next start)
+                        this.Release()
+                        this.owner.Log("error while tidying up: " + e.Message)
+                        this.owner.End(State.Done, this.owner.NeedsRestart ? Result.RestartNeeded : Result.Done, "")
+                    } else if (this.phase == RunPhase.Recover) {
+                        this.Explain(e)
+                        this.Release()
+                        this.owner.End(State.Failed, Result.Failed, e.Message)
+                    } else {
+                        this.Explain(e)
+                        this.TurnBack(e.Message, this.failed)
+                    }
+                }
+                if (!(this.owner.State == State.Running || this.owner.State == State.RollingBack) || this.Waiting || FileRun.Now() >= end) { return }
+            }
+        }
+
+        undefined Next() {
+            switch (this.phase) {
+                case RunPhase.Recover: this.Recover()
+                case RunPhase.Prepare: this.Prepare()
+                case RunPhase.Unpack: this.Unpack()
+                case RunPhase.Close: this.Close()
+                case RunPhase.Plan: this.Plan()
+                case RunPhase.Move: this.Move()
+                case RunPhase.Undo: this.UndoOld()
+                case RunPhase.Register: this.Register()
+                case RunPhase.Program: this.Program()
+                case RunPhase.Commit: this.Commit()
+            }
+        }
+        undefined Go(RunPhase phase, Step step, int total) {
+            this.phase = phase
+            this.at = 0
+            var p = this.owner.Progress
+            p.Step = step
+            p.Total = total
+            p.Done = 0
+            p.File = ""
+        }
+        string In(string path) { return Paths.Full(this.folder, path) }
+        string Aside(string name, string path) { return Paths.Full(IO.Path.Combine(this.inst, name), path) }
+
+        // ---- an earlier run that was cut off ----
+
+        undefined Recover() {
+            if (!IO.File.Exists(this.journal.File)) {
+                if (this.owner.IsNoted(this.folder)) {
+                    // (cut off before its journal began, or after that was gone)
+                    this.CheckOwn()
+                    if (IO.Directory.Exists(this.inst)) { this.TakeLock() }
+                    this.Release()
+                    this.RemoveTops(Pending.Tops(this.owner.Product.Id, this.owner.Scope))
+                    Pending.Clear(this.owner.Product.Id, this.owner.Scope)
+                    if (this.owner.Removing && !Installation.HasManifest(this.folder)) {
+                        this.owner.End(State.Done, Result.Done, "")
+                        return
+                    }
+                }
+                if (this.recoverOnly) { this.owner.End(State.Done, Result.Done, "") } else { this.Go(RunPhase.Prepare, Step.Prepare, 0) }
+                return
+            }
+            this.owner.Log("an earlier installation was cut off here")
+            if (!this.owner.IsNoted(this.folder)) {
+                throw new PlatformException("There is an unfinished installation in '" + this.folder + "' that this system does not know of. If nothing else is at work there, delete its folder .install.")
+            }
+            this.CheckOwn()
+            this.TakeLock()
+            var lines = Journal.Read(this.folder)
+            if (lines.Count == 0) {
+                // (nothing was begun)
+                this.entries = try take lines
+                this.back = true
+                this.at = -1
+                this.owner.Turn(State.RollingBack)
+                return
+            }
+            var head = Journal.Fields(lines[0])
+            this.old = head[2]
+            if (Journal.Has(lines, "commit")) {
+                this.owner.Log("it was complete: tidy up")
+                this.committed = true
+                this.Forward(lines)
+                this.committed = false
+                if (this.recoverOnly || (head[1] == "remove" && this.owner.Removing)) {
+                    this.owner.End(State.Done, Result.Done, "")
+                    return
+                }
+                this.Again()
+                return
+            }
+            this.owner.Log("take it back")
+            this.StartBack(take lines)
+        }
+        undefined RemoveTops(List<string> tops) {
+            Paths.RemoveEmpty(this.inst)
+            for (int i = tops.Count - 1; i >= 0; i--) { Paths.RemoveEmpty(tops[i]) }
+        }
+        // after an earlier run is out of the way: from the beginning
+        undefined Again() {
+            this.lock = 0
+            this.back = false
+            this.notify = false
+            this.tops.Clear()
+            this.old = "old"
+            this.owner.Turn(State.Running)
+            this.owner.LookAgain()
+            this.Go(RunPhase.Prepare, Step.Prepare, 0)
+        }
+
+        // For everybody: only administrators may be able to change what lies in the folder - otherwise somebody could exchange the files, or put a link in the way, while this process has
+        // their rights.
+        undefined CheckOwn() {
+            if (Paths.IsLink(this.inst)) { throw new PlatformException("'" + this.inst + "' is a link.") }
+            if (this.owner.Scope == Scope.Machine && !Folders.IsPrivate(IO.Directory.Exists(this.inst) ? this.inst : this.folder)) {
+                throw new PlatformException("Others than an administrator can write into '" + this.folder + "' or a folder above it: nothing for everybody is installed or removed there.", Reason.WeakRights)
+            }
+        }
+        undefined TakeLock() {
+            this.lock = __PlatLock(IO.Path.Combine(this.inst, "lock"))
+            if (this.lock == 0) { throw new PlatformException("Another installation is at work in '" + this.folder + "'.", Reason.AnotherInstallation) }
+        }
+        undefined Release() {
+            this.CloseFiles()
+            if (this.lock != 0) { __PlatUnlock(this.lock, IO.Path.Combine(this.inst, "lock")) }
+            this.lock = 0
+        }
+
+        // ---- 1: what is there, what is to be done ----
+
+        undefined Prepare() {
+            var o = this.owner
+            var remove = o.Removing
+            this.items.Clear()
+            this.CheckOwn()
+            // (a manifest that cannot be used: an installation takes everything that is there for files of others)
+            try { this.before = Manifest.Read(this.folder) }
+            catch (PlatformException e) {
+                if (remove) { throw new PlatformException(e.Message, e.Reason, e.File) }
+                o.Log(e.Message)
+                this.before = undefined
+            }
+            if (this.before != undefined && this.before.Id != o.Product.Id) { throw new PlatformException("'" + this.before.Name + "' (" + this.before.Id + ") is installed in '" + this.folder + "'.") }
+            if (this.before == undefined) {
+                if (remove) { throw new PlatformException("Nothing is installed in '" + this.folder + "'.") }
+                this.before = o.Before()
+                if (this.before != undefined) { o.Log("files and folders directly in the folder that are not of the old version and stay: " + o.Product.Predecessor.Others(o.Product, o.Found)) }
+                if (this.before == undefined) { this.before = new Manifest() }
+            } else if (!remove && o.Before() is of Manifest other) {
+                // (somebody ran the old installer once more over ours: its entry and its shortcuts go again)
+                foreach (line in other.Changes) { this.before.Changes.Add(line) }
+            }
+            this.CheckNames()
+            if (remove) {
+                foreach (f in this.before.Files) { if (f.Kind != "keep" || o.RemoveSettings) { this.items.Add(new Item(f.Path)) } }
+            } else { this.ReadPayload() }
+
+            this.tops = Paths.Missing(this.folder)
+            var missing = !IO.Directory.Exists(this.inst)
+            var last = new List<string>()
+            foreach (t in this.tops) { last.Add(t) }
+            if (remove && this.before.Folders.Contains("")) { last.Add(this.folder) }
+            Points.Pass()
+            Pending.Set(o.Product.Id, o.Scope, this.folder, last)
+            Points.Pass()
+            foreach (t in this.tops) { if (!__PlatMakeFolder(t, this.Rights()) && !IO.Directory.Exists(t)) { throw new PlatformException("The folder '" + t + "' cannot be made.", Reason.NotWritable, t) } }
+            if (missing) {
+                if (!__PlatMakeFolder(this.inst, this.Rights())) { throw new PlatformException("The folder '" + this.inst + "' cannot be made.", Reason.NotWritable, this.inst) }
+            }
+            Points.Pass()
+            this.CheckOwn()
+            this.TakeLock()
+            // (what earlier runs could not delete)
+            foreach (name in ["new", "touched", "manifest.new"]) { this.DeleteTree(IO.Path.Combine(this.inst, name)) }
+            var n = 0
+            while (true) {
+                this.old = "old" + (n == 0 ? "" : "" + n)
+                this.DeleteTree(IO.Path.Combine(this.inst, this.old))
+                if (!Primitives.IsThere(IO.Path.Combine(this.inst, this.old)) && !IO.Directory.Exists(IO.Path.Combine(this.inst, this.old))) { break }
+                n = n + 1
+            }
+            var lines = new List<string>()
+            lines.Add(Journal.Line(["fire journal 1", remove ? "remove" : "install", this.old]))
+            foreach (t in this.tops) { lines.Add(Journal.Line(["top", t])) }
+            // (a second installation may have come and gone between the look and the lock)
+            if (IO.File.Exists(this.journal.File)) { throw new PlatformException("Another installation was at work in '" + this.folder + "': start again.", Reason.AnotherInstallation) }
+            this.journaled = true
+            this.journal.Create(lines)
+            if (remove) { this.Go(RunPhase.Close, Step.ClosePrograms, 0) } else { this.Go(RunPhase.Unpack, Step.Unpack, this.items.Count) }
+        }
+        defined int Rights() { return this.owner.Scope == Scope.Machine ? 1 : 0 }
+        undefined CheckNames() {
+            var p = this.owner.Product
+            foreach (f in p.Shared) { Paths.Check(f, "Product.Shared") }
+            foreach (f in p.KeepExisting) { Paths.Check(f, "Product.KeepExisting") }
+            foreach (f in p.Folders) { Paths.Check(f, "Product.Folders") }
+            foreach (f in p.OpenFolders) { Paths.Check(f, "Product.OpenFolders") }
+            if (p.Program != "") { Paths.Check(p.Program, "Product.Program") }
+            if (p.Uninstaller != "") { Paths.Check(p.Uninstaller, "Product.Uninstaller") }
+        }
+        undefined ReadPayload() {
+            var seen = new Dictionary<string, bool>()
+            foreach (f in this.owner.Files()) {
+                Paths.Check(f.Path, "a file of the payload")
+                if (seen.ContainsKey(Paths.Key(f.Path))) { throw new PlatformException("The payload has '" + f.Path + "' twice.", Reason.PayloadDamaged, f.Path) }
+                seen[Paths.Key(f.Path)] = true
+                var item = new Item(f.Path)
+                item.File = new PayloadFile(f.Path, f.Size)
+                item.File.Executable = f.Executable
+                item.File.Sha256 = f.Sha256.ToLower()
+                this.weight = this.weight + f.Size / 1B + 4096.0
+                this.items.Add(take item)
+            }
+            foreach (item in this.items) {
+                var p = Paths.Parent(item.Path)
+                while (p != "") {
+                    if (seen.ContainsKey(Paths.Key(p))) { throw new PlatformException("The payload has '" + p + "' as a file and as a folder.", Reason.PayloadDamaged, p) }
+                    p = Paths.Parent(p)
+                }
+                Paths.CheckWay(this.folder, item.Path)
+                if (this.owner.Scope == Scope.Machine) {
+                    var way = this.In(Paths.Parent(item.Path))
+                    if (!Folders.IsPrivate(way)) { throw new PlatformException("Others than an administrator can write into '" + way + "'.", Reason.WeakRights) }
+                    foreach (open in this.owner.Product.OpenFolders) {
+                        if (Paths.IsBelow(item.Path, open)) { throw new PlatformException("The payload has '" + item.Path + "' in a folder everybody may write into (Product.OpenFolders).", Reason.PayloadDamaged, item.Path) }
+                    }
+                }
+            }
+            if (this.items.Count == 0) { throw new PlatformException("The payload has no files.", Reason.PayloadDamaged) }
+        }
+        bool Keeps(string path) {
+            foreach (k in this.owner.Product.KeepExisting) { if (Paths.Key(k) == Paths.Key(path)) { return true } }
+            return false
+        }
+        string KindOf(string path) {
+            if (this.Keeps(path)) { return "keep" }
+            foreach (s in this.owner.Product.Shared) { if (Paths.IsBelow(path, s)) { return "shared" } }
+            return "program"
+        }
+
+        // ---- 2: the new files into .install/new ----
+
+        undefined CloseFiles() {
+            if (this.source != undefined) { this.source.Close() }
+            if (this.target != undefined) { this.target.Close() }
+            this.source = undefined
+            this.target = undefined
+            this.hasher = undefined
+        }
+        undefined Unpack() {
+            if (this.at >= this.items.Count) {
+                this.CloseFiles()
+                __PlatSync(this.inst, true)
+                this.Go(RunPhase.Close, Step.ClosePrograms, 0)
+                return
+            }
+            var item = this.items[this.at]
+            var file = this.In(item.Path)
+            var p = this.owner.Progress
+            p.File = item.Path
+            if (this.source == undefined) {
+                this.copied = 0
+                if (this.there == "" && Primitives.IsThere(file)) {
+                    if (this.Keeps(item.Path)) {
+                        this.owner.Log("keep " + item.Path)
+                        item.Act = "keep"
+                        this.NextItem()
+                        return
+                    }
+                    if (Paths.IsLink(file)) { this.there = "link" }
+                    else {
+                        // (first the one that is there)
+                        this.hasher = new Hash.Hasher(Hash.Algorithm.Sha256)
+                        this.source = IO.File.OpenRead(file)
+                        this.target = undefined
+                        return
+                    }
+                }
+                if (this.there != "" && this.there == item.File.Sha256 && __PlatIsExecutable(file) == item.File.Executable) {
+                    this.Same(item)
+                    return
+                }
+                Points.Pass()
+                var to = this.Aside("new", item.Path)
+                IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(to))
+                this.target = new IO.FileStream(to, IO.FileMode.CreateNew)
+                this.hasher = new Hash.Hasher(Hash.Algorithm.Sha256)
+                this.fromPayload = true
+                this.source = this.owner.Payload.Open(item.File)
+                this.fromPayload = false
+                return
+            }
+            this.fromPayload = this.target != undefined
+            var n = this.source.Read(this.buffer)
+            this.fromPayload = false
+            if (n > 0) {
+                this.hasher.Update(this.buffer, 0, n)
+                this.copied = this.copied + n
+                if (this.target != undefined) {
+                    if (this.copied > item.File.Size / 1B) { throw new PlatformException("'" + item.Path + "' of the payload is longer than it should be.", Reason.PayloadDamaged) }
+                    this.target.Write(this.buffer, 0, n)
+                    p.Fraction = 0.7 * (this.doneWeight + this.copied) / this.weight
+                }
+                return
+            }
+            var got = this.hasher.FinishHex().ToLower()
+            var reading = this.target == undefined
+            this.CloseFiles()
+            if (reading) {
+                this.there = got
+                return
+            }
+            Points.Pass()
+            var to = this.Aside("new", item.Path)
+            if (this.copied != item.File.Size / 1B) { throw new PlatformException("'" + item.Path + "' of the payload is shorter than it should be.", Reason.PayloadDamaged) }
+            if (item.File.Sha256 != "" && item.File.Sha256 != got) { throw new PlatformException("'" + item.Path + "' of the payload is damaged (its SHA-256 is another one).", Reason.PayloadDamaged) }
+            item.Sha256 = got
+            if (item.File.Executable) { Folders.SetExecutable(to) }
+            if (Environment.Platform == "windows") { __PlatSync(to, false) }
+            if (this.there == got && __PlatIsExecutable(file) == item.File.Executable) {
+                Primitives.Remove(to)
+                this.Same(item)
+                return
+            }
+            item.Act = this.there == "" ? "add" : "replace"
+            if (item.Act == "replace") {
+                var known = this.before.Find(item.Path)
+                // (without a hash: what another installer left)
+                item.Changed = known == undefined || known.Later || (known.Sha256 != "" && known.Sha256.ToLower() != this.there)
+            }
+            this.owner.Log("unpacked " + item.Path)
+            this.NextItem()
+        }
+        undefined Same(Item item) {
+            item.Act = "same"
+            item.Sha256 = this.there
+            this.owner.Log("is there already: " + item.Path)
+            this.NextItem()
+        }
+        undefined NextItem() {
+            var item = this.items[this.at]
+            this.there = ""
+            if (item.File != undefined) { this.doneWeight = this.doneWeight + item.File.Size / 1B + 4096.0 }
+            this.at = this.at + 1
+            var p = this.owner.Progress
+            p.Done = this.at
+            if (this.weight > 0.0) { p.Fraction = 0.7 * this.doneWeight / this.weight }
+        }
+
+        // ---- 3: programs that use the files ----
+
+        undefined Close() {
+            var now = FileRun.Now()
+            if (this.asked != 0 && now - this.looked < 250) { return }
+            var using = this.owner.TryProgramsInUse()
+            this.waits = using == undefined
+            if (using == undefined) { return }
+            this.looked = now
+            var p = this.owner.Progress
+            if (using.Count == 0) {
+                this.asked = 0
+                this.Go(RunPhase.Plan, Step.Files, 0)
+                return
+            }
+            if (this.asked == 0) {
+                p.Total = using.Count
+                if (!this.owner.ClosePrograms) {
+                    this.failed = Result.ProgramRunning
+                    throw new PlatformException("'" + using[0].Name + "' uses the files of the installation.", Reason.FileInUse, using[0].File)
+                }
+                foreach (u in using) {
+                    this.owner.Log("close " + u.Name + " (" + u.Id + ")")
+                    u.RequestClose()
+                }
+                this.asked = now
+            }
+            p.File = using[0].Name
+            p.Done = p.Total > using.Count ? p.Total - using.Count : 0
+            if (now - this.asked > Installation.CloseSeconds * 1000) {
+                this.failed = Result.ProgramRunning
+                throw new PlatformException("'" + using[0].Name + "' did not close.", Reason.FileInUse, using[0].File)
+            }
+        }
+
+        // ---- 4: the files ----
+
+        // the whole list into the journal, before the first file moves
+        undefined Plan() {
+            var o = this.owner
+            var lines = new List<string>()
+            var moves = new List<Item>()
+            if (o.Removing) {
+                foreach (item in this.items) {
+                    if (!Primitives.IsThere(this.In(item.Path))) { continue }
+                    Paths.CheckWay(this.folder, item.Path)
+                    if (o.Scope == Scope.Machine && !Folders.IsPrivate(this.In(Paths.Parent(item.Path)))) { throw new PlatformException("Others than an administrator can write into '" + this.In(Paths.Parent(item.Path)) + "'.", Reason.WeakRights) }
+                    item.Act = "remove"
+                    moves.Add(take item)
+                }
+            } else {
+                // what the old version had and the new one has not (never in a shared folder, never a file to keep)
+                foreach (f in this.before.Files) {
+                    if (f.Kind != "program" || this.KindOf(f.Path) != "program" || this.ItemOf(f.Path) != undefined || !Primitives.IsThere(this.In(f.Path))) { continue }
+                    Paths.CheckWay(this.folder, f.Path)
+                    var item = new Item(f.Path)
+                    item.Act = "remove"
+                    item.Changed = f.Left || f.Sha256 != "" && (Paths.IsLink(this.In(f.Path)) || Hash.Sha256.HexOf(IO.File.ReadAllBytes(this.In(f.Path))).ToLower() != f.Sha256.ToLower())
+                    moves.Add(take item)
+                }
+                // the folders the new files need
+                var wanted = new Dictionary<string, bool>()
+                foreach (item in this.items) { if (item.Act == "add" || item.Act == "replace") { this.Want(Paths.Parent(item.Path), wanted) } }
+                foreach (f in o.Product.Folders) { this.Want(f, wanted) }
+                foreach (f in o.Product.OpenFolders) { this.Want(f, wanted) }
+                foreach (item in this.items) { if (item.Act == "add" || item.Act == "replace") { moves.Add(item) } }
+            }
+            var dirsDone = o.Removing
+            foreach (m in moves) {
+                if (!dirsDone && m.Act != "remove") {
+                    foreach (d in this.dirs) { lines.Add(Journal.Line(["dir", d])) }
+                    dirsDone = true
+                }
+                lines.Add(Journal.Line(["item", m.Path, m.Act, m.Changed ? "1" : "0"]))
+            }
+            if (!dirsDone) { foreach (d in this.dirs) { lines.Add(Journal.Line(["dir", d])) } }
+            if (lines.Count > 0) { this.journal.Add(lines) }
+            this.moves = take moves
+            this.Go(RunPhase.Move, Step.Files, this.moves.Count)
+        }
+        List<Item> moves = undefined
+        // the folder and those above it, the uppermost first
+        undefined Want(string dir, Dictionary<string, bool> wanted) {
+            if (dir == "" || wanted.ContainsKey(Paths.Key(dir))) { return }
+            this.Want(Paths.Parent(dir), wanted)
+            wanted[Paths.Key(dir)] = true
+            Paths.CheckWay(this.folder, dir + "/x")
+            if (!IO.Directory.Exists(this.In(dir))) { this.dirs.Add(dir) }
+        }
+        Item ItemOf(string path) {
+            var key = Paths.Key(path)
+            foreach (i in this.items) { if (Paths.Key(i.Path) == key) { return i } }
+            return undefined
+        }
+        undefined Move() {
+            if (this.at >= this.moves.Count) {
+                foreach (d in this.dirs) { this.MakeDir(d) }
+                __PlatSync(this.inst, true)
+                this.Go(RunPhase.Undo, Step.Register, this.before.Changes.Count + 2)
+                return
+            }
+            var m = this.moves[this.at]
+            var file = this.In(m.Path)
+            var p = this.owner.Progress
+            p.File = m.Path
+            Paths.CheckWay(this.folder, m.Path)
+            if (m.Act == "remove" || m.Act == "replace") {
+                Points.Pass()
+                var to = this.Aside(this.old, m.Path)
+                IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(to))
+                Primitives.Move(file, to, false)
+                Points.Pass()
+            }
+            if (m.Act != "remove") {
+                if (Primitives.IsThere(file)) { throw new PlatformException("'" + m.Path + "' has just been made by somebody else.") }
+                foreach (d in this.dirs) { if (Paths.IsBelow(m.Path, d)) { this.MakeDir(d) } }
+                // (an empty folder of the old version where the new one has a file)
+                Paths.RemoveEmpty(file)
+                Points.Pass()
+                Primitives.Move(this.Aside("new", m.Path), file, false)
+                Points.Pass()
+            }
+            this.owner.Log((m.Act == "add" ? "new: " : m.Act == "remove" ? "removed: " : "replaced: ") + m.Path + (m.Changed ? " (the old one is kept in .install/changed)" : ""))
+            this.at = this.at + 1
+            p.Done = this.at
+            p.Fraction = (this.owner.Removing ? 0.0 : 0.7) + (this.owner.Removing ? 0.8 : 0.2) * this.at / this.moves.Count
+        }
+        undefined MakeDir(string dir) {
+            var full = this.In(dir)
+            if (IO.Directory.Exists(full)) { return }
+            Points.Pass()
+            Paths.CheckWay(this.folder, dir)
+            if (!__PlatMakeFolder(full, this.Rights())) { throw new PlatformException("The folder '" + dir + "' cannot be made.", Reason.NotWritable, dir) }
+            if (this.owner.Scope == Scope.Machine) { foreach (f in this.owner.Product.OpenFolders) { if (Paths.Key(f) == Paths.Key(dir)) { Folders.AllowUsersWrite(full) } } }
+            Points.Pass()
+        }
+
+        // ---- 5: the system ----
+
+        public override undefined Announce(Change change) { this.made.Add(change.ToString()) }
+        // what is at a place outside of the folder goes into the journal, before it changes the first time
+        public override undefined Touching(string kind, string target) {
+            this.touching = kind == "file" ? target : target.Replace("Machine\t", "HKLM\\").Replace("User\t", "HKCU\\").Replace("\t", "\\")
+            var lines = new List<string>()
+            if (!this.touched.ContainsKey(kind + target)) {
+                if (kind == "file") { this.KeepFile(target, lines) } else { this.KeepValue(target, lines) }
+                this.journal.Add(lines)
+                this.touched[kind + target] = true
+            } else { this.journal.Write(["now", kind, target, ""]) }
+            Points.Pass()
+        }
+        public override undefined Touched(string kind, string target) {
+            this.journal.Write(["now", kind, target, FileRun.StateOf(kind, target)])
+            this.touching = ""
+        }
+        // what is at a place, as a short text
+        static string StateOf(string kind, string target) {
+            if (kind == "file") {
+                var link = Primitives.LinkTarget(target)
+                return link != undefined ? "link " + link : Primitives.IsThere(target) ? "file " + Hash.Sha256.HexOf(IO.File.ReadAllBytes(target)) : "none"
+            }
+            var f = target.Split("\t")
+            var scope = f[0] == "Machine" ? Scope.Machine : Scope.User
+            var type = Primitives.ValueType(scope, f[1], f[2])
+            return type == 0 ? "none" : type + " " + Primitives.Value(scope, f[1], f[2])
+        }
+        // Has nobody changed the place since the installation did? (days may lie between a crash and the next start: PATH, the defaults of the user)
+        bool IsOurs(string kind, string target) {
+            var last = ""
+            foreach (l in this.entries) {
+                if (!l.StartsWith("now\t")) { continue }
+                var f = Journal.Fields(l)
+                if (f[1] == kind && f[2] == target) { last = f[3] }
+            }
+            if (last == "" || last == FileRun.StateOf(kind, target)) { return true }
+            this.owner.Log("changed since then, it stays: " + target.Replace("\t", " "))
+            return false
+        }
+        undefined KeepFile(string file, List<string> lines) {
+            foreach (d in Paths.Missing(IO.Path.GetDirectoryName(file))) { lines.Add(Journal.Line(["made", d])) }
+            var link = Primitives.LinkTarget(file)
+            if (link != undefined) { lines.Add(Journal.Line(["link", file, link])) }
+            else if (Paths.IsLink(file)) { throw new PlatformException("'" + file + "' is a link: it is not changed.") }
+            else if (IO.Directory.Exists(file)) { throw new PlatformException("'" + file + "' is a folder: nothing is put in its place.", Reason.SystemChange, file) }
+            else if (!IO.File.Exists(file)) { lines.Add(Journal.Line(["none", file])) }
+            else {
+                this.copies = this.copies + 1
+                var spare = IO.Path.Combine(this.inst, "touched", "" + this.copies)
+                IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(spare))
+                IO.File.Copy(file, spare, true)
+                __PlatSync(spare, false)
+                lines.Add(Journal.Line(["was", file, "" + this.copies, __PlatIsExecutable(file) ? "1" : "0"]))
+            }
+        }
+        undefined KeepValue(string target, List<string> lines) {
+            var f = target.Split("\t")
+            var scope = f[0] == "Machine" ? Scope.Machine : Scope.User
+            if (!Primitives.HasKey(scope, f[1])) {
+                var parts = f[1].Split("\\")
+                var key = ""
+                foreach (part in parts) {
+                    key = key == "" ? part : key + "\\" + part
+                    if (!Primitives.HasKey(scope, key)) { lines.Add(Journal.Line(["key", f[0], key])) }
+                }
+            }
+            var type = Primitives.ValueType(scope, f[1], f[2])
+            if (type == 0) { lines.Add(Journal.Line(["value-none", f[0], f[1], f[2]])) }
+            else if (type == Primitives.Text || type == Primitives.Expandable || type == Primitives.Number) {
+                lines.Add(Journal.Line(["value", f[0], f[1], f[2], "" + type, Primitives.Value(scope, f[1], f[2])]))
+            } else { throw new PlatformException("The registry value '" + f[1] + "\\" + f[2] + "' is of a kind that cannot be put back.") }
+        }
+        undefined Listen(string line, bool undo) {
+            Changes.Listener = this.owner
+            try {
+                if (undo) { Change.Parse(line).Undo() } else { this.owner.Product.Register(this.owner) }
+            } finally { Changes.Listener = undefined }
+        }
+        // the changes of the old version, the last one first: the new one makes its own
+        undefined UndoOld() {
+            var n = this.before.Changes.Count
+            if (this.at >= n) {
+                if (this.owner.Removing) { this.TakeFileTypes() } else if (this.owner.TakesOver) { this.AdoptFileTypes() }
+                this.phase = this.owner.Removing ? RunPhase.Commit : RunPhase.Register
+                return
+            }
+            var line = this.before.Changes[n - 1 - this.at]
+            this.at = this.at + 1
+            this.owner.Progress.Done = this.at
+            var change = Change.Parse(line)
+            if (change == undefined) { return }
+            this.owner.Log("undo: " + change.Description)
+            try { this.Listen(line, true) } catch (PlatformException e) {
+                if (Points.Stopped || Points.Count == Points.FailAt) { throw new PlatformException(e.Message) }
+                // (it stays in the manifest: a later version may be able to)
+                this.owner.Log("cannot be taken back: " + e.Message)
+                this.made.Add(line)
+            }
+        }
+        // The types the program registered itself, when it ran (FileTypeSet): they would open nothing any more.
+        undefined TakeFileTypes() {
+            var programs = new Dictionary<string, bool>()
+            foreach (f in this.before.Files) { programs[Paths.Key(this.In(f.Path))] = true }
+            Changes.Listener = this.owner
+            try {
+                FileTypes.RemoveOf(programs, Scope.User)
+                if (this.owner.Scope == Scope.Machine) { FileTypes.RemoveOf(programs, Scope.Machine) }
+            } finally { Changes.Listener = undefined }
+        }
+        undefined AdoptFileTypes() {
+            Changes.Listener = this.owner
+            try { FileTypes.Adopt(this.owner.Product.Predecessor.FileTypes, this.In(Primitives.ProgramFile(this.owner.Product.Program)), this.owner.Scope) } finally { Changes.Listener = undefined }
+        }
+        undefined Register() {
+            if (this.owner.Product.Register != undefined) { this.Listen("", false) }
+            this.owner.Progress.Done = this.owner.Progress.Total - 1
+            this.owner.Progress.Fraction = 0.95
+            this.phase = RunPhase.Program
+        }
+        // the entry in the list of programs
+        undefined Program() {
+            var o = this.owner
+            var p = new InstalledProgram(o.Product.Id)
+            p.Name = o.Product.Name
+            p.Version = o.Product.Version
+            p.Publisher = o.Product.Publisher
+            p.Url = o.Product.Url
+            p.Folder = this.folder
+            p.Scope = o.Scope
+            foreach (item in this.items) { p.Size = p.Size + item.File.Size }
+            if (o.Product.Program != "") { p.Icon = o.ProgramPath }
+            if (o.Product.Uninstaller != "") {
+                var file = Primitives.ProgramFile(this.In(o.Product.Uninstaller))
+                if (IO.File.Exists(file)) { p.Uninstall.Add(file) }
+            }
+            Changes.Listener = o
+            try { p.Register() } finally { Changes.Listener = undefined }
+            this.phase = RunPhase.Commit
+        }
+
+        // ---- 6: from here on it only goes forward ----
+
+        undefined Commit() {
+            var o = this.owner
+            o.Progress.Step = Step.Finish
+            var lines = new List<string>()
+            var needed = new Dictionary<string, bool>()
+            if (!o.Removing) {
+                var m = this.NewManifest(needed)
+                Points.Pass()
+                var file = IO.Path.Combine(this.inst, "manifest.new")
+                IO.File.WriteAllText(file, m.ToText())
+                __PlatSync(file, false)
+            }
+            // the folders of the old version nobody needs any more, the innermost first
+            var folders = new List<string>()
+            foreach (f in this.before.Folders) { folders.Add(f) }
+            folders.Sort()
+            for (int i = folders.Count - 1; i >= 0; i--) { if (!needed.ContainsKey(Paths.Key(folders[i])) && (o.Removing || folders[i] != "")) { lines.Add(Journal.Line(["prune", folders[i]])) } }
+            if (lines.Count > 0) { this.journal.Add(lines) }
+            if (!o.Removing) { o.WriteLog(IO.Path.Combine(this.inst, "log.txt")) }
+            __PlatSync(this.inst, true)
+            this.journal.Write(["commit"])
+            this.committed = true
+            this.Forward(Journal.Read(this.folder))
+            o.Progress.Fraction = 1.0
+            if (o.Removing) { this.FindLeftOver() }
+            o.End(State.Done, o.NeedsRestart ? Result.RestartNeeded : Result.Done, "")
+        }
+        Manifest NewManifest(Dictionary<string, bool> needed) {
+            var o = this.owner
+            var m = new Manifest()
+            m.Id = o.Product.Id
+            m.Name = o.Product.Name
+            m.Version = o.Product.Version
+            m.Scope = o.Scope
+            foreach (id in o.Options) { m.Options.Add(id) }
+            foreach (c in this.made) { m.Changes.Add(c) }
+            foreach (item in this.items) {
+                var known = this.before.Find(item.Path)
+                var sha = item.Act == "keep" ? (known != undefined ? known.Sha256 : "") : item.Sha256
+                m.Files.Add(new ManifestFile(item.Path, item.File.Size, sha, this.KindOf(item.Path)))
+            }
+            // (files the program itself makes and the product names: the removal takes them with the settings)
+            foreach (k in o.Product.KeepExisting) { if (m.Find(k) == undefined) { m.Files.Add(new ManifestFile(k, 0B, "", "keep")) } }
+            foreach (f in this.before.Files) {
+                if (m.Find(f.Path) == undefined && (f.Kind != "program" || this.KindOf(f.Path) != "program")) { m.Files.Add(new ManifestFile(f.Path, f.Size, f.Sha256, f.Kind == "program" ? this.KindOf(f.Path) : f.Kind)) }
+            }
+            foreach (f in m.Files) {
+                var p = Paths.Parent(f.Path)
+                while (p != "") {
+                    needed[Paths.Key(p)] = true
+                    p = Paths.Parent(p)
+                }
+            }
+            foreach (list in [o.Product.Folders, o.Product.OpenFolders]) {
+                foreach (f in list) {
+                    var p = f
+                    while (p != "") {
+                        needed[Paths.Key(p)] = true
+                        p = Paths.Parent(p)
+                    }
+                }
+            }
+            foreach (f in this.before.Folders) { if (f == "" || needed.ContainsKey(Paths.Key(f))) { m.Folders.Add(f) } }
+            if (this.tops.Count > 0 && !m.Folders.Contains("")) { m.Folders.Add("") }
+            foreach (d in this.dirs) { if (!m.Folders.Contains(d)) { m.Folders.Add(d) } }
+            return m
+        }
+        // Everything after the commit; it can be cut off and done again.
+        undefined Forward(List<string> lines) {
+            var remove = Journal.Fields(lines[0])[1] == "remove"
+            var fresh = IO.Path.Combine(this.inst, "manifest.new")
+            Points.Pass()
+            if (IO.File.Exists(fresh)) { Primitives.Move(fresh, Manifest.FileIn(this.folder), true) }
+            foreach (l in lines) {
+                var f = Journal.Fields(l)
+                if (f[0] != "item" || f[3] != "1") { continue }
+                Paths.Check(f[1], "a file of the journal")
+                var from = this.Aside(this.old, f[1])
+                if (!Primitives.IsThere(from)) { continue }
+                // (one that was kept before stays too: "a.txt", "a.txt.2", ...)
+                var to = this.Aside("changed", f[1])
+                for (int n = 2; Primitives.IsThere(to) || IO.Directory.Exists(to); n++) { to = this.Aside("changed", f[1] + "." + n) }
+                Points.Pass()
+                IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(to))
+                Primitives.Move(from, to, false)
+            }
+            foreach (name in [this.old, "new", "touched"]) {
+                Points.Pass()
+                this.DeleteTree(IO.Path.Combine(this.inst, name))
+            }
+            if (remove) {
+                foreach (name in ["manifest.json", "log.txt"]) {
+                    Points.Pass()
+                    Primitives.Remove(IO.Path.Combine(this.inst, name))
+                }
+            }
+            foreach (l in lines) {
+                var f = Journal.Fields(l)
+                if (f[0] != "prune" || f[1] == "") { continue }
+                Paths.Check(f[1], "a folder of the journal")
+                Paths.CheckWay(this.folder, f[1])
+                Paths.RemoveEmpty(this.In(f[1]))
+            }
+            Points.Pass()
+            this.Release()
+            Primitives.Remove(this.journal.File)
+            Points.Pass()
+            if (remove) {
+                Paths.RemoveEmpty(this.inst)
+                if (Journal.Has(lines, Journal.Line(["prune", ""]))) { Paths.RemoveEmpty(this.folder) }
+            }
+            Points.Pass()
+            Pending.Clear(this.owner.Product.Id, this.owner.Scope)
+        }
+        // Deletes a folder of .install. What Windows does not let go (a program that runs) goes away with the next start of the system.
+        undefined DeleteTree(string path) {
+            if (Paths.IsLink(path) || IO.File.Exists(path)) {
+                Primitives.Remove(path)
+                return
+            }
+            if (!IO.Directory.Exists(path)) { return }
+            try {
+                IO.Directory.Delete(path, true)
+                return
+            } catch (IO.IOException e) { }
+            foreach (f in IO.Directory.GetFiles(path, "*", IO.SearchOption.AllDirectories)) {
+                try { Primitives.Remove(f) } catch (PlatformException e) {
+                    try {
+                        Folders.DeleteAtRestart(f)
+                        this.owner.NeedsRestart = true
+                        this.owner.Log("in use, deleted at the next start of the system: " + f)
+                    } catch (PlatformException e2) { this.owner.Log("in use, it stays until the next installation: " + f) }
+                }
+            }
+            try { IO.Directory.Delete(path, true) } catch (IO.IOException e) { }
+        }
+        undefined FindLeftOver() {
+            if (!IO.Directory.Exists(this.folder)) { return }
+            this.LookFor(this.folder)
+            this.owner.LeftOver.Sort()
+        }
+        // (the folder may be a whole drive: only as far as the list goes, not behind links and not where it may not look)
+        undefined LookFor(string folder) {
+            var names = new List<string>()
+            try { names = IO.Directory.GetFileSystemEntries(folder) } catch (IO.IOException e) { return }
+            foreach (f in names) {
+                if (this.owner.LeftOver.Count >= 100) { return }
+                if (IO.Directory.Exists(f) && !Paths.IsLink(f)) { this.LookFor(f) } else { this.owner.LeftOver.Add(Paths.Relative(f, this.folder)) }
+            }
+        }
+
+        // Why it failed, and at which file: what the mistake knows, else what was being done.
+        bool fromPayload = false
+        string touching = ""
+        undefined Explain(Exception e) {
+            var reason = Reason.Other
+            var file = ""
+            if (e is of PlatformException p) {
+                reason = p.Reason
+                file = p.File
+            } else if (e is of IO.IOException x) { reason = PlatformException.Of(x) }
+            switch (this.phase) {
+                case RunPhase.Unpack: {
+                    if (this.at < this.items.Count) { file = this.items[this.at].Path }
+                    if (this.fromPayload) { reason = Reason.PayloadDamaged }
+                    // (the file system does not say it; the piece that was written is still there)
+                    else if (reason == Reason.Other && e is of IO.IOException && this.at < this.items.Count) {
+                        var free = Folders.FreeSpace(this.folder)
+                        if (free >= 0B && free < this.items[this.at].File.Size - this.copied * 1B + 65536B) { reason = Reason.NoSpace }
+                    }
+                }
+                case RunPhase.Move: if (this.at < this.moves.Count) { file = this.moves[this.at].Path }
+                case RunPhase.Undo, RunPhase.Register, RunPhase.Program: {
+                    if (reason != Reason.NoSpace) { reason = Reason.SystemChange }
+                    if (this.touching != "") { file = this.touching }
+                }
+                case default: { }
+            }
+            this.fromPayload = false
+            this.owner.Explain(reason, file)
+        }
+        // ---- back ----
+
+        undefined TurnBack(string failure, Result result) {
+            this.failure = failure
+            this.failed = failure == "" ? Result.Cancelled : result
+            this.CloseFiles()
+            this.owner.Log(failure == "" ? "cancelled: roll back" : "error: " + failure + " - roll back")
+            if (!this.journaled || !IO.File.Exists(this.journal.File)) {
+                // (nothing but empty folders)
+                var mine = this.lock != 0 || !IO.File.Exists(IO.Path.Combine(this.inst, "lock"))
+                this.Release()
+                // (not when another installation is at work there)
+                if (mine && !IO.File.Exists(this.journal.File)) {
+                    this.RemoveTops(this.tops)
+                    Pending.Clear(this.owner.Product.Id, this.owner.Scope)
+                }
+                this.EndBack()
+                return
+            }
+            this.StartBack(Journal.Read(this.folder))
+        }
+        undefined StartBack(List<string> lines) {
+            this.entries = try take lines
+            this.back = true
+            this.broken = false
+            this.at = lines.Count - 1
+            this.owner.Turn(State.RollingBack)
+            var p = this.owner.Progress
+            p.Step = Step.RollBack
+            p.Total = lines.Count
+            p.Done = 0
+            p.File = ""
+            this.from = trust p.Fraction
+            if (Journal.Has(lines, "back")) { this.at = -1 }
+        }
+        defined float from = 0.0
+        undefined Back() {
+            if (this.at < 0) {
+                this.Tidy()
+                return
+            }
+            var f = Journal.Fields(this.entries[this.at])
+            this.PutBack(f)
+            this.at = this.at - 1
+            var p = this.owner.Progress
+            p.Done = p.Done + 1
+            p.Fraction = this.from * (this.at + 1) / this.entries.Count
+        }
+        undefined PutBack(string f[]) {
+            if ((f[0] == "none" || f[0] == "link" || f[0] == "was") && !this.IsOurs("file", f[1])) { return }
+            if ((f[0] == "value-none" || f[0] == "value") && !this.IsOurs("value", f[1] + "\t" + f[2] + "\t" + f[3])) { return }
+            switch (f[0]) {
+                case "item": {
+                    Paths.Check(f[1], "a file of the journal")
+                    Paths.CheckWay(this.folder, f[1])
+                    this.owner.Progress.File = f[1]
+                    var file = this.In(f[1])
+                    var kept = this.Aside(this.old, f[1])
+                    if (Primitives.IsThere(kept)) {
+                        Points.Pass()
+                        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(file))
+                        Primitives.Move(kept, file, true)
+                        this.owner.Log("back: " + f[1])
+                    } else if (f[2] == "add" && Primitives.IsThere(file) && !Primitives.IsThere(this.Aside("new", f[1]))) {
+                        Points.Pass()
+                        Primitives.Remove(file)
+                        this.owner.Log("taken away: " + f[1])
+                    }
+                }
+                case "dir": {
+                    Paths.Check(f[1], "a folder of the journal")
+                    Paths.CheckWay(this.folder, f[1])
+                    Paths.RemoveEmpty(this.In(f[1]))
+                }
+                case "made": Paths.RemoveEmpty(f[1])
+                case "none": {
+                    Points.Pass()
+                    this.notify = true
+                    Primitives.Remove(f[1])
+                }
+                case "link": {
+                    Points.Pass()
+                    Primitives.MakeLink(f[2], f[1])
+                }
+                case "was": {
+                    Points.Pass()
+                    this.notify = true
+                    Primitives.WriteFile(f[1], IO.File.ReadAllBytes(IO.Path.Combine(this.inst, "touched", f[2])), f[3] == "1")
+                }
+                case "key": Primitives.DeleteEmptyKey(f[1] == "Machine" ? Scope.Machine : Scope.User, f[2])
+                case "value-none": {
+                    Points.Pass()
+                    this.notify = true
+                    Primitives.DeleteValue(f[1] == "Machine" ? Scope.Machine : Scope.User, f[2], f[3])
+                }
+                case "value": {
+                    Points.Pass()
+                    this.notify = true
+                    Primitives.SetValue(f[1] == "Machine" ? Scope.Machine : Scope.User, f[2], f[3], f[5], f[4].ToInt())
+                }
+                case default: { }
+            }
+        }
+        // everything is back: .install goes, or what the run added to it
+        undefined Tidy() {
+            if (this.notify) { FileTypes.Refresh(this.owner.Scope) }
+            this.notify = false
+            if (this.broken) {
+                this.Release()
+                this.owner.End(State.Failed, Result.Failed, (this.failure == "" ? "Cancelled" : this.failure) + " - and not everything could be taken back: start the installer again.")
+                return
+            }
+            if (this.entries.Count > 0 && !Journal.Has(this.entries, "back")) {
+                this.journal.Write(["back"])
+                this.entries.Add("back")
+            }
+            foreach (name in ["new", this.old, "touched", "manifest.new"]) {
+                Points.Pass()
+                this.DeleteTree(IO.Path.Combine(this.inst, name))
+            }
+            // (the log of a new installation that did not come to its end)
+            if (!IO.File.Exists(Manifest.FileIn(this.folder))) { Primitives.Remove(IO.Path.Combine(this.inst, "log.txt")) }
+            Points.Pass()
+            this.Release()
+            Primitives.Remove(this.journal.File)
+            Points.Pass()
+            var tops = new List<string>()
+            foreach (l in this.entries) {
+                var f = Journal.Fields(l)
+                if (f[0] == "top") { tops.Add(f[1]) }
+            }
+            this.RemoveTops(tops)
+            Points.Pass()
+            Pending.Clear(this.owner.Product.Id, this.owner.Scope)
+            if (this.phase != RunPhase.Recover) {
+                this.EndBack()
+                return
+            }
+            this.back = false
+            if (this.recoverOnly) { this.owner.End(State.Done, Result.Done, "") } else { this.Again() }
+        }
+        undefined EndBack() {
+            this.back = false
+            this.owner.Progress.Fraction = 0.0
+            this.owner.Progress.File = ""
+            this.owner.End(this.failure == "" ? State.Cancelled : State.Failed, this.failed, this.failure)
+        }
+    }
+}

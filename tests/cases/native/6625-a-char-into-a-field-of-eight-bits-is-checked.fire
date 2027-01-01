@@ -1,0 +1,21 @@
+class A { public int[8] f = 1
+  public int[16] g = 1
+  public static int[8] s = 1
+  public undefined Bare(any v) { f = v } }
+class T { public static undefined Go(any v) {
+    A a = new A()
+    try { a.f = v } catch (Exception e) { print(e.Message) }
+    print(a.f)
+    a.f = 1
+    try { a.Bare(v) } catch (Exception e) { print(e.Message) }
+    print(a.f)
+    A.s = 1
+    try { A.s = v } catch (Exception e) { print(e.Message) }
+    print(A.s)
+    try { a.g = v } catch (Exception e) { print(e.Message) }
+    print(a.g) } }
+T.Go('a')
+T.Go('Ł')
+T.Go('€')
+T.Go('가')
+//# name: A char that does not fit is not stored in a field of eight bits

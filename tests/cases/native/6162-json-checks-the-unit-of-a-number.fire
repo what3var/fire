@@ -1,0 +1,58 @@
+#lax
+// docs/stdlib/json.md: a field, an element and a type argument check the unit that is read, as an assignment of the value does
+#import "json"
+#import "reflection"
+class P { public int v }
+class Pf { public float v }
+class Pcm { public int v : cm }
+class Pany { public int v : any }
+class Pdim { public int v : any m }
+class Pd { public defined int v }
+class Pa { public int v[] }
+class Pacm { public int v[] : cm }
+class Paany { public int v[] : any }
+class Pl { public List<int> v }
+class Plany { public List<int:any> v }
+class Box<T> { public T v }
+class BoxA<T> { public T v[] }
+class Pany2 { public any v }
+class Pstr { public string v }
+class Pw { public word v }
+class Pb { public byte v }
+class V {
+	public static undefined Read(string json) {
+		try {
+			any o = Json.Deserialize(json)
+			print(Json.Serialize(o))
+		} catch (e) { print(Type.Of(e).Name + ": " + e.Message) }
+	}
+	public static undefined All(string val) {
+		print("-- " + val)
+		foreach (c in ["P", "Pf", "Pcm", "Pany", "Pdim", "Pd", "Pany2", "Pstr", "Pw", "Pb", "Box<int>", "Box<float>", "Box<int:cm>", "Box<int:any>", "Box<string>", "Box"]) V.Read("\{\"$type\":\"" + c + "\",\"v\":" + val + "\}")
+		foreach (c in ["Pa", "Pacm", "Paany", "Pl", "Plany", "BoxA<int>", "Box<int[]>", "Box<List<int>>"]) V.Read("\{\"$type\":\"" + c + "\",\"v\":[" + val + "]\}")
+	}
+}
+V.All("\{\"$value\":5,\"$unit\":\"kg\"\}")
+V.All("\{\"$value\":5,\"$unit\":\"m\"\}")
+V.All("5")
+var x1 = new Box<int>()
+var x2 = new Box<float>()
+var x3 = new Box<int:cm>()
+var x4 = new Box<int:any>()
+var x5 = new Box<string>()
+var x6 = new BoxA<int>()
+var x7 = new Box<int[]>()
+var x8 = new Box<List<int>>()
+try {
+	any q = 5kg
+	new P().v = q
+} catch (e) { print(Type.Of(e).Name + ": " + e.Message) }
+try {
+	any q = 5kg
+	x1.v = q
+} catch (e) { print(Type.Of(e).Name + ": " + e.Message) }
+try {
+	any q = 5kg
+	x3.v = q
+} catch (e) { print(Type.Of(e).Name + ": " + e.Message) }
+//# name: JSON: a number with a unit goes where an assignment takes it

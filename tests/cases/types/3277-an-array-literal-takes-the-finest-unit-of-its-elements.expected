@@ -1,0 +1,59 @@
+var
+100cm 50cm 
+200cm 50cm 
+50cm
+100cm undefined:cm 5cm 
+float
+150cm 0.5cm 
+150cm 50cm 
+150cm 50cm 
+200cm
+linq
+150cm
+75cm
+1000mm
+200cm
+150cm
+nested
+100cm 
+50cm 100cm 
+100cm
+1000mm 50mm 
+3mm 
+<array> 
+<array> undefined 
+generic
+100cm 50cm 
+100cm
+targets
+1000mm 50mm 
+1m 0m 
+1m 2m 
+1m 50cm 
+100cm 50cm 
+1m 0m 
+1m 
+2m 0m 
+1m 0.5m 
+100cm 50cm 
+1m 50cm 
+1m 0m 
+single
+2m
+0m
+rt
+1m 50cm 
+300cm 5cm 
+300cm 5cm 
+1m 7km 
+  throws A whole number does not fit any more after the conversion into the unit of its declaration.
+other
+1m 2 
+1m 2kg 
+1m 5cm x 
+mixed
+150cm 50cm 
+1.5km/h 129.6km/h 
+1.5km/h 129.6km/h 
+129.6km/h 10km/h 
+20C 280K 

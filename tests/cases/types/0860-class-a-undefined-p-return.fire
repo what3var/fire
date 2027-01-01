@@ -1,5 +1,5 @@
-class A { undefined P() { return }
-    int Q(bool b) { if (b) { return 1 } return }
+class A { public undefined P() { return }
+    public int Q(bool b) { if (b) { return 1 } return }
 }
 var a = new A()
 print(a.Q(false))

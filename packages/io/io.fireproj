@@ -11,6 +11,7 @@
     "description": "The standard library 'io' of fire: prelude and C sources."
   },
   "native": {
+    "capability": "none",
     "sources": [
       "native/fire_bridge_io.h"
     ],
@@ -68,7 +69,7 @@
       },
       {
         "name": "__IOWrite",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 4,
         "c": "fire_io_Write"
       },
@@ -165,6 +166,30 @@
         "returns": "int[64]",
         "arguments": 1,
         "c": "fire_io_FileTime"
+      },
+      {
+        "name": "__IOFileTimes",
+        "returns": "int[64]",
+        "arguments": 2,
+        "c": "fire_io_FileTimes"
+      },
+      {
+        "name": "__IOEntryKind",
+        "returns": "int",
+        "arguments": 1,
+        "c": "fire_io_EntryKind"
+      },
+      {
+        "name": "__IOFileMode",
+        "returns": "int",
+        "arguments": 1,
+        "c": "fire_io_FileMode"
+      },
+      {
+        "name": "__IOSetFileMode",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_io_SetFileMode"
       },
       {
         "name": "__IOFileDelete",
@@ -342,6 +367,7 @@
       },
       {
         "name": "__IOStdReadLine",
+        "capability": "console",
         "returns": "string",
         "arguments": 0,
         "needsList": true,
@@ -350,6 +376,7 @@
       },
       {
         "name": "__IOStdReadAll",
+        "capability": "console",
         "returns": "string",
         "arguments": 0,
         "needsList": true,
@@ -406,6 +433,9 @@
         "native/fire_fs_dos.h"
       ],
       "esp32": [
+        "native/fire_fs_board.h"
+      ],
+      "esp8266": [
         "native/fire_fs_board.h"
       ],
       "freertos": [

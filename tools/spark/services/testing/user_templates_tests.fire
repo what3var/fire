@@ -1,0 +1,97 @@
+// The user's own templates (45_templates.fire, File > Templates): which template is one of them, the copy of a template into `~/spark/templates`, the
+// files to edit. The root is a folder of the test, never the real home folder.
+#import "testing"
+#import "filesystem"
+
+class UserTemplatesTests {
+    // A code template "Hello: Class" (files $name$.fire and a folder) as forge would list it, in a folder below `where`.
+    static Spark.Services.TemplateInfo Make(string where, bool withJson) {
+        var dir = IO.Path.Combine(IO.Path.Combine(where, "Code"), "Hello")
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "sub"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "$name$.fire"), "class $name$ { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(dir, "sub"), "extra.txt"), "x")
+        if (withJson) { IO.File.WriteAllText(IO.Path.Combine(dir, "template.json"), "{\n  \"title\": \"Hello: Class\",\n  \"defaultName\": \"Hello\"\n}\n") }
+        var t = new Spark.Services.TemplateInfo()
+        t.Scope = "code"
+        t.Id = "Code/Hello"
+        t.Title = "Hello: Class"
+        t.Description = "Says hello."
+        t.Directory = dir
+        t.Files.Add("$name$.fire")
+        t.Files.Add("missing.fire")
+        return t
+    }
+
+    [Test "user templates: only a template below the root is the user's; one from a package is not, even below it"]
+    undefined IsUser() {
+        var root = IO.Path.Combine(FakeServe.Folder(), "templates")
+        var mine = UserTemplatesTests.Make(root, true)
+        Testing.Assert.IsTrue(Spark.Services.UserTemplates.IsUser(mine, root))
+        var other = UserTemplatesTests.Make(FakeServe.Folder(), true)
+        Testing.Assert.IsFalse(Spark.Services.UserTemplates.IsUser(other, root))
+        mine.Package = "Some.Package"
+        Testing.Assert.IsFalse(Spark.Services.UserTemplates.IsUser(mine, root))
+        // (a folder that only starts with the same letters is not below the root)
+        var near = UserTemplatesTests.Make(root + "-more", true)
+        Testing.Assert.IsFalse(Spark.Services.UserTemplates.IsUser(near, root))
+    }
+
+    [Test "folder name: a character a file name cannot have becomes a dash"]
+    undefined FolderName() {
+        Testing.Assert.AreEqual("Hello- Class", Spark.Services.UserTemplates.FolderName("Hello: Class"))
+        Testing.Assert.AreEqual("a-b-c", Spark.Services.UserTemplates.FolderName("a/b?c"))
+        Testing.Assert.AreEqual("Fire Class", Spark.Services.UserTemplates.FolderName("Fire Class"))
+    }
+
+    [Test "make the folders: Code and Project below the root, also when they are there already"]
+    undefined Folders() {
+        var root = IO.Path.Combine(FakeServe.Folder(), "spark-t")
+        Spark.Services.UserTemplates.EnsureFolders(root)
+        Spark.Services.UserTemplates.EnsureFolders(root)
+        Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(root, "Code")))
+        Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(root, "Project")))
+    }
+
+    [Test "copy: the folder with its files, the title with (copy), the description kept; a second copy is refused"]
+    undefined Copy() {
+        var root = IO.Path.Combine(FakeServe.Folder(), "templates")
+        var t = UserTemplatesTests.Make(FakeServe.Folder(), true)
+        var made = Spark.Services.UserTemplates.Copy(t, root)
+        Testing.Assert.AreEqual(IO.Path.Combine(IO.Path.Combine(root, "Code"), "Hello- Class"), made)
+        Testing.Assert.AreEqual("class $name$ { }\n", IO.File.ReadAllText(IO.Path.Combine(made, "$name$.fire")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(IO.Path.Combine(made, "sub"), "extra.txt")))
+        var json = IO.File.ReadAllText(IO.Path.Combine(made, "template.json"))
+        Testing.Assert.IsTrue(json.Contains("\"title\": \"Hello: Class (copy)\""), json)
+        Testing.Assert.IsTrue(json.Contains("\"defaultName\": \"Hello\""), json)
+        Testing.Assert.IsTrue(json.Contains("\"description\": \"Says hello.\""), json)
+        Testing.Assert.IsFalse(IO.File.ReadAllText(IO.Path.Combine(t.Directory, "template.json")).Contains("(copy)"))
+        var again = false
+        try { Spark.Services.UserTemplates.Copy(t, root) } catch (e) { again = true }
+        Testing.Assert.IsTrue(again)
+    }
+
+    [Test "copy of a template without template.json: one is made with the title and the description; a project template goes to Project"]
+    undefined CopyWithoutJson() {
+        var root = IO.Path.Combine(FakeServe.Folder(), "templates")
+        var t = UserTemplatesTests.Make(FakeServe.Folder(), false)
+        t.Scope = "project"
+        var made = Spark.Services.UserTemplates.Copy(t, root)
+        Testing.Assert.AreEqual(IO.Path.Combine(IO.Path.Combine(root, "Project"), "Hello- Class"), made)
+        var json = IO.File.ReadAllText(IO.Path.Combine(made, "template.json"))
+        Testing.Assert.IsTrue(json.Contains("\"title\": \"Hello: Class (copy)\""), json)
+        Testing.Assert.IsTrue(json.Contains("\"description\": \"Says hello.\""), json)
+    }
+
+    [Test "files to edit: those the template lists that are there, then template.json; in the copy the same"]
+    undefined Files() {
+        var t = UserTemplatesTests.Make(FakeServe.Folder(), true)
+        var files = Spark.Services.UserTemplates.FilesOf(t)
+        Testing.Assert.AreEqual(2, files.Count)
+        Testing.Assert.AreEqual(IO.Path.Combine(t.Directory, "$name$.fire"), files[0])
+        Testing.Assert.AreEqual(IO.Path.Combine(t.Directory, "template.json"), files[1])
+        var root = IO.Path.Combine(FakeServe.Folder(), "templates")
+        var made = Spark.Services.UserTemplates.Copy(t, root)
+        var copied = Spark.Services.UserTemplates.FilesOf(t, made)
+        Testing.Assert.AreEqual(IO.Path.Combine(made, "$name$.fire"), copied[0])
+    }
+}

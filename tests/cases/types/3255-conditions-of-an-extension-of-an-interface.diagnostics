@@ -1,0 +1,5 @@
+error E4013: 'Num' is a method 'where T is of float, is of int' - the type argument 'string' for 'T' does not satisfy it (line 15)
+error E4013: 'Kv' is a method 'where T is of KeyValuePair<string, int>' - the type argument 'KeyValuePair<int, int>' for 'T' does not satisfy it (line 15)
+error E4013: 'Num' is a method 'where T is of float, is of int' - the type argument 'char' for 'T' does not satisfy it (line 15)
+error E4013: 'Num' is a method 'where T is of float, is of int' - the type argument 'string' for 'T' does not satisfy it (line 15)
+error E4013: 'Ch' is a method 'where T is of char' - the type argument 'int' for 'T' does not satisfy it (line 15)

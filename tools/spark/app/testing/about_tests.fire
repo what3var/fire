@@ -1,0 +1,56 @@
+// Help > About spark (About.fire, services 70_about.fire): the dialog shows the version, what spark is built with and the license texts; Copy Info copies
+// the version and the system and leaves the dialog open. The version is the one of the installer (setup-fire.iss).
+#import "testing"
+#import "filesystem"
+
+class AboutTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "Help > About spark: the dialog has the version, the credits and the four license texts; Copy Info copies and stays; OK closes"]
+    undefined Dialog() {
+        var w = SparkShots.Make("about")
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        UI.MenuItem row = undefined
+        foreach (r in w.menuHelp.Items) { if (!r.IsSeparator && r.Header == I18n.Text("spark", "menu.help.about")) { row = r } }
+        Testing.Assert.IsTrue(row != undefined, "the row")
+        Testing.Assert.AreEqual(I18n.Text("spark", "menu.help.about.tip"), row.ToolTip)
+        row.OnClick()
+        SparkApp.AboutDialog d = w.OpenDialog!SparkApp.AboutDialog
+        Testing.Assert.IsTrue(d != undefined, "the dialog")
+        Testing.Assert.IsTrue(Fixture.Has(d.VersionLabel.Text, Spark.Services.AboutInfo.Version), d.VersionLabel.Text)
+        Testing.Assert.IsTrue(Fixture.Has(d.Details.Text, "MIT License"), d.Details.Text)
+        Testing.Assert.AreEqual(4, d.LicenseTexts.Count)
+        foreach (t in d.LicenseTexts) { Testing.Assert.IsFalse(Fixture.Has(t, "is missing"), t) }
+        Testing.Assert.IsTrue(Fixture.Has(d.LicenseTexts[0], "Permission is hereby granted"), d.LicenseTexts[0])
+        Testing.Assert.IsTrue(Fixture.Has(d.LicenseTexts[1], "Thomas Oltmann"), d.LicenseTexts[1])
+        SparkShots.Settle(w)
+        Prep.Shot(w, d, "about")
+        // Copy Info: the dialog stays
+        d.Press("copy")
+        Testing.Assert.IsTrue(w.OpenDialog == d, "open")
+        Testing.Assert.AreEqual("copy " + Spark.Services.AboutInfo.InfoText(), w.Said[w.Said.Count - 1])
+        Testing.Assert.IsTrue(Fixture.Has(w.Said[w.Said.Count - 1], "spark " + Spark.Services.AboutInfo.Version))
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        // (the six languages have the texts)
+        foreach (c in ["de", "fr", "es", "pl", "ru"]) {
+            I18n.Culture = c
+            Testing.Assert.IsTrue(I18n.Text("spark", "about.title") != "about.title" && I18n.Text("spark", "about.title") != I18n.Text("spark", "menu.help.about"), c)
+            Testing.Assert.IsTrue(I18n.Text("spark", "menu.help.about.tip") != "menu.help.about.tip", c)
+        }
+        I18n.Culture = "en"
+    }
+
+    [Test "the version is the one of the installer (setup-fire.iss), and every credit says who, what for and where"]
+    undefined Version() {
+        var iss = IO.File.ReadAllText(IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "setup-fire.iss"))
+        Testing.Assert.IsTrue(Fixture.Has(iss, "#define MyAppVersion \"" + Spark.Services.AboutInfo.Version + "\""), Spark.Services.AboutInfo.Version)
+        var credits = Spark.Services.AboutInfo.Credits()
+        Testing.Assert.IsTrue(credits.Count >= 4)
+        foreach (c in credits) {
+            Testing.Assert.IsTrue(c.Name != "" && c.Use != "" && c.Authors != "" && c.Url.StartsWith("https://"), c.Name)
+        }
+    }
+}

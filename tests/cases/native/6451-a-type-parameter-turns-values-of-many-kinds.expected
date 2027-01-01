@@ -1,0 +1,76 @@
+cast 3 FalseTrueFalseFalseFalse
+ret 3 FalseTrueFalseFalseFalse
+loc 3 FalseTrueFalseFalseFalse
+chain 3 FalseTrueFalseFalseFalse
+arr 3 FalseTrueFalseFalseFalse
+lst 3 TrueFalseFalseFalseFalse
+up 3 FalseTrueFalseFalseFalse
+cast 3 FalseFalseTrueFalseFalse
+ret 3 FalseFalseTrueFalseFalse
+loc 3 FalseFalseTrueFalseFalse
+chain 3 FalseFalseTrueFalseFalse
+arr 3 FalseFalseTrueFalseFalse
+lst 3 TrueFalseFalseFalseFalse
+up 3 FalseFalseTrueFalseFalse
+cast 3 TrueFalseFalseFalseFalse
+ret 3 TrueFalseFalseFalseFalse
+loc 3 TrueFalseFalseFalseFalse
+chain 3 TrueFalseFalseFalseFalse
+arr 3 TrueFalseFalseFalseFalse
+lst 3 TrueFalseFalseFalseFalse
+up 3 TrueFalseFalseFalseFalse
+cast 3 TrueFalseFalseFalseFalse
+ret 3 TrueFalseFalseFalseFalse
+loc 3 TrueFalseFalseFalseFalse
+chain 3 TrueFalseFalseFalseFalse
+arr 3 TrueFalseFalseFalseFalse
+lst 3 TrueFalseFalseFalseFalse
+up 3 TrueFalseFalseFalseFalse
+Cannot convert a value of type 'Int' to 'word'.
+Return value of 'Ret' is of type T (word), not Int.
+Variable 't' is of type T (word), not Int.
+Field 'f' is of type T (word), not Int.
+arr 3 TrueFalseFalseFalseFalse
+Cannot convert a value of type 'Int' to 'word'.
+Return value of 'Ret' is of type T (word), not Int.
+cast 300 FalseTrueFalseFalseFalse
+ret 300 FalseTrueFalseFalseFalse
+loc 300 FalseTrueFalseFalseFalse
+chain 300 FalseTrueFalseFalseFalse
+arr 300 FalseTrueFalseFalseFalse
+lst 300 TrueFalseFalseFalseFalse
+up 300 FalseTrueFalseFalseFalse
+cast 2.5 FalseFalseTrueFalseFalse
+ret 2.5 FalseFalseTrueFalseFalse
+loc 2.5 FalseFalseTrueFalseFalse
+chain 2.5 FalseFalseTrueFalseFalse
+arr 2.5 FalseFalseTrueFalseFalse
+lst 2.5 FalseTrueFalseFalseFalse
+up 2.5 FalseFalseTrueFalseFalse
+Cannot convert a value of type 'Char' to 'int'.
+Return value of 'Ret' is of type T (int), not Char.
+Variable 't' is of type T (int), not Char.
+Field 'f' is of type T (int), not Char.
+An element of an array of int must be an int (or undefined), not Char.
+Parameter 'value' is of type T (int), not Char.
+Return value of 'Ret' is of type T (int), not Char.
+cast True FalseFalseTrueFalseFalse
+ret True FalseFalseTrueFalseFalse
+loc True FalseFalseTrueFalseFalse
+chain True FalseFalseTrueFalseFalse
+arr True FalseFalseTrueFalseFalse
+lst True FalseFalseFalseFalseFalse
+up True FalseFalseTrueFalseFalse
+3 FalseTrueFalseFalseFalse
+3 FalseTrueFalseFalseFalse
+3 FalseTrueFalseFalseFalse
+3 FalseTrueFalseFalseFalse
+3 FalseTrueFalseFalseFalse
+3 TrueFalseFalseFalseFalse
+3 FalseTrueFalseFalseFalse
+3m FalseTrueFalseFalseFalse
+3m FalseTrueFalseFalseFalse
+3 FalseFalseTrueFalseFalse
+3 FalseFalseTrueFalseFalse
+3 TrueFalseFalseFalseFalse
+3 FalseFalseTrueFalseFalse

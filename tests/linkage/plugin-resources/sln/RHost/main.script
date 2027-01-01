@@ -1,0 +1,19 @@
+#import "RApi"
+#import "reflection"
+#import "io"
+any lib = undefined
+print(new Resource("text.txt").Text() + ", " + new Resource("second.txt").Text() + ", " + RApi.Lib.Text())
+print("own.txt before: " + (Resource.Find("own.txt") == undefined))
+try { lib = Library.Load(Environment.Get("FIRE_TEST_PLUGIN")) } catch (LibraryException e) { print("load: " + e.Message); terminate(3) }
+RApi.IFiles f = Reflect.New("RKit.Files", [])
+print(f.Read())
+// (the program reads the files of the plugin: by its objects, by their number, by their name - its own come first)
+print(f.File(0).Text() + ", " + f.File(1).Text() + " " + f.File(1).Bytes().length)
+print(new Resource(f.File(1).Id).Name())
+print(Resource.Find("own.txt").Text() + ", " + Resource.Find("text.txt").Text())
+var s = f.File(1).Open()
+byte b[] = new byte[4]
+print(s.Read(b, 0, 4) + " " + b[0].ToString())
+// (Resource.Find in the code of the plugin: its own file first, then the program's, else undefined)
+print(f.Find("text.txt").Text() + ", " + f.Find("own.txt").Text() + ", " + f.Find("second.txt").Text() + ", " + (f.Find("none.txt") == undefined))
+print(new Resource("text.txt").Text())

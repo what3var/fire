@@ -1,0 +1,22 @@
+// TYPING phase 4: what a lambda gives is not known before it is called (a lambda from `any`, a lambda typed by its context that returns `any`),
+// so a call of a lambda whose type names a result checks the result (`out`): a value of another type is the ArgumentException. Since 22.12.2026
+// a lambda whose body gives a known type carries it (SPEC 4.3 "A lambda at run time"): `f1` and `f3` are refused where they are stored, `ctx`
+// (its body gives a value of type `any`) at the call
+class H {
+    public static string Try(any lambda f) { try { return "" + f() } catch (ArgumentException e) { return "throws: " + e.Message } }
+}
+class Animal { }
+class Dog : Animal { }
+class Cat : Animal { }
+any s = "str"
+any f1 = (int x) => "str"
+any f2 = (int x) => x + 1
+any f3 = () => new Cat()
+print(H.Try(() => { int lambda<int> g = f1; return g(1) }))
+print(H.Try(() => { int lambda<int> g = f2; return g(1) }))
+print(H.Try(() => { float lambda<int> g = f2; return g(1) }))
+print(H.Try(() => { Dog lambda g = f3; return "" + (g() != undefined) }))
+print(H.Try(() => { Animal lambda g = f3; return "" + (g() != undefined) }))
+int lambda<int> ctx = (x) => s
+print(H.Try(() => ctx(1)))
+//# name: the call checks the result of a lambda against the lambda type (TYPING phase 4)

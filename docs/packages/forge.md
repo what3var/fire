@@ -14,6 +14,8 @@ print(c.Program.Length)                                // the program file
 var r = Forge.Compiler.Run(["bytecode", "app.fire", "-o", "app.fbc"])
 print(r.ExitCode + " " + r.Output)                     // what forge wrote, collected
 
+if (!Forge.Compiler.Available()) { print("no compiler here: " + Forge.Compiler.LoadError()) }
+
 terminate(Forge.Compiler.Main(Environment.Args))       // forge itself: tools/forge.fire
 ```
 
@@ -25,7 +27,7 @@ terminate(Forge.Compiler.Main(Environment.Args))       // forge itself: tools/fo
 | `Forge.Diagnostic` | `Severity` (`"error"`/`"warning"`), `Code` (`E4022`, `TC005`), `File`, `Line`, `Column`, `Message`, `Text` (the line as forge prints it) |
 | `Forge.Compiler.Main(args)` | the command line of forge (`forge <args>`) in this program: it writes to the program's output; the result is its exit code |
 | `Forge.Compiler.Run(args)` | the same, with its output collected: `Forge.CommandResult` - `ExitCode`, `Output`, `Errors` (also what the programs of `forge run` write) |
-| `Forge.Compiler.Available()`, `LoadError()` | whether the compiler can be used (it always can with the forge in C; see below) |
+| `Forge.Compiler.Available()`, `Forge.Compiler.LoadError()` | whether the compiler can be used; if not, `LoadError()` says why (what `Forge.ForgeException` carries). Linked in as a unit it always can (see below) |
 
 `Forge.ForgeException` is thrown when the compiler cannot be used. The compiler finds the prelude, the installed packages and `native/` as forge does:
 `FIRE_TABLES`, `FIRE_PACKAGES`, `FIRE_NATIVE_ROOT`, else next to the program (a distribution of `forge package-dist`: `native/tables`, `Packages/`, `native/`).
@@ -38,7 +40,7 @@ carries all of it as **one C file**, `native/libforge.c` - `native/forge/forge.c
 `native.units` of its project ([natives](natives.md)): forge compiles it as a translation unit of its own and links it into the program, and into the library
 of the package for the VM. So a program that imports forge needs nothing next to it, and forge builds it for any target it has a C compiler for (Windows from
 Linux with MinGW, with gcc, clang or TinyCC). Its bridge (`native/fire_bridge_forge.h`) calls the functions of `fire_embed.h` directly when forge defines
-`FIRE_PKG_UNITS_FORGE`; a forge that does not know units (the C# forge) leaves the define out, and the bridge loads libforge as a shared library
+`FIRE_PKG_UNITS_FORGE`; a forge that does not know units leaves the define out (a bridge built without it), and the bridge loads libforge as a shared library
 (`forge build-embed <folder>`) from `FIRE_EMBED_PATH`, `FIRE_PKG_PATH`, the folder of the package library or of the program.
 
 `packages/forge/native/libforge.c` is generated: after a change below `native/forge`, `native/base`, `native/abi` or `native/tables`, run

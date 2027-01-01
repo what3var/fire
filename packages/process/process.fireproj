@@ -8,9 +8,10 @@
     "version": "1.0.0",
     "author": "fire",
     "license": "fire",
-    "description": "The standard library 'process' of fire: starting programs, pipes, exit codes (prelude and C sources)."
+    "description": "The standard library 'process' of fire: starting programs, pipes, exit codes, elevated processes (pkexec, sudo -A, osascript, runas) (prelude and C sources)."
   },
   "native": {
+    "capability": "process",
     "sources": [
       "native/fire_bridge_process.h"
     ],
@@ -18,12 +19,14 @@
     "functions": [
       {
         "name": "__ProcLastError",
+        "capability": "none",
         "returns": "int",
         "arguments": 0,
         "c": "fire_proc_LastError"
       },
       {
         "name": "__ProcLastErrorMessage",
+        "capability": "none",
         "returns": "string",
         "arguments": 0,
         "needsList": true,
@@ -32,12 +35,14 @@
       },
       {
         "name": "__ProcOpenCount",
+        "capability": "none",
         "returns": "int",
         "arguments": 0,
         "c": "fire_proc_OpenCount"
       },
       {
         "name": "__ProcSupported",
+        "capability": "none",
         "returns": "bool",
         "arguments": 0,
         "c": "fire_proc_Supported"
@@ -50,7 +55,7 @@
       },
       {
         "name": "__ProcId",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 1,
         "c": "fire_proc_Id"
       },
@@ -74,7 +79,7 @@
       },
       {
         "name": "__ProcWrite",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 4,
         "c": "fire_proc_Write"
       },
@@ -95,6 +100,106 @@
         "returns": "bool",
         "arguments": 1,
         "c": "fire_proc_Close"
+      },
+      {
+        "name": "__ProcIsElevated",
+        "capability": "none",
+        "returns": "bool",
+        "arguments": 0,
+        "c": "fire_proc_IsElevated"
+      },
+      {
+        "name": "__ProcWhich",
+        "capability": "file-read",
+        "returns": "string",
+        "arguments": 2,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_proc_Which"
+      },
+      {
+        "name": "__ProcElevatedCommand",
+        "capability": "shell",
+        "returns": "any[]",
+        "arguments": 6,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_proc_ElevatedCommand"
+      },
+      {
+        "name": "__ProcStartElevated",
+        "capability": "shell",
+        "returns": "int",
+        "arguments": 6,
+        "c": "fire_proc_StartElevated"
+      },
+      {
+        "name": "__ProcCpuTime",
+        "capability": "none",
+        "returns": "int[64]",
+        "arguments": 1,
+        "c": "fire_proc_CpuTime"
+      },
+      {
+        "name": "__ProcMemory",
+        "capability": "none",
+        "returns": "int[64]",
+        "arguments": 1,
+        "c": "fire_proc_Memory"
+      },
+      {
+        "name": "__ProcSelfId",
+        "capability": "none",
+        "returns": "int[64]",
+        "arguments": 0,
+        "c": "fire_proc_SelfId"
+      },
+      {
+        "name": "__ProcAlive",
+        "capability": "none",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_proc_Alive"
+      },
+      {
+        "name": "__ProcNewReport",
+        "returns": "string",
+        "arguments": 0,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_proc_NewReport"
+      },
+      {
+        "name": "__ProcOwn",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_proc_Own"
+      },
+      {
+        "name": "__ProcTree",
+        "returns": "string",
+        "arguments": 1,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_proc_Tree"
+      },
+      {
+        "name": "__ProcKillTree",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_proc_KillTree"
+      },
+      {
+        "name": "__ProcKillOwned",
+        "returns": "int",
+        "arguments": 0,
+        "c": "fire_proc_KillOwned"
+      },
+      {
+        "name": "__ProcDropReport",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_proc_DropReport"
       }
     ],
     "reset": "fire_proc_reset",

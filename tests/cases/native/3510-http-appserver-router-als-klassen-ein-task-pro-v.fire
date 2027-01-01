@@ -1,23 +1,23 @@
 #import "http"
 #import "time"
 class Stamp : Http.IRouter {
-    Http.Response Handle(Http.Context ctx, Http.Next next) {
+    public Http.Response Handle(Http.Context ctx, Http.Next next) {
         Http.Response r = next.Invoke(ctx)
-        r.headers.Set("X-Number", "" + ctx.Number)
+        r.Headers.Set("X-Number", "" + ctx.Number)
         return r
     }
 }
 // (how many /slow are served at the same time: the first one waits - up to 5 s - until a second one comes; served one after the other, none would)
 class Gate {
-    static int inflight = 0
-    static int peak = 0
-    static bool waited = false
+    public static int inflight = 0
+    public static int peak = 0
+    public static bool waited = false
 }
 class Hello : Http.IRouter {
     string greeting = "hello"
-    Http.Response Handle(Http.Context ctx, Http.Next next) {
-        if (ctx.Request.path == "/hello") { return Http.Response.FromText(this.greeting + " " + ctx.Request.Query("n", "?")) }
-        if (ctx.Request.path == "/slow") {
+    public Http.Response Handle(Http.Context ctx, Http.Next next) {
+        if (ctx.Request.Path == "/hello") { return Http.Response.FromText(this.greeting + " " + ctx.Request.Query("n", "?")) }
+        if (ctx.Request.Path == "/slow") {
             bool first = false
             sync global { Gate.inflight = Gate.inflight + 1; if (Gate.inflight > Gate.peak) { Gate.peak = Gate.inflight }; first = !Gate.waited; Gate.waited = true }
             if (first) {

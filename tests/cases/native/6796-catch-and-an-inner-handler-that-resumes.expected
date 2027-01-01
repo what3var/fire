@@ -1,0 +1,15 @@
+finally 1
+handled low 1
+2
+resume 2
+11
+finally 3
+undefined
+finally 4
+undefined
+finally 5
+outer finally
+undefined
+finally 6
+outer finally
+through: instead of low 6

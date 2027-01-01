@@ -1,0 +1,55 @@
+1: Variable 'a' is of type P, not String.
+1 True
+1: Field access on a value of type Undefined which is not an object.
+2: Parameter 'p' is of type P, not String.
+2 none
+3: Parameter 'i' is an int, not String.
+3 undefined
+4: Parameter 'i' is an int, not String.
+4 1
+5: Return value of 'Ret' is of type P, not String.
+5 undefined
+6: Return value of 'RetD' is an int, not String.
+6 0
+7: Return value of 'RetI' is an int, not String.
+7 undefined
+8: Field 'p' is of type P, not String.
+8 undefined
+9: Field 'p' is of type P, not String.
+9 undefined
+10: Field 'n' is an int, not String.
+10 3
+11: Field 'n' is an int, not String.
+11 3
+12: Field 'dn' is an int, not String.
+12 4
+13: Field 's' is a string and never undefined.
+13 a
+14: Field 'li' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').
+14 True
+15: Field 'c' is of type Col, not String.
+15 Green
+16: Field 'sp' is of type P, not String.
+16 undefined
+17: Field 'si' is an int, not String.
+17 7
+18: Variable 'l' is of type List<int>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int>()').
+18 True
+19: Variable 'c' is of type Col, not String.
+19 undefined
+20: Variable 'd' is an int, not String.
+20 1
+21: Variable 's' is of type IShow, not String.
+21 undefined
+22 <object List>
+23: Variable 'gp' is of type P, not String.
+23 undefined
+24: An array of int is declared here, not String.
+24 True
+25: Expected a lambda with 1 parameter(s), got a value that is no lambda.
+25 True
+26: Variable 'f' is an int, not String.
+26 undefined:mm
+27: Variable 'f' is a bool, not String.
+27 undefined
+end

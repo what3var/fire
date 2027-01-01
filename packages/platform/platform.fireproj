@@ -1,0 +1,239 @@
+{
+  "format": 1,
+  "name": "fire-platform",
+  "type": "library",
+  "import": "platform",
+  "standard": true,
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The standard library 'platform' of fire: the places of the system (Platform.Folders), shortcuts, file types, the list of installed programs, PATH, running programs, and Platform.Installation - installing, updating, repairing and removing a program with a manifest and a way back (docs/packages/platform.md). No windows, no graphics."
+  },
+  "native": {
+    "sources": [
+      "native/fire_bridge_platform.h"
+    ],
+    "discover": false,
+    "linkLibraries": {
+      "posix": [
+        "dl"
+      ]
+    },
+    "functions": [
+      {
+        "name": "__PlatKnownFolder",
+        "capability": "file-read",
+        "returns": "string",
+        "arguments": 1,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_KnownFolder"
+      },
+      {
+        "name": "__PlatFreeSpace",
+        "capability": "file-read",
+        "returns": "int[64]",
+        "arguments": 1,
+        "c": "fire_plat_FreeSpace"
+      },
+      {
+        "name": "__PlatSetExecutable",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_SetExecutable"
+      },
+      {
+        "name": "__PlatIsExecutable",
+        "capability": "file-read",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_IsExecutable"
+      },
+      {
+        "name": "__PlatLink",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_plat_Link"
+      },
+      {
+        "name": "__PlatReadLink",
+        "capability": "file-read",
+        "returns": "string",
+        "arguments": 1,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_ReadLink"
+      },
+      {
+        "name": "__PlatUsersWrite",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_UsersWrite"
+      },
+      {
+        "name": "__PlatDeleteAtRestart",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_DeleteAtRestart"
+      },
+      {
+        "name": "__PlatRegistry",
+        "capability": "file-write",
+        "returns": "any",
+        "arguments": 6,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_Registry"
+      },
+      {
+        "name": "__PlatNotify",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_Notify"
+      },
+      {
+        "name": "__PlatWriteShortcut",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 7,
+        "c": "fire_plat_WriteShortcut"
+      },
+      {
+        "name": "__PlatShortcutTarget",
+        "capability": "file-read",
+        "returns": "string",
+        "arguments": 1,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_ShortcutTarget"
+      },
+      {
+        "name": "__PlatProgramsUsing",
+        "capability": "process",
+        "returns": "string",
+        "arguments": 3,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_ProgramsUsing"
+      },
+      {
+        "name": "__PlatHasWindow",
+        "capability": "process",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_HasWindow"
+      },
+      {
+        "name": "__PlatIsLink",
+        "capability": "file-read",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_IsLink"
+      },
+      {
+        "name": "__PlatSync",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_plat_Sync"
+      },
+      {
+        "name": "__PlatCanWrite",
+        "capability": "file-read",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_CanWrite"
+      },
+      {
+        "name": "__PlatPublicFiles",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 0,
+        "c": "fire_plat_PublicFiles"
+      },
+      {
+        "name": "__PlatIsPrivate",
+        "capability": "file-read",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_plat_IsPrivate"
+      },
+      {
+        "name": "__PlatKeepsOut",
+        "capability": "file-read",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_plat_KeepsOut"
+      },
+      {
+        "name": "__PlatIsMine",
+        "capability": "file-read",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_IsMine"
+      },
+      {
+        "name": "__PlatMakeFolder",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_plat_MakeFolder"
+      },
+      {
+        "name": "__PlatLock",
+        "capability": "file-write",
+        "returns": "int[64]",
+        "arguments": 1,
+        "c": "fire_plat_Lock"
+      },
+      {
+        "name": "__PlatUnlock",
+        "capability": "file-write",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_plat_Unlock"
+      },
+      {
+        "name": "__PlatNonce",
+        "capability": "file-read",
+        "returns": "string",
+        "arguments": 0,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_Nonce"
+      },
+      {
+        "name": "__PlatMove",
+        "capability": "file-write",
+        "returns": "string",
+        "arguments": 3,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_Move"
+      },
+      {
+        "name": "__PlatUnlink",
+        "capability": "file-write",
+        "returns": "string",
+        "arguments": 1,
+        "needsList": true,
+        "returnsReference": true,
+        "c": "fire_plat_Unlink"
+      },
+      {
+        "name": "__PlatRequestClose",
+        "capability": "process",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_plat_RequestClose"
+      }
+    ],
+    "language": "c"
+  }
+}

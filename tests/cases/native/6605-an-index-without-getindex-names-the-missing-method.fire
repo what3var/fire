@@ -1,0 +1,10 @@
+class P { public int id = 5 }
+any p = new P()
+any dead = new P()
+delete dead
+try { print(p[1]) } catch (MissingMemberException e) { print("get " + e.Message) }
+try { p[1] = 2 } catch (MissingMemberException e) { print("set " + e.Message) }
+try { p[1]++ } catch (MissingMemberException e) { print("step " + e.Message) }
+try { print(dead[1]) } catch (DestroyedException e) { print("dead " + e.Message) }
+try { dead[1] = 3 } catch (DestroyedException e) { print("dead set " + e.Message) }
+//# name: Exceptions: an index into an object whose class has no operator[] is a missing member, in both engines

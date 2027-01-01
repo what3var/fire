@@ -1,0 +1,12 @@
+{"$type":"Gen<string>","L":["a"],"V":"v","D":{"k":"w"}}
+avw
+True
+True
+{"$type":"Rows<Dog>","Fld":[{"$id":1,"$values":[{"Name":"x"}]}],"A":[{"Name":"x"}],"Deep":[{"$ref":1}],"Arrs":[[{"Name":"x"}]],"Inner":{"L":[{"Name":"x"}],"V":null,"D":{}}}
+xxxxx
+True
+typed
+True
+True
+$.L[0]: expected 'int', found a string.
+14

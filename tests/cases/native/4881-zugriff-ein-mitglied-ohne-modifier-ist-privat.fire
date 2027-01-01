@@ -1,0 +1,22 @@
+#import "reflection"
+// SPEC 5.1 "Access": a member without a modifier is private - reflection says so (Member.Access), and reading it, writing it or calling it from
+// outside is an AccessDeniedException (from the class itself it is allowed); through `any` the same at run time
+class Safe {
+    int code = 7
+    public string label = "safe"
+    construct() { }
+    int Open() { return this.code }
+    public int Peek() { return Reflect.Get(this, "code") }
+}
+var s = new Safe()
+var t = Type.Of(s)
+foreach (m in t.All) { print(m.Kind + " " + m.Name + " " + m.Access) }
+print(s.Peek())
+try { print(Reflect.Get(s, "code")) } catch (AccessDeniedException e) { print("get denied") }
+try { Reflect.Set(s, "code", 1) } catch (AccessDeniedException e) { print("set denied") }
+try { print(Reflect.Call(s, "Open", [])) } catch (AccessDeniedException e) { print("call denied") }
+any a = s
+try { print(a.code) } catch (AccessDeniedException e) { print("any field denied") }
+try { print(a.Open()) } catch (AccessDeniedException e) { print("any method denied") }
+print(a.label)
+//# name: Zugriff: ein Mitglied ohne Modifier ist privat - Reflexion (Access, Get/Set/Call von aussen) und any werfen AccessDeniedException

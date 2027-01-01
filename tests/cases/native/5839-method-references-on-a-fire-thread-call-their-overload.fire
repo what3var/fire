@@ -1,0 +1,37 @@
+#import "time"
+class H {
+    public int N = 1
+    public undefined Add(ref int x) { this.N++; x = x + this.N }
+    public undefined Add(ref int x, int y) { x = y }
+    public undefined Say(int x) { print("int") }
+    public undefined Say(any x) { print("any") }
+}
+H h = new H()
+undefined lambda<ref int> outer = (ref int x) => { x = x + 1 }
+fire {
+    int i = 1
+    try { h.Add(i); print(i) } catch (e) { print("method: " + e.Message) }
+    try { undefined lambda<ref int> r = h.Add; r(i); print(i) } catch (e) { print("ref: " + e.Message) }
+    try { undefined lambda<any> s = h.Say; s(3) } catch (e) { print("say: " + e.Message) }
+    try { outer(i); print(i) } catch (e) { print("lambda: " + e.Message) }
+    try { undefined lambda<ref int> bound = (ref int x) => { x = x + this.N } on h; bound(i); print(i) } catch (e) { print("bound: " + e.Message) }
+}
+Sleep(300ms)
+print(h.N)
+class Q {
+    public undefined Say(int x) { print("int " + x) }
+    public undefined Say(any x) { print("any " + x) }
+    public undefined Mix(ref int x, int y) { x = 1; print("int") }
+    public undefined Mix(ref int x, any y) { x = 2; print("any") }
+    public undefined Def(int x, int y = 7) { print("def " + (x + y)) }
+}
+Q q = new Q()
+undefined lambda<any> say = q.Say
+say(1)
+undefined lambda<ref int, any> mix = q.Mix
+int j = 0
+mix(j, 5)
+print(j)
+fire { int j2 = 0; undefined lambda<ref int, any> mix2 = q.Mix; mix2(j2, 5); print(j2); undefined lambda<int> def = q.Def; def(1) }
+Sleep(200ms)
+//# name: method references and ref parameters on a fire thread: exactly the chosen overload

@@ -1,0 +1,6 @@
+while the row lives, its guard cancels: v 1
+the row destroyed, both are skipped: v 3
+  two got 4
+v 5
+called from the language: Access to a destroyed object.
+end

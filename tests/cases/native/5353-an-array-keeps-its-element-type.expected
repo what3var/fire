@@ -1,0 +1,24 @@
+44 1m 1
+ok
+An array of int cannot be stored where an array of int[8] is declared.
+An array of int cannot be stored where an array of float:m is declared.
+An array of int cannot be stored where an array of float is declared.
+An array of int cannot be stored where an array of string is declared.
+ok
+An array of int[8] cannot be stored where an array of int[16] is declared.
+An array of int[8] cannot be stored where an array of int is declared.
+44
+ok
+took 2
+ok
+An array of int cannot be stored where an array of int[8] is declared.
+ok
+An array of int[8] cannot be stored where an array of int is declared.
+ok
+An array of int cannot be stored where an array of int[8] is declared.
+An array of int cannot be stored where an array of float is declared.
+44 0.04m 1 3
+300
+ok
+112
+ok

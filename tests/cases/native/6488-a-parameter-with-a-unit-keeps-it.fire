@@ -1,0 +1,14 @@
+class K {
+    public static int:s AtLeast(int:s w) { if (w < 1s) { w = 1min } return w }
+    public static undefined F(int:m p) { print(p); p = 150cm; print(p) }
+}
+print(K.AtLeast(5s))
+K.F(1m)
+class K2 { public static undefined S(float : m p, any a) { p = a!float; print(p) }  public static undefined T(int : m p, any a) { p = a!int; print(p) } }
+any a = 2m
+print(a!float)
+K2.S(1m, 2.5m)
+K2.T(1m, 2m)
+K2.S(1m, 2m)
+K2.S(1m, 200cm)
+//# name: a parameter with a unit that gets only constants of it keeps the unit natively

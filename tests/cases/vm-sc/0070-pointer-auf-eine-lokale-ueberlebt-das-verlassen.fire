@@ -1,6 +1,6 @@
 class T {
-    static Ptr(int v) { var x = v; unsafe { var p = &x; return p } }
-    static Busy(int n) { var s = 0; for (var i = 0; i < n; i = i + 1) { var t = i * 3; s = s + T.Add(t, 1) } return s }
+    public static Ptr(int v) { var x = v; unsafe { var p = &x; return p } }
+    public static Busy(int n) { var s = 0; for (var i = 0; i < n; i = i + 1) { var t = i * 3; s = s + T.Add(t, 1) } return s }
     static Add(int a, int b) { var r = a + b; return r }
 }
 unsafe {

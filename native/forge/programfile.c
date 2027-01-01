@@ -1,6 +1,6 @@
-/* native/forge/programfile.c - port of src/fire/Bytecode/ProgramFile.cs (commit 6bc618e7), the writer: a linked program as the bytes of the
+/* native/forge/programfile.c - the writer of program files: a linked program as the bytes of the
  * format `.fbc` (docs/spec/BYTECODE.md, section 48) - the names, the units and the enums as tables in front of the program, functions and chunks
- * written where they stand first and named by their number afterwards. With SHA-256 (the hashes of the sources, LinkedProgram.SourceHashes). */
+ * written where they stand first and named by their number afterwards. With SHA-256 (the hashes of the sources). */
 
 /* ---- SHA-256 (FIPS 180-4) ---- */
 typedef struct FcSha256 { uint32_t h[8]; uint8_t block[64]; size_t blockLen; uint64_t total; } FcSha256;
@@ -44,11 +44,10 @@ static void fcShaUpdate(FcSha256* s, const uint8_t* p, size_t n) {
         if (s->blockLen == 64) { fcShaBlock(s, s->block); s->blockLen = 0; }
     }
 }
-/* the hash as hex, lower case */
-static const char* fcShaHex(FcCtx* c, FcSha256* s) {
+/* the hash itself */
+static void fcShaDigest(FcSha256* s, uint8_t out[32]) {
     uint64_t bits = s->total * 8;
-    uint8_t pad = 0x80, len[8], out[32];
-    char hex[65];
+    uint8_t pad = 0x80, len[8];
     int i;
     fcShaUpdate(s, &pad, 1);
     pad = 0;
@@ -56,6 +55,13 @@ static const char* fcShaHex(FcCtx* c, FcSha256* s) {
     for (i = 0; i < 8; i++) len[i] = (uint8_t)(bits >> (56 - 8 * i));
     fcShaUpdate(s, len, 8);
     for (i = 0; i < 8; i++) { out[i * 4] = (uint8_t)(s->h[i] >> 24); out[i * 4 + 1] = (uint8_t)(s->h[i] >> 16); out[i * 4 + 2] = (uint8_t)(s->h[i] >> 8); out[i * 4 + 3] = (uint8_t)s->h[i]; }
+}
+/* ... as hex, lower case */
+static const char* fcShaHex(FcCtx* c, FcSha256* s) {
+    uint8_t out[32];
+    char hex[65];
+    int i;
+    fcShaDigest(s, out);
     for (i = 0; i < 32; i++) snprintf(hex + i * 2, 3, "%02x", out[i]);
     return fcStr(c, hex);
 }
@@ -80,6 +86,7 @@ typedef struct FcPfWriter {
     FcDict* enums; FcList* enumList;
     FcDict* protos; FcDict* chunks; FcDict* open;
     FcDict* classes; FcList* classList;
+    int level;              /* the highest feature level of what was written (native/tables/features.def) */
 } FcPfWriter;
 
 static void pfU8(FcPfWriter* w, int b) { fcBufChar(w->out, (char)(uint8_t)b); }
@@ -180,7 +187,12 @@ static void pfProtoRef(FcPfWriter* w, FcProto* proto) {
     pfUInt(w, proto->captureCopyMask);
     pfUInt(w, proto->captureMovedMask);
     pfOptStrList(w, proto->selectorPath);
-    pfOptStrList(w, proto->paramTypes);
+    if (proto->paramTypes && proto->paramSigs) {
+        int k;
+        pfCount(w, proto->paramTypes->count + 1);
+        for (k = 0; k < proto->paramTypes->count; k++)
+            pfStr(w, fcOverloadJoined(w->c, (const char*)proto->paramTypes->items[k], k < proto->paramSigs->count ? (const char*)proto->paramSigs->items[k] : NULL));
+    } else pfOptStrList(w, proto->paramTypes);
     pfStr(w, proto->fieldGetterOf);
     pfOptStrList(w, proto->paramNames);
     pfInt(w, proto->typeParamCount);
@@ -203,9 +215,25 @@ static void pfChunkRef(FcPfWriter* w, FcChunk* chunk) {
     }
     pfUInt(w, 1);
     fcDictPut(w->chunks, chunk, FC_IVAL(fcDictCount(w->chunks)));
+    if (chunk->featureLevel > w->level) w->level = chunk->featureLevel;   /* (what the compiler emitted into it: its opcodes, runtime calls, natives) */
     fcSetAdd(w->open, chunk);
-    pfCount(w, chunk->len);
-    fcBufPut(w->out, (const char*)chunk->code, (size_t)chunk->len);
+    {   /* (the places of `resume` stand behind the code, the last one says how many they are) */
+        int places = chunk->resumePlaces ? chunk->resumePlaces->count : 0;
+        pfCount(w, chunk->len + (places ? (places + 1) * 11 : 0));
+        fcBufPut(w->out, (const char*)chunk->code, (size_t)chunk->len);
+        for (i = 0; places && i <= places; i++) {
+            FcResumeAt end = { 0, 0, RP_End, 0, 0, 0 };
+            const FcResumeAt* p = i < places ? (const FcResumeAt*)chunk->resumePlaces->items[i] : &end;
+            int v[4], n;
+            end.index = places;
+            v[0] = p->from; v[1] = p->to; v[2] = p->index; v[3] = p->slot;
+            fcBufChar(w->out, (char)OP_ResumeAt);
+            for (n = 0; n < 4; n++) {
+                if (n == 2) { fcBufChar(w->out, (char)p->kind); fcBufChar(w->out, (char)p->pops); }
+                fcBufChar(w->out, (char)(v[n] & 0xFF)); fcBufChar(w->out, (char)((v[n] >> 8) & 0xFF));
+            }
+        }
+    }
     pfCount(w, chunk->constants->count);
     for (i = 0; i < chunk->constants->count; i++) pfConstant(w, (FcConst*)chunk->constants->items[i]);
     pfCount(w, chunk->units->count);
@@ -241,7 +269,7 @@ static void pfClass(FcPfWriter* w, FcRtClass* rc) {
     int i;
     pfStr(w, rc->name);
     if (!rc->base) pfUInt(w, 0); else pfCount(w, FC_VALI(fcDictGet(w->classes, rc->base)));
-    pfU8(w, (rc->isActor ? 1 : 0) | (rc->isRecord ? 2 : 0) | (rc->isReflectionHelper ? 4 : 0) | (rc->keep ? 8 : 0) | (rc->notSerializable ? 16 : 0) | (rc->noCopy ? 32 : 0));
+    pfU8(w, (rc->isActor ? 1 : 0) | (rc->isFrozen ? 2 : 0) | (rc->isReflectionHelper ? 4 : 0) | (rc->keep ? 8 : 0) | (rc->notSerializable ? 16 : 0) | (rc->noCopy ? 32 : 0));
     if (!rc->meta) pfBool(w, false);
     else {
         pfBool(w, true);
@@ -257,7 +285,17 @@ static void pfClass(FcPfWriter* w, FcRtClass* rc) {
         pfAttributes(w, rc->meta->attributes);
         pfStrList(w, rc->meta->declaredInterfaces);
     }
-    pfStrList(w, rc->interfaces);
+    if (!rc->interfaceTypeArgs) pfStrList(w, rc->interfaces);
+    else {
+        /* (an interface with the type arguments the class gives it: "IEnumerable\x05$0" - the marks of DeclaredType; a reader that knows no type arguments of
+         * interfaces sees one more name, DECISIONS Nachtrag 19.12.2026 (3)) */
+        FcList* named = fcListNew(w->c);
+        for (i = 0; i < rc->interfaces->count; i++) {
+            FcList* args = i < rc->interfaceTypeArgs->count ? (FcList*)rc->interfaceTypeArgs->items[i] : NULL;
+            fcListAdd(w->c, named, args ? (void*)fcDtWithTypeArgs(w->c, (const char*)rc->interfaces->items[i], args) : rc->interfaces->items[i]);
+        }
+        pfStrList(w, named);
+    }
     pfOptStrList(w, rc->baseTypeArgs);
     pfOptStrList(w, rc->keptMembers);
     pfCount(w, rc->fieldNames->count);
@@ -266,6 +304,8 @@ static void pfClass(FcPfWriter* w, FcRtClass* rc) {
     FC_DICT_EACH(rc->ownFieldInfo, e) {
         FcFieldInfo* f = (FcFieldInfo*)e->value;
         pfStr(w, (const char*)e->key);
+        if ((f->requiredArray & 0x3F) == AE_W64 && w->level < FC_LEVEL_WideElements) w->level = FC_LEVEL_WideElements;
+        if ((f->requiredArray & AE_FrozenFlag) && w->level < FC_LEVEL_FrozenArrays) w->level = FC_LEVEL_FrozenArrays;
         pfStr(w, f->requiredUnit); pfU8(w, f->requiredKind); pfStr(w, f->requiredType); pfUInt(w, (uint64_t)(uint16_t)f->requiredArray); pfStr(w, f->requiredArrayType); pfStr(w, f->arrayOfParam);
         pfU8(w, (f->derivedDefined ? 1 : 0) | (f->isStatic ? 2 : 0));
         pfU8(w, f->access);
@@ -314,7 +354,7 @@ static void pfType(FcPfWriter* w, const FcTypeRef* t) {
     pfInt(w, t->typeArgCount);
     if (!t->typeArgs) pfUInt(w, 0);
     else { pfCount(w, t->typeArgs->count + 1); for (i = 0; i < t->typeArgs->count; i++) pfType(w, (const FcTypeRef*)t->typeArgs->items[i]); }
-    pfU8(w, (t->isUnsigned ? 1 : 0) | (t->nonNull ? 2 : 0));
+    pfU8(w, (t->isUnsigned ? 1 : 0) | (t->nonNull ? 2 : 0) | (t->mayUndef ? 4 : 0) | (t->frozen ? 8 : 0));
 }
 static void pfExtern(FcPfWriter* w, const FcExternSig* sig) {
     int i;
@@ -335,19 +375,37 @@ static void pfAddClass(FcPfWriter* w, FcRtClass* rc) {
     if (rc->base) pfAddClass(w, rc->base);
 }
 
-/* ProgramFile.Write: the bytes of the program into `result` */
-/* The interfaces of the library modules of a linked program (ModuleInterface.Modules + Text, ordered by name): name, interface, name, ...; NULL: it does not
+/* The format version of the program file (the byte after the magic): 2 since the feature level follows the flags (docs/spec/BYTECODE.md). It changes only
+ * when the layout changes so that an older reader would misread the file; what is new and readable goes by the feature level (native/tables/features.def). */
+#define FC_PROGRAM_FORMAT 2
+
+/* The test hooks of the conformance cases (docs/tools/testing.md; internal, not for programs): FIRE_TEST_PROGRAM_LEVEL=<n> writes that feature level
+ * (`max+1`: one more than this forge knows), FIRE_TEST_PROGRAM_FLAGS=<n> adds these flag bits - a file a VM must refuse. */
+static void pfTestHooks(int* flags, int* level) {
+    const char* v = getenv("FIRE_TEST_PROGRAM_LEVEL");
+    if (v && *v) *level = strcmp(v, "max+1") == 0 ? fcFeatureMax() + 1 : strcmp(v, "max") == 0 ? fcFeatureMax() : atoi(v);
+    v = getenv("FIRE_TEST_PROGRAM_FLAGS");
+    if (v && *v) *flags |= atoi(v) & 0xFF;
+    if (*level < 0) *level = 0;
+    if (*level > 0xFFFF) *level = 0xFFFF;
+}
+
+/* A program as a file (programread.c and the VM read it; docs/spec/BYTECODE.md) */
+/* The interfaces of the library modules of a linked program (ordered by name): name, interface, name, ...; NULL: it does not
  * carry the modules of its sources (gen/plugins.c). */
 static FcList* fcPfModuleInterfaces(FcCtx* c, const FcLinked* linked);
 
-static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* result) {
+/* `holes` (FcPfHole*): the bytes of the large resources are left out of `result` - each hole says where they belong (their files are read when the program is
+ * written: fcProgramFileParts, fcProgramFileSave); NULL: they are in it. */
+typedef struct FcPfHole { size_t at; const FcResourceEntry* resource; } FcPfHole;
+static void fcProgramFileWriteWith(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* result, FcList* holes) {
     FcPfWriter W;
     FcPfWriter* w = &W;
     FcBuf body = {0}, tables = {0};
     const FcCompiled* p = linked->program;
-    bool sources, trace;
+    bool sources, trace, caps, variances;
     FcList* modules;
-    int i, k;
+    int i, k, flags;
     memset(w, 0, sizeof W);
     w->c = c;
     w->lines = lineTables;
@@ -363,12 +421,16 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     pfU8(w, linked->floatWidth);
     pfU8(w, linked->intWidth);
     pfU8(w, linked->wordWidth);
+    if (linked->arrayWide) pfU8(w, linked->arrayWide);
     pfInt(w, linked->firstUserSource);
     pfCount(w, fcDictCount(linked->nativeImports));
     FC_DICT_EACH(linked->nativeImports, e) pfStr(w, (const char*)e->key);
     pfOptStrList(w, linked->packageNatives);
     pfOptStrList(w, linked->packageNativeLibraries);
     pfOptStrList(w, linked->graphicsNatives);
+    /* the category of the sandbox of each native of a package (docs/spec/SANDBOX.md; the flag 16 of the header): a list parallel to packageNatives */
+    caps = linked->packageNativeCapabilities && linked->packageNatives && linked->packageNativeCapabilities->count == linked->packageNatives->count && linked->packageNatives->count > 0;
+    if (caps) pfOptStrList(w, linked->packageNativeCapabilities);
 
     pfCount(w, p->customUnits->count);
     for (i = 0; i < p->customUnits->count; i++) {
@@ -389,7 +451,13 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
     pfCount(w, p->resources->count);
     for (i = 0; i < p->resources->count; i++) {
         FcResourceEntry* r = (FcResourceEntry*)p->resources->items[i];
-        pfStr(w, r->name); pfCount(w, (int)r->size); fcBufPut(w->out, (const char*)r->data, r->size);
+        pfStr(w, r->name); pfCount(w, (int)r->size);
+        if (r->file && holes) {
+            FcPfHole* h = (FcPfHole*)fcAlloc(c, sizeof *h);
+            h->at = w->out->len; h->resource = r;
+            fcListAdd(c, holes, h);
+        }
+        else fcResourceEachOrThrow(c, r, fcResourceToBuf, w->out);
     }
 
     pfCount(w, p->externNames->count);
@@ -422,6 +490,12 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
         pfCount(w, modules->count / 2);
         for (i = 0; i + 1 < modules->count; i += 2) { pfStr(w, (const char*)modules->items[i]); pfStr(w, (const char*)modules->items[i + 1]); }
     }
+    /* the declared variance of its interfaces (FlagVariances, TYPING 3.2): `interface IEnumerable<out T>` "IEnumerable" "+" */
+    variances = p->variances && p->variances->count > 0;
+    if (variances) {
+        pfCount(w, p->variances->count / 2);
+        for (i = 0; i + 1 < p->variances->count; i += 2) { pfStr(w, (const char*)p->variances->items[i]); pfStr(w, (const char*)p->variances->items[i + 1]); }
+    }
 
     /* the tables: the units and the enums first (they add names), then the names */
     w->out = &tables;
@@ -439,10 +513,19 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
         for (k = 0; k < e->names->count; k++) { pfStr(w, (const char*)e->names->items[k]); pfInt(w, *(int64_t*)e->values->items[k]); }
     }
 
+    /* the header: the format version (2: with the feature level), the flags, the feature level - the highest the program uses (its chunks, the flags it
+     * writes; a program read from a file at least the level it had), not this forge's own */
+    flags = (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0) | (caps ? 16 : 0) | (variances ? 32 : 0) | (linked->arrayWide ? 64 : 0);
+    if (p->featureLevel > w->level) w->level = p->featureLevel;
+    for (i = 0; i < 8; i++) if ((flags & (1 << i)) && fcFileFlagLevel(i) > w->level) w->level = fcFileFlagLevel(i);
+    if (w->level < 1) w->level = 1;
+    pfTestHooks(&flags, &w->level);
     w->out = result;
     fcBufPut(result, "FBC\x1A", 4);
-    pfU8(w, 1);
-    pfU8(w, (lineTables ? 1 : 0) | (sources ? 2 : 0) | (trace ? 4 : 0) | (modules ? 8 : 0));
+    pfU8(w, FC_PROGRAM_FORMAT);
+    pfU8(w, flags);
+    pfU8(w, w->level & 0xFF);
+    pfU8(w, (w->level >> 8) & 0xFF);
     pfCount(w, w->stringList->count);
     for (i = 0; i < w->stringList->count; i++) {
         FcBuf utf8 = {0};
@@ -452,7 +535,48 @@ static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables
         fcBufFree(&utf8);
     }
     if (tables.len) fcBufPut(result, tables.p, tables.len);
+    if (holes) for (i = 0; i < holes->count; i++) ((FcPfHole*)holes->items[i])->at += result->len;
     if (body.len) fcBufPut(result, body.p, body.len);
     fcBufFree(&tables);
     fcBufFree(&body);
+}
+static void fcProgramFileWrite(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* result) { fcProgramFileWriteWith(c, linked, lineTables, result, NULL); }
+/* the bytes of a program file with holes, in their order; NULL or why not */
+static const char* fcProgramFileParts(FcCtx* c, const FcBuf* program, const FcList* holes, bool (*take)(void* to, const uint8_t* data, size_t n), void* to) {
+    size_t at = 0;
+    int i;
+    for (i = 0; i < holes->count; i++) {
+        const FcPfHole* h = (const FcPfHole*)holes->items[i];
+        const char* problem;
+        if (h->at > at && !take(to, (const uint8_t*)program->p + at, h->at - at)) return "it cannot be written";
+        at = h->at;
+        if ((problem = fcResourceEach(c, h->resource, take, to)) != NULL) return problem;
+    }
+    return program->len > at && !take(to, (const uint8_t*)program->p + at, program->len - at) ? "it cannot be written" : NULL;
+}
+static size_t fcProgramFileSize(const FcBuf* program, const FcList* holes) {
+    size_t n = program->len;
+    int i;
+    for (i = 0; i < holes->count; i++) n += ((const FcPfHole*)holes->items[i])->resource->size;
+    return n;
+}
+/* the program as a file, its large resources read while it is written: the number of its bytes; an error when it cannot be written */
+static size_t fcProgramFileSave(FcCtx* c, const FcLinked* linked, bool lineTables, const char* path) {
+    FcBuf program = {0};
+    FcList* holes = fcListNew(c);
+    const char* problem;
+    size_t size;
+    FILE* f;
+    fcProgramFileWriteWith(c, linked, lineTables, &program, holes);
+    size = fcProgramFileSize(&program, holes);
+    f = fopen(path, "wb");
+    problem = f ? fcProgramFileParts(c, &program, holes, fcResourceToFile, f) : "";
+    if (f && fclose(f) != 0 && !problem) problem = "it cannot be written";
+    fcBufFree(&program);
+    if (problem) {
+        if (f) remove(path);
+        fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, *problem && strcmp(problem, "it cannot be written") != 0 ? fcFmt(c, "failed: %s", problem)
+            : fcFmt(c, "failed: the program file cannot be written ('%s')", path));
+    }
+    return size;
 }

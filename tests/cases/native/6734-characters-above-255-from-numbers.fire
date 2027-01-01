@@ -1,0 +1,25 @@
+// Character references of Markdown, \u escapes of JSON and the classes of Regex above 255 (`int.ToChar()` is one byte, `c$char` a UTF-16 unit)
+#import "markdown"
+#import "json"
+#import "regex"
+class H { public static string Html(string s) { return Markdown.Html.Render(Markdown.Parser.Parse(s)).Trim() } }
+print(H.Html("&#8364; &euro; &#x20AC; &hellip; &#1234;"))
+print(H.Html("&#128512; &#x1F600; &#x10FFFF;").Length)
+print(H.Html("&#128512;") == "<p>😀</p>")
+// 0, surrogates and numbers above 0x10FFFF are U+FFFD, with too many digits it is no reference
+print(H.Html("&#0; &#x0;") == "<p>� �</p>")
+print(H.Html("&#xD800; &#57343; &#xDFFF;") == "<p>� � �</p>")
+print(H.Html("&#x110000; &#9999999; &#xFFFFFF;") == "<p>� � �</p>")
+print(H.Html("&#87654321; &#x1234567; &#; &#x; &#8364"))
+// a label with letters above 255
+print(H.Html("[Дом]\n\n[дом]: /x"))
+print(H.Html("*€*a **Ж**"))
+any j = Json.Parse("\"\\u20AC \\u0416\"")
+print(j == "€ Ж")
+var node = JsonNode.Parse("[\"\\u20AC \\u0416 \\uD83D\\uDE00 \\u00e4\"]")
+print(node.At(0).AsString() == "€ Ж 😀 ä")
+print(Regex.Test("Жук", "^\\w+$") + " " + Regex.Test("€", "\\w") + " " + Regex.Test("€", "\\W"))
+print(Regex.Test("" + 0x2003$char, "\\s") + " " + Regex.Test("Ġ", "\\s"))
+print(new Regex("жУК", Regex.IgnoreCase).IsMatch("ЖУК") + " " + new Regex("[а-я]+", Regex.IgnoreCase).IsMatch("ЖУК"))
+try { new Regex("[я-а]") } catch (e) { print(e.Message) }
+//# name: characters above 255 made from numbers: character references of markdown, escapes of json, classes of regex

@@ -1,0 +1,143 @@
+class H { public static undefined T(string name, undefined lambda<> f) {
+    try { f(); print(name + ": ok") }
+    catch (OverflowException e) { print(name + ": OVF " + e.Message) }
+    catch (Exception e) { print(name + ": " + e.Message) }
+}
+
+public static undefined Loc() {
+    byte b = 200
+    try { b += 100 } catch (OverflowException e) { print("1 " + e.Message + " " + b) }
+    b = 255
+    try { b++ } catch (OverflowException e) { print("2 " + e.Message + " " + b) }
+    try { ++b } catch (OverflowException e) { print("2 " + e.Message + " " + b) }
+    b = 0
+    try { b-- } catch (OverflowException e) { print("3 " + e.Message + " " + b) }
+    try { b -= 1 } catch (OverflowException e) { print("3 " + e.Message + " " + b) }
+    int i = 9223372036854775807
+    try { i++ } catch (OverflowException e) { print("4 " + e.Message + " " + i) }
+    try { i += 1 } catch (OverflowException e) { print("5 " + e.Message + " " + i) }
+    int k = 5
+    try { i += k } catch (OverflowException e) { print("6 " + e.Message + " " + i) }
+    try { i *= k } catch (OverflowException e) { print("7 " + e.Message + " " + i) }
+    i = -9223372036854775807 - 1
+    try { i -= k } catch (OverflowException e) { print("8 " + e.Message + " " + i) }
+    k = -1
+    try { i /= k } catch (OverflowException e) { print("9 " + e.Message + " " + i) }
+    try { i *= k } catch (OverflowException e) { print("9 " + e.Message + " " + i) }
+    k = 3
+    int e2 = 80
+    try { k ^= e2 } catch (OverflowException e) { print("10 " + e.Message + " " + k) }
+    k ^= 4
+    print(k)
+    word w = 3
+    try { w -= 4 } catch (OverflowException e) { print("11 " + e.Message + " " + w) }
+    w += -1
+    print(w)
+    word x = 0
+    try { x-- } catch (OverflowException e) { print("12 " + e.Message + " " + x) }
+    x = 18446744073709551615
+    try { x += w } catch (OverflowException e) { print("13 " + e.Message + " " + x) }
+    try { x++ } catch (OverflowException e) { print("14 " + e.Message + " " + x) }
+    try { x *= w } catch (OverflowException e) { print("15 " + e.Message + " " + x) }
+    int[32] n = 2147483647
+    try { n++ } catch (OverflowException e) { print("16 " + e.Message + " " + n) }
+    try { n *= 2 } catch (OverflowException e) { print("17 " + e.Message + " " + n) }
+    float f = 1e308
+    f *= 100
+    print(f)
+    float[32] h = 3e38
+    h *= 100
+    print(h)
+    int plain = 9223372036854775807
+    print(plain + 1)
+    b = 200
+    b <<= 1
+    b |= 256
+    print(b)
+}
+
+public static undefined ByRef(ref byte r) { r += 100 }
+public static undefined ByRefI(ref int r) { r++ }
+}
+class P { public byte b = 250; public int i = 9223372036854775807; public static byte s = 255; public int[16] n = 32767
+  byte _p = 255
+  public byte Prop { get { return this._p } set { this._p = value } }
+  public undefined Up() { b += 10 }
+  public undefined Up2() { b++ }
+}
+byte g = 200
+try { g += 100 } catch (OverflowException e) { print(e.Message) }
+print(g)
+H.Loc()
+P p = new P()
+H.T("field", () => { p.b += 10 })
+H.T("field++", () => { p.b = 255; p.b++ })
+H.T("this", () => { p.Up() })
+H.T("this++", () => { p.Up2() })
+H.T("fieldint", () => { p.i += 1 })
+H.T("fieldint++", () => { p.i++ })
+H.T("field16", () => { p.n += 1 })
+H.T("static", () => { P.s += 1 })
+H.T("static++", () => { P.s++ })
+H.T("prop", () => { p.Prop += 1 })
+H.T("prop++", () => { p.Prop++ })
+print($"{p.b} {p.i} {p.n} {P.s} {p.Prop}")
+byte buf[] = new byte[4]
+word wb[] = new word[2]
+int[8] a8[] = [127, -128]
+int a[] = [9223372036854775807]
+any z = buf
+any z8 = a8
+List<byte> l = new List<byte>()
+l.Add(250)
+List<int> li = new List<int>()
+li.Add(9223372036854775807)
+Dictionary<string, byte> dict = new Dictionary<string, byte>()
+dict["a"] = 255
+buf[0] = 250
+H.T("buf", () => { buf[0] += 10 })
+H.T("buf--", () => { buf[1]-- })
+H.T("wb--", () => { wb[1]-- })
+H.T("wb-=", () => { wb[1] -= 1 })
+H.T("a8", () => { a8[0] += 1 })
+H.T("a8++", () => { a8[0]++ })
+H.T("a8--", () => { a8[1]-- })
+H.T("a", () => { a[0] += 1 })
+H.T("a++", () => { a[0]++ })
+H.T("z", () => { z[0] += 10 })
+H.T("z--", () => { z[1]-- })
+H.T("z8", () => { z8[0] += 1 })
+H.T("l", () => { l[0] += 10 })
+H.T("l10", () => { l[0] = 255; l[0]++ })
+H.T("li", () => { li[0] += 10 })
+H.T("li++", () => { li[0]++ })
+H.T("dict", () => { dict["a"] += 10 })
+H.T("dict++", () => { dict["a"]++ })
+print($"{buf[0]} {buf[1]} {wb[1]} {a8[0]} {a8[1]} {a[0]} {l[0]} {li[0]} {dict["a"]}")
+byte cap = 200
+int capi = 9223372036854775807
+H.T("ref", () => { H.ByRef(cap) })
+H.T("ref", () => { byte q = 200; try { H.ByRef(q) } finally { print(q) } })
+H.T("refi", () => { H.ByRefI(capi) })
+H.T("ptr", () => { byte q = 200; unsafe { var pt = &q; *pt += 100 } print(q) })
+H.T("ptri", () => { int q = 9223372036854775807; unsafe { var pt = &q; *pt += 1 } print(q) })
+any an = 9223372036854775807
+H.T("any", () => { any u = an; u++ })
+H.T("any+", () => { any u = an; u += 1 })
+string str = "a"
+str += 1
+any s2 = "x"
+s2 += "y"
+print(str + s2)
+char c = 'a'
+c++
+++c
+print(c)
+c = 65535!char
+try { c++ } catch (OverflowException e) { print(e.Message) }
+int m : m = 5km
+m++
+m += 1km
+print(m)
+//# modes: Release
+//# name: `+=`, `-=`, `*=`, `++` and the like throw an OverflowException where the result does not fit, the target keeps its value

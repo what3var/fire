@@ -1,0 +1,23 @@
+#import "time"
+// `foreach` over a List<int> that comes as a parameter (docs/BENCHMARKS.md "Teil 5"): the loop variable is checked like `int v = element`,
+// so the sum is a C number natively - the list itself is made as in listfn, but in another function
+class B {
+    public static int Sum(List<int> l) {
+        int total = 0
+        foreach (v in l) { total = total + v }
+        return total
+    }
+    public static int Run(int n, int rounds) {
+        int total = 0
+        for (int r = 0; r < rounds; r = r + 1) {
+            List<int> l = new List<int>()
+            for (int i = 0; i < n; i = i + 1) { l.Add(i) }
+            total = total + B.Sum(l)
+        }
+        return total
+    }
+}
+var t0 = DateTime.UtcNow.Ticks
+print(B.Run(@N@, @M@))
+var us = (DateTime.UtcNow.Ticks - t0) / 10
+print("kernel_us=" + us)

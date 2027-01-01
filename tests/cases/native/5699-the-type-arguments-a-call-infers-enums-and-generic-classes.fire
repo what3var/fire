@@ -1,0 +1,21 @@
+// SPEC 5.8: a type argument a call takes from its arguments or its lambda is known at run time as a written one - also an enum, a word and a class
+// with type arguments of its own (`List<int>`; before: `any`, `List`)
+enum Status { Open, Paid }
+class O { public Status s; public int n }
+class Gr<K, T> { public string N() { return $"{K is of int} {K is of Status} {T is of O}" } }
+class Gg<K, T> { public Gr<K, T> Mk() { return new Gr<K, T>() }  public List<Gr<K, T>> L() { var l = new List<Gr<K, T>>(); l.Add(new Gr<K, T>()); return l } }
+class Q<T> { 
+  public Gg<K, T> G1<K>(K lambda expression<T> key) { return new Gg<K, T>() } 
+  public Gg<K, T> G2<K>(K lambda<T> key) { return new Gg<K, T>() } }
+var q = new Q<O>()
+print(q.G1(o => o.n).Mk().N())
+print(q.G1(o => o.s).Mk().N())
+print(q.G2(o => o.n).Mk().N())
+print(q.G2(o => o.s).Mk().N())
+print(q.G1<Status>(o => o.s).Mk().N())
+foreach (g in q.G1(o => o.s).L()) { print(g.N()) }
+class W<T> { public List<T> A(T x) { var l = new List<T>(); l.Add(x); return l }
+  public string B<R>(R lambda<T> f, T x) { var l = new List<R>(); l.Add(f(x)); any a = l; return $"{a is of List<List<int>>} {a is of List<Status>} {a is of List<List<Status>>} {a is of List<List<string>>}" }
+  public string C(T x) { return new W<T>().B(y => new List<T>(), x) } }
+print(new W<int>().B(x => new List<int>(), 1)); print(new W<Status>().C(Status.Open)); print(new W<string>().C("a")); print(new W<int>().B(x => Status.Paid, 1))
+//# name: inferred type arguments: enums and generic classes

@@ -1,0 +1,90 @@
+#import "http"
+#import "time"
+#import "filesystem"
+// The time limits of http: a time value, a TimeSpan or milliseconds; the properties read as milliseconds.
+var client = new Http.Client()
+print("client " + client.Timeout)
+client.Timeout = 300ms
+var download = new Http.Download("http://127.0.0.1:1/", "none")
+download.Timeout = new TimeSpan(0, 1, 0)
+var plain = new Http.Server("127.0.0.1", 0)
+plain.ReadTimeout = 2s
+print("set " + client.Timeout + " " + download.Timeout + " " + plain.ReadTimeout)
+plain.Close()
+client.Timeout = undefined
+print("none " + client.Timeout)
+try { client.Timeout = 5m } catch (UnitMismatchException e) { print(e.Message) }
+try { client.Timeout = "5s" } catch (ArgumentException e) { print(e.Message) }
+
+class Echo : Http.IWebSocketHandler {
+    construct() { }
+    public undefined Serve(Http.WebSocket ws) {
+        while (true) {
+            var m = ws.ReceiveText(20s)
+            if (m == undefined) { break }
+            ws.Send("got " + m)
+        }
+    }
+}
+var folder = IO.Path.Combine(IO.Path.GetTempPath(), "fire-6762-" + DateTime.UtcNow.Ticks)
+IO.Directory.CreateDirectory(folder)
+IO.File.WriteAllText(IO.Path.Combine(folder, "a.txt"), "a file")
+var server = new Http.AppServer("127.0.0.1", 0)
+server.Settings.ReadTimeout = 20s
+server.Settings.KeepAlive = 150ms
+print("settings " + server.Settings.ReadTimeout + " " + server.Settings.KeepAlive)
+server.PushTo(new Http.Sessions(300ms))
+server.PushTo((new Http.Routes()).Map("GET", "/id", func (Http.Context ctx) => "id").Map("GET", "/slow", func (Http.Context ctx) => { Sleep(1500ms); return "slow" }))
+server.PushTo(new Http.WebSockets("/echo", new Echo()))
+server.PushTo(new Http.Files(folder).CacheFor(1h))
+int[64] port = server.Port
+var result = new Channel<string>()
+fire taking port with result {
+    var site = "http://127.0.0.1:" + port
+    var c = new Http.Client()
+    c.Timeout = 20s
+    var r = c.Get(site + "/id")
+    var h = new Http.Headers()
+    h.Set("Cookie", r.Header("Set-Cookie").Substring(0, 45))
+    r = c.Get(site + "/id", h)
+    result.Send("session kept " + (r.Header("Set-Cookie") == undefined))
+    Sleep(600ms)
+    r = c.Get(site + "/id", h)
+    result.Send("session ended " + (r.Header("Set-Cookie") != undefined))
+    result.Send("cache " + c.Get(site + "/a.txt").Header("Cache-Control"))
+    c.Timeout = 200ms
+    try { c.Get(site + "/slow"); result.Send("no limit?") } catch (Net.TimeoutException e) { result.Send("slow: " + e.Message) }
+    // an idle connection is closed after KeepAlive
+    var tcp = new Net.TcpClient("127.0.0.1", port, 5s)
+    tcp.ReadTimeout = 10s
+    tcp.WriteString("GET /id HTTP/1.1\r\nHost: x\r\n\r\n")
+    var buffer = new byte[4096]
+    int n = 1
+    while (n > 0) { n = tcp.Read(buffer, 0, 4096) }
+    result.Send("idle closed")
+    tcp.Close()
+    var ws = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/echo", 20s)
+    var quiet = "" + (ws.Receive(50ms) == undefined) + (ws.ReceiveText(50) == undefined) + (ws.ReceiveText(new TimeSpan(0, 0, 0, 0, 50)) == undefined) + ws.IsOpen
+    ws.Send("one")
+    ws.Send("two")
+    ws.Send("three")
+    result.Send("websocket " + quiet + " " + ws.ReceiveText(20s) + " " + ws.ReceiveText(-1) + " " + ws.ReceiveText())
+    try { ws.Receive(5m) } catch (UnitMismatchException e) { result.Send(e.Message) }
+    ws.Close()
+    result.Send("end")
+}
+string line = ""
+while (line != "end") {
+    server.AcceptOne(20ms)
+    line = result.TryReceive() ?? ""
+    if (line != "") { print(line) }
+}
+server.Close()
+IO.Directory.Delete(folder, true)
+// (a plain number of CacheFor and Serve stays a number of seconds)
+var request = new Http.Request("GET", "/x")
+var file = IO.Path.Combine(IO.Path.GetTempPath(), "fire-6762-" + port + ".txt")
+IO.File.WriteAllText(file, "x")
+foreach (age in [90, 2min, new TimeSpan(1, 0, 0), -1, 0]) { print("" + age + ": " + Http.Files.Serve(file, request, age).Headers.Get("Cache-Control")) }
+try { Http.Files.Serve(file, request, 5m) } catch (UnitMismatchException e) { print("5m refused") }
+IO.File.Delete(file)

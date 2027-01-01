@@ -1,0 +1,3 @@
+# a door
+state Closed -> Open
+state Open -> Closed

@@ -1,0 +1,38 @@
+#import "platform"
+
+namespace Installer {
+    // What the pages share. The work itself is done by Platform.Installation; the rest is what the user has said on the pages.
+    class SetupState {
+        public Platform.Installation Installation
+        // The text of license.txt ("": there is no license page).
+        public string License
+        public bool LicenseAccepted = false
+        // An update asks nothing unless the user wants to change something: then the pages of the folder and the options come as well.
+        public bool Change = false
+        // The last page starts the program.
+        public bool StartProgram = true
+        // The programs that use the files, as the system said last. The window never waits for that answer, it can take a moment: LookForPrograms asks in a thread.
+        public List<Platform.RunningProgram> Programs = new List<Platform.RunningProgram>()
+
+        construct(Platform.Installation installation, string license = "") {
+            this.Installation = try take installation
+            this.License = license.Trim()
+        }
+
+        // Call it in every cycle until it is true: then Programs is new.
+        public bool LookForPrograms() {
+            var found = this.Installation.TryProgramsInUse()
+            if (found == undefined) { return false }
+            this.Programs = take found
+            return true
+        }
+
+        public bool IsNew { get { return this.Installation.Operation == Platform.Operation.New } }
+        public bool Succeeded { get { return this.Installation.State == Platform.State.Done } }
+        // Failed or cancelled: everything is as it was before.
+        public bool TakenBack { get { return this.Installation.State == Platform.State.Failed || this.Installation.State == Platform.State.Cancelled } }
+
+        // "New", "Update", "Repair" or "Older": many texts have a variant for each ("welcome.title.New").
+        public string Kind { get { return "" + this.Installation.Operation } }
+    }
+}

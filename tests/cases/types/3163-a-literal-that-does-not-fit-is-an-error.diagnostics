@@ -1,0 +1,5 @@
+error TC001: Cannot assign a value of type 'int' to 'b' of type 'byte': 256 never fits a 'byte' (0 to 255) - write a value in range, or '256$byte' (cuts it) (line 3)
+error TC001: Cannot assign a value of type 'int' to 'neg' of type 'byte': (-1) never fits a 'byte' (0 to 255) - write a value in range, or '(-1)$byte' (cuts it) (line 4)
+error TC001: Cannot assign a value of type 'int' to 's' of type 'int[8]': 200 never fits an 'int[8]' (-128 to 127) - write a value in range, or '200$int[8]' (cuts it) (line 5)
+error TC001: Cannot assign a value of type 'float' to 'big' of type 'float[16]': 70000 never fits a 'float[16]' (its largest value is 65504) - write a value in range, or 'x$float[16]' (infinity) (line 6)
+error TC001: Cannot assign the array literal to 'bad' of type 'byte[]': its element 1 (300) - 300 never fits a 'byte' (0 to 255) - write a value in range, or '300$byte' (cuts it) (line 8)

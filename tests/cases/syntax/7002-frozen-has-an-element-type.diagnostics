@@ -1,0 +1,1 @@
+7002-frozen-has-an-element-type.fire(2): error E3226: A frozen array has an element type: 'any' elements could be anything, also what changes ('frozen int xs[]', 'frozen string names[]')

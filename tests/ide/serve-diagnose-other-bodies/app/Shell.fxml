@@ -1,0 +1,3 @@
+<Window Class="Shell" namespace="App" Width="200" Height="100">
+  <local:Bar Name="bar" Size="3"/>
+</Window>

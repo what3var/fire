@@ -1,4 +1,4 @@
-class Item { int v = 0
+class Item { public int v = 0
     construct(int v) { this.v = v } }
 var list = [new Item(1), new Item(2)]
 var f = (any l) => { l[0].v = 50; return 1 }

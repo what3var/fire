@@ -1,0 +1,54 @@
+// The handlers that are left and the throw that is resumed stand in different methods; a destructor that runs then throws and catches itself.
+class D {
+    public string n
+    construct(string n) { this.n = n }
+    destruct() { print("  ~" + this.n) }
+}
+class Bad {
+    public string n
+    construct(string n) { this.n = n }
+    destruct() {
+        try { D k = new D("in " + this.n); throw new Exception("inside the destructor") }
+        catch (e) { print("  ~" + this.n + ": " + e.Message) }
+    }
+}
+
+class P {
+    static undefined Again(Exception e) {
+        D d = new D("again")
+        throw e
+        print("goes on behind the throw")
+    }
+
+    static undefined Middle(Exception e) {
+        D m = new D("middle")
+        try {
+            P.Again(e)
+            print("resumed")
+        } catch (f) {
+            Bad b = new Bad("catch f")
+            D c = new D("catch f, second")
+            throw new Exception("two")
+        }
+    }
+
+    public static string Outer() {
+        try { throw new Exception("one") }
+        catch (e) {
+            try {
+                P.Middle(e)
+                print("behind")
+            } catch (g) {
+                Bad b = new Bad("catch g")
+                e.resume()
+            }
+            print("end of the catch")
+        }
+        return "done"
+    }
+}
+
+print(P.Outer())
+print("--")
+P.Outer()
+//# name: Resume: handlers and the resumed throw in different methods, destructors that throw

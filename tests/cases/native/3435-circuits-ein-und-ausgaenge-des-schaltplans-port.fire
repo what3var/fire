@@ -1,0 +1,24 @@
+#import "circuits"
+// the inputs and outputs of a schematic (docs/circuits/README.md "Inputs and outputs"): AddPortDefinition binds a port of the circuit to a pin,
+// the definitions tell their name, direction, pin, colour and error; the bound pin carries the voltage of the port
+var c = new Circuits.Circuit("amp")
+var s = c.Schematic
+s.Add("Resistor", 0, 0, 8, 0, "resistance=1k", "R1")
+s.Add("Resistor", 8, 0, 8, 8, "resistance=1k", "R2")
+s.Add("Ground", 8, 8, 8, 12)
+s.AddPortDefinition("In", "input", "R1.1", "")
+s.AddPortDefinition("", "output", "R2.1", "")
+s.AddPortDefinition("Bad", "output", "R9.1", "")
+foreach (d in s.PortDefinitions()) {
+    Circuits.PortDefinition p = d
+    print(p.Name + " " + p.Direction + " " + p.Pin + " " + p.Color + " '" + p.Error + "'")
+}
+var top = new Circuits.Circuit("top")
+top.Add(c)
+var v = new Circuits.VoltageSource(2V)
+top.Add(v)
+v.A.Connect(c.PortAt("In"))
+v.B.Connect(top.Ground)
+top.Run(1ms)
+print(Math.Round(c.PortAt("Out1").Raw() * 1000) / 1000)
+//# name: Circuits: Ein- und Ausgaenge des Schaltplans (PortDefinition) mit Namen, Richtung, Pin, Farbe und Fehler

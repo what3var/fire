@@ -1,0 +1,33 @@
+// The tests of the devices package without hardware: `forge test packages/devices/devices.fireproj` (in the VM, without a host: the serial ports of
+// this machine and the loopback device of the library).
+#import "testing"
+#import "devices"
+
+class DevicesTests {
+    [Test "SerialDriver.Refresh twice keeps the devices it knows (it tells them apart by their handle, which is the port's own)"]
+    undefined RefreshKeepsTheDevices() {
+        var driver = new SerialDriver()
+        driver.Refresh(true)
+        var n = driver.Devices().Count
+        driver.Refresh(true)
+        Testing.Assert.AreEqual(n, driver.Devices().Count)
+        foreach (d in driver.Devices()) {
+            SerialPort port = d!SerialPort
+            Testing.Assert.IsTrue(port.Handle >= 0)
+            Testing.Assert.IsTrue(port.Identifier().StartsWith("serial:") || port.Identifier().StartsWith("loopback:"), port.Identifier())
+        }
+    }
+
+    [Test "a program in the VM without a host: the device list is not shared and there is no default device (Device.HasDefault, Device.Default)"]
+    undefined NoHost() {
+        Testing.Assert.IsFalse(DeviceManager.IsShared())
+        if (Environment.Get("FIRE_DEFAULT_DEVICE") == undefined || Environment.Get("FIRE_DEFAULT_DEVICE") == "") {
+            Testing.Assert.IsFalse(Device.HasDefault)
+            var thrown = false
+            try {
+                var d = Device.Default
+            } catch (DeviceNotFoundException e) { thrown = true }
+            Testing.Assert.IsTrue(thrown)
+        }
+    }
+}

@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "fire-ui.code",
+  "type": "library",
+  "import": "ui.code",
+  "standard": true,
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The standard library 'ui.code' of fire: a code editor control (UI.Code.CodeEditor) on top of the user interface library - syntax colours from an incremental lexer, a gutter with line numbers and markers, diagnostics, folding, completion and hover popups, find/replace, undo groups, several carets and rectangular selection, input methods."
+  }
+}

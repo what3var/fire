@@ -1,0 +1,33 @@
+class Bag<T> {
+    public List<undefined lambda<T>[]> rows = new List<undefined lambda<T>[]>()
+    public undefined lambda<T, List<T>> one
+    public bool Has(any x) { return x is of List<undefined lambda<T>[]> }
+    public undefined Load(any x) { this.rows = x!List<undefined lambda<T>[]> }
+    public T lambda<T>[] Same(T lambda<T> f) { return [f] }
+}
+class Tools {
+    public static List<R> Run<T, R>(List<R lambda<T>[]> fs, T value) {
+        var r = new List<R>()
+        foreach (row in fs) { foreach (f in row) { r.Add(f(value)) } }
+        return r
+    }
+    public static undefined Throws(undefined lambda<> f) { try { f() } catch (Exception e) { print(e.Message) } }
+}
+var bag = new Bag<int:m>()
+print(bag.Has(new List<undefined lambda<int:m>[]>()))
+print(bag.Has(new List<undefined lambda<string>[]>()))
+any other = new List<undefined lambda<string>[]>()
+Tools.Throws(func () => { bag.Load(other) })
+any fs[] = [func (string s) => { print(s) }]
+Tools.Throws(func () => { any a = bag.rows; a.Add(fs) })
+var maps = new List<string lambda<int>[]>()
+maps.Add([(int x) => "a" + x, (int x) => "b" + x])
+foreach (s in Tools.Run<int, string>(maps, 7)) { print(s) }
+print(bag.Same((int:m x) => x * 2)[0](4m))
+var deep = new Dictionary<string, defined List<undefined lambda<List<defined float:km/h>, ref int:cm>[][]>>()
+deep.Add("k", new List<undefined lambda<List<defined float:km/h>, ref int:cm>[][]>())
+print(deep["k"].Count)
+var anyLength = new List<undefined lambda<int:any m>>()
+anyLength.Add(func (int:any m x) => { print(x) })
+anyLength[0](3cm)
+//# name: arrays of lambda types with a type parameter as type arguments

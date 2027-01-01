@@ -1,0 +1,77 @@
+#import "platform"
+#import "filesystem"
+#import "process"
+#import "json"
+#include "../../../tools/setup/Setup/Product.fire"
+
+class T {
+    public static string Root = Environment.Get("ROOT").Replace("/", "\\")
+    public static string Folder = "C:\\Program Files (x86)\\a & b ü\\spark"
+    public static string Home = Environment.Get("USERPROFILE")
+    public static string Menu(Platform.Scope scope) { return Platform.Folders.Get(Platform.Place.Menu, scope) + "\\forge Command Prompt.lnk" }
+    public static string Fragment(Platform.Scope scope) { return Platform.Folders.Get(Platform.Place.Data, scope) + "\\Microsoft\\Windows Terminal\\Fragments\\spark\\forge Command Prompt.json" }
+
+    public static Platform.Installation Make(string version) {
+        var product = Installer.Product.Describe()
+        product.Version = version
+        return new Platform.Installation(take product, Platform.Payload.FromFolder(T.Root + "\\new"))
+    }
+    // the command line in Windows Terminal, with `input` typed in
+    public static string Type(string commandLine, string input) {
+        IO.File.WriteAllText("C:\\line.txt", commandLine)
+        IO.File.WriteAllText("C:\\input.txt", input)
+        var r = Process.Run(T.Root + "\\start.exe", ["C:\\line.txt", "C:\\input.txt"], undefined, 60000)
+        return r.Output.Replace("\r", "") + r.Error.Replace("\r", "")
+    }
+    public static undefined Say(string what, Platform.Scope scope) {
+        print(what + ": menu " + IO.File.Exists(T.Menu(scope)) + ", Terminal " + IO.File.Exists(T.Fragment(scope)) + ", PATH " + Platform.SearchPath.Contains(T.Folder + "\\forge"))
+    }
+}
+
+foreach (scope in [Platform.Scope.User, Platform.Scope.Machine]) {
+    print("== " + scope)
+    var i = T.Make("alpha-2612")
+    i.Scope = scope
+    i.Folder = T.Folder
+    print("" + i.Has("path") + " " + i.Run() + " " + i.Error)
+    T.Say("installed", scope)
+    var text = IO.File.ReadAllText(T.Fragment(scope))
+    print(text)
+    if (scope == Platform.Scope.User) {
+        var line = trust JsonNode.Parse(text).Get("profiles").At(0).Get("commandline").AsString()
+        var typed = "forge\r\ncall \"%FORGE_PROMPT%\\forge-prompt.cmd\" \"C:\\my (work) & more\"\r\nforge\r\nexit 7\r\n"
+        IO.File.WriteAllText("C:\\raw.txt", T.Type(line, typed))
+        var before = ""
+        foreach (l in IO.File.ReadAllText("C:\\raw.txt").Split("\n")) {
+            // (the first word of an output stands behind the prompt)
+            var at = l.LastIndexOf(">") + 1
+            var said = l.Substring(at)
+            if (said.StartsWith("PATH=")) {
+                var path = said.Substring(5)
+                print("PATH begins with the folder: " + path.StartsWith(T.Folder + ";") + ", once: " + (path.IndexOf(T.Folder) == path.LastIndexOf(T.Folder)) + ", keeps the rest: " + path.EndsWith(";C:\\quoted (x86) & more;C:\\a^b!c") + (before == "" ? "" : ", the same as before: " + (before == path)))
+                before = path
+            } else if (said.StartsWith("folder=") || said.StartsWith("fire and") || said.StartsWith("forge is")) { print(said.Replace(T.Home, "<home>")) }
+        }
+        print("made: " + IO.Directory.Exists(T.Home + "\\spark") + " " + IO.Directory.Exists("C:\\my (work) & more"))
+    }
+    // the option: an update keeps it, and one without it takes the folder out again
+    i = T.Make("alpha-2701")
+    i.Choose("path", true)
+    print("" + i.Operation + " " + i.Run() + " " + i.Error)
+    T.Say("with PATH", scope)
+    i = T.Make("alpha-2702")
+    print("" + i.Has("path") + " " + i.Run() + " " + i.Error)
+    T.Say("updated", scope)
+    i = T.Make("alpha-2703")
+    i.Choose("path", false)
+    print("" + i.Run() + " " + i.Error)
+    T.Say("without PATH", scope)
+    i = T.Make("alpha-2704")
+    i.Choose("path", true)
+    i.Run()
+    T.Say("with PATH", scope)
+    i = Platform.Installation.ToRemove(new Platform.Product("what3var.spark", "spark"), T.Folder)
+    print("remove: " + i.Run() + " " + i.Error + " " + ", ".Join(i.LeftOver))
+    T.Say("removed", scope)
+    print("folder of the fragment: " + IO.Directory.Exists(IO.Path.GetDirectoryName(T.Fragment(scope))))
+}

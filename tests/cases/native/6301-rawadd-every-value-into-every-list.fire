@@ -1,0 +1,68 @@
+// what an element without an owner looks like in the list: the same for the runtime's own store and for the body of Add
+enum Colour { Red, Green }
+enum Side { Left, Right }
+class Item { public int n; construct(int n) { this.n = n } destruct() { print("item gone " + this.n) } }
+class T {
+    public static string Kind(any v) { return v == undefined ? "undefined" : v is of string ? "string" : v is of bool ? "bool" : v is of float ? "float" : v is of int ? "int" : "other" }
+    // (the number of elements, the last one, what the call gives)
+    public static undefined Put(string what, any list, any value) {
+        any given = "-"
+        try { given = list.Add(value) } catch (Exception e) { print(what + ": " + e.Message); return }
+        any last = list[list.Count - 1]
+        print(what + ": " + list.Count + " [" + last + "] " + T.Kind(last) + " gives " + (given == undefined))
+    }
+}
+any values[] = [1, -5, 255, 40000, 3000000000, 1.5, 0.1, true, "text", undefined, Colour.Green, Side.Right, 3cm, 2m, 1.5m, 2.5cm, 'c', 5!word]
+class Run { public static undefined Go(string name, any list) { for (var k = 0; k < values.length; k++) T.Put(name + " " + k, list, values[k]) } }
+Run.Go("int", new List<int>())
+Run.Go("bool", new List<bool>())
+Run.Go("string", new List<string>())
+Run.Go("any", new List<any>())
+Run.Go("int:cm", new List<int:cm>())
+Run.Go("float:m", new List<float:m>())
+Run.Go("defined int", new List<defined int>())
+Run.Go("defined bool", new List<defined bool>())
+Run.Go("int[8]", new List<int[8]>())
+Run.Go("byte", new List<byte>())
+Run.Go("int[16]", new List<int[16]>())
+Run.Go("float[32]", new List<float[32]>())
+Run.Go("word", new List<word>())
+Run.Go("Colour", new List<Colour>())
+Run.Go("char", new List<char>())
+Run.Go("int:any", new List<int:any>())
+Run.Go("float:any", new List<float:any>())
+Run.Go("Item", new List<Item>())
+Run.Go("defined int:cm", new List<defined int:cm>())
+class FixD : IEnumerable<defined int> { [RawList "n"] private defined int x[]
+    private defined int n
+    public IEnumerator<defined int> GetEnumerator() { return (new List<defined int>()).GetEnumerator() }
+    construct() { this.x = new int[20] } 
+    public defined int Count { get { return this.n } }
+    public int operator[](int i) { return this.x[i] }
+    [RawAdd] public undefined Add(defined int v) { this.x[this.n] = v; this.n++ } }
+class FixB : IEnumerable<float:cm> { [RawList "n"] private float:cm x[]
+    private defined int n
+    public IEnumerator<float:cm> GetEnumerator() { return (new List<float:cm>()).GetEnumerator() }
+    construct() { this.x = [1cm, 2cm, 3cm, 4cm, 5cm, 6cm] } 
+    public defined int Count { get { return this.n } }
+    public any operator[](int i) { return this.x[i] }
+    [RawAdd] public undefined Add(float:cm v) { this.x[this.n] = v; this.n++ } }
+class FixS : IEnumerable<any> { [RawList "n"] private any x[]
+    private defined int n
+    public IEnumerator<any> GetEnumerator() { return (new List<any>()).GetEnumerator() }
+    construct() { this.x = new any[60] } 
+    public defined int Count { get { return this.n } }
+    public any operator[](int i) { return this.x[i] }
+    [RawAdd] public undefined Add(any v) { this.x[this.n] = v; this.n++ } }
+class FixC : IEnumerable<Colour> { [RawList "n"] private Colour x[]
+    private defined int n
+    public IEnumerator<Colour> GetEnumerator() { return (new List<Colour>()).GetEnumerator() }
+    construct() { this.x = new Colour[60] } 
+    public defined int Count { get { return this.n } }
+    public any operator[](int i) { return this.x[i] }
+    [RawAdd] public undefined Add(Colour v) { this.x[this.n] = v; this.n++ } }
+Run.Go("FixD", new FixD())
+Run.Go("FixB", new FixB())
+Run.Go("FixS", new FixS())
+Run.Go("FixC", new FixC())
+//# name: [RawAdd]: every kind of value into lists of every kind, the same as the body of Add stores

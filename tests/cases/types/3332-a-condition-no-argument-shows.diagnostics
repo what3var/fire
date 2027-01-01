@@ -1,0 +1,4 @@
+warning TC002: 'Make' asks 'where T is of Animal', and no argument says what 'T' is - write the type arguments, 'Make<...>(...)' (line 14)
+warning TC019: 'm' has no type: the type of its initializer is not known here. It becomes 'any' - nothing about it is checked, every use is looked up at run time and it takes the wide values of the native backend. Give it a type ('int m = ...'), or write 'any m = ...' if that is really meant (line 14)
+warning TC002: 'Make' asks 'where T is of Animal', and no argument says what 'T' is - write the type arguments, 'Make<...>(...)' (line 15)
+warning TC001: Cannot assign a value whose type is not known here ('any') to 'k' of type 'Dog' without a cast - write 'x!Dog' where the value certainly is one (or test it: 'if (x is of Dog d)') (line 15)

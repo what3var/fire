@@ -1,0 +1,3 @@
+<Window Class="Win" DataType="UI.Dock" Title="x" Width="200" Height="200">
+  <Label Text="{Binding Name}"/>
+</Window>

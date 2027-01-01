@@ -1,0 +1,18 @@
+// SPEC 5.8: an `any[]` or a `List<any>` where the elements have a condition asks for a cast, as a value `any` does (TC002)
+class R {
+    public static string A<T>(T a[]) where T is of int, is of float { return "a" }
+    public static string E<T>(IEnumerable<T> a) where T is of float { return "e" }
+    public static string L<T>(List<T> a) where T is of float { return "l" }
+    public static string M<K, T>(Dictionary<K, T> a) where T is of float { return "m" }
+}
+any a[] = [1.5]
+List<any> l = new List<any>()
+l.Add(1.5)
+Dictionary<string, any> d = new Dictionary<string, any>()
+print(R.A(a))
+print(R.E(a))
+print(R.A(a!float[]) + R.E(a!IEnumerable<float>) + R.L(copy!List<float> l) + R.A([1, 2]))
+try { print(R.E(l)) } catch (e) { print(e.Message) }
+try { print(R.L(l)) } catch (e) { print(e.Message) }
+try { print(R.M(d)) } catch (e) { print(e.Message) }
+//# name: types: any[] and List<any> for a type parameter with a condition

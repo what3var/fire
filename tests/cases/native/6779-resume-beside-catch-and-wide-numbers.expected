@@ -1,0 +1,25 @@
+42
+7
+not taken True
+again True
+again False
+gave up
+again True
+again False
+gave up
+not handled
+  Variable 'a' is an int, not String.
+undefined
+  Variable 'b' is an int, not String.
+0
+  Field 'big' is an int, not String.
+70000
+  Field 'big' is an int, not String.
+70000
+  An element of an array of int[64] must be an int (or undefined), not String.
+1
+  Array index 9 out of range (length 2).
+  300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+4
+300
+  Division by zero.

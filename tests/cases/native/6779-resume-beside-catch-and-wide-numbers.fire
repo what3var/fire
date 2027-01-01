@@ -1,0 +1,51 @@
+// `e.resume()` beside `catch` in front of an expression, and the places of an `int[64]` where the program's `int` is narrower.
+#intwidth 16
+class X : Exception { public int answer; construct(string m) : base(m) { } }
+class Box {
+    public int size = 1
+    public int[64] big = 70000
+}
+class T {
+    public static int Ask(string m) { var e = new X(m); throw e; return e.answer }
+    // resumed inside: the `catch` sees nothing
+    public static int Inside() {
+        try { return T.Ask("inside") + 1 } catch (X e) { e.answer = 41; e.resume() }
+        return -1
+    }
+    public static int Twice() {
+        try { Box b = T.Need(undefined); return b.size } catch (Exception e) { print("again " + e.CanResume); e.resume() }
+        return 3
+    }
+    public static defined Box Need(Box b) { return b }
+}
+print(catch T.Inside() ?? 7)                       // 42
+// what a `catch` takes never reaches the handler outside
+try {
+    print(catch T.Ask("taken") ?? 7)               // 7
+    // (a `catch` of another type lies between the throw and the handler: it is stepped over, a resume is possible)
+    print(catch ArgumentException T.Ask("not taken") ?? 7)
+} catch (X e) { print(e.Message + " " + e.CanResume); }
+// the ResumeException of a handler, taken by a `catch`
+print(catch T.Twice() ?? "gave up")
+print(catch ResumeException T.Twice() ?? "gave up")
+var kept = new X("kept")
+print(catch kept.resume() ?? "not handled")
+// wide numbers
+any text = "no number"
+Box box = new Box()
+any wide = 300
+any abox = box
+int[64] list[] = [1, 2]
+int[8] small = 4
+try {
+    int[64] a = text;  print(a)
+    defined int[64] b = text;  print(b)
+    box.big = text;  print(box.big)
+    abox.big = text;  print(box.big)
+    list[0] = text;  print(list[0])
+    print(list[9])
+    small = wide;  print(small)
+    box.size = wide;  print(box.size)
+    print(box.big / (box.size - 300))
+} catch (Exception e) { print("  " + e.Message); e.resume() }
+//# name: Resume: beside `catch` in front of an expression, and with int[64] in a program with narrow ints

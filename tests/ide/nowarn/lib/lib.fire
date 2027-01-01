@@ -1,0 +1,9 @@
+class Tool {
+    public undefined Old() { warn 300: "Tool.Old is old" }
+    public undefined Older() { warn 301: "Tool.Older is older" }
+    // W300 is switched off for the sources of the library, W301 is not
+    public undefined Use() { this.Old() }
+}
+class Other {
+    public undefined Use() { new Tool().Old(); new Tool().Older() }
+}

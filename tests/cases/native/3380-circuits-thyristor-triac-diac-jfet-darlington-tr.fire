@@ -1,5 +1,5 @@
 #import "circuits"
-class H { static float R(float v) { return Math.Round(v * 1000) / 1000 } }
+class H { public static float R(float v) { return Math.Round(v * 1000) / 1000 } }
 // SCR: 12 V through 100 Ohm; a gate pulse fires it, it stays on, the supply going down puts it out
 var c = new Circuits.Circuit()
 c.TimeStep = 10us

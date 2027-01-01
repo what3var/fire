@@ -1,0 +1,95 @@
+title: Geheimnisse der Skripte und was `forge trust` sich merkt (docs/tools/automation.md): je Solution behalten, vor jedem Skript verborgen; geklonte Ordner, --hash, die Liste; Argumente einer Toolchain; der Cache raeumt auf
+needs: linux
+env XDG_CONFIG_HOME=$OUT/home/config
+env XDG_DATA_HOME=$OUT/data
+env HOME=$OUT/home
+env FORGE=$FORGE
+env FIRE_SECRET_SIGNING=
+env DBUS_SESSION_BUS_ADDRESS=
+sh cp -r $CASE/ws $OUT/ws
+cd $OUT/ws
+# als normaler Benutzer (automation-trust)
+sh if [ $(id -u) = 0 ]; then printf 'unshare -U "$FORGE" "$@" 2>&1; echo "exit $?"\n' > ../u; else printf '"$FORGE" "$@" 2>&1; echo "exit $?"\n' > ../u; fi; mkdir ../bin ../vault; cp $CASE/secret-tool ../bin; chmod +x ../bin/secret-tool
+# es fehlt: der Fehler sagt, was hilft, der Bericht hat ein Ereignis
+sh sh ../u trust App/App.fireproj < /dev/null; sh ../u build App/App.fireproj < /dev/null
+contains "The secret \"signing\" is not there: `forge trust App.fireproj --secret signing` keeps it"
+contains "FIRE_SECRET_SIGNING"
+contains "exit 1"
+sh sh ../u build App/App.fireproj --report json < /dev/null
+contains "{\"type\":\"secret\",\"file\":\"$OUT/ws/App/App.fireproj\",\"name\":\"signing\",\"variable\":\"FIRE_SECRET_SIGNING\",\"project\":\"App\",\"why\":\"signs App\",\"encrypted\":false,\"script\":\"automation/build.fire\"}"
+sh sh ../u test App/App.fireproj --report json < /dev/null 2>/dev/null
+contains "{\"type\":\"secret\""
+sh echo optional > App/mode; sh ../u build App/App.fireproj < /dev/null; rm App/mode
+contains "none"
+contains "exit 0"
+# behalten; im Log nur Sterne; die Datei liest nur der Benutzer, der Text steht nirgends
+sh printf 'p\303\244$" x\n' | sh ../u trust App/App.fireproj --secret signing; sh ../u build App/App.fireproj < /dev/null; stat -c %a ../home/config/fire/secrets.json; grep -c 'x"' ../home/config/fire/*.json; true
+contains "The secret \"signing\" is kept for App.fireproj."
+contains "It stands unencrypted in $OUT/home/config/fire/secrets.json"
+contains "got 6 ***"
+contains "600"
+contains "trust.json:0"
+contains "secrets.json:0"
+sh sh ../u trust; sh ../u trust --json
+contains "secret \"signing\" is kept"
+contains "\"secrets\": ["
+contains "\"exists\": true"
+contains "read the secret"
+# die Variable geht vor; eine Kopie in einem anderen Ordner bekommt es nicht; nichts eingegeben: nichts geaendert
+sh FIRE_SECRET_SIGNING=other sh ../u build App/App.fireproj < /dev/null
+contains "got 5 ***"
+sh cp -r App ../copy; sh ../u trust ../copy/App.fireproj < /dev/null; sh ../u build ../copy/App.fireproj < /dev/null; sh ../u trust App/App.fireproj --secret signing < /dev/null
+contains "The secret \"signing\" is not there"
+contains "no secret came"
+# auch mit `read` und `write` fuer alles darueber kommt kein Skript daran
+sh cp App/App.fireproj keep; sed -i 's|"needs": {|"needs": { "read": [ "../../home" ], "write": [ "../../home", "../../home/config/fire/trust.json" ],|' App/App.fireproj; echo ../../home/config/fire > App/mode; sh ../u trust App/App.fireproj < /dev/null; sh ../u build App/App.fireproj < /dev/null
+count "no: " =7
+lacks "written"
+lacks "copied"
+lacks "deleted"
+contains "not for scripts"
+sh rm App/mode; cp keep App/App.fireproj; sh ../u trust App/App.fireproj --secret signing --remove; sh ../u trust App/App.fireproj < /dev/null; sh ../u build App/App.fireproj < /dev/null; cat ../home/config/fire/secrets.json
+contains "is forgotten"
+contains "is not there"
+lacks "\"key\""
+# --encrypted: ohne Schluesselbund wird nichts behalten (spark fragt dann mit dem Hinweis noch einmal)
+sh echo hello | sh ../u trust App/App.fireproj --secret signing --encrypted; grep -c '"key"' ../home/config/fire/secrets.json; true
+contains "nothing is kept"
+contains "exit 4"
+lacks "is kept for App.fireproj"
+# der Speicher des Systems geht vor (Secret Service: secret-tool); forgotten mit dem Projekt
+sh export PATH=$OUT/bin:$PATH VAULT=$OUT/vault DBUS_SESSION_BUS_ADDRESS=x; echo hello | sh ../u trust App/App.fireproj --secret signing; echo "in the ring: $(ls ../vault | wc -l), in the file: $(grep -c '"key"' ../home/config/fire/secrets.json)"; sh ../u build App/App.fireproj < /dev/null; sh ../u trust App/App.fireproj --remove; ls ../vault | wc -l
+contains "is kept for App.fireproj."
+lacks "unencrypted"
+contains "in the ring: 1, in the file: 0"
+contains "got 5 ***"
+sh ls ../vault | wc -l; grep -c key ../home/config/fire/secrets.json; true
+expect-text "0\n0\n"
+# ein geklonter Ordner: jedes Projekt darin kommt von dort; ein bekannter Herausgeber warnt nicht, der Bericht nennt ihn
+sh sed -i 's|"secrets".*\] }|"network": [ "a.b:1" ] }|' App/App.fireproj; echo optional > App/mode; sed -i 's|print(Automation.*|print("ok")|' App/automation/build.fire; sh ../u trust . --cloned git@github.com:Some/repo.git; sh ../u build App/App.fireproj --report json < /dev/null
+contains "\"publisher\":\"unknown\",\"origin\":\"git@github.com:Some/repo.git\",\"from\":\"github.com/some\""
+sh sh ../u trust --publisher github.com/some; sh ../u build App/App.fireproj --report json < /dev/null
+contains "\"publisher\":\"known\""
+# --hash: bestaetigt wird, was gezeigt wurde, nicht was inzwischen dasteht
+sh H=$("$FORGE" trust --show App/App.fireproj | head -1); echo '//' >> App/automation/build.fire; sh ../u trust App/App.fireproj --hash $H < /dev/null; sh ../u trust App/App.fireproj --hash $("$FORGE" trust --show App/App.fireproj | head -1) < /dev/null; sh ../u build App/App.fireproj < /dev/null
+contains "have changed: their hash is"
+contains "are confirmed"
+contains "exit 2"
+contains "exit 0"
+# --hash "": nur der Hinweis auf den unbekannten Herausgeber gilt als gesagt, bestaetigt ist damit nichts; auch `build` sagt ihn, wenn es kein Skript gibt
+sh cp -r App ../third; F=../third/App.fireproj; n() { sh ../u build $F --report json "$@" < /dev/null | grep -c "$P"; }; P='"consent","required":true'; echo a=$(n); sh ../u trust $F --hash "" < /dev/null; echo b=$(n); rm -r ../third/automation; P=consent; echo c=$(n --engine vm -o ../third/x); sh ../u trust $F --remove; P='"consent","required":false'; echo d=$(n --engine vm -o ../third/x)
+contains "you are not warned again"
+contains "a=1"
+contains "b=1"
+contains "c=0"
+contains "d=1"
+# Argumente einer Toolchain: in der Frage, ihre Programme im Hash und geschuetzt; auch eine neue Datei im Ordner hinter -B
+sh printf '{ "toolchains": { "own": { "kind": "gcc", "args": ["-O1", "-B", "App/tools", "-fplugin=App/p.so"] } } }' > fire.native.json; mv fire.native.json App; cd App; sed -i 's|App/tools|tools|; s|App/p.so|p.so|' fire.native.json; mkdir -p tools; echo 1 > tools/cc1; echo 1 > p.so; "$FORGE" trust --show App.fireproj; for f in tools/cc1 p.so tools/as; do "$FORGE" trust --show App.fireproj | head -1 >> ../../hashes; echo 2 >> $f; done; "$FORGE" trust --show App.fireproj | head -1 >> ../../hashes; echo $(sort -u ../../hashes | wc -l) hashes; rm -r fire.native.json
+contains "give the compiler the arguments -O1 -B tools -fplugin=p.so (the toolchain own of fire.native.json) - they can make it start other programs"
+contains "4 hashes"
+# der Cache der Skripte: 40 bleiben, einen Monat lang; was gerade benutzt wurde und was nicht von forge ist, immer
+sh A=../data/fire/cache/automation; for i in $(seq 10 59); do mkdir $A/000000000000000000000000000000$i; touch $A/000000000000000000000000000000$i/program.fbc; touch -d '2 hours ago' $A/000000000000000000000000000000$i/program.fbc; done; mkdir $A/other $A/00000000000000000000000000000001; touch -d '40 days ago' $A/00000000000000000000000000000001 $A/other; echo '// new' >> App/automation/build.fire; sh ../u trust App/App.fireproj < /dev/null; sh ../u build App/App.fireproj < /dev/null; ls -d $A/other; echo $(ls $A | wc -l) folders; ls -d $A/00000000000000000000000000000001; true
+contains "other"
+contains "exit 0"
+contains "42 folders"
+contains "No such file"

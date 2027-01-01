@@ -1,0 +1,41 @@
+// `class extends List<T>` (DECISIONS Nachtrag 21.12.2026 (7)): the extension names the type parameters of the class it extends - under its own
+// names, as many as the class has.
+class Pair<A, B> {
+    public A First
+    public B Second
+    construct(A a, B b) { this.First = a; this.Second = b }
+}
+class extends List<E> {
+    public E Last() { return this[this.Count - 1] }
+    public List<E> Twice() {
+        var r = new List<E>()
+        foreach (x in this) { r.Add(x); r.Add(x) }
+        return r
+    }
+    public E Pick(bool lambda<E> wanted) {
+        foreach (x in this) { if (wanted(x)) { return x } }
+        return undefined
+    }
+}
+class extends Pair<X, Y> {
+    public Pair<Y, X> Swapped() { return new Pair<Y, X>(this.Second, this.First) }
+}
+class extends Dictionary<K, V> {
+    public V GetOr(K key, V other) { return this.ContainsKey(key) ? this[key] : other }
+}
+var ints = new List<int>([1, 2, 3])
+int last = ints.Last()
+print(last)
+print(ints.Twice().Count)
+print(ints.Pick((int x) => x > 1))
+var texts = new List<string>(["a", "b"])
+string t = texts.Last()
+print(t)
+var p = new Pair<int, string>(1, "one").Swapped()
+string first = p.First
+int second = p.Second
+print(first + " " + second)
+var d = new Dictionary<string, int>()
+d["a"] = 1
+print(d.GetOr("a", 0) + d.GetOr("b", 10))
+//# name: class extends List<T>: the extension of a generic class names its type parameters

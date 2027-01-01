@@ -1,0 +1,17 @@
+<Window Class="Units6843" Base="Units6843Base" Width="300" Height="200">
+  <Resources>
+    <Style Key="slow" Target="TreeView">
+      <Setter Property="DragExpandDelay" Value="2s"/>
+      <Trigger Property="Indent" Value="40"><Setter Property="DragExpandDelay" Value="3000"/></Trigger>
+    </Style>
+  </Resources>
+  <StackPanel>
+    <TreeView Name="a" DragExpandDelay="1.5s"/>
+    <TreeView Name="b"><TreeView.DragExpandDelay>250ms</TreeView.DragExpandDelay></TreeView>
+    <TreeView Name="c" DragExpandDelay="300"/>
+    <TreeView Name="d" Style="slow"/>
+    <TreeView Name="e" DragExpandDelay="{Binding Delay}"/>
+    <TreeView Name="f"/>
+    <Button Name="wide" Text="5cm" Width="{Binding Wide}"/>
+  </StackPanel>
+</Window>

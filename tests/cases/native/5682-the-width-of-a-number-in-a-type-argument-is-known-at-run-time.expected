@@ -1,0 +1,67 @@
+List<int>: List<int> IEnumerable<int>
+List<byte>: List<byte> IEnumerable<byte>
+List<word>: List<word>
+List<int[8]>: List<int[8]> IEnumerable<int[8]>
+List<int[16]>: List<int[16]>
+List<int[32]>: List<int[32]>
+List<float>: List<float>
+List<float[32]>: List<float[32]>
+List<int[16]:m>: List<int[16]:m>
+List<int:m>: List<int:m>
+byte[]: IEnumerable<byte> IEnumerable<int>
+int[8][]: IEnumerable<int> IEnumerable<int[8]>
+int[]: IEnumerable<int>
+List<int> List<byte> List<int[16]> List<float> List<float[32]>
+List<byte> List<int>
+300 into List<byte>: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+-1 into List<byte>: -1 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+255 into List<byte>: ok
+a text into List<byte>: Parameter 'value' is of type T (byte), not String.
+1.5 into List<byte>: Parameter 'value' is of type T (byte), not Float.
+1 255
+70000 into List<int[16]>: 70000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+-32768 into List<int[16]>: ok
+1 -32768
+0.1 into List<float[32]>: ok
+1e39 into List<float[32]>: 1E+39 does not fit 'float[32]' (up to 3.4028235E+38) - '!' checks the value; 'x$float[32]' cuts it.
+3 into List<float[32]>: ok
+2 False 3
+5m: ok
+2km: ok
+70km: 70000 does not fit 'int[16]' (-32768 to 32767) - '!' checks the value; 'x$int[16]' cuts it.
+5s: Expected unit 'm', got: s.
+2 5m 2000m
+Put 256: 256 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+v = 256: 256 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+Put 7: ok
+7
+pair.v = 999: 999 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+pair.v = 9: ok
+9
+List<byte> as List<int>: Cannot convert a value of type 'List<byte>' to 'List<int>'.
+1
+List<byte> as List<byte>: ok
+List<int[16]> as List<int[8]>: Cannot convert a value of type 'List<int[16]>' to 'List<int[8]>'.
+True False
+True False
+dict 300: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+dict 30: ok
+30
+bytes 7, int[8] 6
+bytes 7
+a byte buffer as IEnumerable<byte>: ok
+an int[] as IEnumerable<byte>: Parameter 'xs' is of type IEnumerable<byte>, not IEnumerable<int> (an array).
+int[8] 6
+an int[8][] as IEnumerable<int[8]>: ok
+an int[] as IEnumerable<int[8]>: Parameter 'xs' is of type IEnumerable<int[8]>, not IEnumerable<int> (an array).
+200 200
+Same<byte>(any 300): 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+byte[]: List<byte> IEnumerable<byte>| List<byte> IEnumerable<byte>| List<byte> IEnumerable<byte>
+int[8][]: List<int[8]> IEnumerable<int[8]>| List<int[8]> IEnumerable<int[8]>| List<int[8]> IEnumerable<int[8]>
+int[]: List<int> IEnumerable<int>| List<int> IEnumerable<int>| List<int> IEnumerable<int>
+float[32][]: List<float[32]>| List<float[32]>
+int:m[]: List<int:m>| List<int:m>
+True False False
+TrueFalse FalseTrue TrueFalse
+True True
+3

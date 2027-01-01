@@ -1,13 +1,13 @@
     #import "time"
     actor Counter {
-        int n = 0
-        undefined Add(int k) { this.n = this.n + k }
-        int Get() { return this.n }
+        public int n = 0
+        public undefined Add(int k) { this.n = this.n + k }
+        public int Get() { return this.n }
     }
     actor Log {
-        string text = ""
-        undefined Put(string s) { this.text = this.text + s }
-        string Text() { return this.text }
+        public string text = ""
+        public undefined Put(string s) { this.text = this.text + s }
+        public string Text() { return this.text }
     }
     var c = new Counter()
     var l = new Log()

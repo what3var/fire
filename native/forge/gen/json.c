@@ -1,6 +1,6 @@
-/* native/forge/gen/json.c - src/fire.Native/CppGenerator.Json.cs (commit 808e9788): JSON (`#import "json"`) in the native backend - UseJson,
- * RegisterJsonTargets, JsonReachType, JsonTypeArgTexts, JsonTypeParamCount, DefinedKindOf, DefinedTypeOf, JsonCountPlace, JsonRow, JsonCode; with
- * src/fire/Standard/JsonMethods.cs JsonFieldsOf (FieldsOf, ConstantString) and HasOnDeserialized. Not the plugins (PluginJson). */
+/* native/forge/gen/json.c - JSON (`#import "json"`) in the native backend: which classes a program reads and writes as JSON (UseJson,
+ * RegisterJsonTargets, JsonReachType), the tables of their fields (JsonRow, JsonCode) and what they are made of (FieldsOf, the constant defaults,
+ * OnDeserialized). The JSON of a plugin: gen/plugins.c. */
 
 typedef struct FgJsonField { const char* name; const char* jsonName; const char* type; const FcU* unit; } FgJsonField;
 
@@ -16,7 +16,7 @@ static void UseJson(FgGen* g) {
 }
 static const char* JsonCallType(const FgFunc* f) { return f->hasCallTArgs ? "(ctargs && ctargs[0] ? jsonTArgText(ctargs[0]) : NULL)" : "NULL"; }
 
-/* JsonMethods.ConstantString: the first argument of an attribute as a string constant (`[{"s":"x"}]`), NULL otherwise */
+/* The first argument of an attribute as a string constant (`[{"s":"x"}]`), NULL otherwise */
 static const char* fgJsonConstantString(FcCtx* c, const char* argsJson) {
     FcJsonReader j;
     FcJson* v;
@@ -40,7 +40,68 @@ static const FcU* fgSafeUnit(FcCtx* c, const char* demand) {
     return r;
 }
 static bool fgAttrNamed(const FcList* attrs, const char* name) { int i; for (i = 0; attrs && i < attrs->count; i++) if (streq0(((FcAttributeMeta*)attrs->items[i])->name, name)) return true; return false; }
-/* JsonMethods.FieldsOf: the fields of a class that go to JSON, in declaration order (base class first) */
+/* FieldsOf: the fields of a class that go to JSON, in declaration order (base class first) */
+/* A type argument as TypeArgText writes it ("[$0", "List<[$0>") in the way of the types of JSON fields ("$0[]", "List<$0[]>") */
+static const char* fgJsonSuffixAt(FgGen* g, const char** s) {
+    FcBuf b = {0};
+    if (**s == '[') { const char* e; (*s)++; e = fgJsonSuffixAt(g, s); return fcFmt(g->c, "%s[]", e); }
+    if (**s == '~' && (*s)[1] == '[') { (*s)++; return fcTArgFrozen(g->c, fgJsonSuffixAt(g, s)); }
+    if (**s == '!' && ((*s)[1] == '[' || (*s)[1] == '~')) { const char* e; (*s)++; e = fgJsonSuffixAt(g, s); return fcTArgDefined(g->c, e); }
+    fcBufStr(&b, "");
+    while (**s && !strchr("<,>", **s)) fcBufChar(&b, *(*s)++);
+    if (**s == '<') {
+        do { fcBufChar(&b, *(*s)++); fcBufStr(&b, fgJsonSuffixAt(g, s)); } while (**s == ',');
+        if (**s == '>') fcBufChar(&b, *(*s)++);
+    }
+    return fcBufDone(g->c, &b);
+}
+/* jsSubstAt of the run time */
+static const char* fgJsonSubstAt(FgGen* g, const char** s, FcList* args, bool nested) {
+    const char* p = *s;
+    const char* t;
+    char mark = *p == '!' || *p == '?' ? *p++ : 0;
+    if (*p == '$') {
+        int k = atoi(p + 1);
+        t = k < args->count && ((const char*)args->items[k])[0] ? (const char*)args->items[k] : nested ? "any" : "";
+        for (p++; *p >= '0' && *p <= '9'; p++) {}
+    } else {
+        FcBuf b = {0};
+        fcBufStr(&b, "");
+        while (*p && !strchr("<,>", *p)) fcBufChar(&b, *p++);
+        if (*p == '<') {
+            do { fcBufChar(&b, *p++); fcBufStr(&b, fgJsonSubstAt(g, &p, args, true)); } while (*p == ',');
+            if (*p == '>') fcBufChar(&b, *p++);
+        }
+        t = fcBufDone(g->c, &b);
+    }
+    while (*p == '[' || (*p == '!' && p[1] == '[') || *p == '~') {
+        bool frozen = *p == '~', defined;
+        p += frozen;
+        defined = *p == '!';
+        p += defined ? 3 : 2;
+        if (!*t || streq0(t, "any")) continue;
+        t = fcFmt(g->c, "%s[]", fcTArgBare(g->c, t));
+        if (frozen) t = fcTArgFrozen(g->c, t);
+        if (defined) t = fcTArgDefined(g->c, t);
+    }
+    *s = p;
+    return mark == '!' ? fcTArgDefined(g->c, t) : mark == '?' ? (t[0] == '!' ? t + 1 : t[0] == '$' ? fcFmt(g->c, "?%s", t) : t) : t;
+}
+/* The type of a field that the base class `of` of `c` declares, in the type parameters of `c` (`class Ints : Rows<int>`: "List<$0>" is "List<int>") */
+static const char* fgJsonInherited(FgGen* g, const FcRtClass* c, const FcRtClass* of, const char* type) {
+    FcList* args;
+    int i;
+    if (c == of || !strchr(type, '$')) return type;
+    args = fcListNew(g->c);
+    for (i = 0; i < 16; i++) fcListAdd(g->c, args, (void*)fcFmt(g->c, "$%d", i));
+    for (; c && c != of; c = c->base) {
+        FcList* next = fcListNew(g->c);
+        for (i = 0; c->baseTypeArgs && i < c->baseTypeArgs->count; i++) fcListAdd(g->c, next, (void*)fcTypeTextSubst(g->c, (const char*)c->baseTypeArgs->items[i], args));
+        args = next;
+    }
+    for (i = 0; i < args->count; i++) { const char* s = (const char*)args->items[i]; args->items[i] = (void*)fgJsonSuffixAt(g, &s); }
+    return fgJsonSubstAt(g, &type, args, false);
+}
 static FcList* JsonFieldsOf(FgGen* g, const FcRtClass* c) {
     FcList* result = (FcList*)fcDictGet(g->jsonFields, c);
     FcList* chain;
@@ -48,6 +109,7 @@ static FcList* JsonFieldsOf(FgGen* g, const FcRtClass* c) {
     const FcRtClass* r;
     int i, k, m;
     if (result) return result;
+    fgPermIn(g);   /* (a cache of the whole generation) */
     result = fcListNew(g->c);
     seen = fcDictNew(g->c, FC_KEY_STR);
     chain = fcListNew(g->c);
@@ -75,12 +137,13 @@ static FcList* JsonFieldsOf(FgGen* g, const FcRtClass* c) {
                 if (*demand && !fcStartsWith(demand, "any")) unit = fgSafeUnit(g->c, demand);
             }
             jf = (FgJsonField*)fcAlloc(g->c, sizeof *jf);
-            jf->name = name; jf->jsonName = jsonName; jf->type = info && info->typeText ? info->typeText : "";
+            jf->name = name; jf->jsonName = jsonName; jf->type = info && info->typeText ? fgJsonInherited(g, c, r, info->typeText) : "";
             jf->unit = unit && fcUIsUnitless(unit) ? NULL : unit;
             fcListAdd(g->c, result, jf);
         }
     }
     fcDictPut(g->jsonFields, c, result);
+    fgPermOut(g);
     return result;
 }
 static bool HasOnDeserialized(FgGen* g, const FcRtClass* rc) { FcProto* p = FG_FIND(rc, "OnDeserialized", 0).proto; return p && !p->isStatic; }
@@ -122,7 +185,7 @@ static bool JsonReachType(FgGen* g, const char* type, FcDict* seen) {
             for (i = 0; i < named->count && !is; i++) if (ClassIs(rc, (const char*)named->items[i])) is = true;
             if (!is || fgIsNotSerializable(rc) || !fcSetAdd(seen, rc)) continue;
             RegisterClass(g, rc->name);
-            if (streq0(rc->name, "List") || streq0(rc->name, "JsonObject")) continue;
+            if (streq0(rc->name, "List") || streq0(rc->name, "Dictionary") || streq0(rc->name, "JsonObject")) continue;   /* (what they hold is named by the type arguments) */
             fields = JsonFieldsOf(g, rc);
             for (i = 0; i < fields->count; i++) any |= JsonReachType(g, ((FgJsonField*)fields->items[i])->type, seen);
         }
@@ -136,15 +199,56 @@ static FcList* JsonTypeArgTexts(FgGen* g, const char* type) {
     FcList* parts;
     int i;
     if (!lt || n == 0 || type[n - 1] != '>') return r;
-    parts = fgSplit(g->c, fcStrN(g->c, lt + 1, (size_t)(type + n - 1 - (lt + 1))), ',');
+    {   /* (at the top level only: "Dictionary<string,List<int>>" has two; a nested one is a TArg too, with its own - DECISIONS Nachtrag 19.12.2026 (3)) */
+        int depth = 0;
+        size_t start = (size_t)(lt - type) + 1, k;
+        parts = fcListNew(g->c);
+        for (k = start; k < n - 1; k++) {
+            if (type[k] == '<') depth++;
+            else if (type[k] == '>') depth--;
+            else if (type[k] == ',' && depth == 0) { fcListAdd(g->c, parts, (void*)fcStrN(g->c, type + start, k - start)); start = k + 1; }
+        }
+        fcListAdd(g->c, parts, (void*)fcStrN(g->c, type + start, n - 1 - start));
+    }
     for (i = 0; i < parts->count; i++) {
         const char* arg = fgTrim(g->c, (const char*)parts->items[i]);
-        if (!*arg || strchr(arg, '<') || strchr(arg, '$') || strchr(arg, '[')) continue;
+        if (!*arg || strchr(arg, '$') || strstr(arg, "[]") || strchr(arg, ' ')) continue;
         fcListAdd(g->c, r, (void*)arg);
     }
     return r;
 }
-/* RegisterJsonTargets: what reading JSON can make (see the C#) */
+/* The parts the run time makes a type argument of that only the object names (jsTArgOf): of "Dictionary<string,List<$0>>" the TArgs "Dictionary<any,any>",
+ * "string" and "List<any>" */
+static void JsonParts(FgGen* g, const char* type) {
+    const char* lt = strchr(type, '<');
+    const char* s;
+    const char* start;
+    FcBuf any = {0};
+    int depth = 0, end = (int)strlen(type);
+    if (type[0] == '!' || type[0] == '?') { JsonParts(g, type + 1); return; }
+    if (end > 2 && type[end - 1] == ']' && type[end - 2] == '[') {
+        if (!g->composesArrays) { g->composesArrays = true; g->version++; }
+        JsonParts(g, fcStrN(g->c, type, fcArrTextElem(type)));
+        return;
+    }
+    if (!*type || streq0(type, "any") || type[0] == '$') return;
+    if (!strchr(type, '$')) { TArgRef(g, type); return; }
+    if (!lt) return;
+    fcBufPut(&any, type, (size_t)(lt - type) + 1);
+    for (s = start = lt + 1; *s; s++) {
+        if (*s == '<') depth++;
+        else if (*s == '>' || (*s == ',' && depth == 0)) {
+            if (*s == '>' && depth-- > 0) continue;
+            JsonParts(g, fcStrN(g->c, start, (size_t)(s - start)));
+            fcBufStr(&any, *s == '>' ? "any>" : "any,");
+            if (*s == '>') break;
+            start = s + 1;
+        }
+    }
+    ArrClassId(g, fcDtOfName(g->c, fcStrN(g->c, type, (size_t)(lt - type))));   /* (the arrays of it: fire_arrClassOfComposed) */
+    TArgRef(g, fcBufDone(g->c, &any));
+}
+/* RegisterJsonTargets: what reading JSON can make - the classes whose objects the engine creates and the setters it calls */
 /* A library (it has no RegisterJsonTargets - the program makes the objects of its classes): what its code reads as JSON - Json.Parse, Json.Deserialize with the
  * class as a text (a slot without a class) or as the type argument; the calls of the class Json itself do not count (what the program calls of it, it sees). */
 static void CollectJsonReads(FgGen* g) {
@@ -202,7 +306,7 @@ static void RegisterJsonTargets(FgGen* g) {
             fcListAdd(g->c, funcs, g->main);
             for (i = 0; i < funcs->count; i++) {
                 FgFunc* f = (FgFunc*)funcs->items[i];
-                FgCode code = f->decoded;   /* (as the C#: Func.Decoded - empty until the function is generated; one GetFunc made in this round is read in the next) */
+                FgCode code = f->decoded;   /* (empty until the function is generated; one GetFunc made in this round is read in the next) */
                 for (k = 0; k < code.n; k++) {
                     const FgInstr* ins = &code.p[k];
                     int set;
@@ -218,6 +322,10 @@ static void RegisterJsonTargets(FgGen* g) {
             if (fcDictHas(libraryReads, "$any")) anySlot = true;
             FC_DICT_EACH(libraryReads, e) if (((const char*)e->key)[0] != '$') fcSetAdd(declared, e->key);
             if (fcDictHas(g->program->program->classes, "JsonObject")) RegisterClass(g, "JsonObject");
+            {   /* (the TArgs a `$type` names in its type arguments - "List<string>" - and that a typed slot is checked by: jsFits, TYPING 8 phase 4) */
+                static const char* const plain[] = {"int", "float", "bool", "char", "string"};
+                for (i = 0; i < (int)(sizeof plain / sizeof plain[0]); i++) TArgRef(g, plain[i]);
+            }
             {
                 FcDict* seen = fcDictNew(g->c, FC_KEY_PTR);
                 FcList* texts = fgSortedKeys(g->c, declared, true);
@@ -240,8 +348,15 @@ static void RegisterJsonTargets(FgGen* g) {
                 const FcEnumType* enumType;
                 int a;
                 UnitId(g, field->unit);
+                if (g->usesJson && strchr(field->type, '$') && strchr(field->type, '<')) JsonParts(g, fgTrimStart(field->type, '#'));
                 args = JsonTypeArgTexts(g, field->type);
                 for (a = 0; a < args->count; a++) TArgRef(g, (const char*)args->items[a]);
+                {   /* (the declared type itself: an object with `$type` read for it is checked by its TArg - jsFits, TYPING 8 phase 4) */
+                    const char* ft = fgTrimStart(field->type, '#');
+                    const FcEnumType* fe;
+                    if (g->usesJson && *ft && !strchr(ft, '$') && !strchr(ft, '[') && !strchr(ft, ' ') && !streq0(ft, "any") && !streq0(ft, "class") && !fgJsonPlainType(ft)
+                        && !ProgramEnumKnown(g, ft, &fe)) TArgRef(g, ft);
+                }
                 if (ProgramEnumKnown(g, fgReplace(g->c, fgTrimStart(field->type, '#'), "[]", ""), &enumType)) EnumIndex(g, enumType);
             }
         }
@@ -255,11 +370,7 @@ static int JsonTypeParamCount(FgGen* g, const FcRtClass* rc) {
     fields = JsonFieldsOf(g, rc);
     for (i = 0; i < fields->count; i++) {
         const char* t = ((FgJsonField*)fields->items[i])->type;
-        if (t[0] == '$') {
-            int end = 1;
-            while (t[end] >= '0' && t[end] <= '9') end++;
-            if (end > 1) { int v = atoi(fcStrN(g->c, t + 1, (size_t)(end - 1))) + 1; if (v > count) count = v; }
-        }
+        for (; (t = strchr(t, '$')) != NULL; t++) { int v = atoi(t + 1) + 1; if (v > count) count = v; }
     }
     return count < 255 ? count : 255;
 }
@@ -292,7 +403,8 @@ static const char* fgRawPlaceOf(FgGen* g, const FcRtClass* rc, int index) {
     type = RawTypeAt(g, rc, index);
     return fcFmt(g->c, "%s, %d", KindOfType(type) == KindFloat ? "FIRE_RAW_REAL" : KindOfType(type) == KindBool ? "FIRE_RAW_BOOL" : KindOfType(type) == KindWord ? "FIRE_RAW_WORD" : "FIRE_RAW_INT", l->off[index]);
 }
-static const char* JsonRow(FgGen* g, FgClassInfo* ci, const char* fieldTable, int flags, FcBuf* sb, FcList* unitFixups) {
+/* (`shared`: the text of the rows of a table -> its name - classes with the same rows share one table; not with unitFixups, they write into theirs) */
+static const char* JsonRow(FgGen* g, FgClassInfo* ci, const char* fieldTable, int flags, FcBuf* sb, FcList* unitFixups, FcDict* shared) {
     const FcRtClass* rc = ci->rc;
     FcDict* index = FG_INDEX(rc);
     FcList* all = JsonFieldsOf(g, rc);
@@ -320,7 +432,10 @@ static const char* JsonRow(FgGen* g, FgClassInfo* ci, const char* fieldTable, in
     }
     if (rows->count > 0) {
         FcDict* derivedNames = DerivedFieldNames(g);
-        fcBufFmt(sb, "static %sJsonFieldInfo %s[] = {", unitFixups ? "" : "const ", fieldTable);
+        FcBuf own = {0};
+        FcBuf* out = sb;
+        if (shared && !unitFixups) { fcBufStr(&own, ""); out = &own; }
+        else fcBufFmt(sb, "static %sJsonFieldInfo %s[] = {", unitFixups ? "" : "const ", fieldTable);
         for (i = 0; i < rows->count; i++) {
             FgJsonField* f = (FgJsonField*)rows->items[i];
             int fi = FC_VALI(fcDictGet(index, f->name)) - 1, slot, half, slot2, unit, arrClass = 0;
@@ -332,15 +447,22 @@ static const char* JsonRow(FgGen* g, FgClassInfo* ci, const char* fieldTable, in
             FieldPlace(g, rc, fi, &slot, &half);
             tn = CString(g, f->type);
             unit = unitFixups ? 0 : UnitId(g, f->unit);
-            reqArray = !fgFieldRequiredUnit(rc, f->name) ? fgFieldRequiredArray(rc, f->name) : 0;
+            reqArray = fgFieldRequiredArray(rc, f->name);
+            if (ArrTextOfParam(fgFieldRequiredArrayType(rc, f->name))) reqArray = 0;   /* (`List<T> ls[]`: typed by the first declaration it goes to, as `T ls[]`) */
             defined = DefinedTypeOf(g, rc, f->name);
             if (!defined) defined = DefinedKindOf(g, fgFieldRequiredKind(rc, f->name), fcDictHas(derivedNames, f->name) && !streq0(fgFieldWhat(g->c, rc, f->name), fcFmt(g->c, "Field '%s'", f->name)));
             raw = fgRawPlaceOf(g, rc, fi);
             FieldPlace(g, rc, fi, &slot2, &half);
-            if (!fgFieldRequiredUnit(rc, f->name) && fgFieldRequiredArrayType(rc, f->name)) arrClass = ArrClassId(g, fgFieldRequiredArrayType(rc, f->name));
-            fcBufFmt(sb, "%s{%s, %d, %s, %d, %d, %s, %s, %d, %d%s}", i ? ", " : "", jn, slot > 0 ? slot : 0, tn, unit, reqArray, defined, raw, half, arrClass, ArrClassMap(g, arrClass));
+            if (fgAeTypeOf(reqArray) == AE_Class && fgFieldRequiredArrayType(rc, f->name)) arrClass = ArrClassId(g, fgFieldRequiredArrayType(rc, f->name));
+            fcBufFmt(out, "%s{%s, %d, %s, %d, %d, %s, %s, %d, %d%s}", i ? ", " : "", jn, slot > 0 ? slot : 0, tn, unit, reqArray, defined, raw, half, arrClass, ArrClassMap(g, arrClass));
         }
-        fcBufStr(sb, ", {NULL, 0, NULL, 0, 0, 0, 0, 0, -1, 0, NULL}};\n");
+        if (out == &own) {
+            const char* text = fcBufDone(g->c, &own);
+            const char* known = (const char*)fcDictGet(shared, text);
+            if (known) fieldTable = known;
+            else { fcDictPut(shared, text, (void*)fieldTable); fcBufFmt(sb, "static const JsonFieldInfo %s[] = {%s, {NULL, 0, NULL, 0, 0, 0, 0, 0, -1, 0, NULL}};\n", fieldTable, text); }
+        }
+        else fcBufStr(sb, ", {NULL, 0, NULL, 0, 0, 0, 0, 0, -1, 0, NULL}};\n");
         if (unitFixups)
             for (i = 0; i < rows->count; i++) {
                 int u = UnitId(g, ((FgJsonField*)rows->items[i])->unit);
@@ -366,6 +488,7 @@ static const char* JsonCode(FgGen* g) {
     int jsonIds = 0, jsonId, i, half;
     FcList* targs;
     FcList* excluded;
+    FcDict* sharedRows = fcDictNew(g->c, FC_KEY_STR);
     /* (with library modules in one file it is included before their code; linkage "static": the engine is in the file of the module that calls it) */
     {
         bool inLibrary = false;
@@ -409,7 +532,7 @@ static const char* JsonCode(FgGen* g) {
             FieldPlace(g, rc, FC_VALI(v2) - 1, &objValues, &half);
             JsonCountPlace(g, rc, FC_VALI(v3) - 1, &objCount, &objCountHalf);
         }
-        fcListAdd(g->c, rows, (void*)JsonRow(g, ci, fcFmt(g->c, "kJsonF%d", ci->id), flags, &sb, NULL));
+        fcListAdd(g->c, rows, (void*)JsonRow(g, ci, fcFmt(g->c, "kJsonF%d", ci->id), flags, &sb, NULL, sharedRows));
     }
     fcBufFmt(&sb, "static const JsonClassInfo kJsonClasses[] = {%s};\n", rows->count == 0 ? "{\"\", \"\", 0, NULL, 0, 0, 0, 0}" : fgJoin(g->c, rows, ",\n    "));
     fcBufFmt(&sb, "static const uint32_t kJsonClassCount = %d;\n", rows->count);

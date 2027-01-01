@@ -1,0 +1,20 @@
+loc: Variable 'z' is an int and never undefined.
+locs: Variable 'z' is a string and never undefined.
+locd: Variable 'z' is of type Dog and never undefined.
+asg: Variable 'z' is an int and never undefined.
+asgd: Variable 'z' is of type Dog and never undefined.
+fld: Field 'f' is an int and never undefined.
+fldd: Field 'g' is of type Dog and never undefined.
+st: Field 's' is an int and never undefined.
+ret: The return value of 'R' is an int and never undefined.
+retd: The return value of 'RD' is of type Dog and never undefined.
+rets: The return value of 'RS' is a string and never undefined.
+arg: Parameter 'x' is an int and never undefined.
+args: Parameter 'x' is a string and never undefined.
+argd: Parameter 'x' is of type Dog and never undefined.
+arr: An element of a defined array of int cannot be undefined.
+0
+lit ok
+tern: Variable 'z' is an int and never undefined.
+add: Parameter 'value' is of type T (defined int) and never undefined.
+ctx: Type Undefined is not numeric.

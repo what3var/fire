@@ -1,0 +1,1 @@
+warning E6004: The package 'i2c' has device drivers (I2cDriver), but the program adds none of them: DeviceManager.AddDriver(new I2cDriver()) - importing a package registers no driver (line 1)

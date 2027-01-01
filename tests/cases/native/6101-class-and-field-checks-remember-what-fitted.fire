@@ -1,0 +1,60 @@
+// What a class declaration takes is remembered per declaration by the class of the value: another class, a destroyed object and undefined are asked as before,
+// and the message names the field
+interface IShape { int Area() }
+class Sq : IShape { public int Area() { return 4 } }
+class Ci : IShape { public int Area() { return 3 } }
+class Tri : IShape { public int Area() { return 2 } }
+class Other { }
+class Bag<T> { public T Item; public Bag<T> Next }
+class Holder {
+    public IShape Shape
+    public defined IShape Always = new Sq()
+    public Sq Square
+    public defined int Count = 0
+    public defined string Name = ""
+    public float Weight
+    public bool On
+    public int:cm Length
+}
+class U {
+    public static int Of(IShape s) { return s.Area() }
+    public static int Two(IShape a, Sq b) { return a.Area() + b.Area() }
+}
+class T { public static undefined Try(string what, any lambda f) {
+    try { print(what + ": " + f()) } catch (Exception e) { print(what + ": " + e.Message) }
+} }
+any objs[] = [new Sq(), new Ci(), new Other(), new Tri(), new Sq(), "text", 5, undefined, new Other(), new Tri()]
+foreach (o in objs) {
+    any v = o
+    T.Try("Of", () => U.Of(v))
+    T.Try("Two", () => U.Two(new Ci(), v))
+}
+Holder h = new Holder()
+foreach (o in objs) {
+    any v = o
+    any a = h
+    T.Try("Shape", () => { a.Shape = v; return "ok" })
+    T.Try("Always", () => { a.Always = v; return "ok" })
+    T.Try("Square", () => { a.Square = v; return "ok" })
+    T.Try("Count", () => { a.Count = v; return a.Count })
+    T.Try("Name", () => { a.Name = v; return "ok" })
+    T.Try("Weight", () => { a.Weight = v; return a.Weight })
+    T.Try("On", () => { a.On = v; return a.On })
+    T.Try("Length", () => { a.Length = v; return a.Length })
+}
+Bag<int> bi = new Bag<int>()
+Bag<string> bs = new Bag<string>()
+for (int i = 0; i < 2; i++) {
+    any x = bi
+    any y = bs
+    any z = new Bag<int>()
+    T.Try("Next int", () => { x.Next = z; return "ok" })
+    T.Try("Next string", () => { y.Next = z; return "ok" })
+    T.Try("Item int", () => { x.Item = "a"; return "ok" })
+    T.Try("Item string", () => { y.Item = "a"; return "ok" })
+}
+Sq gone = new Sq()
+any alias = gone
+delete gone
+T.Try("destroyed", () => U.Of(alias))
+T.Try("destroyed field", () => { h.Shape = alias; return "ok" })

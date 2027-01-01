@@ -1,5 +1,5 @@
 class Dog { }
-class K { defined Dog d
+class K { public defined Dog d
  construct() { this.d = new Dog() }
  construct(Dog x) { d = x } }
 print(new K().d != undefined)

@@ -1,0 +1,46 @@
+// The type in front of `operator` is written like the one of a method: with a width, a unit, brackets, `defined` - with and without `public`
+class Dog { public string name; construct(string n) { this.name = n } }
+interface IBytes { int[8] operator[](int i) }
+interface ILengths { float:m operator[](int i) }
+class Bytes : IBytes {
+    int[8] items[] = [1, 2, 3]
+    int[8] operator[](int i) { return this.items[i]!int[8] }
+    undefined operator[](int i, int[8] v) { this.items[i] = v }
+    int[8][] operator+(int n) { return this.items }
+    public int[16] operator-(int n) { return (this.items[0] * 1000 + n)!int[16] }
+}
+class Lengths : ILengths {
+    float:m operator[](int i) { return 1.5m * i }
+    int:m operator+(int n) { return 2m * n }
+    float[32]:m operator-(int n) { return 0.5m }
+    float:any m operator*(int n) { return 25cm }
+    defined float:m/s operator/(int n) { return 7.0m / 2.0s }
+}
+class Kennel {
+    defined Dog dogs[] = [new Dog("Rex"), new Dog("Ida")]
+    defined Dog operator[](int i) { return this.dogs[i] }
+    defined Dog[] operator+(int n) { return this.dogs }
+    defined string operator#(int n) { return "kennel " + n }
+    undefined Dog operator-(int n) { return undefined }
+    defined List<int> operator*(int n) { var l = new List<int>(); l.Add(n); return l }
+    int[][] operator/(int n) { int a[][] = [[1, 2], [n]]; return a }
+    int lambda<int> operator%(int n) { return (x) => x + taking n }
+    public static int[8] Small() { return 5 }
+    public int[8][] Many() { return [7, 8] }
+    public defined Dog[] All { get { return this.dogs } }
+    public static defined int[8] Tiny { get { return 9 } }
+}
+var b = new Bytes()
+b[1] = 100
+print(b[1] + " " + (b + 0).length + " " + (b - 5))
+try { any v = 300; b[0] = v!int[8] } catch (e) { print(e.Message) }
+IBytes ib = b
+print(ib[1])
+var l = new Lengths()
+print(l[2]); print(l + 3); print(l - 1); print(l * 1); print(l / 1)
+ILengths il = l
+print(il[4])
+var k = new Kennel()
+print(k[1].name + " " + (k + 0)[0].name + " " + (k # 4) + " " + (k - 1))
+print((k * 6)[0] + " " + (k / 3)[1][0] + " " + (k % 2)(40))
+print(Kennel.Small() + " " + k.Many()[1] + " " + k.All[0].name + " " + Kennel.Tiny)

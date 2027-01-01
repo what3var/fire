@@ -1,0 +1,10 @@
+#lax
+// SPEC 5.8, DECISIONS Nachtrag 25.12.2026 (5): the example of the question
+any u = 3
+var l = new List<int>()
+l.Add(u)
+print(l.Count)
+u = 5cm
+try { l.Add(u) } catch (e) { print(e.Message) }
+print(l.Count)
+//# name: The unit of an 'any' variable is that of its last value

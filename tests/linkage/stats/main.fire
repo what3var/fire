@@ -1,0 +1,5 @@
+// Buffers of bytes, arrays and an object: what the report of the heap at the end counts.
+byte bytes[] = new byte[100]
+bytes[1] = 7
+int numbers[] = [1, 2, 3]
+print(bytes.length + numbers.length)

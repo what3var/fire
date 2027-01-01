@@ -1,0 +1,23 @@
+title: [RawAdd] in another module - lists and classes of the program filled by the library and by a plugin, classes of the library and of the plugin filled by the program, an Add of its own in a derived class (static, shared, plugin)
+# (the body of Add says "body": what is printed shows which elements the runtime stored itself)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared $OUT/kit && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+env FIRE_TEST_PLUGIN=
+forge bytecode All.firesln -p FHost -o $OUT/app.fbc
+vm $OUT/app.fbc
+expect $CASE/app.expected
+forge build All.firesln -p FHost --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $CASE/app.expected
+forge build All.firesln -p FHost --engine native --toolchain gcc --linkage shared -o $OUT/shared/app
+run $OUT/shared/app
+expect $CASE/app.expected
+forge build All.firesln -p FKit --engine native --toolchain gcc --host $OUT/shared/app -o $OUT/kit/kit
+env FIRE_TEST_PLUGIN=$OUT/kit/kit.fireplugin
+vm $OUT/app.fbc
+expect $CASE/plugin.expected
+env FIRE_TEST_PLUGIN=$OUT/kit/kit.so
+run $OUT/shared/app
+expect $CASE/plugin.expected

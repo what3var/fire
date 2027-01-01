@@ -1,0 +1,6 @@
+#strict
+// A package imported only through another one (circuits requires gpio, i2c and spi) is not the program's choice: no warning E6004.
+#import "circuits"
+print(1)
+//# modes: Release
+//# name: types: a driver package that only another package imports - no warning E6004

@@ -1,0 +1,87 @@
+ab 1z
+ab 1z
+ba z1
+ba z1
+ba p2
+ba p2
+Y 12d9
+Y 12d9
+Y 12d7
+Y 12d7
+ref int s
+2
+ref int s
+3
+ref second s
+13
+ref second s
+23
+P s
+24
+P s
+25
+one 4
+one 4
+text t3
+text t3
+text t5
+text t5
+S baz1
+S baz1
+S ab1z
+strings
+ints
+ctor ab1z
+ctor baz1
+counter
+30
+ab 1True
+There is no parameter 'nope'.
+Parameter 'n' is declared 'ref': pass a variable, a field or an array element, not a value.
+Parameter 'n' is declared 'ref int': a variable declared 'string' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'b' is declared 'ref': pass a variable, a field or an array element, not a value.
+t
+ab 1z
+ab 1z
+ba z1
+ba z1
+ba p2
+ba p2
+Y 12d9
+Y 12d9
+Y 12d7
+Y 12d7
+ref int s
+2
+ref int s
+3
+ref second s
+13
+ref second s
+23
+sub s
+123
+sub s
+223
+one 4
+one 4
+text t3
+text t3
+text t5
+text t5
+S baz1
+S baz1
+S ab1z
+strings
+ints
+ctor ab1z
+ctor baz1
+counter
+228
+ab 1True
+There is no parameter 'nope'.
+Parameter 'n' is declared 'ref': pass a variable, a field or an array element, not a value.
+Parameter 'n' is declared 'ref int': a variable declared 'string' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'b' is declared 'ref': pass a variable, a field or an array element, not a value.
+t
+ba base5

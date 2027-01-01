@@ -1,0 +1,38 @@
+// A condition (`if`, `while`, `for`, `do`, `?:`, the `if` with an `undefined` branch) and the operand of `!` take only bools, as `&&` and `||` do
+// (SPEC 5.4.3, 5.10.1; DECISIONS Nachtrag 14.12.2026 (5) E): a known type that is no bool is TC002, an error in lax mode too - the run time throws
+// there ("A condition must be a bool, not Int."). The hint is the test that is meant ('n != 0'; for `!` 'n == 0'). `any` is a warning in lax mode
+// (TC001); a bool that may be undefined, `undefined` itself and a cast are fine. `x == true` on `any` is the safe test; `x != false` may be undefined
+// (TC043, a warning - 3087).
+enum Color { Red, Green }
+class Dog { }
+int n = 1
+float f = 1.5
+char c = 'a'
+string s = "x"
+bool b = true
+bool maybe = undefined
+Color col = Color.Red
+Dog o = new Dog()
+int arr[] = [1]
+var l = () => 1
+any a = true
+if (n) print("n")
+while (f) { f = 0 }
+for (int i = 0; c; i++) { }
+do { } while (s)
+var x = col ? 1 : 2
+if (o) { print("o") } undefined { print("u") }
+print(!arr)
+print(!l)
+print(!s)
+print(!col)
+if (a) print("a")
+print(!a)
+if (a!bool) print("a!bool")
+if (maybe) { print("maybe") } undefined { print("undefined") }
+print(!maybe)
+if (undefined) print("never")
+if (a != false) print("a != false")
+if (a == true) print("a == true")
+if (b) print("b")
+//# name: types: conditions and ! take only bools - a known type that is no bool is TC002 in lax mode too, any a warning

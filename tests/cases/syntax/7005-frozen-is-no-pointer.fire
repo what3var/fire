@@ -1,0 +1,2 @@
+// 'frozen' of an array: is no pointer
+frozen int* x = undefined

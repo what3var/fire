@@ -1,0 +1,154 @@
+The circuit is empty.
+> add Rail VCC 9 | add Resistor R1 330 a->VCC b->N1 | add Led D1 color=green anode->N1 cathode->GND
+Parts:
+- Rail VCC waveform=dc, voltage=9; pins a->VCC
+- Resistor R1 resistance=330; pins a->VCC, b->N1
+- Led D1 color=green; pins a->N1, b->GND
+Nodes:
+- GND: D1.b
+- VCC: VCC.a, R1.a
+- N1: R1.b, D1.a
+
+True
+> disconnect D1.a; add Resistor R2 resistance=1k a->N1 b->D1.a
+Parts:
+- Rail VCC waveform=dc, voltage=9; pins a->VCC
+- Resistor R1 resistance=330; pins a->VCC, b->N1
+- Led D1 color=green; pins a->N2, b->GND
+- Resistor R2 resistance=1k; pins a->N1, b->N2
+Nodes:
+- GND: D1.b
+- VCC: VCC.a, R1.a
+- N1: R1.b, R2.a
+- N2: D1.a, R2.b
+
+> add Capacitor C1 100n a->N1 b->GND
+Parts:
+- Rail VCC waveform=dc, voltage=9; pins a->VCC
+- Resistor R1 resistance=330; pins a->VCC, b->N1
+- Led D1 color=green; pins a->N2, b->GND
+- Resistor R2 resistance=1k; pins a->N1, b->N2
+- Capacitor C1 capacitance=100n; pins a->N1, b->GND
+Nodes:
+- GND: D1.b, C1.b
+- VCC: VCC.a, R1.a
+- N1: R1.b, R2.a, C1.a
+- N2: D1.a, R2.b
+
+> connect C1 a->N2
+Parts:
+- Rail VCC waveform=dc, voltage=9; pins a->VCC
+- Resistor R1 resistance=330; pins a->VCC, b->N1
+- Led D1 color=green; pins a->N2, b->GND
+- Resistor R2 resistance=1k; pins a->N1, b->N2
+- Capacitor C1 capacitance=100n; pins a->N2, b->GND
+Nodes:
+- GND: D1.b, C1.b
+- VCC: VCC.a, R1.a
+- N1: R1.b, R2.a
+- N2: D1.a, R2.b, C1.a
+
+> - remove Capacitor C1 capacitance=100n (not needed) | - set R1 resistance=470
+Parts:
+- Rail VCC waveform=dc, voltage=9; pins a->VCC
+- Resistor R1 resistance=470; pins a->VCC, b->N1
+- Led D1 color=green; pins a->N2, b->GND
+- Resistor R2 resistance=1k; pins a->N1, b->N2
+Nodes:
+- GND: D1.b
+- VCC: VCC.a, R1.a
+- N1: R1.b, R2.a
+- N2: D1.a, R2.b
+
+> connect R1.b D1.a
+Parts:
+- Rail VCC waveform=dc, voltage=9; pins a->VCC
+- Resistor R1 resistance=470; pins a->VCC, b->N1
+- Led D1 color=green; pins a->N1, b->GND
+- Resistor R2 resistance=1k; pins a->N1, b->N1
+Nodes:
+- GND: D1.b
+- VCC: VCC.a, R1.a
+- N1: R1.b, D1.a, R2.a, R2.b
+
+> remove R2 | remove R9
+no: 'remove R9': There is no part 'R9'. The parts: VCC, R1, D1.
+as before
+> add Widget X
+no: 'add Widget X': There is no kind of part 'Widget'. The kinds: Wire, Ground, Resistor, Capacitor, Inductor, Swi...
+as before
+> set R1 resistance=much
+no: 'set R1 resistance=much': 'much' is no value for resistance (a number with a prefix, e.g. 4.7k or 100n).
+as before
+> set D1 color=pink
+no: 'set D1 color=pink': 'pink' is no value for color. It can be: red, yellow, green, blue, white.
+as before
+> connect R1.c GND
+no: 'connect R1.c GND': R1 has no pin 'c'. It has a, b.
+as before
+> connect R1.a NOWHERE
+no: 'connect R1.a NOWHERE': There is no node 'NOWHERE'. The nodes: GND, VCC, N1; a pin as R1.a; a new node as N99;...
+as before
+> add Resistor R1
+no: 'add Resistor R1': There is a part 'R1' already.
+as before
+> add Resistor R1 1k
+no: 'add Resistor R1 1k': There is a part 'R1' already.
+as before
+> add Led D2 frequency=1k
+no: 'add Led D2 frequency=1k': D2 is a Led and has no 'frequency'. It has: color, rated.
+as before
+> add Led D2 blue resistance=470 a->VCC b->GND
+Parts:
+- Rail VCC waveform=dc, voltage=9; pins a->VCC
+- Resistor R1 resistance=470; pins a->VCC, b->N1
+- Led D1 color=green; pins a->N1, b->GND
+- Resistor R2 resistance=1k; pins a->N1, b->N1
+- Resistor R3 resistance=470; pins a->VCC, b->N2
+- Led D2 color=blue; pins a->N2, b->GND
+Nodes:
+- GND: D1.b, D2.b
+- VCC: VCC.a, R1.a, R3.a
+- N1: R1.b, D1.a, R2.a, R2.b
+- N2: R3.b, D2.a
+
+> please help
+no: 'please help': 'please' is no change: add, remove, connect, disconnect or set.
+as before
+> 
+no: There is no change in it: one a line, e.g. add Resistor R2 resistance=1k a->VCC b->GND
+as before
+True
+> add Source V1 waveform=sine voltage=0.1 | connect V1.b GND | add Resistor R1 1k a->V1.a b->N1 | add Resistor R2 10k a->N1 b->N2 | add OpAmp U1 minus->N1 plus->GND out->N2 | add Transistor Q1 b->N2 c->N3 e->GND | add Rail VCC | add Lamp L1 1->VCC 2->N3
+Parts:
+- Source V1 waveform=sine, voltage=0.1; pins b->GND, a->N1
+- Resistor R1 resistance=1k; pins a->N1, b->N2
+- Resistor R2 resistance=10k; pins a->N2, b->N3
+- OpAmp U1 model=opamp; pins minus->N2, plus->GND, out->N3
+- Transistor Q1 model=2N3904; pins b->N3, c->N4, e->GND
+- Rail VCC waveform=dc; pins a->VCC
+- Lamp L1 power=100; pins a->VCC, b->N4
+Nodes:
+- GND: V1.b, U1.plus, Q1.e
+- VCC: VCC.a, L1.a
+- N1: V1.a, R1.a
+- N2: R1.b, R2.a, U1.minus
+- N3: R2.b, U1.out, Q1.b
+- N4: Q1.c, L1.b
+
+> remove U1
+Parts:
+- Source V1 waveform=sine, voltage=0.1; pins b->GND, a->N1
+- Resistor R1 resistance=1k; pins a->N1, b->N2
+- Resistor R2 resistance=10k; pins a->N2, b->N3
+- Transistor Q1 model=2N3904; pins b->N3, c->N4, e->GND
+- Rail VCC waveform=dc; pins a->VCC
+- Lamp L1 power=100; pins a->VCC, b->N4
+Nodes:
+- GND: V1.b, Q1.e
+- VCC: VCC.a, L1.a
+- N1: V1.a, R1.a
+- N2: R1.b, R2.a
+- N3: R2.b, Q1.b
+- N4: Q1.c, L1.b
+

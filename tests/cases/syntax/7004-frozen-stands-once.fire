@@ -1,0 +1,2 @@
+// 'frozen' of an array: stands once
+frozen frozen int x[] = []

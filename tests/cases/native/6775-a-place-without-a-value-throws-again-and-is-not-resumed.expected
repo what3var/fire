@@ -1,0 +1,51 @@
+defined Box
+  1 no box can True
+  2 Field access on a value of type Undefined which is not an object. can True
+  3 Field access on a value of type Undefined which is not an object. can False
+  out: resume() cannot go on: the place that threw needs a value and its type has none - it threw the same exception again. can True
+Box
+  1 no box can True
+  2 Field access on a value of type Undefined which is not an object. can True
+  got undefined
+variable
+  1 Variable 'b' is of type Box, not String. can True
+  2 Variable 'b' is of type Box, not String. can False
+  out: resume() cannot go on: the place that threw needs a value and its type has none - it threw the same exception again. can True
+parameter
+  1 Parameter 'b' is of type Box and never undefined. can True
+  2 Parameter 'b' is of type Box and never undefined. can False
+  out: resume() cannot go on: the place that threw needs a value and its type has none - it threw the same exception again. can True
+interface
+  1 Variable 's' is of type IShow, not String. can True
+  2 Variable 's' is of type IShow, not String. can False
+  out: resume() cannot go on: the place that threw needs a value and its type has none - it threw the same exception again. can True
+a store keeps the old one
+  1 Variable 'b' is of type Box and never undefined. can True
+  got 1
+a loop
+  1 Cannot coerce type String to Int. can True
+  2 Cannot coerce type String to Int. can True
+  3 Cannot coerce type String to Int. can True
+  got 0
+a throw in a loop
+  1 round 1 can True
+  2 round 2 can True
+  3 round 3 can True
+  4 round 4 can True
+  got 4
+the same exception in a loop
+  1 the same can True
+  2 the same can True
+  3 the same can True
+  got 3
+two throws beside each other
+  1 the same can True
+  2 the same can True
+  3 the same can True
+  got behind
+resumes
+takes over: Variable 'b' is of type Box, not String.
+goes on
+resumes
+takes over: Variable 'b' is of type Box, not String.
+goes on

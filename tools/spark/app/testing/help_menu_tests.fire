@@ -1,0 +1,372 @@
+// View > Toggle Markdown / Design Preview (Ctrl+Shift+V), Help > The fire Language, Help > First Steps (F1) and Help > Documentation (Ctrl+F1) (ROADMAP_IDE F5).
+#import "testing"
+#import "filesystem"
+#import "reflection"
+
+class HelpMenuTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "View > Toggle Markdown Preview: a Markdown tab goes from the text and the preview to the preview and back to the text; another editor does nothing and the menu row has its hint"]
+    undefined TogglePreview() {
+        var w = Ext.Window("helpmenu-toggle")
+        var path = SparkShots.Sample("toggle.md", "# Title\n\nSome text.\n")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual(1, m.Mode)
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(2, m.Mode)
+        Testing.Assert.IsTrue(m.Preview.Visible && !m.Code.Visible)
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(0, m.Mode)
+        Testing.Assert.IsTrue(m.Code.Visible && !m.Preview.Visible)
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(2, m.Mode)
+        // the selector of the tool bar follows
+        Testing.Assert.AreEqual("Preview", m.Tools().Find("markdown.mode").SelectedText())
+        // a script has no preview: nothing happens (the editor answers false)
+        var script = SparkShots.Sample("plain.fire", "print(1)\n")
+        Testing.Assert.IsTrue(w.OpenPath(script))
+        Testing.Assert.IsFalse(w.ActiveDocument.Editor.CanEdit("togglePreview"))
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(2, m.Mode)
+        foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
+            I18n.Culture = c
+            Testing.Assert.IsTrue(I18n.Text("spark", "menu.view.preview.tip") != "menu.view.preview.tip", c)
+        }
+        I18n.Culture = "en"
+    }
+
+    [Test "View > Toggle Design Preview in the markup editor: text and design to the text alone and back; the design alone to the text and back to the design; Ctrl+Shift+V does the same; the selector of the tool bar follows"]
+    undefined ToggleDesign() {
+        var w = Ext.Window("helpmenu-design")
+        var m = F4.Open(w, "toggle-design.fxml", F4.Demo())
+        // (the menu bar takes its keys once it is laid out in the root)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(1, m.Mode)
+        Testing.Assert.IsTrue(m.CanEdit("togglePreview"))
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(0, m.Mode)
+        Testing.Assert.IsTrue(m.TextSide.Visible && !m.DesignSide.Visible)
+        Testing.Assert.IsTrue(m.CanEdit("togglePreview"))
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(1, m.Mode)
+        Testing.Assert.IsTrue(m.TextSide.Visible && m.DesignSide.Visible)
+        // the design alone: hidden to the text, shown again as the design alone
+        m.SetMode(2)
+        Testing.Assert.IsTrue(m.CanEdit("togglePreview"))
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(0, m.Mode)
+        Testing.Assert.AreEqual(0, m.Tools().Find("markup.mode").Selected)
+        w.UIRoot.Dispatch([24, UI.Keys.V, 0, (UI.KeyMods.LeftCtrl | UI.KeyMods.LeftShift)!int, false])
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, m.Mode)
+        Testing.Assert.IsTrue(!m.TextSide.Visible && m.DesignSide.Visible)
+        Testing.Assert.AreEqual(2, m.Tools().Find("markup.mode").Selected)
+        // the design view has the focus: Ctrl+Shift+V is the toggle, not a paste of an element (Ctrl+V); the text has it: not a paste of text
+        Testing.Assert.IsTrue(F4.Fitted(w, m), "the design view did not draw: " + ", ".Join(m.Design.Messages))
+        w.UIRoot.SetFocus(m.Design)
+        Testing.Assert.IsTrue(m.Design.Focused && !m.Design.IsRunning)
+        var text = m.Code.Text
+        w.UIRoot.Dispatch([24, UI.Keys.V, 0, (UI.KeyMods.LeftCtrl | UI.KeyMods.LeftShift)!int, false])
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0, m.Mode)
+        w.UIRoot.SetFocus(m.Code)
+        w.UIRoot.Dispatch([24, UI.Keys.V, 0, (UI.KeyMods.LeftCtrl | UI.KeyMods.LeftShift)!int, false])
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, m.Mode)
+        Testing.Assert.AreEqual(text, m.Code.Text)
+    }
+
+    [Test "Help > The fire Language: docs/language/README.md opens in the preview of the Markdown editor; without the docs the status bar says so and nothing opens"]
+    undefined Language() {
+        var w = Ext.Window("helpmenu-language")
+        Environment.Set("FIRE_DOCS", "")
+        w.HelpLanguage(undefined)
+        Testing.Assert.IsTrue(w.ActiveDocument != undefined)
+        var doc = w.ActiveDocument.Doc.Path.Replace("\\", "/")
+        Testing.Assert.IsTrue(doc.EndsWith("docs/language/README.md"), doc)
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual(2, m.Mode)
+        // no docs: the folder named by FIRE_DOCS has no language folder
+        var empty = IO.Path.Combine(IO.Path.GetTempPath(), "spark-helpmenu-nodocs")
+        if (IO.Directory.Exists(empty)) { IO.Directory.Delete(empty, true) }
+        IO.Directory.CreateDirectory(empty)
+        IO.File.WriteAllText(IO.Path.Combine(empty, "README.md"), "# docs\n")
+        Environment.Set("FIRE_DOCS", empty)
+        w.HelpLanguage(undefined)
+        Environment.Set("FIRE_DOCS", "")
+        Testing.Assert.AreEqual(doc, w.ActiveDocument.Doc.Path.Replace("\\", "/"))
+        Testing.Assert.AreEqual(I18n.Text("spark.markdown", "help.missing"), w.statusText.Text)
+        IO.Directory.Delete(empty, true)
+    }
+
+    [Test "Help > First Steps: docs/tools/first-steps.md opens in the preview, found like the other docs (FIRE_DOCS, else docs/ next to spark or above it); without the docs the status bar says so and nothing opens"]
+    undefined FirstSteps() {
+        var w = Ext.Window("helpmenu-firststeps")
+        Environment.Set("FIRE_DOCS", "")
+        w.HelpFirstSteps(undefined)
+        Testing.Assert.IsTrue(w.ActiveDocument != undefined)
+        var doc = w.ActiveDocument.Doc.Path.Replace("\\", "/")
+        Testing.Assert.IsTrue(doc.EndsWith("docs/tools/first-steps.md"), doc)
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual(2, m.Mode)
+        Testing.Assert.IsTrue(m.Preview.Text.StartsWith("# First Steps"))
+        // docs without the page (a folder with a README only): the status bar says so, the tab stays
+        var empty = IO.Path.Combine(IO.Path.GetTempPath(), "spark-helpmenu-nofirststeps")
+        if (IO.Directory.Exists(empty)) { IO.Directory.Delete(empty, true) }
+        IO.Directory.CreateDirectory(empty)
+        IO.File.WriteAllText(IO.Path.Combine(empty, "README.md"), "# docs\n")
+        Environment.Set("FIRE_DOCS", empty)
+        w.HelpFirstSteps(undefined)
+        Environment.Set("FIRE_DOCS", "")
+        Testing.Assert.AreEqual(doc, w.ActiveDocument.Doc.Path.Replace("\\", "/"))
+        Testing.Assert.AreEqual(I18n.Text("spark.markdown", "help.missing"), w.statusText.Text)
+        IO.Directory.Delete(empty, true)
+    }
+
+    [Test "F1 is First Steps and Ctrl+F1 the documentation: the menu rows carry the keys, the keys open docs/tools/first-steps.md and docs/README.md; the hints name Ctrl+F1 in six languages"]
+    undefined F1AndCtrlF1() {
+        var w = Ext.Window("helpmenu-f1")
+        Environment.Set("FIRE_DOCS", "")
+        // the rows: First Steps has F1, Documentation (the command of spark.markdown) has Ctrl+F1, the welcome window none; nothing else uses F1
+        var first = MenuTipTests.Row(w.menuHelp, "menu.help.firstSteps")
+        Testing.Assert.IsTrue(first != undefined)
+        Testing.Assert.AreEqual("F1", first.Shortcut)
+        UI.MenuItem docs = undefined
+        var f1Rows = 0
+        foreach (r in w.menuHelp.Items) {
+            if (r.IsSeparator) { continue }
+            if (r.Header == I18n.Text("spark.markdown", "command.help")) { docs = r }
+            if (r.Shortcut == "F1" || r.Shortcut == "Ctrl+F1") { f1Rows = f1Rows + 1 }
+        }
+        Testing.Assert.IsTrue(docs != undefined, "the Documentation row")
+        Testing.Assert.AreEqual("Ctrl+F1", docs.Shortcut)
+        Testing.Assert.AreEqual(2, f1Rows)
+        Testing.Assert.AreEqual("", MenuTipTests.Row(w.menuHelp, "menu.help.welcome").Shortcut)
+        // the keys: F1 first steps
+        var f1 = UI.Keys.F1!int
+        SparkShots.Settle(w)
+        SparkShots.Key(w.UIRoot, f1)
+        SparkShots.Settle(w)
+        var doc = w.ActiveDocument.Doc.Path.Replace("\\", "/")
+        Testing.Assert.IsTrue(doc.EndsWith("docs/tools/first-steps.md"), doc)
+        // Ctrl+F1 (Ctrl is 0x40 of the keys of the display): the start page of the documentation, in the preview
+        SparkShots.Key(w.UIRoot, f1, 0x40)
+        SparkShots.Settle(w)
+        doc = w.ActiveDocument.Doc.Path.Replace("\\", "/")
+        Testing.Assert.IsTrue(doc.EndsWith("docs/README.md"), doc)
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual(2, m.Mode)
+        // the small mode has no menu bar: the keys work there too
+        w.SetSmallMode(true)
+        SparkShots.Settle(w)
+        SparkShots.Key(w.UIRoot, f1)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.Replace("\\", "/").EndsWith("docs/tools/first-steps.md"))
+        SparkShots.Key(w.UIRoot, f1, 0x40)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.Replace("\\", "/").EndsWith("docs/README.md"))
+        // the hints (the row of First Steps, the button of the Markdown tool bar): the keys in the six languages
+        foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
+            I18n.Culture = c
+            Testing.Assert.IsTrue(I18n.Text("spark", "menu.help.firstSteps.tip") != "menu.help.firstSteps.tip", c)
+            Testing.Assert.IsTrue(I18n.Text("spark.markdown", "tool.help.tip").IndexOf("Ctrl+F1") >= 0, c)
+        }
+        I18n.Culture = "en"
+    }
+
+    // The text of a page with `count` sections of a few lines each (the headings "Section 1" ... and two "Repeat" at the end).
+    static string LongPage(int count) {
+        var sb = new StringBuilder()
+        sb.Append("# Long page\n\n")
+        for (var i = 1; i <= count; i = i + 1) {
+            sb.Append("## Section " + i + "\n\nSome text of the section " + i + ", a line of it.\n\nAnd a second paragraph of the section " + i + ".\n\n")
+        }
+        sb.Append("## Repeat\n\nfirst\n\n## Repeat\n\nsecond\n\n")
+        return sb.ToString()
+    }
+
+    // Where the preview stands: the offset it scrolled to, and the offset the heading with the anchor asks for (the end of the page when it is below).
+    static undefined AssertAt(SparkMarkdown.MarkdownEditor m, string anchor) {
+        var view = m.Preview
+        var want = -1
+        var seen = 0
+        foreach (b in view.St.Boxes) {
+            if (want < 0 && b.Node.Kind == Markdown.NodeKind.Heading) {
+                var a = b.Node.Anchor()
+                if (a == anchor) { want = b.Y }
+                if (a == "repeat" && anchor == "repeat-1") {
+                    seen = seen + 1
+                    if (seen == 2) { want = b.Y }
+                }
+            }
+        }
+        Testing.Assert.IsTrue(want > 0, "the heading " + anchor)
+        Testing.Assert.AreEqual(UI.M.Min(want, view.Vbar.Max()), view.ScrollOffset, anchor)
+    }
+
+    [Test "a link page.md#anchor in the preview opens the page and scrolls to the heading with the anchor (also the second of two equal headings); back and forward keep working and forward scrolls again; in the text and preview mode the page opens in a tab, also an open one, scrolled"]
+    undefined LinkWithAnchor() {
+        var w = Ext.Window("helpmenu-anchor")
+        var a = SparkShots.Sample("anchor-a.md", "# A\n\n[go](anchor-b.md#section-40) [again](anchor-b.md#repeat-1) [plain](anchor-b.md) [mixed](anchor-b.md#SECTION-7)\n")
+        var b = SparkShots.Sample("anchor-b.md", HelpMenuTests.LongPage(80))
+        Testing.Assert.IsTrue(w.OpenPath(a))
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        m.SetMode(2)
+        SparkShots.Settle(w)
+        // a page with an anchor: the same tab, the heading at the top
+        m.Link("anchor-b.md#section-40")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(m.Showing().EndsWith("anchor-b.md"), m.Showing())
+        Testing.Assert.AreEqual(1, w.Open.Count)
+        HelpMenuTests.AssertAt(m, "section-40")
+        Testing.Assert.IsTrue(m.Preview.ScrollOffset > 0)
+        // an equal heading is numbered as on GitHub: the second "Repeat" is repeat-1 (a link in the page itself)
+        m.Link("#section-3")
+        SparkShots.Settle(w)
+        HelpMenuTests.AssertAt(m, "section-3")
+        m.Link("#repeat-1")
+        SparkShots.Settle(w)
+        HelpMenuTests.AssertAt(m, "repeat-1")
+        // back: the first page from its top; forward: the second one at its anchor again
+        m.Back()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(a, m.Showing())
+        Testing.Assert.AreEqual(0, m.Preview.ScrollOffset)
+        Testing.Assert.IsFalse(m.Tools().Find("markdown.back").Enabled)
+        m.Forward()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(m.Showing().EndsWith("anchor-b.md"))
+        HelpMenuTests.AssertAt(m, "section-40")
+        // a link without an anchor shows the page from its top; one with an anchor the page has not leaves it there; the case of the anchor does not matter
+        m.Back()
+        m.Link("anchor-b.md")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0, m.Preview.ScrollOffset)
+        Testing.Assert.IsTrue(m.History.Count == 2 && m.Anchors.Count == 2)
+        m.Back()
+        m.Link("anchor-b.md#no-such-heading")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(m.Showing().EndsWith("anchor-b.md"))
+        Testing.Assert.AreEqual(0, m.Preview.ScrollOffset)
+        m.Back()
+        m.Link("anchor-b.md#SECTION-7")
+        SparkShots.Settle(w)
+        HelpMenuTests.AssertAt(m, "section-7")
+        // not in the preview (text and preview): the page opens in a tab of its own, scrolled
+        m.Back()
+        m.SetMode(1)
+        m.Link("anchor-b.md#section-20")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, w.Open.Count)
+        Testing.Assert.AreEqual(b, w.ActiveDocument.Doc.Path)
+        SparkMarkdown.MarkdownEditor other = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        HelpMenuTests.AssertAt(other, "section-20")
+        // the page is open already: the link brings its tab forward and scrolls it
+        Testing.Assert.IsTrue(w.OpenPath(a))
+        SparkShots.Settle(w)
+        m.Link("anchor-b.md#section-60")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, w.Open.Count)
+        Testing.Assert.AreEqual(b, w.ActiveDocument.Doc.Path)
+        HelpMenuTests.AssertAt(other, "section-60")
+    }
+
+    [Test "Help opens a page of the documentation at a heading: OpenDocsPage with an anchor scrolls the preview there (First Steps at its section); one that is open already scrolls too; without the docs nothing opens"]
+    undefined DocsPageAnchor() {
+        var w = Ext.Window("helpmenu-docsanchor")
+        Environment.Set("FIRE_DOCS", "")
+        w.OpenDocsPage("tools", "first-steps.md", "errors-and-exceptions")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.Replace("\\", "/").EndsWith("docs/tools/first-steps.md"))
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual(2, m.Mode)
+        HelpMenuTests.AssertAt(m, "errors-and-exceptions")
+        // F1 as it is: the page from the top again is not asked for (the page stays where it is); an anchor moves it
+        w.OpenDocsPage("tools", "first-steps.md", "classes")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(1, w.Open.Count)
+        HelpMenuTests.AssertAt(m, "classes")
+        // an anchor the page does not have: the page opens, where it was
+        Testing.Assert.IsFalse(w.Host.OpenAt(m.Document.Path, "no-such-heading"))
+        Testing.Assert.AreEqual(1, w.Open.Count)
+        HelpMenuTests.AssertAt(m, "classes")
+        var empty = IO.Path.Combine(IO.Path.GetTempPath(), "spark-helpmenu-anchor-nodocs")
+        if (IO.Directory.Exists(empty)) { IO.Directory.Delete(empty, true) }
+        IO.Directory.CreateDirectory(empty)
+        IO.File.WriteAllText(IO.Path.Combine(empty, "README.md"), "# docs\n")
+        Environment.Set("FIRE_DOCS", empty)
+        w.OpenDocsPage("tools", "first-steps.md", "classes")
+        Environment.Set("FIRE_DOCS", "")
+        Testing.Assert.AreEqual(1, w.Open.Count)
+        Testing.Assert.AreEqual(I18n.Text("spark.markdown", "help.missing"), w.statusText.Text)
+        IO.Directory.Delete(empty, true)
+    }
+
+    [Test "spark.api 1.7: IEditorHost.OpenAt opens a page or brings its open tab forward and lets its editor reveal the place (Markdown: the heading); a closed Markdown editor is gone - no list of spark's or of the extension holds it, no static field in SparkMarkdown"]
+    undefined RevealThroughHost() {
+        var w = Ext.Window("helpmenu-reveal")
+        var a = SparkShots.Sample("reveal-a.md", "# A\n\ntext\n")
+        var c = SparkShots.Sample("reveal-c.md", HelpMenuTests.LongPage(60))
+        var script = SparkShots.Sample("reveal.fire", "print(1)\n")
+        // a page that is not open: it opens (a tab of its own) at the heading
+        Testing.Assert.IsTrue(w.OpenPath(a))
+        Testing.Assert.IsTrue(w.Host.OpenAt(c, "section-30"))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, w.Open.Count)
+        Testing.Assert.AreEqual(c, w.ActiveDocument.Doc.Path)
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        m.SetMode(0)
+        SparkShots.Settle(w)
+        // the page is open (in the text): another tab is active; OpenAt brings it forward and scrolls its preview, in every mode
+        Testing.Assert.IsTrue(w.OpenPath(a))
+        Testing.Assert.AreEqual(a, w.ActiveDocument.Doc.Path)
+        m.SetMode(2)
+        Testing.Assert.IsTrue(w.Host.OpenAt(c, "section-50"))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, w.Open.Count)
+        Testing.Assert.AreEqual(c, w.ActiveDocument.Doc.Path)
+        HelpMenuTests.AssertAt(m, "section-50")
+        // a place the page does not have: open, where it was; "" is Open; a missing file opens nothing; an editor without places (the text editor) opens
+        Testing.Assert.IsFalse(w.Host.OpenAt(c, "no-such-heading"))
+        HelpMenuTests.AssertAt(m, "section-50")
+        Testing.Assert.IsTrue(w.Host.OpenAt(a, ""))
+        Testing.Assert.AreEqual(a, w.ActiveDocument.Doc.Path)
+        Testing.Assert.IsFalse(w.Host.OpenAt(IO.Path.Combine(IO.Path.GetDirectoryName(c), "reveal-missing.md"), "x"))
+        Testing.Assert.IsFalse(w.Host.OpenAt(script, "section-1"))
+        Testing.Assert.AreEqual(script, w.ActiveDocument.Doc.Path)
+        Testing.Assert.AreEqual(3, w.Open.Count)
+        // close the page: spark lets go of its editor (destroyed with its tab - nothing else owned it, and no list keeps a reference)
+        Testing.Assert.IsTrue(w.OpenPath(c))
+        w.dock.Documents().Close(w.ActiveDocument.Tab)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, w.Open.Count)
+        Testing.Assert.IsTrue(w.OpenOfPath(c) == undefined)
+        foreach (d in w.Open) { Testing.Assert.IsFalse(d.Doc.Path == c, d.Doc.Path) }
+        var gone = false
+        try { var mode = m.Mode } catch (DestroyedException e) { gone = true }
+        Testing.Assert.IsTrue(gone, "the closed editor is destroyed")
+        // the extension keeps no state in static fields (spark.api: only caches) - nothing of it can hold an editor or a document after its tab closed
+        var types = 0
+        foreach (name in Type.Names()) {
+            if (!name.StartsWith("SparkMarkdown.")) { continue }
+            types = types + 1
+            foreach (f in Type.Of(name).Fields()) {
+                // (the fields of its own classes - an element of the canvas inherits the static style cache of UI.Element, which holds texts)
+                string owner = "" + f.DeclaredIn
+                if (owner.StartsWith("SparkMarkdown.")) { Testing.Assert.IsFalse(f.IsStatic, name + "." + f.Name) }
+            }
+        }
+        Testing.Assert.IsTrue(types > 3, "the classes of SparkMarkdown")
+        // (the check sees static fields: spark's own SparkApp.Explorer.BusyKey is one)
+        Testing.Assert.IsTrue(Type.Of("SparkApp.Explorer").Find("BusyKey").IsStatic)
+        Testing.Assert.AreEqual("SparkApp.Explorer", "" + Type.Of("SparkApp.Explorer").Find("BusyKey").DeclaredIn)
+        // opened again: a new editor, at the heading
+        Testing.Assert.IsTrue(w.Host.OpenAt(c, "section-10"))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(3, w.Open.Count)
+        SparkMarkdown.MarkdownEditor again = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        HelpMenuTests.AssertAt(again, "section-10")
+    }
+}

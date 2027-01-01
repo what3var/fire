@@ -12,6 +12,34 @@
 #include <string.h>
 #include "fire_display_c.h"
 #include "fire_display_keys.h"
+#if defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+#  include <unistd.h>
+#endif
+
+/* The name of the program for the window system: the class of its windows (X11 WM_CLASS) and their app_id (Wayland) - the file name of the program
+ * (/proc/self/exe, without .exe), "fire" where it is not known. A desktop finds the entry of a running window by it: forge writes <name>.desktop with
+ * StartupWMClass=<name> next to a program with a window built for Linux (native/forge/build/desktop.c). */
+static inline const char* fire_display_appId(void) {
+    static char id[256];
+    if (!id[0]) {
+#if defined(__linux__)
+        char path[4096];
+        ssize_t n = readlink("/proc/self/exe", path, sizeof path - 1);
+        if (n > 0) {
+            const char* name;
+            size_t len;
+            path[n] = 0;
+            name = strrchr(path, '/');
+            name = name ? name + 1 : path;
+            len = strlen(name);
+            if (len > 4 && strcmp(name + len - 4, ".exe") == 0) len -= 4;
+            if (len > 0 && len < sizeof id) { memcpy(id, name, len); id[len] = 0; }
+        }
+#endif
+        if (!id[0]) strcpy(id, "fire");
+    }
+    return id;
+}
 
 typedef struct FireDisplayQueue {
     FireDisplayEvents events;   /* positions in pixels of the window */
@@ -175,6 +203,13 @@ static void fire_display_queueTouch(FireDisplayQueue* q, int type, long long fin
     e.type = type; e.finger = finger; e.x = x; e.y = y; e.pressure = pressure;
     fire_display_queuePush(q, &e);
 }
+
+/* Window.Minimize/Maximize/Restore/BeginResize: the operations of fire_<display>_windowOp (fire_display_desktop.h) */
+#define FIRE_WINOP_STATE 0
+#define FIRE_WINOP_MINIMIZE 1
+#define FIRE_WINOP_MAXIMIZE 2
+#define FIRE_WINOP_RESTORE 3
+#define FIRE_WINOP_RESIZE 16   /* + the edge as _NET_WM_MOVERESIZE counts it: 0 top left, 1 top, 2 top right, 3 right, 4 bottom right, 5 bottom, 6 bottom left, 7 left */
 
 static void fire_display_queueResize(FireDisplayQueue* q, int width, int height) {
     FireDisplayEvent e;

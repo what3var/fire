@@ -1,0 +1,14 @@
+0.5m
+1000m
+1.5km
+0.02m
+m s none m
+m s none
+4s
+Expected unit 's', got: cm.
+Expected unit 's', got: (no unit).
+0.5m
+120s
+m True
+s False
+s m 2s Expected unit 's', got: cm.

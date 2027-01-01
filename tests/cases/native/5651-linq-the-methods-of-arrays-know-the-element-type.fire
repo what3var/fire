@@ -1,0 +1,38 @@
+// linq's extension of arrays is a `class extends T[]`: its lambdas are typed with the element type again, the results carry it
+// (docs/spec/ARRAY_EXTENSIONS.md 6)
+#import "linq"
+class Dog { public string Name; public int Age; construct(string n, int a) { this.Name = n; this.Age = a } }
+int nums[] = [5, 3, 8, 1]
+print(nums.Where((int n) => n > 2).Count())
+Query<int> q = nums.Where((int n) => n > 2)
+print(q.Count())
+int first = nums.First()
+print(first)
+print(nums.OrderBy((int n) => n).First())
+print(nums.Count((int n) => n > 4))
+int total = nums.Sum()
+print(total)
+print(nums.Sum((int n) => n * 2))
+print(nums.Contains(8))
+Dog dogs[] = [new Dog("Rex", 3), new Dog("Bo", 7)]
+print(dogs.Where((Dog d) => d.Age > 5).First().Name)
+Dog old = dogs.First((Dog d) => d.Age > 5)
+print(old.Name)
+string names[] = ["b", "a"]
+print(names.OrderBy((string s) => s).First())
+any a = nums
+print(a.Where((int n) => n > 4).Count())
+try { print(a.Where((string s) => s == "x").Count()) } catch (Exception e) { print(e.Message) }
+byte buf[] = new byte[4]
+buf[1] = 9
+print(buf.Where((byte b) => b > 0).Count())
+print(buf.Sum())
+any mixed[] = [1, "two", 3.5]
+print(mixed.Where((any x) => x is of int).Count())
+float fs[] = [1.5, 2.5]
+float ftotal = fs.Sum()
+print(ftotal)
+int grid[][] = [[1, 2], [3]]
+print(grid.Where(row => row.length > 1).Count())
+print(Linq.From(nums).Where((int n) => n < 4).Count())
+//# name: linq: the methods of an array take lambdas typed with its element type

@@ -1,0 +1,27 @@
+// The trace names the line of the block the exception came from
+class P {
+    static int Half(int n) {
+        if (n % 2 == 1) {
+            string t = "odd"
+            throw new ArgumentException(t)
+        }
+        return n / 2
+    }
+    public static int Walk(int n) {
+        while (n > 0) {
+            int h = P.Half(n)
+            {
+                int k = h
+                n = k
+            }
+        }
+        return n
+    }
+}
+for (var i = 0; i < 2; i++) {
+    try {
+        var k = 12
+        print(P.Walk(k * i))
+    } catch (e) { var text = e.StackTrace; print(text) }
+}
+//# name: Blocks: the lines of a stack trace out of blocks

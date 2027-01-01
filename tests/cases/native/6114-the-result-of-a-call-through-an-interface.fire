@@ -1,0 +1,50 @@
+// The result of a call through an interface or on a class with derived ones has the type its methods give - whatever other classes do with the name
+interface IShape { defined int Area(); defined int Contains(defined int x); float Half() }
+class Sq : IShape { defined int a
+    public construct(defined int a) { this.a = a }
+    public defined int Area() { return this.a * this.a }
+    public defined int Contains(defined int x) { return x + this.a }
+    public float Half() { return this.a > 2 ? this.a / 2.0 : undefined }
+    public string ToString() { return "Sq" + this.a } }
+class Re : IShape { defined int a
+    public construct(defined int a) { this.a = a }
+    public defined int Area() { if (this.a == 9) { throw new Exception("nine") }; return this.a * 2 }
+    public defined int Contains(defined int x) { return x - this.a }
+    public float Half() { return 0.5 } }
+class Other { public any Area() { return "x" }
+    public any Contains(any x) { return [x] } }
+class Field { public any lambda Area = () => 2.5 }
+class Base { public defined float F(defined int x) { return 1.5 * x }
+    public any Mixed() { return 1 } }
+class D1 : Base { public override defined float F(defined int x) { return 2.5 * x }
+    public override any Mixed() { return "one" } }
+class D2 : D1 { public override defined float F(defined int x) { return base.F(x) + 1 } }
+class Q { public any F(any x) { return x } }
+class M {
+    public static defined int Sum(IShape s[]) {
+        defined int t = 0
+        foreach (x in s) { t = t + x.Area() + x.Contains(1) }
+        return t }
+    public static string Halves(IShape s[]) { string r = ""; foreach (x in s) { r += x.Half() + ";" }; return r }
+    public static defined float SumF(defined Base b) { defined float t = 0.0; for (var k = 0; k < 5; k++) t = t + b.F(k); return t }
+    public static string Mix(Base b) { return b.Mixed() + "" }
+    public static any Dyn(any x) { return 1 + x.Area() }
+    public static any DynF(any x) { return 1.0 + x.Area() }
+    public static undefined Each(Base bs[]) { foreach (b in bs) { print(b.F(2)); print(b.Mixed()) } }
+}
+IShape s[] = [new Sq(3), new Re(4), new Sq(1)]
+print(M.Sum(s)); print(M.Halves(s))
+print(M.SumF(new Base())); print(M.SumF(new D1())); print(M.SumF(new D2()))
+print(M.Mix(new Base()) + M.Mix(new D2()))
+M.Each([new D1(), new Base(), new D2()])
+print(M.Dyn(new Sq(5))); print(M.DynF(new Field()))
+try { print(M.Dyn(new Other())) } catch (Exception e) { print(e.Message) }
+try { print(M.Sum([new Sq(1), undefined])) } catch (Exception e) { print(e.Message) }
+try { print(M.Sum([new Re(1), new Re(9)])) } catch (Exception e) { print(e.Message) }
+IShape gone = new Sq(2)
+delete gone
+try { print(gone.Area() + 1) } catch (Exception e) { print(e.Message) }
+string names = ""
+foreach (x in s) { names += x.ToString() + " " }
+print(names); print("abc".Contains("b")); print(new Other().Area()); print(new Q().F(true)); print(new Other().Contains(3)[0])
+//# name: the result of a call through an interface or on a class with derived ones

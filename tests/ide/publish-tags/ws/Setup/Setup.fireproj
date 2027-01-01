@@ -1,0 +1,4 @@
+{
+  "format": 1, "name": "Setup", "type": "exe", "entry": "main.fire", "tag": " installer ",
+  "settings": { "engine": "vm" }
+}

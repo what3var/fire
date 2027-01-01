@@ -1,0 +1,70 @@
+  Array index 7 out of range (length 2).
+index: undefined
+  String index 9 out of range (length 3).
+index of a text: undefined
+  'Two' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+call of undefined: 0
+  Field access on a value of type Undefined which is not an object.
+member of undefined: undefined
+  Field access on a value of type Int which is not an object.
+missing member: undefined
+  'what' (0 argument(s)) is not a known built-in method on a value of type Int.
+missing method: undefined
+  Call of a value of type Int which is not a lambda.
+no lambda: undefined
+  Cannot convert a value of type 'String' to 'Item'.
+cast to a class: undefined
+  Cannot coerce type String to Int.
+cast to int: undefined
+  300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+cast to a width: 0
+  Type String is not numeric.
+order: False
+  Type String is not numeric.
+negative: undefined
+  Variable 'x' is an int, not String.
+declared int: undefined
+  Variable 'x' is an int, not String.
+declared defined int: 0
+  Variable 'x' is of type Item, not String.
+declared Item: undefined
+  Variable 'x' is a string and never undefined.
+declared defined string: []
+  Variable 'x' is a char, not String.
+declared defined char: 0
+  An array of int is declared here, not String.
+declared int[]: undefined
+  Return value of 'PlainR' is an int, not String.
+result int: undefined
+  Return value of 'DefR' is an int, not String.
+result defined int: 0
+  The return value of 'DefS' is a string and never undefined.
+result defined string: []
+  Return value of 'DefB' is a bool, not String.
+result defined bool: False
+  Return value of 'DefC' is of type Col, not String.
+result defined enum: Red
+  Return value of 'DefF' is a float, not String.
+result defined float: 0
+  Return value of 'DefU' is an int, not String.
+result defined unit: 0cm
+  A word takes an int or a word, not String (convert with '!word').
+result defined word: 0
+  Parameter 'p' is an int, not String.
+parameter int: undefined
+  Parameter 'p' is an int, not String.
+parameter defined int: 0
+  Parameter 'p' is a string and never undefined.
+parameter defined string: []
+  Parameter 'p' is an int, not String.
+parameter defined unit: 0cm
+  thrown
+a throw: undefined
+  thrown
+a throw behind ??: undefined
+  Array index 7 out of range (length 2).
+a default behind it: 0
+  Division by zero.
+division: 0
+  Division by zero.
+in the middle: 0

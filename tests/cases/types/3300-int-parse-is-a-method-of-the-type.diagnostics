@@ -1,0 +1,6 @@
+warning TC019: 'e' has no type: the type of its initializer is not known here. It becomes 'any' - nothing about it is checked, every use is looked up at run time and it takes the wide values of the native backend. Give it a type ('int e = ...'), or write 'any e = ...' if that is really meant (line 6)
+error TC001: Cannot assign a value of type 'float' to 'b' of type 'int': a float goes into an 'int' only by a cast - write 'x!int' (rounds, throws out of range) or 'x$int' (drops the fraction) (line 3)
+error TC001: Cannot assign a value of type 'int' to 'c' of type 'word': an 'int' goes into a 'word' only by a cast (word <-> int is explicit; a literal that fits needs none) - write 'x!word' (throws for a negative or too large value) or 'x$word' (its bits) (line 4)
+error TC002: 'Parse' of 'int' takes 1 argument(s), not 0 (line 5)
+error TC038: 'int.Parse' is a method: used as a value it needs a lambda type to go to (a variable, a field, a parameter or a return value declared e.g. 'int lambda<int>'), which chooses the overload - call it with 'Parse(...)' (line 6)
+error TC038: 'int.Parse' does not fit 'bool lambda<string>': it gives 'int', the target 'bool' - a method used as a lambda gives at most what the lambda type gives (lambda types are '<in P..., out R>') (line 7)

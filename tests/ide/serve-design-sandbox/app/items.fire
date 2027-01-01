@@ -1,0 +1,17 @@
+#import "filesystem"
+// classes of the project the design view runs in its sandbox: one is fine, one writes a file in its constructor (denied), one is [RuntimeOnly]
+namespace App {
+    [Markup]
+    class Fine : UI.Label {
+        construct() : base("fine") { }
+    }
+    [Markup]
+    class Leaky : UI.Label {
+        construct() : base("leaky") { IO.File.WriteAllText("sandbox-leak.txt", "x") }
+    }
+    [Markup]
+    [RuntimeOnly]
+    class Later : UI.Label {
+        construct() : base("later") { }
+    }
+}

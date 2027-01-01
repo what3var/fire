@@ -1,23 +1,26 @@
-/* fire - the VM in C (docs/ROADMAP_C_PORT.md phase B; its structure and its command line: docs/spec/VM_C.md).
+/* fire - the VM in C (its structure and its command line: docs/spec/VM_C.md).
  *
  *   cc -O2 native/vm/fire.c -o fire -lm -lpthread -ldl   (gcc, clang, tcc; Windows: -lws2_32; one file that includes everything - no build system)
  *   fire run [--stats] [--debug <spec>] <program.fbc> [--] [<arguments>]   runs a program (written by `forge bytecode`); what follows it is the program's
  *   fire [--stats] [--debug <spec>] a.fbc [b.fbc ...] [-- <arguments>]      runs the programs one after the other in this process
+ *   fire exec [--pause-at-exit] [--report <base>] [--name <text>] [--cwd <dir>] [--env N=V]... [--] <program> [<arguments>]   another program in this
+ *        console, a pause at its end, a side channel for an IDE (vm_exec.c)
  *   fire help | fire version
  *   (with FIRE_VM_LIBRARY: libfirevm, no main - native/abi/fire_embed.h, implemented in vm_embed.c, docs/spec/EMBED.md)
  *
  * Every program is loaded, its classes are registered with the runtime, it runs, and then everything it had is gone again - its objects, strings, scopes,
- * classes - before the next one starts; one that ends with an exception nothing catches (or with an error of the runtime) ends only itself (L6). --stats
+ * classes - before the next one starts; one that ends with an exception nothing catches (or with an error of the runtime) ends only itself. --stats
  * prints after each one what is still alive in the runtime (handles of objects/arrays, the temporary pool, strings). Exit code: that of the last program
  * that failed (1 for an exception nothing caught, the code of `terminate(code)`), 2 when a program cannot be read or loaded or the command line is wrong,
  * else 0.
  *
- * A packed program (`forge build --engine vm`, phase B step 8) is this executable with a payload behind it: the program file and the libraries of its
+ * A packed program (`forge build --engine vm`) is this executable with a payload behind it: the program file and the libraries of its
  * packages (see "The payload" below). Every argument is then the program's; the libraries are written once into a cache folder of the user. */
 #define FIRE_VM 1
-#define FIRE_THREADS 1             /* fire threads, tasks, actors (phase B step 3): the thread model of the runtime with the GIL - one system thread per */
+#define FIRE_THREADS 1             /* fire threads, tasks, actors: the thread model of the runtime with the GIL - one system thread per */
 #define FIRE_GIL 1                 /* fire thread, the safe points of the interpreter are those of the generated code (vm_threads.c) */
 #define FIRE_EXCEPTIONS 1
+#define FIRE_RESUMES 1   /* (ResumePlace) */
 #define FIRE_DEBUG 1               /* the debugger (vm_debug.c): the agent of the runtime, armed only with FIRE_DEBUG / --debug */
 #define FIRE_DEBUG_AGENT 1
 #define FIRE_REFLECTION 1         /* (the runtime's probes and the selector of a lambda: the reflection of the VM, vm_reflect.c) */
@@ -53,6 +56,12 @@ static FILE* vmProcessStderr(void) { return stderr; }
 #endif
 #include "../runtime/fire_rt.h"
 #include <setjmp.h>
+#if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#define VM_HAS_MMAP 1              /* (vmPayloadView) */
+#endif
 #if defined(_WIN32)
 /* Windows: the paths of the VM are UTF-8 (its arguments, fire_plat_programPath, FIRE_PKG_PATH's folders) - opened with the wide functions of the system,
  * not in the ANSI code page. */
@@ -81,8 +90,14 @@ void fbOutOfMemory(void) { outOfMemory(); }
 
 #include "vm.h"
 static void vmEmbedUnhandled(Value e);   /* (vm_embed.c: an exception nothing caught, as data for the host of libfirevm) */
+/* --sandbox (forge runs the generators of packages so, docs/spec/GENERATORS.md): no native library is loaded - not with `Library.Load`, not a package's
+ * (a generator's program has none: forge checks that before) - and the program cannot turn it off */
+static bool g_vmSandbox = false;
 #include "vm_load.c"
+#include "vm_fuse.c"
+#include "vm_block.c"
 #include "vm_core.c"
+#include "vm_frame.c"
 #include "vm_pkg.c"
 #include "vm_lib.c"
 #include "vm_natives.c"
@@ -94,6 +109,7 @@ static void vmEmbedUnhandled(Value e);   /* (vm_embed.c: an exception nothing ca
 #include "vm_debug.c"
 #include "vm_devhost.c"
 #include "vm_trace.c"
+#include "vm_group.c"
 #include "vm_plugin.c"
 
 void fire_vmExit(int code) {
@@ -210,6 +226,18 @@ static bool g_vmTime = false;   /* --time */
 /* how the last vmRunProgram ended (for vm_embed.c): loaded, `terminate`, failed (1 an exception nothing caught, 2 an error of the runtime) */
 static struct { bool loaded, terminated; int failed; } g_vmOutcome;
 
+/* The bytes of a program: malloc'd, or a view of its file (a packed program with large resources, vmPayloadView) - given back here. */
+static struct { uint8_t* bytes; void* base; size_t size; } g_vmView;
+static void vmGiveBack(uint8_t* bytes) {
+    if (!bytes || bytes != g_vmView.bytes) { free(bytes); return; }
+#if defined(_WIN32)
+    UnmapViewOfFile(g_vmView.base);
+#elif defined(VM_HAS_MMAP)
+    munmap(g_vmView.base, g_vmView.size);
+#endif
+    memset(&g_vmView, 0, sizeof g_vmView);
+}
+
 /* Runs one program (`bytes`, malloc'd - freed here; `path` names it in the messages; the libraries of its packages are looked up next to `pkgPath`); 0 when it
  * ended normally, 1 with an exception nothing caught or an error of the runtime (or the code of `terminate`), 2 when it could not be loaded. */
 static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, size_t len, bool stats) {
@@ -223,7 +251,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     int64_t t0 = fire_plat_unixMicros(), t1, t2;
     memset(&g_vmOutcome, 0, sizeof g_vmOutcome);
     p = vmLoad(bytes, len, error, sizeof error);
-    if (!p) { free(bytes); fprintf(stderr, "fire: %s: %s\n", path, error); return 2; }
+    if (!p) { vmGiveBack(bytes); fprintf(stderr, "fire: %s: %s\n", path, error); return 2; }
     if (p->intWidth != VM_INT_WIDTH || p->floatWidth != VM_FLOAT_WIDTH) {
         char variant[80];
         snprintf(variant, sizeof variant, "fire%s%s", p->intWidth == 64 ? "" : p->intWidth == 32 ? "-i32" : "-i16", p->floatWidth == 64 ? "" : "-f32");
@@ -232,11 +260,14 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
             "its widths, '%s' next to fire (forge build-vm <folder> --variant %s builds it)\n", path, (unsigned)p->intWidth, (unsigned)p->floatWidth, VM_INT_WIDTH,
             VM_FLOAT_WIDTH, variant, variant + 4 + (variant[4] == '-'));
         vmUnload(p);
-        free(bytes);
+        vmGiveBack(bytes);
         return 2;
     }
 
-    fireSetWordBits(p->wordWidth);   /* (`word` of its target, SPEC 8.10 - as the C# VM's RuntimeSession: Value.WordBits = WordWidth) */
+    fireSetWordBits(p->wordWidth);   /* (`word` of its target, SPEC 8.10) */
+#ifdef FIRE_INT32
+    g_arrayWide = p->arrayWide;      /* (the width of a length, SPEC 8.2.3) */
+#endif
     t1 = fire_plat_unixMicros();
     vm = (Vm*)calloc(1, sizeof(Vm));
     vm->prog = p;
@@ -244,6 +275,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     vm->stack = (Value*)malloc(VM_STACK * sizeof(Value));
     vm->frames = (VmFrame*)calloc(VM_FRAMES, sizeof(VmFrame));
     if (!vm->stack || !vm->frames) outOfMemory();
+    vm->frameLimit = VM_FRAMES_SOFT; vm->spLimit = VM_SP_SOFT;
     g_vmCur = vm;
     vmInstallUnits(vm);
     vm->savedEnums = g_enums; vm->savedEnumCount = g_enumCount;
@@ -272,6 +304,8 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
         vm->nframes = 1;
     }
     vmDbgBegin(vm);   /* (FIRE_DEBUG: hello, then the main thread waits for the debugger) */
+    vmFrameBegin();   /* (--frame: the program does not see FIRE_DEBUG) */
+    if (!p->top->fused) vmPrepare(p, p->top, vm->global->n, true);
     vm->exitJump = &jb;
     if (setjmp(jb) == 0) {
         vmRun(vm, 0);
@@ -292,20 +326,32 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
         g_zombies.depth = 0;
     }
     t2 = fire_plat_unixMicros();
+    if (g_failExit && !vm->failed) vm->failed = 1;   /* (the end of the main program reported what no `catch threads` handler took: the exit code is 1) */
     if (terminateRequested() && !vm->failed) { vm->terminated = 1; vm->exitCode = mainExitCode(); }
 
     /* ---- the end of the script: everything it had goes ---- */
+    fire_dbgEnding();   /* (the simulation of the editor keeps the last state of the pins) */
+    /* (after an exception nothing caught the handler at the bottom stays and the unwinding stays "on" while everything is destroyed - SPEC 7.6: an exception
+     * that a destructor throws in it is reported and dropped, like in an unwinding, and the other destructors still run) */
     while (g_handlers) { Handler* h = g_handlers; popHandler(); if (h->fn == vmCatchFn) free(h); }
     g_pending = NULL;
     clearUnwind();
-    vmFreeDead(vm);
+    vm->ending = 1;
+    pushHandler(&vm->bottom);   /* (an exception that a destructor throws on the way ends the script like one nothing caught: reported, the rest is destroyed, exit code 1) */
+    if (vm->failed == 1) unwindTo(UW_LEAVE, NULL, Undef(), 0);
     while (vm->nframes > 0) {
         VmFrame* f = &vm->frames[vm->nframes - 1];
         vmLeaveTo(vm, f, vmStopOf(vm, f));
         vm->nframes--;
     }
+    vmFreeDead(vm, 0);
+    vmFreeStepped(vm, 0);
     vm->sp = 0;
     vm->exitJump = NULL;
+    vmGroupEnd();                        /* (the handlers of windows that a fatal error left waiting) */
+    vmThreadsStop();                     /* (a fatal error left the end of the main program: its threads leave and are waited for, so that what they sent can be settled) */
+    pendingExcReportAll();               /* (the exceptions that nobody took - reported, destroyed with their destructors while the globals are still there; the exit code is 1) */
+    if (g_failExit && !vm->failed) vm->failed = 1;
     vmPkgEnd();                          /* (the libraries of packages forget the program, the lambdas they had are let go) */
     leave(&vm->global->temp);
     leave(&vm->global->own);             /* what the global scope owns (with their destructors - not after a failure) */
@@ -317,6 +363,8 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
         for (k = 0; k < p->classes[i]->nstatic; k++) { release(p->classes[i]->svals[k]); p->classes[i]->svals[k] = Undef(); }
     }
     if (g_pool.top) poolRelease(0);
+    clearUnwind();
+    while (g_handlers) { Handler* h = g_handlers; popHandler(); if (h->fn == vmCatchFn) free(h); }
     vmThreadsEnd();
     if (vm->quiet) g_zombies.quiet--;
     g_globalOwn = NULL;
@@ -325,24 +373,25 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     vmUnregisterClasses(vm);
     vmNativesUnbind();
     vmJsonEnd();
-    while (vm->freeScopes) { VmScope* s = vm->freeScopes; vm->freeScopes = s->nextFree; free(s->slots); free(s->names); free(s); }
-    result = vm->terminated ? vm->exitCode : vm->failed ? 1 : 0;
+    scFree(vm);
+    result = vm->failed == 1 ? 1 : vm->terminated ? vm->exitCode : vm->failed ? 1 : 0;   /* (an exception that nothing caught - also one of a destructor at the end - is the exit code 1) */
     g_vmOutcome.loaded = true; g_vmOutcome.terminated = vm->terminated != 0; g_vmOutcome.failed = vm->failed;
     vmDbgEnd(vm, result);   /* (the debugger: profile, exited) */
     free(vm->stack);
     free(vm->frames);
     g_enums = vm->savedEnums; g_enumCount = vm->savedEnumCount;
     g_resources = NULL; g_resourceCount = 0;
+    while (g_resourceSets) { const ResSet* s = g_resourceSets; g_resourceSets = s->next; free((void*)(uintptr_t)s); }
     free(res);
     free(vm);
     g_vmCur = NULL;
     g_vmDemands = NULL;
-    g_vmSpecs = NULL;
+    vmSpecsReset();
     g_vmArrCount = 0; g_arrClasses = NULL;
     vmUnload(p);
     vmPluginsEnd();                      /* (the programs of its fire plugins, the tables they made grow) */
     vmUninstallUnits();                  /* (the runtime's table of units, the dimensions plugins added) */
-    free(bytes);
+    vmGiveBack(bytes);
     fflush(stdout);
     if (g_vmTime)   /* (--time: what the benchmarks compare - loading, running, taking down) */
         fprintf(stderr, "[fire vm] %s: loaded in %.2f ms, ran in %.2f ms, taken down in %.2f ms\n", path, (double)(t1 - t0) / 1000.0, (double)(t2 - t1) / 1000.0,
@@ -364,7 +413,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
 #include "vm_embed.c"
 
 #ifndef FIRE_VM_LIBRARY
-/* ---- the payload of a packed program (`forge build --engine vm`, written by src/fire.Compiler/CVmPacker.cs) ----
+/* ---- the payload of a packed program (`forge build --engine vm`, written by forge/build/cvm.c) ----
  *
  *   [this executable] [entry 0] [entry 1] ... [index] [footer]
  *   footer (24 bytes): uint64 offset of the index, uint32 its length, uint32 the version of the format (1), "FIREVMP1"
@@ -393,6 +442,20 @@ static bool vmSeek(FILE* f, uint64_t at) {
 #endif
 }
 
+/* Where the payload ends: at the end of the file - in a signed program of Windows in front of its signature, which signtool puts at the end (the entry "security"
+ * of the header says where). */
+static uint64_t vmPayloadEnd(FILE* f, uint64_t size) {
+    uint8_t head[64], pe[24 + 152];
+    uint64_t at, from, len;
+    size_t dir;
+    if (!vmSeek(f, 0) || fread(head, 1, sizeof head, f) != sizeof head || head[0] != 'M' || head[1] != 'Z') return size;
+    at = vmLe(head + 60, 4);
+    if (!vmSeek(f, at) || fread(pe, 1, sizeof pe, f) != sizeof pe || memcmp(pe, "PE\0\0", 4) != 0) return size;
+    dir = 24 + (vmLe(pe + 24, 2) == 0x20B ? 144 : 128);   /* (PE32+, PE32) */
+    from = vmLe(pe + dir, 4); len = vmLe(pe + dir + 4, 4);
+    return from >= at && len > 0 && from + len <= size && size - from - len < 8 ? from : size;
+}
+
 /* The payload behind the file `self`: 1 with its entries (malloc'd), 0 when there is none, -1 when it is broken (`why`). */
 static int vmPayloadOf(const char* self, VmPayEntry** out, uint32_t* count, char* why, size_t cap) {
     FILE* f = vmFopen(self, "rb");
@@ -409,9 +472,15 @@ static int vmPayloadOf(const char* self, VmPayEntry** out, uint32_t* count, char
 #else
     fseeko(f, 0, SEEK_END); size = (uint64_t)ftello(f);
 #endif
-    if (size < VM_PAY_FOOTER || !vmSeek(f, size - VM_PAY_FOOTER) || fread(foot, 1, VM_PAY_FOOTER, f) != VM_PAY_FOOTER || memcmp(foot + 16, VM_PAY_MAGIC, 8) != 0) {
-        fclose(f);
-        return 0;
+    {   /* (in front of a signature up to 7 zeros make the length a multiple of 8) */
+        uint64_t end = vmPayloadEnd(f, size);
+        int pad, most = end < size ? 7 : 0;
+        for (pad = 0; pad <= most; pad++) {
+            if (end < VM_PAY_FOOTER + (uint64_t)pad || !vmSeek(f, end - pad - VM_PAY_FOOTER) || fread(foot, 1, VM_PAY_FOOTER, f) != VM_PAY_FOOTER) { pad = most + 1; break; }
+            if (memcmp(foot + 16, VM_PAY_MAGIC, 8) == 0) break;
+        }
+        if (pad > most) { fclose(f); return 0; }
+        size = end - (uint64_t)pad;
     }
     at = vmLe(foot, 8); ilen = vmLe(foot + 8, 4);
     if (vmLe(foot + 12, 4) != 1) { snprintf(why, cap, "the program behind this file has another version of the format (this VM reads version 1)"); fclose(f); return -1; }
@@ -461,11 +530,76 @@ static uint8_t* vmPayloadRead(const char* self, const VmPayEntry* e) {
     return b;
 }
 
+/* The bytes of a large program as a view of the file itself: its resources take no memory before they are read (and what was read, the system may drop again).
+ * The hash is checked with a buffer first. NULL: read it (vmPayloadRead) - also when it is not right, that says why. */
+#define VM_VIEW_FROM ((uint64_t)1 << 20)
+static uint8_t* vmPayloadView(const char* self, const VmPayEntry* e) {
+#if defined(_WIN32) || defined(VM_HAS_MMAP)
+    FILE* f;
+    uint8_t* chunk;
+    uint64_t left = e->length, hash = VM_FNV_START, from;
+    bool right;
+    if (e->length < VM_VIEW_FROM || g_vmView.bytes || e->length > (uint64_t)(SIZE_MAX / 2)) return NULL;
+    f = vmFopen(self, "rb");
+    if (!f) return NULL;
+    chunk = (uint8_t*)malloc(65536);
+    right = chunk && vmSeek(f, e->offset);
+    while (right && left > 0) {
+        size_t n = left < 65536 ? (size_t)left : 65536;
+        right = fread(chunk, 1, n, f) == n;
+        if (right) hash = vmFnv(hash, chunk, n);
+        left -= n;
+    }
+    free(chunk);
+    fclose(f);
+    if (!right || hash != e->hash) return NULL;
+#if defined(_WIN32)
+    {
+        wchar_t* w = fire_plat_toWide(self);
+        HANDLE file = w ? CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL) : INVALID_HANDLE_VALUE;
+        HANDLE map;
+        void* base = NULL;
+        SYSTEM_INFO info;
+        free(w);
+        if (file == INVALID_HANDLE_VALUE) return NULL;
+        GetSystemInfo(&info);
+        from = e->offset - e->offset % info.dwAllocationGranularity;
+        map = CreateFileMappingW(file, NULL, PAGE_READONLY, 0, 0, NULL);
+        CloseHandle(file);
+        if (!map) return NULL;
+        g_vmView.size = (size_t)(e->offset - from + e->length);
+        base = MapViewOfFile(map, FILE_MAP_READ, (DWORD)(from >> 32), (DWORD)(from & 0xFFFFFFFFu), g_vmView.size);
+        CloseHandle(map);   /* (the view keeps the file) */
+        if (!base) return NULL;
+        g_vmView.base = base;
+    }
+#else
+    {
+        uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE);
+        int fd = open(self, O_RDONLY);
+        void* base;
+        if (fd < 0) return NULL;
+        from = e->offset - e->offset % page;
+        g_vmView.size = (size_t)(e->offset - from + e->length);
+        base = mmap(NULL, g_vmView.size, PROT_READ, MAP_PRIVATE, fd, (off_t)from);
+        close(fd);
+        if (base == MAP_FAILED) return NULL;
+        g_vmView.base = base;
+    }
+#endif
+    g_vmView.bytes = (uint8_t*)g_vmView.base + (size_t)(e->offset - from);
+    return g_vmView.bytes;
+#else
+    (void)self; (void)e;
+    return NULL;
+#endif
+}
+
 /* mkdir -p */
 static bool vmMakeDirs(const char* path) {
     char part[1024];
     size_t i, n = strlen(path);
-    if (n >= sizeof part) return false;
+    if (n + 32 > sizeof part) return false;   /* (32: the name of the probe below) */
     for (i = 1; i <= n; i++) {
         if (path[i] == '/' || path[i] == '\\' || path[i] == 0) {
             memcpy(part, path, i); part[i] = 0;
@@ -474,7 +608,8 @@ static bool vmMakeDirs(const char* path) {
     }
     {
         FILE* probe;
-        snprintf(part, sizeof part, "%s%c.probe-%d", path, VM_SEP, (int)vmGetPid());
+        memcpy(part, path, n);
+        snprintf(part + n, sizeof part - n, "%c.probe-%d", VM_SEP, (int)vmGetPid());
         probe = vmFopen(part, "wb");
         if (!probe) return false;
         fclose(probe);
@@ -557,7 +692,7 @@ static int vmRunPacked(const char* self, VmPayEntry* e, uint32_t n, int argc, ch
     uint32_t i, libs = 0;
     for (i = 0; i < n; i++) {
         if (e[i].kind == 0 && !bytes) {
-            if (!(bytes = vmPayloadRead(self, &e[i]))) { fprintf(stderr, "%s: the program behind this file is damaged (build it again)\n", self); return 2; }
+            if (!(bytes = vmPayloadView(self, &e[i])) && !(bytes = vmPayloadRead(self, &e[i]))) { fprintf(stderr, "%s: the program behind this file is damaged (build it again)\n", self); return 2; }
             len = e[i].length;
         }
         else if (e[i].kind == 1) libs++;
@@ -565,7 +700,7 @@ static int vmRunPacked(const char* self, VmPayEntry* e, uint32_t n, int argc, ch
     if (!bytes) { fprintf(stderr, "%s: there is no program behind this file\n", self); return 2; }
     snprintf(pkg, sizeof pkg, "%s", self);   /* (no libraries: those next to the program, its folder) */
     if (libs) {
-        if (!vmWriteLibraries(self, e, n, dir, sizeof dir, why, sizeof why)) { free(bytes); fprintf(stderr, "%s: %s\n", self, why); return 2; }
+        if (!vmWriteLibraries(self, e, n, dir, sizeof dir, why, sizeof why)) { vmGiveBack(bytes); fprintf(stderr, "%s: %s\n", self, why); return 2; }
         snprintf(pkg, sizeof pkg, "%s%cprogram", dir, VM_SEP);
     }
     fire_setArgs(argc, argv);
@@ -577,12 +712,20 @@ static void vmUsage(FILE* to) {
           "\n"
           "  fire run [<options>] <program.fbc> [--] [<arguments>]   runs a program; the arguments after it are the program's (Environment.Args)\n"
           "  fire [<options>] <program.fbc>... [-- <arguments>]      runs the programs one after the other in this process\n"
+          "  fire exec [--pause-at-exit] [--report <base>] [--name <text>] [--cwd <folder>] [--env NAME=VALUE]... [--] <program> [<arguments>]\n"
+          "                   runs another program in this console and ends with its exit code; --pause-at-exit: at its end\n"
+          "                   '<name> exited with code N.' and the console waits for a key; --report: <base>.pid (the pids),\n"
+          "                   <base>.err (a copy of its stderr) and <base>.exit (its exit code) for an IDE\n"
           "  fire help | fire version\n"
           "\n"
           "options:\n"
           "  --debug <spec>   waits for the debugger: tcp:HOST:PORT;token=T or stdio[;token=T][;wait=MS] (as FIRE_DEBUG)\n"
           "  --stats          prints after each program what is still alive in the runtime\n"
           "  --time           prints after each program how long it took to load, run and take down\n"
+          "  --sandbox=<spec> a policy: the natives of the categories it denies throw a SandboxException (all, none, design, +category, -category, window=N;\n"
+          "                   docs/spec/SANDBOX.md); the environment variable FIRE_SANDBOX takes the same text\n"
+          "  --frame=<file>   the folders, hosts, programs, variables and libraries the program may use, and nothing else (docs/spec/SANDBOX.md \"The frame\")\n"
+          "  --sandbox        loads no native library (Library.Load fails, no package library): how forge runs the generators of packages\n"
           "\n"
           "exit code: 0, 1 for an exception nothing caught or an error of the runtime, the code of terminate(code), 2 when a program cannot be loaded\n"
           "the libraries of packages: FIRE_PKG_PATH, then next to the program, then next to fire (Packages/, Prebuilt/ of a forge)\n", to);
@@ -629,6 +772,19 @@ static int vmRunFile(const char* path, bool stats) {
 static int vmOption(int argc, char** argv, int* i, bool* stats) {
     if (strcmp(argv[*i], "--stats") == 0) { *stats = true; return 1; }
     if (strcmp(argv[*i], "--time") == 0) { g_vmTime = true; return 1; }
+    if (strcmp(argv[*i], "--sandbox") == 0) { g_vmSandbox = true; return 1; }
+    if (strncmp(argv[*i], "--sandbox=", 10) == 0) {
+        /* the policy of the run (docs/spec/SANDBOX.md): the categories of natives this run may not call - a SandboxException instead */
+        char why[300];
+        if (!fireSandboxSet(argv[*i] + 10, why, sizeof why)) { fprintf(stderr, "fire: --sandbox: %s\n", why); return -1; }
+        return 1;
+    }
+    if (strncmp(argv[*i], "--frame=", 8) == 0) {
+        /* the frame of a script (docs/spec/SANDBOX.md "The frame"): the folders, hosts, programs, variables and libraries it may use */
+        char why[600];
+        if (!vmFrameLoad(argv[*i] + 8, why, sizeof why)) { fprintf(stderr, "fire: --frame: %s\n", why); return -1; }
+        return 1;
+    }
     if (strcmp(argv[*i], "--debug") == 0) {
         /* the debugger (docs/spec/NATIVE_DEBUG_PROTOCOL.md): tcp:HOST:PORT;token=T or stdio[;token=T][;wait=MS], like FIRE_DEBUG */
         if (*i + 1 >= argc) { fputs("fire: --debug needs the transport (tcp:HOST:PORT;token=T or stdio)\n", stderr); return -1; }
@@ -642,10 +798,10 @@ static int vmOption(int argc, char** argv, int* i, bool* stats) {
 #if defined(__linux__)
 #include <signal.h>
 #include <sys/prctl.h>
-/* FIRE_END_WITH_PARENT=<pid> (spark: fire.Debugging.ChildProcesses): fire ends with that process, also when it is killed - the kernel sends a signal when the
+/* FIRE_END_WITH_PARENT=<pid> (set by spark for its children): fire ends with that process, also when it is killed - the kernel sends a signal when the
  * parent ends (PR_SET_PDEATHSIG). Only when that process is the parent of fire: a grandchild that inherits the variable (fire started by a program, by forge)
  * leaves it; so does fire after a crash of the parent before this point (it can no longer tell). The kernel sends the signal when the THREAD that started fire
- * ends, not only the process (spark starts children from threads of the .NET pool, which end): the handler ends fire only when the parent has really gone
+ * ends, not only the process (a parent that starts children from threads which end): the handler ends fire only when the parent has really gone
  * (another pid as parent), else fire goes on - the signal comes again when the next thread of the parent that stands as parent ends. Not SIGTERM/SIGKILL for it:
  * a real-time signal nobody else sends, whose handler can look. (Survives the execv of a variant of other widths: pid and parent stay, the variant sets it up
  * again.) */
@@ -673,7 +829,7 @@ static void vmEndWithParent(void) {
     if (getppid() != g_vmParentPid) _exit(143);   /* (it ended between the look above and prctl) */
 }
 #else
-static void vmEndWithParent(void) { }   /* (Windows: spark puts its children into a job object that kills them with it) */
+static void vmEndWithParent(void) { }   /* (elsewhere the lifeline FIRE_OWNER_PID ends fire with its owner: native/base/fire_lifeline.h) */
 #endif
 
 #if defined(_WIN32)
@@ -698,6 +854,10 @@ static char** vmWinArgv(int* argc, const char* self) {
 }
 #endif
 
+/* `fire exec`: another program in this console, with a pause at its end and a side channel for the IDE (spark's Run and Debug of a console program) */
+#include "vm_exec.c"
+
+#include "../base/fire_lifeline.h"
 int main(int argc, char** argv) {
     char self[4096], why[300];
     bool stats = false;
@@ -706,6 +866,10 @@ int main(int argc, char** argv) {
     uint32_t nentries;
     int packed;
     vmEndWithParent();
+    fireLifelineStart();   /* (FIRE_OWNER_PID: this VM ends with the program that owns it - spark -, also when that one is killed; native/base/fire_lifeline.h) */
+    fireReportSelf();      /* (FIRE_PROCESS_REPORT: the owner can end this VM by its pid - the one forge started too) */
+    { const char* policy = getenv("FIRE_SANDBOX"); char why[300]; if (policy != NULL && *policy && !fireSandboxSet(policy, why, sizeof why)) { fprintf(stderr, "fire: FIRE_SANDBOX: %s\n", why); return 2; } }
+    fire_guardInit();   /* (the stack limit of the main thread, the memory reserve, the crash handler - fire_rt.h "The guards") */
     /* FIRE_STDOUT_LINES=1: stdout is written line by line also into a pipe (spark's Output panel shows a running program's lines as they come; the C runtime
      * of Windows has no line buffering - _IOLBF is full buffering there - so stdout is not buffered at all) */
     { const char* lines = getenv("FIRE_STDOUT_LINES"); if (lines != NULL && *lines == '1') {
@@ -732,6 +896,7 @@ int main(int argc, char** argv) {
         printf("fire %s (the VM in C, docs/spec/VM_C.md): program files of format 1, int %d, float %d, %s\n", FIRE_VM_VERSION, VM_INT_WIDTH, VM_FLOAT_WIDTH, vmPkgRid());
         return 0;
     }
+    if (argc >= 2 && strcmp(argv[1], "exec") == 0) return vmExec(argc, argv);
     if (argc >= 2 && strcmp(argv[1], "run") == 0) {
         /* fire run [options] x.fbc [--] a b: one program, Environment.Args are a b (the runtime leaves out the first of its list: the program) */
         int at, rest;

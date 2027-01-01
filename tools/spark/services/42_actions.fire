@@ -1,0 +1,394 @@
+#import "json"
+#import "filesystem"
+
+// The build actions of files and folders as spark shows and changes them (docs/tools/projects.md "Build actions"). forge decides which action holds
+// (`items` and `folders` of the plan); here is what a person can choose, how it is written into `buildActions` of the project file - only what
+// differs from the folder; for what lies beside the projects of a solution (SolutionPlan.Beside) into the solution file -, how the entries follow a file that is renamed, moved or copied, and which entries name nothing any more.
+namespace Spark.Services {
+    /// <summary>The build action of a file or folder and where it comes from.</summary>
+    class ActionState {
+        /// "build", "asset", "ignore", "automation", "native"; "" for what has none (a project file, a file outside of every project).
+        public string Action = ""
+        /// As PlanItem.By; "beside" for what lies beside the projects of a solution and no entry names (nothing there is compiled); "fixed" for what no entry changes: the build folders, a folder the .gitignore or `excludedDirectories` leaves out.
+        public string By = ""
+        /// The key of `buildActions` (or the line of the .gitignore, the entry of `excludedDirectories`) that decides (undefined: none).
+        public string Entry = undefined
+        public bool Always = false
+        public string IncludedBy = undefined
+        /// Its own entry decides (not a pattern, not a folder above it).
+        public bool IsOwn = false
+        /// Whether it can be changed here.
+        public bool CanChange { get { return this.Action != "" && this.By != "fixed" } }
+        construct() { }
+    }
+
+    /// <summary>An entry of `buildActions` that names a file or folder that is not there.</summary>
+    class OrphanEntry {
+        public string Key = ""
+        /// The line in the project file, from 1.
+        public int Line = 1
+        /// The only file of that name in the project (or beside the projects) that has no entry of its own ("": none, or several): where the entry could go.
+        public string Moved = ""
+        construct() { }
+    }
+
+    /// <summary>What a change of the build actions did.</summary>
+    class ActionEdit {
+        public string Error = ""
+        /// The project files that changed.
+        public List<string> Files
+        public bool Ok { get { return this.Error == "" } }
+        construct() { this.Files = new List<string>() }
+    }
+
+    class BuildActions {
+        /// The actions in the order of the menus.
+        public static List<string> Names() { return new List<string>(["build", "asset", "ignore", "automation", "native"]) }
+
+        public static bool IsPattern(string key) { return key.Contains("*") || key.Contains("?") }
+
+        /// The path as `buildActions` writes it: relative to the project, with `/` ("" for the project folder and what lies outside of it).
+        public static string Relative(PlanProject p, string full) {
+            var dir = SolutionFolders.Clean(p.Directory)
+            var f = SolutionFolders.Clean(full)
+            return f.StartsWith(dir + "/") ? f.Substring(dir.Length + 1) : ""
+        }
+
+        /// The project whose folder holds the path (the innermost one), else the solution for what lies beside its projects (undefined: neither).
+        public static PlanProject Holding(SolutionPlan plan, string full) {
+            PlanProject best = undefined
+            if (plan == undefined) { return undefined }
+            foreach (p in plan.Projects) {
+                if (BuildActions.Relative(p, full) != "" && (best == undefined || p.Directory.Length > best.Directory.Length)) { best = p }
+            }
+            if (best == undefined && plan.Beside != undefined && BuildActions.Relative(plan.Beside, full) != "") { best = plan.Beside }
+            return best
+        }
+
+        /// The projects of the plan, and the solution for what lies beside them.
+        public static List<PlanProject> Owners(SolutionPlan plan) {
+            var list = new List<PlanProject>()
+            foreach (p in plan.Projects) { list.Add(p) }
+            if (plan.Beside != undefined) { list.Add(plan.Beside) }
+            return list
+        }
+
+        static string Above(string relative) {
+            var cut = relative.LastIndexOf("/")
+            return cut < 0 ? "" : relative.Substring(0, cut)
+        }
+
+        /// Whether `buildActions` itself says "ignore" for the folder.
+        public static bool IgnoresItself(PlanProject p, string relative) {
+            var key = relative + "/"
+            return p.BuildActions.ContainsKey(key) && p.BuildActions[key] == "ignore"
+        }
+
+        /// The action of a folder ("" the project folder) or, for a folder forge did not enter, of the nearest one above it.
+        static ActionState OfFolder(PlanProject p, string relative) {
+            var s = new ActionState()
+            s.Action = p.IsSolution ? "ignore" : "build"
+            s.By = p.IsSolution ? "beside" : "default"
+            var at = relative
+            while (at != "") {
+                var f = p.FolderOf(at)
+                if (f != undefined) {
+                    s.Action = f.Action
+                    s.By = f.By
+                    s.Entry = f.ActionEntry
+                    var own = s.Entry != undefined && !BuildActions.IsPattern(s.Entry) && ProjectFolderLists.Normalize(s.Entry) == at
+                    s.IsOwn = own && at == relative && p.BuildActions.ContainsKey(s.Entry)
+                    if (f.Reason != "BuildOutput" && BuildActions.IgnoresItself(p, at)) {
+                        // (spark's "Exclude from Project": the entry and a line in the .gitignore, which forge names first)
+                        s.Action = "ignore"
+                        s.By = "folder"
+                        s.Entry = at + "/"
+                        s.IsOwn = at == relative
+                    } else if (f.Reason == "BuildOutput" || f.Reason == "Gitignore" || (f.State == "excluded" && s.Entry != undefined && !p.BuildActions.ContainsKey(s.Entry))) {
+                        s.By = "fixed"
+                        s.Entry = f.Entry
+                    }
+                    return s
+                }
+                at = BuildActions.Above(at)
+            }
+            return s
+        }
+
+        /// The action of what lies beside the projects, by what forge says of the solution (without a look at the disk).
+        public static ActionState OfSolution(PlanProject p, string relative, bool isFolder) {
+            if (isFolder) { return BuildActions.OfFolder(p, relative) }
+            var item = p.ItemOf(relative)
+            if (item != undefined) { return BuildActions.OfItem(item) }
+            // (forge lists only what has an action there)
+            var s = BuildActions.OfFolder(p, BuildActions.Above(relative))
+            s.IsOwn = false
+            if (s.Action != "ignore") {
+                if (BuildActions.Takes(undefined, relative, s.Action)) {
+                    if (s.By != "builtin") { s.By = "folder" }
+                    return s
+                }
+                s.Action = "ignore"
+                s.By = "type"
+                s.Entry = undefined
+            }
+            // (an entry that has no effect there: "build")
+            if (p.BuildActions.ContainsKey(relative)) {
+                s.Entry = relative
+                s.IsOwn = true
+            }
+            return s
+        }
+
+        static ActionState OfItem(PlanItem item) {
+            var state = new ActionState()
+            state.Action = item.Action
+            state.By = item.By
+            state.Entry = item.Entry
+            state.Always = item.Always
+            state.IncludedBy = item.IncludedBy
+            state.IsOwn = item.By == "entry"
+            return state
+        }
+
+        /// The action of a file or folder of the project, or beside the projects of the solution.
+        public static ActionState Of(PlanProject p, string full, bool isFolder) {
+            var rel = BuildActions.Relative(p, full)
+            if (rel == "" || SolutionFolders.Clean(p.Path) == SolutionFolders.Clean(full)) { return new ActionState() }
+            if (p.IsSolution) {
+                // (a file that a project names is a file of that project; where forge does not look, an entry would do nothing)
+                var why = p.Contains(SolutionFolders.Clean(full)) ? "project" : SolutionFiles.Hindrance(p.Directory, rel, isFolder)
+                if (why == "") { return BuildActions.OfSolution(p, rel, isFolder) }
+                var none = new ActionState()
+                if (why == "output" || why.StartsWith("ignored:")) {
+                    none.Action = "ignore"
+                    none.By = "fixed"
+                    none.Entry = why == "output" ? undefined : why.Substring(8)
+                }
+                return none
+            }
+            if (isFolder) { return BuildActions.OfFolder(p, rel) }
+            var item = p.ItemOf(rel)
+            if (item == undefined) {
+                // (forge lists every file it sees: this one is in a folder that is left out - or it is new, and the next plan has it)
+                var s = BuildActions.OfFolder(p, BuildActions.Above(rel))
+                s.IsOwn = false
+                if (s.Action != "ignore") { return new ActionState() }
+                if (s.By != "fixed") { s.By = "folder" }
+                return s
+            }
+            return BuildActions.OfItem(item)
+        }
+
+        /// Whether the file or folder can have the action where it is: beside the projects nothing is compiled, a folder can have every other one.
+        public static bool CanHave(SolutionPlan plan, string path, string action) {
+            if (action == "build" || action == "native") {
+                var p = BuildActions.Holding(plan, path)
+                if (p != undefined && p.IsSolution) { return false }
+            }
+            return IO.Directory.Exists(path) || BuildActions.Takes(plan, path, action)
+        }
+
+        static bool EndsWithAny(string lower, List<string> extensions) {
+            foreach (e in extensions) { if (lower.EndsWith(e)) { return true } }
+            return false
+        }
+
+        /// Whether a file can have the action (a folder can have every one): "build" what forge translates - the sources and the patterns of the generators -,
+        /// "native" C and C++, "automation" sources and the files of the simulation.
+        public static bool Takes(SolutionPlan plan, string path, string action) {
+            if (action == "asset" || action == "ignore") { return true }
+            var lower = path.ToLower()
+            if (action == "native") { return BuildActions.EndsWithAny(lower, new List<string>([".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp"])) }
+            if (BuildActions.EndsWithAny(lower, new List<string>([".fire", ".script", ".fi", ".fic", ".fxml", ".fdata", ".biscuit"]))) { return true }
+            if (action == "build" && BuildActions.EndsWithAny(lower, new List<string>([".rc", ".res"]))) { return true }
+            if (action == "automation" && lower.EndsWith(".fsim")) { return true }
+            if (plan != undefined) {
+                foreach (g in plan.Generators) {
+                    foreach (f in g.Files) {
+                        // (the patterns of the generators are "*.ext")
+                        var star = f.LastIndexOf("*")
+                        if (star >= 0 && star < f.Length - 1 && lower.EndsWith(f.Substring(star + 1).ToLower())) { return true }
+                    }
+                }
+            }
+            return false
+        }
+
+        /// The action a file or folder has without an entry of its own, as far as spark can say it: "" when a pattern may have a say (only forge knows).
+        public static string Inherited(SolutionPlan plan, PlanProject p, string relative, bool isFolder) {
+            foreach (k in p.BuildActions) { if (BuildActions.IsPattern(k.Key)) { return "" } }
+            if (isFolder && (relative == "automation" || (relative == "native" && !p.IsSolution))) { return relative }
+            var up = BuildActions.OfFolder(p, BuildActions.Above(relative)).Action
+            if (isFolder || BuildActions.Takes(plan, relative, up)) { return up }
+            var lower = relative.ToLower()
+            return up == "native" && (lower.EndsWith(".rc") || lower.EndsWith(".res")) ? "build" : "ignore"
+        }
+
+        static string Key(string relative, bool isFolder) { return isFolder ? relative + "/" : relative }
+
+        static string Value(string action, bool always) { return always && action == "asset" ? "{ \"action\": \"asset\", \"always\": true }" : JsonWriter.Quote(action) }
+
+        static undefined Save(ActionEdit r, string file, JsonText t, string before) {
+            if (t.Text == before) { return }
+            IO.File.WriteAllText(file, t.Text)
+            if (!r.Files.Contains(file)) { r.Files.Add(file) }
+        }
+
+        /// Gives the files and folders `action` ("": as the folder) - by an entry each, or by none when they have that action anyway. What cannot take the
+        /// action stays as it is. A folder that spark wrote into the .gitignore ("Exclude from Project") leaves it again unless the action is "ignore".
+        public static ActionEdit Set(SolutionPlan plan, List<string> paths, string action, bool always = false) {
+            var r = new ActionEdit()
+            try {
+                foreach (p in BuildActions.Owners(plan)) {
+                    var before = undefined
+                    JsonText t = undefined
+                    var undone = new List<string>()
+                    foreach (path in paths) {
+                        if (BuildActions.Holding(plan, path) != p) { continue }
+                        var isFolder = IO.Directory.Exists(path)
+                        if (action != "" && !BuildActions.CanHave(plan, path, action)) { continue }
+                        var rel = BuildActions.Relative(p, path)
+                        if (isFolder && !p.IsSolution && action != "ignore" && BuildActions.IgnoresItself(p, rel)) { undone.Add(path) }
+                        if (t == undefined) {
+                            before = IO.File.ReadAllText(p.Path)
+                            t = new JsonText(before)
+                        }
+                        // (the same file may be named by "./a" or with a backslash)
+                        foreach (k in t.KeysOf("buildActions")) {
+                            if (!BuildActions.IsPattern(k) && ProjectFolderLists.Normalize(k) == rel && k.EndsWith("/") == isFolder && k != BuildActions.Key(rel, isFolder)) { t.RemoveIn("buildActions", k) }
+                        }
+                        if (action == "" || (!always && BuildActions.Inherited(plan, p, rel, isFolder) == action)) { t.RemoveIn("buildActions", BuildActions.Key(rel, isFolder)) }
+                        else if (!t.SetIn("buildActions", BuildActions.Key(rel, isFolder), BuildActions.Value(action, always))) { throw new Exception(p.Path) }
+                    }
+                    if (t != undefined) { BuildActions.Save(r, p.Path, t, before) }
+                    foreach (path in undone) {
+                        var g = FolderEditor.RemoveExclusion(p.Path, path, p)
+                        if (!g.Ok) { r.Error = g.Error }
+                    }
+                }
+            } catch (Exception e) { r.Error = e.Message }
+            return r
+        }
+
+        /// A file or folder was renamed or moved (`from` -> `to`; `copied`: it is there twice): its entry and those of what is in the folder go along, into
+        /// the project it is in now - or the solution file, which takes no "build" and "native" -; everything else follows its new folder. An entry the target name had is of what was there before: it goes.
+        public static ActionEdit Follow(SolutionPlan plan, string from, string to, bool copied = false) {
+            var r = new ActionEdit()
+            var source = BuildActions.Holding(plan, from)
+            var target = BuildActions.Holding(plan, to)
+            if (source == undefined && target == undefined) { return r }
+            try {
+                var keys = new List<string>()
+                var values = new List<string>()
+                if (source != undefined) {
+                    var rel = BuildActions.Relative(source, from)
+                    var text = IO.File.ReadAllText(source.Path)
+                    var t = new JsonText(text)
+                    var now = target == source ? BuildActions.Relative(source, to) : ""
+                    if (now != "") { BuildActions.Drop(t, now, rel) }
+                    foreach (k in t.KeysOf("buildActions")) {
+                        var rest = BuildActions.RestOf(k, rel)
+                        if (rest == undefined) { continue }
+                        keys.Add(rest)
+                        values.Add(t.ValueIn("buildActions", k))
+                        if (!copied && now != "") { t.RenameIn("buildActions", k, now + rest) }
+                        else if (!copied) { t.RemoveIn("buildActions", k) }
+                        else if (now != "") { t.SetIn("buildActions", now + rest, values[values.Count - 1]) }
+                    }
+                    BuildActions.Save(r, source.Path, t, text)
+                }
+                if (target != undefined && target != source) {
+                    var rel = BuildActions.Relative(target, to)
+                    var text = IO.File.ReadAllText(target.Path)
+                    var t = new JsonText(text)
+                    BuildActions.Drop(t, rel, "")
+                    for (var i = 0; i < keys.Count; i = i + 1) {
+                        if (target.IsSolution && (values[i] == "\"build\"" || values[i] == "\"native\"")) { continue }
+                        t.SetIn("buildActions", rel + keys[i], values[i])
+                    }
+                    BuildActions.Save(r, target.Path, t, text)
+                }
+            } catch (Exception e) { r.Error = e.Message }
+            return r
+        }
+
+        /// What was deleted in spark: its entries go with it.
+        public static ActionEdit Forget(SolutionPlan plan, string path) {
+            var r = new ActionEdit()
+            var p = BuildActions.Holding(plan, path)
+            if (p == undefined) { return r }
+            try {
+                var text = IO.File.ReadAllText(p.Path)
+                var t = new JsonText(text)
+                BuildActions.Drop(t, BuildActions.Relative(p, path), "")
+                BuildActions.Save(r, p.Path, t, text)
+            } catch (Exception e) { r.Error = e.Message }
+            return r
+        }
+
+        // "" when the key names `rel` itself, "/" for it as a folder, "/x" for what is in it, undefined for something else (also for a pattern)
+        static string RestOf(string key, string rel) {
+            if (BuildActions.IsPattern(key)) { return undefined }
+            var folder = key.Replace("\\", "/").EndsWith("/")
+            var k = ProjectFolderLists.Normalize(key)
+            if (k == rel) { return folder ? "/" : "" }
+            return k.StartsWith(rel + "/") ? k.Substring(rel.Length) + (folder ? "/" : "") : undefined
+        }
+
+        // the entries of `rel` and of what is in it go, but for those of `keep` (a folder renamed into itself: "a" -> "a/b" does not happen, "a" -> "A" does)
+        static undefined Drop(JsonText t, string rel, string keep) {
+            foreach (k in t.KeysOf("buildActions")) {
+                if (BuildActions.RestOf(k, rel) != undefined && (keep == "" || BuildActions.RestOf(k, keep) == undefined)) { t.RemoveIn("buildActions", k) }
+            }
+        }
+
+        /// The entries of the project file that name a file or folder that is not on the disk (a pattern may match nothing: it is no orphan).
+        /// `beside`: looks for the file that moved, when `p` is the solution.
+        public static List<OrphanEntry> Orphans(PlanProject p, SolutionFiles beside = undefined) {
+            var list = new List<OrphanEntry>(Owns.Values)
+            JsonText t = undefined
+            foreach (pair in p.BuildActions) {
+                string key = pair.Key
+                if (BuildActions.IsPattern(key)) { continue }
+                var rel = ProjectFolderLists.Normalize(key)
+                if (rel == "") { continue }
+                var full = IO.Path.Combine(p.Directory, rel)
+                var folder = key.EndsWith("/")
+                if (folder ? IO.Directory.Exists(full) : IO.File.Exists(full)) { continue }
+                try { if (t == undefined) { t = new JsonText(IO.File.ReadAllText(p.Path)) } } catch (Exception e) { return list }
+                var o = new OrphanEntry()
+                o.Key = key
+                o.Line = t.LineIn("buildActions", key)
+                if (!folder && p.IsSolution) {
+                    var moved = beside == undefined ? "" : BuildActions.Relative(p, beside.Only(IO.Path.GetFileName(rel)))
+                    if (moved != "" && !p.BuildActions.ContainsKey(moved)) { o.Moved = moved }
+                } else if (!folder) {
+                    var name = IO.Path.GetFileName(rel)
+                    var found = 0
+                    foreach (i in p.Items) {
+                        if (i.By != "entry" && IO.Path.GetFileName(i.Path) == name) {
+                            found = found + 1
+                            o.Moved = i.Path
+                        }
+                    }
+                    if (found != 1) { o.Moved = "" }
+                }
+                list.Add(o)
+            }
+            return list
+        }
+
+        /// Takes the entry out of the project file, or (`to`: relative to the project) gives it to another file.
+        public static ActionEdit Settle(PlanProject p, string key, string to = "") {
+            var r = new ActionEdit()
+            try {
+                var text = IO.File.ReadAllText(p.Path)
+                var t = new JsonText(text)
+                if (to == "") { t.RemoveIn("buildActions", key) } else { t.RenameIn("buildActions", key, to) }
+                BuildActions.Save(r, p.Path, t, text)
+            } catch (Exception e) { r.Error = e.Message }
+            return r
+        }
+    }
+}

@@ -1,0 +1,169 @@
+// `x is of R` and `x!R` with a type parameter of the method or of the class: of what the type argument is - a number with its width and its unit, a class, an
+// interface, an enum, an array, a List<int>, a lambda type -, in lambdas, instance and generic-class methods, extensions of a class, an array and an interface.
+// The test takes the value as it is; the cast converts a number into the type as a declaration `R v` does (SPEC 5.8)
+namespace Zoo { class Animal { }
+ class Dog : Animal { } }
+enum Color { Red, Blue }
+interface IPet { }
+class Cat : Zoo.Animal, IPet { }
+class P {
+  public static undefined Say(string what, any r) { print(what + ": " + r) }
+}
+class A {
+  public static undefined Of<R>(string what, any x, R sample) {
+    string c = "-"
+    try { any z = x!R
+      c = "" + z } catch (e) { c = "THROW " + e.Message }
+    P.Say(what, "" + (x is of R) + " " + c)
+  }
+  public static undefined Arr<R>(string what, any x, R sample) {
+    string c = "-"
+    try { any z = x!R[]
+      c = "ok" } catch (e) { c = "THROW " + e.Message }
+    P.Say(what + "[]", "" + (x is of R[]) + " " + c)
+  }
+  public static undefined Li<R>(string what, any x, R sample) {
+    string c = "-"
+    try { any z = x!List<R>
+      c = "ok" } catch (e) { c = "THROW " + e.Message }
+    P.Say(what + " List", "" + (x is of List<R>) + " " + c)
+  }
+  public undefined Inst<R>(string what, any x) { A.Of<R>(what, x, undefined) }
+  public static undefined Lam<R>(string what, any x, R sample) {
+    bool lambda<any> f = (any y) => y is of R
+    any lambda<any> g = (any y) => y!R
+    bool lambda<any> h = (any y) => { bool lambda<any> i = (any w) => w is of R
+      return i(y) }
+    string c = "-"
+    try { c = "" + g(x) } catch (e) { c = "THROW " + e.Message }
+    P.Say(what + " lam", "" + f(x) + h(x) + " " + c)
+  }
+}
+class Gen<T> {
+  public undefined Both<R>(string what, any x) {
+    string c = "-"
+    try { any z = x!R
+      c = "" + z } catch (e) { c = "THROW " + e.Message }
+    string d = "-"
+    try { any z = x!T
+      d = "" + z } catch (e) { d = "THROW " + e.Message }
+    P.Say(what, "" + (x is of T) + (x is of R) + " T " + d + " R " + c)
+    bool lambda<any> f = (any y) => (y is of R) && !(y is of T)
+    P.Say(what + " lam", f(x))
+  }
+  public bool Pat<R>(any x) { if (x is of R y) { print(y)
+      return true }
+    return false }
+}
+class Sub : Gen<string> { }
+class extends List<T> { public int CountOf<R>() { int n = 0
+    foreach (var x in this) { if (x is of R) n += 1 }
+    return n } 
+  public bool HasT(any x) { return x is of T }
+  public T AsT(any x) { return x!T } }
+class extends T[] { public bool ArrT(any x) { return x is of T } 
+  public T ArrC(any x) { return x!T }
+  public bool ArrR<R>(any x) { return x is of R } }
+class extends IEnumerable<T> { public bool IfT(any x) { return x is of T }
+  public T IfC(any x) { return x!T }
+  public bool IfA(any x) { return x is of T[] }
+  public bool IfR<R>(any x) { return x is of R } }
+A.Of("int", 3, 3)
+A.Of("int f", 3.5, 3)
+A.Of("int str", "a", 3)
+A.Of("int undef", undefined, 3)
+A.Of("int m", 3m, 3)
+A.Of("float", 3.5, 1.5)
+A.Of("float int", 3, 1.5)
+A.Of("string", "s", "t")
+A.Of("string int", 3, "t")
+A.Of("bool", true, false)
+A.Of("bool int", 1, false)
+A.Of("char", 'a', 'b')
+A.Of("char int", 65, 'b')
+A.Of("Color", Color.Red, Color.Blue)
+A.Of("Color int", 1, Color.Blue)
+A.Of("int Color", Color.Red, 1)
+A.Of<int:m>("unit", 300cm, undefined)
+A.Of<int:m>("unit s", 3s, undefined)
+A.Of<float:m>("unit fl", 50cm, undefined)
+A.Of<byte>("byte", 200, undefined)
+A.Of<byte>("byte 300", 300, undefined)
+A.Of<int[16]>("int16", 70000, undefined)
+A.Of<int[16]>("int16", 7, undefined)
+A.Of<word>("word", 7!word, undefined)
+A.Of<word>("word int", 7, undefined)
+A.Of<defined int>("defined", 7, 1)
+A.Of<defined int>("defined u", undefined, 1)
+A.Of<any>("any", 7, 1)
+A.Of<Zoo.Animal>("animal", new Zoo.Dog(), undefined)
+A.Of<Zoo.Dog>("dog", new Zoo.Animal(), undefined)
+A.Of<IPet>("pet", new Cat(), undefined)
+A.Of<IPet>("pet dog", new Zoo.Dog(), undefined)
+A.Of<int[]>("int[]", [1, 2], undefined)
+int ia[] = [1, 2]
+string sa[] = ["a"]
+A.Of<int[]>("int[] typed", ia, undefined)
+A.Of<int[]>("int[] str", sa, undefined)
+A.Of<int[]>("int[] 3", 3, undefined)
+A.Of<string[]>("string[]", sa, undefined)
+A.Of<Zoo.Dog[]>("dog[]", [new Zoo.Dog()], undefined)
+A.Of<Zoo.Dog[]>("dog[] a", [new Zoo.Animal()], undefined)
+A.Of<int[][]>("int[][]", [[1], [2]], undefined)
+A.Of<List<int>>("List<int>", new List<int>(), undefined)
+A.Of<List<int>>("List<int> s", new List<string>(), undefined)
+A.Of<List<int>>("List<int> 3", 3, undefined)
+A.Of<IEnumerable<int>>("IEn", ia, undefined)
+A.Of<IEnumerable<int>>("IEn s", sa, undefined)
+A.Of<int lambda<int>>("lam", (int x) => x, undefined)
+A.Of<int lambda<int>>("lam 3", 3, undefined)
+A.Arr("int", ia, 3)
+A.Arr("int", sa, 3)
+A.Arr("int", [1, "a"], 3)
+A.Arr("int", 3, 3)
+A.Arr<float:m>("fm", [1.5m], undefined)
+Zoo.Dog da[] = [new Zoo.Dog()]
+A.Arr<Zoo.Dog>("dog", da, undefined)
+A.Arr<Zoo.Animal>("animal", da, undefined)
+A.Arr<List<int>>("li", [new List<int>()], undefined)
+A.Arr<List<int>>("li s", [new List<string>()], undefined)
+A.Arr<int[]>("int[]", [[1], [2]], undefined)
+A.Arr<any>("any", ia, undefined)
+A.Li("int", new List<int>(), 3)
+A.Li("int", new List<string>(), 3)
+new A().Inst<int>("inst", 3)
+new A().Inst<string>("inst s", 3)
+A.Lam("int", 3, 3)
+A.Lam("str", 3, "a")
+A.Lam("str", new Zoo.Dog(), 3)
+new Gen<int>().Both<string>("gen", 3)
+new Gen<int>().Both<string>("gen", "a")
+new Sub().Both<float>("sub", "a")
+new Gen<int>().Both<List<int>>("gen", new List<int>())
+print(new Gen<int>().Pat<string>("pat"))
+print(new Gen<int>().Pat<string>(3))
+print(new List<any>([1, "a", 2]).CountOf<int>())
+print(new List<int>([1]).HasT("a"))
+print(new List<int>([1]).HasT(3))
+print(new List<float>([1.5]).AsT(3))
+print(ia.ArrT(3))
+print(ia.ArrT("a"))
+print(ia.ArrC(3))
+print(ia.ArrR<string>("a"))
+print(new List<int>([1]).IfT(3))
+print(new List<float>([1.5]).IfC(3))
+print(new List<int>([1]).IfA(ia))
+print(new List<int>([1]).IfA(sa))
+print(new List<int>([1]).IfR<string>("a"))
+print(ia.IfT(3))
+print("abc".IfT('c'))
+new Gen<any>().Both<int>("raw", 3)
+any dyn = new A()
+dyn.Inst("dyn", 3)
+Zoo.Dog dead = new Zoo.Dog()
+any dk = dead
+delete dead
+try { A.Of<Zoo.Dog>("dead", dk, undefined) } catch (e) { print(e.Message) }
+try { A.Of<int>("dead", dk, undefined) } catch (e) { print(e.Message) }
+A.Arr<any>("any 3", 3, undefined)
+A.Of("float Color", Color.Blue, 1.5)

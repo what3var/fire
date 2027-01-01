@@ -1,0 +1,4 @@
+# a state machine: `state <name> -> <next>`, `start <name>`
+state Off -> On
+state On -> Off
+start Off

@@ -1,16 +1,14 @@
-/* native/forge/build/cvm.c - the engine `vm` of `forge-c build` (Phase D 3, commit 7aa797f7): src/fire.Compiler/CVm.cs (VariantName, ParseVariant, SourceKey,
- * Current, CacheFolder, Locate, WriteSources, Build, BuildCommand - `forge-c build-vm` -, Pack), src/fire.Runtime/CVmPayload.cs (Append) and the part of
- * Linker.CompileAndLink that only a program with a file of its own does (PackageImports.EnsureLibraries, GraphicsLibrary.Locate: the libraries of its packages
- * and of graphics/windows, the natives of graphics bound to that library), CommandLine.Build with the engine vm (`<file> (<n> bytes)`).
- * The program `fire` (native/vm/fire.c) with the program file and the libraries behind it; `fire` is found or built like the C# forge does - the same key
- * (`fire.key`), the same cache folder - so a VM the one forge built is taken by the other. The .NET runtime (FIRE_VM_ENGINE=dotnet) is not ported. */
+/* native/forge/build/cvm.c - the engine `vm` of `forge-c build`: the VM `fire` (native/vm/fire.c) found or built - its variants for the widths of a
+ * program, the key of its sources (`fire.key`), the cache folder, `forge-c build-vm` - and a program packed with it: `fire` with the program file and the
+ * libraries of its natives behind it. Also the part of the link that only a program with a file of its own needs: the libraries of its packages and of
+ * graphics/windows, and the natives of graphics bound to that library. */
 
 #ifdef _WIN32
-#define NV_EXTENSION ".exe"   /* (CVm.VariantName with the program's extension: fire.exe) */
+#define NV_EXTENSION ".exe"   /* (nvVariantName with the program's extension: fire.exe) */
 #else
 #define NV_EXTENSION ""
 #endif
-/* the store whose headers go with the runtime of the VM (NativeRuntimeFiles.WriteTo: PackageHeaders) - set by the commands */
+/* the store whose headers go with the runtime of the VM (nbRuntimeFilesWriteTo) - set by the commands */
 static const char* nvStoreRoot = "Packages";
 /* VariantName: fire, fire-i32, fire-f32, fire-i32-f32, fire-i16, fire-i16-f32 */
 static const char* nvVariantName(FcCtx* c, int intWidth, int floatWidth) {
@@ -40,7 +38,7 @@ static bool nvParseVariant(FcCtx* c, const char* text, int* intWidth, int* float
     return true;
 }
 
-/* Sources(): what forge carries of the VM (fire.Compiler.csproj: the .c and .h of native/vm, the .h of native/base, the .def of native/tables) - their path under native/,
+/* The sources of the VM (the .c and .h of native/vm, the .h of native/base, the .def of native/tables) - their path under native/,
  * in the ordinal order of the paths */
 typedef struct NvSource { const char* path; const char* file; } NvSource;
 static int nvCmpSource(const void* a, const void* b) { return strcmp((*(const NvSource* const*)a)->path, (*(const NvSource* const*)b)->path); }
@@ -99,14 +97,18 @@ static bool nvCurrent(FcCtx* c, const char* exe, int intWidth, int floatWidth) {
     key = nlReadTrimmed(c, fcFmt(c, "%s.key", exe));
     return key && streq0(key, nvKeyOf(c, intWidth, floatWidth));
 }
-/* CacheFolder: <LocalApplicationData>/fire/vm/<rid> - LocalApplicationData of .NET on Linux and macOS: $XDG_DATA_HOME (when it is a rooted path), else ~/.local/share
+/* <LocalApplicationData>/fire/vm/<rid> - LocalApplicationData on Linux and macOS: $XDG_DATA_HOME (when it is a rooted path), else ~/.local/share
  * (created; without a home: the temp folder) */
 static const char* nvCacheFolder(FcCtx* c) {
     const char* xdg = getenv("XDG_DATA_HOME");
     const char* home = getenv("HOME");
     const char* local = NULL;
-    if (xdg && nbIsRooted(xdg)) local = xdg;
-    else if (home && *home) local = nbCombine(c, home, ".local/share");
+#ifdef _WIN32
+    /* (LocalApplicationData of Windows: %LOCALAPPDATA%) */
+    { const char* w = getenv("LOCALAPPDATA"); if (w && *w) local = w; }
+#endif
+    if (!local && xdg && nbIsRooted(xdg)) local = xdg;
+    else if (!local && home && *home) local = nbCombine(c, home, ".local/share");
     if (local) nbMkdirs(c, local);
     if (!local || !*local) local = nbTempPath(c);
     return nbCombine(c, nbCombine(c, nbCombine(c, local, "fire"), "vm"), nlRid());
@@ -139,7 +141,7 @@ static const char* nvWriteSources(FcCtx* c, const char* folder, int intWidth, in
         if (nbDirExists(to)) nbDeleteTree(c, to);
         rename(from, to);
     }
-    fcBufStr(&sb, "/* The program fire (native/vm/fire.c), built by forge (src/fire.Compiler/CVm.cs). */\n");
+    fcBufStr(&sb, "/* The program fire (native/vm/fire.c), built by forge (native/forge/build/cvm.c). */\n");
     fcBufStr(&sb, "// fire-link: pthread\n");
 #ifndef __APPLE__
     fcBufStr(&sb, "// fire-link: dl\n");
@@ -226,7 +228,7 @@ static const char* nvLocate(FcCtx* c, int intWidth, int floatWidth, FcBuf* log, 
     if (nbFileExists(cached)) return cached;
     if (!nvBuild(c, cached, intWidth, floatWidth, log, &text)) {
         *error = fcFmt(c, "The VM in C (%s) for the program could not be built on this machine:\n%s\n"
-            "Install a C compiler (gcc, clang, tcc or cl), or set FIRE_VM_ENGINE=dotnet to pack the program with the .NET runtime, or build it with --engine native.",
+            "Install a C compiler (gcc, clang, tcc or cl), or build it with --engine native.",
             nvVariantName(c, intWidth, floatWidth), text);
         return NULL;
     }
@@ -281,29 +283,41 @@ static int nvBuildVmMain(int argc, char** argv, const char* storeRoot) {
 /* ---- CVmPayload.Append ---- */
 static void nvU8(FcBuf* b, unsigned v) { char x = (char)v; fcBufPut(b, &x, 1); }
 static void nvLe(FcBuf* b, uint64_t v, int n) { int i; for (i = 0; i < n; i++) nvU8(b, (unsigned)((v >> (8 * i)) & 0xFF)); }
-static uint64_t nvFnv(const uint8_t* data, size_t n) {
-    uint64_t h = 14695981039346656037ULL;
+/* (kind 0 is the program: `program` with the large resources in its `holes` - read while the file is written) */
+typedef struct NvItem { int kind; const char* name; const uint8_t* data; size_t size; const FcBuf* program; const FcList* holes; } NvItem;
+/* what goes into the file, and its FNV-1a (64 bit) */
+typedef struct NvOut { FILE* f; uint64_t hash; } NvOut;
+static bool nvTake(void* to, const uint8_t* data, size_t n) {
+    NvOut* o = (NvOut*)to;
+    uint64_t h = o->hash;
     size_t i;
+    if (n && fwrite(data, 1, n, o->f) != n) return false;
     for (i = 0; i < n; i++) { h ^= data[i]; h *= 1099511628211ULL; }
-    return h;
+    o->hash = h;
+    return true;
 }
-typedef struct NvItem { int kind; const char* name; const uint8_t* data; size_t size; } NvItem;
 /* the entries and the index behind the end of the file (the executable `fire`); false: a name that is no file name, or the file could not be written */
 static bool nvAppend(FcCtx* c, const char* path, FcList* items, const char** error) {
     FILE* f = fopen(path, "ab");
     FcBuf index = {0};
     long long offset;
-    uint64_t* offsets;
+    uint64_t *offsets, *hashes;
     int i;
     if (!f) { *error = fcFmt(c, "Could not write '%s'.", path); return false; }
     fseek(f, 0, SEEK_END);
     offset = ftell(f);
     offsets = (uint64_t*)fcAlloc(c, sizeof(uint64_t) * (size_t)(items->count + 1));
+    hashes = (uint64_t*)fcAlloc(c, sizeof(uint64_t) * (size_t)(items->count + 1));
     for (i = 0; i < items->count; i++) {
         const NvItem* it = (const NvItem*)items->items[i];
+        const char* problem;
+        NvOut to;
+        to.f = f; to.hash = 14695981039346656037ULL;
         if (!*it->name || strchr(it->name, '/') || strchr(it->name, '\\') || strstr(it->name, "..")) { fclose(f); *error = fcFmt(c, "'%s' is no file name for the payload.", it->name); return false; }
         offsets[i] = (uint64_t)offset;
-        if (it->size && fwrite(it->data, 1, it->size, f) != it->size) { fclose(f); *error = fcFmt(c, "Could not write '%s'.", path); return false; }
+        problem = it->program ? fcProgramFileParts(c, it->program, it->holes, nvTake, &to) : nvTake(&to, it->data, it->size) ? NULL : "it cannot be written";
+        if (problem) { fclose(f); *error = strcmp(problem, "it cannot be written") == 0 ? fcFmt(c, "Could not write '%s'.", path) : fcFmt(c, "%s.", problem); return false; }
+        hashes[i] = to.hash;
         offset += (long long)it->size;
     }
     fcBufStr(&index, "");
@@ -318,7 +332,7 @@ static bool nvAppend(FcCtx* c, const char* path, FcList* items, const char** err
         fcBufPut(&index, it->name, n);
         nvLe(&index, offsets[i], 8);
         nvLe(&index, it->size, 8);
-        nvLe(&index, nvFnv(it->data, it->size), 8);
+        nvLe(&index, hashes[i], 8);
     }
     {
         size_t indexLength = index.len;
@@ -333,12 +347,12 @@ static bool nvAppend(FcCtx* c, const char* path, FcList* items, const char** err
     return true;
 }
 
-/* ---- what the linker does for a program with a file of its own (Linker.CompileAndLink with outname, the engine vm) ---- */
+/* ---- what the linker does for a program with a file of its own (the engine vm) ---- */
 static const char* neLocate(FcCtx* c, FcBuf* log, const char** error);   /* (build/embedlib.c) */
 static const char* neLibName(FcCtx* c, int which);
-/* PackageImports.EnsureLibraries and GraphicsLibrary.Locate: the libraries of the program's packages (the imports with natives in a library, in the ordinal order of
+/* The libraries of the program's packages (the imports with natives in a library, in the ordinal order of
  * their keys) and of graphics/windows; the natives of graphics then go to that library (linked->graphicsNatives, in the order of the registry). A library of a
- * package that cannot be had is a PackageException (FC_ERR_PACKAGE); one of graphics is a line on the log and the program goes without it. */
+ * package that cannot be had is an error (FC_ERR_PACKAGE); one of graphics is a line on the log and the program goes without it. */
 static FcList* nvEnsureLibraries(FcCtx* c, FcLinked* linked, FcStore* store, const FcNatives* registry, FcBuf* log) {
     FcList* files = fcListNew(c);
     FcList* keys = fcListNew(c);
@@ -361,7 +375,7 @@ static FcList* nvEnsureLibraries(FcCtx* c, FcLinked* linked, FcStore* store, con
         fcListAdd(c, files, (void*)r.path);
     }
     /* (the package script loads libfirevm, a library of its own (build/embedlib.c): it goes with the libraries - a packed program carries it, its natives find
-     * it next to the library of the package. Phase D 8) */
+     * it next to the library of the package) */
     if (fcDictHas(linked->nativeImports, "pkg:script")) {
         const char* error = NULL;
         const char* folder = neLocate(c, log, &error);
@@ -387,14 +401,15 @@ static FcList* nvEnsureLibraries(FcCtx* c, FcLinked* linked, FcStore* store, con
     }
     return files;
 }
-/* CVm.Pack and the move of Linker.CompileAndLink: the VM of the program's widths, then the program file (without line tables) and the libraries; the subsystem
- * of a Windows program goes into the copy of the VM first (PeResourceEditor.SetSubsystem: a file that is no PE file is left alone). false: *error. */
+/* Packs a program: the VM of the program's widths, then the program file (without line tables) and the libraries, first into <out>.tmp, then moved; the subsystem
+ * of a Windows program, its version info and its icon go into the copy of the VM first (nbPeSetSubsystem, nbPeAddResources: a file that is no PE file is left alone). false: *error. */
 static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* outName, FcBuf* log, const char** error) {
     const char* vm = nvLocate(c, linked->intWidth, linked->floatWidth, log, error);
     const char* tempfile = fcFmt(c, "%s.tmp", outName);
     const char* temp = fcFmt(c, "%s.%s.vm", tempfile, nbGuid(c));
     FcList* items = fcListNew(c);
     FcList* names = fcListNew(c);
+    FcList* holes;
     FcBuf program = {0};
     NvItem* it;
     bool ok;
@@ -402,14 +417,17 @@ static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* ou
     if (!vm) return false;
     if (!nbCopyFile(c, vm, temp)) { *error = fcFmt(c, "Could not write '%s'.", temp); return false; }
     nbPeSetSubsystem(temp, linked->asmInfo && linked->asmInfo->gui ? 2 : 3);
+    {
+        const char* why = nbPeAddResources(c, temp, linked->asmInfo);
+        if (why && log) fcBufFmt(log, "Could not write version info/icon into the program: %s\n", why);
+    }
     fcBufStr(&program, "");
     program.len = 0;
-    fcProgramFileWrite(c, linked, linked->stackTrace != STM_Off, &program);   /* (a stack trace needs the line tables: docs/spec/STACKTRACE.md) */
+    holes = fcListNew(c);
+    fcProgramFileWriteWith(c, linked, linked->stackTrace != STM_Off, &program, holes);   /* (a stack trace needs the line tables: docs/spec/STACKTRACE.md) */
     it = (NvItem*)fcAlloc(c, sizeof *it);
-    it->kind = 0; it->name = "program.fbc"; it->size = program.len;
-    it->data = (const uint8_t*)fcAlloc(c, program.len + 1);
-    if (program.len) memcpy((void*)it->data, program.p, program.len);
-    fcBufFree(&program);
+    it->kind = 0; it->name = "program.fbc"; it->size = fcProgramFileSize(&program, holes);
+    it->program = &program; it->holes = holes;
     fcListAdd(c, items, it);
     for (i = 0; libraries && i < libraries->count; i++) {
         const char* file = nbFileName((const char*)libraries->items[i]);
@@ -428,6 +446,7 @@ static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* ou
         fcListAdd(c, items, it);
     }
     ok = nvAppend(c, temp, items, error);
+    fcBufFree(&program);
     if (ok) {
         nvMakeExecutable(temp);
         ok = rename(temp, tempfile) == 0 && rename(tempfile, outName) == 0;
@@ -439,15 +458,8 @@ static bool nvPack(FcCtx* c, FcLinked* linked, FcList* libraries, const char* ou
 }
 /* the size of a file (FileInfo.Length) */
 static long long nvFileLength(const char* path) { struct stat st; return stat(path, &st) == 0 ? (long long)st.st_size : 0; }
-/* FIRE_VM_ENGINE=dotnet (the .NET runtime instead of `fire`) is not ported */
-static void nvRefuseDotnet(FcCtx* c) {
-    const char* e = getenv("FIRE_VM_ENGINE");
-    const char* t = e ? fgTrim(c, e) : "";
-    if (fcAsciiIEq(t, "dotnet") || fcAsciiIEq(t, ".net") || fcAsciiIEq(t, "net"))
-        fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: FIRE_VM_ENGINE=dotnet (a program packed with the .NET runtime; forge-c packs with the VM in C)");
-}
 
-/* CommandLine.Build with the engine vm for one file: the program linked as for `forge bytecode`, packed with the VM into output (default out.exe);
+/* `build` with the engine vm for one file: the program linked as for `forge bytecode`, packed with the VM into output (default out.exe);
  * `<full path> (<n> bytes)` on out. Errors as forge: a compile error is DescribeErrors (exit 1). */
 static int nvBuildFile(FcCtx* c, const char* path, const char* output, const char* prelude, const char* storeRoot, bool strict, int mode, FcBuf* out, FcBuf* err) {
     FcFrontend* fe;
@@ -455,7 +467,6 @@ static int nvBuildFile(FcCtx* c, const char* path, const char* output, const cha
     FcList* libraries;
     const char* error = NULL;
     const char* to = output ? output : "out.exe";
-    nvRefuseDotnet(c);
     nvStoreRoot = storeRoot;
     linked = fcLinkFileFe(c, path, prelude, storeRoot, strict, mode, &fe);
     libraries = nvEnsureLibraries(c, linked, &fe->linker->store, &fe->linker->registry, err);

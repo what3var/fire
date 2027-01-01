@@ -1,0 +1,19 @@
+title: a binding to a typed property (docs/ui/markup.md "What a property takes from a binding") - the generated code gives the program no warning, also with #strict; an int goes into a float, an enum value into an int, everything into a text, undefined gives the default; a value of another type is an ArgumentException that names the property, its type and the binding; the VM and the native program print the same
+env ROOT=$CASE/../../..
+needs: tcc
+env FIRE_DISPLAY=headless
+env FIRE_MARKUP_SOURCES=$ROOT/packages
+sh cp -r $CASE/app $OUT/app
+forge build $OUT/app/app.fireproj -o $OUT/vm.exe
+lacks "warning"
+lacks "TC0"
+run $OUT/vm.exe
+expect printed.txt
+forge build $OUT/app/app.fireproj --engine native --toolchain tcc -o $OUT/native.exe
+run $OUT/native.exe
+expect printed.txt
+# a script that includes the markup, #strict: a warning of the type checker would be an error here
+forge diagnostics $CASE/strict/main.fire
+lacks "TC0"
+forge run $CASE/strict/main.fire
+contains "strict"

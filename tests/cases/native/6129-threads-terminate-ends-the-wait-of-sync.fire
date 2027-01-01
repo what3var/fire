@@ -1,0 +1,24 @@
+#globaljobs sync
+class Box { public int V
+    construct(int v) { this.V = v } }
+// The main program serves nobody: only `terminate` ends the wait of the thread, and its handler waits for that
+var data = new Box(1)
+var asks = new Completion()
+var asks2 = asks.Share()
+var left = new Completion()
+var left2 = left.Share()
+catch terminate(v) {
+    while (!left.IsDone) { }
+    print("end " + v + " " + data.V)
+}
+fire taking data handover asks2 handover left2 {
+    data.V = 5
+    asks2.Set(1)
+    try {
+        sync data
+        print("not reached")
+    } finally { left2.Set(1) }
+}
+asks.Wait()
+terminate("now")
+//# name: Threads: terminate ends the wait of sync

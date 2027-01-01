@@ -1,2 +1,2 @@
-class A { Gibtsnicht[] F() { return [] } }
+class A { public Gibtsnicht[] F() { return [] } }
 //# name: unbekannte Klasse im Array-Rueckgabetyp

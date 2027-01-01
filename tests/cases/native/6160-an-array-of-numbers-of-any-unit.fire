@@ -1,0 +1,114 @@
+#lax
+// SPEC 3.5, 5.8: every element of an array declared `: any` keeps its unit - a variable, a field, a parameter, a result, a defined array, a width
+#import "linq"
+class U {
+	int f[] : any = [2cm]
+	int g[2] : any
+	static int s[] : any = [2cm, 3m]
+	public static undefined Show(any a) {
+		foreach (x in a) print("  " + x)
+	}
+	public static undefined P(int a[] : any) { U.Show(a) }
+	public static undefined Pc(int a[] : cm) { U.Show(a) }
+	public static int:any[] R() { return [2cm, 3] }
+	public undefined Go() {
+		U.Show(f)
+		f[0] = 5kg
+		U.Show(f)
+		f = [1m, 2]
+		U.Show(f)
+		g[1] = 5kg
+		U.Show(g)
+		U.Show(s)
+	}
+}
+class T {
+public static undefined Try(undefined lambda<> f) {
+	try {
+		f()
+	} catch (e) { print("! " + e.Message) }
+}
+public static undefined A() {
+	int a[] : any = [2cm]
+	U.Show(a)
+	a[0] = 3kg
+	U.Show(a)
+	a = [1m, 2, undefined]
+	U.Show(a)
+}
+public static undefined B() {
+	int a[2] : any
+	a[0] = 3kg
+	U.Show(a)
+}
+public static undefined C() {
+	int a[2] : any
+	a[0] = 3kg
+	U.Show(a)
+}
+public static undefined D() { U.P([2cm, 3]) }
+public static undefined D2() {
+	any q = [2cm, 3]
+	U.P(q)
+}
+public static undefined D4() {
+	any q = [2cm, 3kg]
+	U.Pc(q)
+}
+public static undefined D5() {
+	any q = [2cm, 3m]
+	int b[] : any = q
+	b[0] = 7kg
+	U.Show(q)
+	int c[] = q
+	print("no")
+}
+public static undefined F() { U.Show(U.R()) }
+public static undefined G() { new U().Go() }
+public static undefined H() {
+	float a[] : any = [2.5cm, 1]
+	a[1] = 3
+	U.Show(a)
+	any x = "s"
+	a[0] = x
+}
+public static undefined I() {
+	int a[][] : any = [[2cm], [3kg, 1]]
+	U.Show(a[0])
+	U.Show(a[1])
+	a[0][0] = 3kg
+	U.Show(a[0])
+}
+public static undefined J() {
+	defined int a[] : any = [2cm]
+	U.Show(a)
+	int[8] b[] : any = [2cm]
+	U.Show(b)
+	any z = 1000
+	b[0] = z
+}
+public static undefined K() {
+	int a[] : any = [2cm, 3m]
+	var l = a.ToList()
+	l.Add(3kg)
+	U.Show(l)
+	var m = a.Select(x => x).ToList()
+	m.Add(3kg)
+	U.Show(m)
+	print(a[0] + 1m)
+}
+}
+T.Try(() => T.A())
+T.Try(() => T.B())
+T.Try(() => T.C())
+T.Try(() => T.D())
+T.Try(() => T.D2())
+T.Try(() => T.D4())
+T.Try(() => T.D5())
+T.Try(() => T.F())
+T.Try(() => T.G())
+T.Try(() => T.H())
+T.Try(() => T.I())
+T.Try(() => T.J())
+T.Try(() => T.K())
+//# name: Arrays: `int a[] : any` takes elements of every unit

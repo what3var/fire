@@ -1,0 +1,2 @@
+List<defined int[][]> x
+//# name: defined int[][] as a type argument is an error: only one rank carries it

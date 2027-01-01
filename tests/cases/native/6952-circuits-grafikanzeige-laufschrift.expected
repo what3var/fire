@@ -1,0 +1,8 @@
+before: 126,0 1,8 5,16
+18 ms: 126,0 1,8 5,16
+60 ms, pages 0 and 1 to the right: 1,0 4,8 5,16
+stopped: 1,0 4,8 5,16
+every third frame, pages 1 and 2 to the left: 1,0 2,8 3,16
+one step up: 2,5 1,13 3,16
+two steps up: 2,2 1,10 3,16
+stopped: 1,0 2,8 3,16

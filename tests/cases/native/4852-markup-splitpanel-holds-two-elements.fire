@@ -1,0 +1,4 @@
+#include "markup/Split4852.fxml"
+// A SplitPanel holds two elements: a third is an error of the markup.
+print("never")
+//# name: Markup: SplitPanel mit drei Kindern ist ein Fehler

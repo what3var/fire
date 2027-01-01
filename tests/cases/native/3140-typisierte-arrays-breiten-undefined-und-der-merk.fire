@@ -1,17 +1,17 @@
-int[8] a[] = new int[4]
-a[0] = 300
-a[1] = -129
+int[8] a[4]
+a[0] = 300$int[8]
+a[1] = (-129)$int[8]
 print(a[0] + " " + a[1] + " " + a[2])
 var d = a
-d[2] = 1000
+d[2] = 1000$int[8]
 print(d[2])
 a[3] = 127
-a[3]++
+a[3]$++
 print(a[3])
-print(a[0] = 500)
-try { a[0] = "x" } catch (ArgumentException e) { print("A: " + e.message) }
-try { a[0] = 2.5 } catch (ArgumentException e) { print("A: " + e.message) }
-try { a[0] = 5cm } catch (UnitMismatchException e) { print("U: " + e.message) }
+print(a[0] = 500$int[8])
+try { any x = "x"; a[0] = x } catch (ArgumentException e) { print("A: " + e.Message) }
+try { any f = 2.5; a[0] = f } catch (ArgumentException e) { print("A: " + e.Message) }
+try { a[0] = 5cm } catch (UnitMismatchException e) { print("U: " + e.Message) }
 a[0] = undefined
 print(a[0])
 a[0] = -128
@@ -27,7 +27,7 @@ char c[2]
 c[0] = 'x'
 print(c[0] + " " + c[1])
 byte by[3]
-by[0] = 300
+by[0] = 300$byte
 by[1] = 255
 print(by[0] + " " + by[1] + " " + by[2])
 float[32] f[] = [1, 2.1, undefined]
@@ -40,13 +40,14 @@ n[0] = 0.0 / 0.0
 print(n[0] + " " + n[1])
 bool b[3]
 b[0] = true
-try { b[1] = 1 } catch (ArgumentException e) { print("A: " + e.message) }
+try { any one = 1; b[1] = one } catch (ArgumentException e) { print("A: " + e.Message) }
 print(b[0] + " " + b[1])
 float:cm w[] = [1cm, 2m]
 print(w[1])
-try { w[0] = 3s } catch (UnitMismatchException e) { print("U: " + e.message) }
-try { int bad[] = [1, "z"] } catch (ArgumentException e) { print("A: " + e.message) }
-int[16] wide[] = [1, 2, 70000]
+try { w[0] = 3s } catch (UnitMismatchException e) { print("U: " + e.Message) }
+try { any mixed = [1, "z"]; int bad[] = mixed } catch (ArgumentException e) { print("A: " + e.Message) }
+int[16] wide[] = [1, 2, 70000$int[16]]
 print(wide[2])
-try { int[8] q[] = wide } catch (ArgumentException e) { print("A: " + e.message) }
+any wideAny = wide
+try { int[8] q[] = wideAny } catch (ArgumentException e) { print("A: " + e.Message) }
 //# name: Typisierte Arrays: Breiten, undefined und der Merker (-128, NaN, 0xFF, 0xFFFF), strikte Typen, Einheiten, ++, Zuweisung liefert den gespeicherten Wert

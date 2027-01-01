@@ -1,0 +1,37 @@
+<!-- The sources of a binding besides the data context: ElementName inside a data template, RelativeSource=Self, Parent, Ancestor:Type[:n] and TemplatedParent (docs/ui/markup.md, "RelativeSource"). -->
+<Window Class="MarkupSources" Width="300" Height="300">
+  <Resources>
+    <DataTemplate Key="Row">
+      <StackPanel Horizontal="true">
+        <Label Text="{Binding Title}"/>
+        <Label Text="{Binding Text, ElementName=head}"/>
+        <Label Text="{Binding DataContext.Title, RelativeSource=Ancestor:ListBox}"/>
+        <Label Text="{Binding Width, RelativeSource=Ancestor:ItemsControl}"/>
+        <Label ToolTip="own" Text="{Binding ToolTip, RelativeSource=Self}"/>
+        <Label Text="{Binding Title, ElementName=head}"/>
+        <Label Text="{Binding Nmae, RelativeSource=Ancestor:ListBox}"/>
+      </StackPanel>
+    </DataTemplate>
+    <ControlTemplate Key="Mirror" Target="Button">
+      <Label Name="part" Text="{Binding Text, RelativeSource=TemplatedParent}"/>
+    </ControlTemplate>
+  </Resources>
+  <Stack Name="top" ToolTip="T" Width="280" Height="280">
+    <Label Name="head" Text="shown"/>
+    <Stack Name="left" ToolTip="L" DataContext="{Binding Child}">
+      <Label Name="viaParent" Text="{Binding ToolTip, RelativeSource=Parent}"/>
+      <Label Name="viaAncestor" Text="{Binding ToolTip, RelativeSource=Ancestor:Stack}"/>
+      <Label Name="level2" Text="{Binding ToolTip, RelativeSource=Ancestor:Stack:2}"/>
+      <Label Name="viaContext" Text="{Binding DataContext.Title, RelativeSource=Ancestor:Stack}"/>
+      <Label Name="viaSelf" ToolTip="me" Text="{Binding ToolTip, RelativeSource=Self}"/>
+      <Label Name="itself" Text="{Binding RelativeSource=Self, Converter=Text}"/>
+    </Stack>
+    <Stack Name="right" ToolTip="R"/>
+    <TextBox Name="box" Text="{Binding ToolTip, RelativeSource=Ancestor:Stack, Mode=TwoWay}"/>
+    <Label Name="typo" Text="{Binding Nmae, RelativeSource=Ancestor:Stack}"/>
+    <Label Name="typoDeep" Text="{Binding ToolTip.Foo.Bar, RelativeSource=Parent}"/>
+    <Label Name="missing" Text="{Binding ToolTip, RelativeSource=Ancestor:Border}"/>
+    <ListBox Name="list" Height="80" ItemTemplate="Row"/>
+    <Button Name="btn" Text="go" Template="Mirror"/>
+  </Stack>
+</Window>

@@ -1,9 +1,9 @@
 class Show {
-    static string Of(int x) { return "int" }
-    static string Of(string s) { return "string" }
-    string Me(int x) { return "me int" }
-    string Me(string s) { return "me string" }
-    string made
+    public static string Of(int x) { return "int" }
+    public static string Of(string s) { return "string" }
+    public string Me(int x) { return "me int" }
+    public string Me(string s) { return "me string" }
+    public string made
     construct(int a) { this.made = "ctor int" }
     construct(string s) { this.made = "ctor string" }
 }

@@ -1,0 +1,64 @@
+class Bag<T> {
+    public List<undefined lambda<T>[]> rows = new List<undefined lambda<T>[]>()
+    public undefined Fire(T value) { foreach (r in this.rows) { foreach (f in r) { f(value) } } }
+}
+class Tools {
+    public static int Count<T>(List<T> xs) { return xs.Count }
+    public static undefined Show<T>(T f) { print(f is of T) }
+    public static List<undefined lambda<float:m>> Handlers() {
+        var l = new List<undefined lambda<float:m>>()
+        l.Add(func (float:m x) => { print("got " + x) })
+        return l
+    }
+    public static int lambda<int>[] Pair() { return [(int x) => x + 1, (int x) => x * 2] }
+    public static undefined All(List<undefined lambda<float:m>> fs, float:m value) { foreach (f in fs) { f(value) } }
+    public static undefined Throws(undefined lambda<> f) { try { f() } catch (Exception e) { print(e.Message) } }
+}
+
+Tools.All(Tools.Handlers(), 150cm)
+var bag = new Bag<string>()
+undefined lambda<string> both[] = [func (string s) => { print("1 " + s) }, func (string s) => { print("2 " + s) }]
+bag.rows.Add(both)
+bag.Fire("hello")
+var meters = new Bag<float:m>()
+undefined lambda<float:m> shows[] = [func (float:m x) => { print(x) }]
+meters.rows.Add(shows)
+meters.Fire(2km)
+print(Tools.Pair()[1](21))
+
+var lists = new List<int lambda<int>[]>()
+lists.Add(Tools.Pair())
+print(lists[0][0](1))
+var byName = new Dictionary<string, undefined lambda<int:cm>>()
+byName.Add("a", func (int:cm x) => { print(x) })
+byName["a"](2m)
+var nested = new List<Dictionary<string, undefined lambda<undefined lambda<float:m/s>, List<int:cm>[]>>>()
+print(nested.Count)
+List<int:cm[]> arrays = new List<int:cm[]>()
+int:cm row[] = [1cm, 2cm]
+arrays.Add(row)
+print(arrays[0][1])
+print(Tools.Count<undefined lambda<float:m>>(Tools.Handlers()))
+Tools.Show<int lambda<int>[]>(Tools.Pair())
+
+any a = Tools.Handlers()
+print(a is of List<undefined lambda<float:m>>)
+print(a is of List<undefined lambda<string>>)
+any b = lists
+print(b is of List<int lambda<int>[]>)
+print(b is of List<string lambda<int>[]>)
+print(b is of List<int lambda<int>>)
+if (b is of List<int lambda<int>[]> l) { print(l[0][1](5)) }
+print((a!List<undefined lambda<float:m>>).Count)
+Tools.Throws(func () => { print(b!List<string lambda<int>[]>) })
+Tools.Throws(func () => { print(b!List<int lambda<int>>) })
+Tools.Throws(func () => { print(a!List<undefined lambda<string>>) })
+any h = func (string s) => { print(s) }
+Tools.Throws(func () => { a.Add(h) })
+any strings[] = [(string s) => s]
+Tools.Throws(func () => { b.Add(strings) })
+any f = func (float:m x) => { print(x) }
+print(f is of (undefined lambda<float:m>))
+undefined lambda<float:m> g = f!(undefined lambda<float:m>)
+g(3m)
+//# name: lambda types with units and arrays of lambda types as type arguments

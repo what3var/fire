@@ -1,0 +1,23 @@
+#import "process"
+
+// tests/ide/frame-run/probe.fire for Windows (there without `extern`): what a frame lets a program do with programs, the environment and libraries.
+class Probe {
+    public static string Do(string op, string a, string b) {
+        if (op == "run") { return "ok " + Process.Run(a, [b]).Output.Trim() }
+        if (op == "elevated") { return "ok " + __ProcStartElevated("runas", undefined, a, [], undefined, 0) }
+        if (op == "get") { return "ok " + (Environment.Get(a) ?? "undefined") }
+        if (op == "set") { Environment.Set(a, b); return "ok" }
+        if (op == "load") { var l = Library.Load(a); return "ok" }
+        return "?"
+    }
+}
+foreach (arg in Environment.Args) {
+    var p = arg.Split("=")
+    try {
+        print(arg + ": " + Probe.Do(p[0], p[1], p.Length > 2 ? p[2] : ""))
+    } catch (SandboxException e) {
+        print(arg + ": denied " + e.Capability)
+    } catch (Exception e) {
+        print(arg + ": error " + e.Message)
+    }
+}

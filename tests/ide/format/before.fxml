@@ -1,0 +1,18 @@
+<!-- a comment   
+        as it is -->
+<Window Class="Controls"
+      Title="A  title"
+   Width="560">
+      <local:Panel Spacing="8"   Margin="0,0,12,0">
+  <Label Text="Order"/>
+
+
+
+    <!-- in the panel -->
+      <TextBlock>Some text
+  that   stays</TextBlock>
+   <Button Text="Ok"
+     Icon="Check"
+   />
+         </local:Panel>
+</Window>

@@ -1,5 +1,5 @@
 class Node {
-    int v
+    public int v
     construct(int v) { this.v = v }
     destruct() { print("destroyed " + this.v) }
 }

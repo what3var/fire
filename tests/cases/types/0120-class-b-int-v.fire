@@ -1,6 +1,6 @@
-class B { int v }
-record Q { B b; int a[] }
-record R { int i; string s; Q q; lambda f; any x }
+class B { public int v }
+frozen Q { B b; int a[] }
+frozen R { int i; string s; Q q; any lambda f; any x }
 print(1)
 //# modes: Release
 //# name: types 12: class B { int v }

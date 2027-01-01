@@ -1,0 +1,116 @@
+local
+  after the statement a
+  inner a
+  gone a
+  still a
+  gone a
+left
+outer
+  set o
+  outside o
+  behind the try o
+  gone o
+global
+  set g
+  global g
+loop
+  round 0
+  gone 0
+  round 1
+  gone 1
+  round 2
+  gone 2
+kept
+  kept mine
+  still there mine
+parameter
+  in p
+  gone p
+parameters
+  gone pq
+  gone pq
+  4
+result
+  got mine
+field
+  has f
+  gone f
+  deleted
+text
+  
+1: 400 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+1 100
+2: 128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+2 127
+3: 302 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+3 2
+4: 256 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+4 255
+5: 420 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+5 120
+6: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+6 undefined
+7: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+8: -300 does not fit 'word' (0 to 18446744073709551615) - '!' checks the value; 'x$word' cuts it.
+9: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+9 100cm
+10: 9000 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+10 100cm
+11: Division by zero.
+11 undefined
+12: 9223372036854775807 + 1 does not fit 'int' (-9223372036854775808 to 9223372036854775807) - 'x$ += y' cuts it.
+12 9223372036854775807
+1: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+1 2
+2: 302 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+2 2
+3: 128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+3 127
+4: Expected unit 'cm', got: (no unit).
+4 2cm
+5: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+5 100cm
+6: 128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+6 127cm
+7: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+7 2
+8: 302 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+8 2
+9: -1 does not fit 'word' (0 to 18446744073709551615) - '!' checks the value; 'x$word' cuts it.
+9 1
+10: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+10 2
+11: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+11 1
+12: 301 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+12 1cm
+13: Array index 9 out of range (length 2).
+14: Array index 9 out of range (length 2).
+15: Array index 9 out of range (length 2).
+15 2
+16: Expected unit 'm', got: (no unit).
+16 1m
+1: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+1 100cm
+2: 201 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+2 101s
+3 Infinitym
+4: 420 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+4 120
+5: 420 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+5 120
+6: 128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+6 127
+7: 128 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+7 127cm
+8: 227 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+8 127cm
+9: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+9 1
+10: -1 does not fit 'word' (0 to 18446744073709551615) - '!' checks the value; 'x$word' cuts it.
+10 1
+11: Expected unit 'cm', got: (no unit).
+11 1cm
+end
+  gone g
+  gone mine

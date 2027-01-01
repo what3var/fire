@@ -1,0 +1,15 @@
+#import "units.electrical"
+unit Decibel: dB {
+    coerce to unitless => 10 ^ (value / 20)
+    coerce from unitless => 20 * Math.Log10(value)
+}
+int:dB g = 6dB
+int:V x = 1V * g
+int:V y = 10V / 20dB
+int:V z = 1V
+z *= g
+var v = 1V * g
+int:V w = v
+float:V f = 1V * g
+int:dB sum = g + 3dB
+//# name: An int multiplied by a value of a unit that is converted into a factor (dB) is a float: into an int only with a cast

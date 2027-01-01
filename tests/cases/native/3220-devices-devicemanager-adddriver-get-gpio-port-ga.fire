@@ -3,11 +3,11 @@
 #import "spi"
 class Thermometer : Device {
     construct(Driver driver) : base(driver, "thermo0") { }
-    override any Read() { return 21 }
+    public override any Read() { return 21 }
 }
 class ThermometerDriver : Driver {
     construct() : base("thermo") { }
-    override undefined Refresh(bool fastScan = true) {
+    public override undefined Refresh(bool fastScan = true) {
         if (this.Find("thermo0") == undefined) { this.Add(new Thermometer(this)) }
     }
 }
@@ -18,7 +18,7 @@ DeviceManager.AddDriver(new ThermometerDriver())
 DeviceManager.AddDriver(new GpioDriver())
 foreach (d in DeviceManager.Devices()) { print(d.Identifier()) }
 print(DeviceManager.Drivers().Count)
-any port = DeviceManager.Get("gpiosim")
+any port = DeviceManager.Get("gpio:sim")
 print("port " + port.Identifier() + " " + port.Lines)
 Gpio.Sim.Wire(0, 8)
 port.PinAt(8).Input()
@@ -38,7 +38,7 @@ Spi.Sim.Loopback()
 print("spi " + spi.Transfer("ab".ToBytes())[1])
 spi.WriteString("xyz")
 print("thermo " + DeviceManager.Get("thermo:thermo0").Read() + " " + DeviceManager.Has("thermo0") + " " + DeviceManager.Has("nope"))
-try { DeviceManager.Get("nope") } catch (DeviceNotFoundException e) { print(e.message) }
-try { DeviceManager.Get("i2c:sim").Read() } catch (NotSupportedException e) { print(e.message) }
+try { DeviceManager.Get("nope") } catch (DeviceNotFoundException e) { print(e.Message) }
+try { DeviceManager.Get("i2c:sim").Read() } catch (NotSupportedException e) { print(e.Message) }
 print("default " + DeviceManager.HasDefault)
 //# name: Devices: DeviceManager.AddDriver/Get, GPIO-Port (ganzer Port, PinAt), I2C-Bus und Geraet an Adresse, SPI, NotSupportedException, eigener Treiber

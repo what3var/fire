@@ -1,0 +1,15 @@
+title: Eine Klasse einer Library liest und schreibt ihre privaten Properties als Felder (this.Length) auf einem Objekt einer abgeleiteten Klasse aus einem anderen Modul (static, shared)
+# (vorher: "Field 'SelectionLength' does not exist on an instance of 'Dialogs.FluentTextBox'" - UI.TextBox.Draw auf einer Unterklasse aus dialogs, spark nativ)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge bytecode All.firesln -p App -o $OUT/app.fbc
+vm $OUT/app.fbc
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage shared -o $OUT/shared/app
+run $OUT/shared/app
+expect $CASE/app.expected

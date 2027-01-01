@@ -1,0 +1,6 @@
+reference: Access to a destroyed object.
+call:      Access to a destroyed object.
+static:    Access to a destroyed object.
+early:     Access to a destroyed object.
+field:     Access to a destroyed object.
+new got now

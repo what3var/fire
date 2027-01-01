@@ -1,0 +1,25 @@
+// a program of modules (FIRE_MODULES=1): a field that holds a lambda, called like a method, while a method of the same name exists in another class
+class Reply {
+    public int N = 0
+    construct(int n) { this.N = n }
+}
+class Pending {
+    public undefined lambda<Reply> Done
+    construct() { }
+}
+class Saver {
+    public int Count = 0
+    construct() { }
+    public undefined Done() { this.Count = this.Count + 1 }
+}
+class Client {
+    public static undefined Deliver(Pending p, Reply r) {
+        try { p.Done(r) } catch (Exception e) { print("threw " + e.Message) }
+    }
+}
+var p = new Pending()
+p.Done = func (Reply r) => { print("done " + r.N) }
+Client.Deliver(p, new Reply(7))
+var s = new Saver()
+s.Done()
+print(s.Count)

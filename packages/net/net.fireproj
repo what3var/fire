@@ -11,6 +11,7 @@
     "description": "The standard library 'net' of fire: prelude and C sources."
   },
   "native": {
+    "capability": "network",
     "sources": [
       "native/fire_bridge_net.h"
     ],
@@ -55,7 +56,7 @@
       },
       {
         "name": "__NetNativeHandle",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 1,
         "c": "fire_net_NativeHandle"
       },
@@ -85,7 +86,7 @@
       },
       {
         "name": "__NetSend",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 5,
         "c": "fire_net_Send"
       },
@@ -123,7 +124,7 @@
       },
       {
         "name": "__NetPeerPort",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 1,
         "c": "fire_net_PeerPort"
       },
@@ -137,7 +138,7 @@
       },
       {
         "name": "__NetLocalPort",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 1,
         "c": "fire_net_LocalPort"
       },
@@ -198,6 +199,9 @@
       "esp32": [
         "native/fire_net_esp32.h"
       ],
+      "esp8266": [
+        "native/fire_net_esp8266.h"
+      ],
       "freertos": [
         "native/fire_net_none.h"
       ],
@@ -209,7 +213,8 @@
       "native/fire_net_c.h",
       "native/fire_net_none.h",
       "native/fire_net_sockets.h",
-      "native/fire_net_esp32.h"
+      "native/fire_net_esp32.h",
+      "native/fire_net_esp8266.h"
     ]
   }
 }

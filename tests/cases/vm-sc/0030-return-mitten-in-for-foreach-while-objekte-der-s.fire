@@ -1,9 +1,9 @@
 class D {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("~" + this.n) }
 }class T {
-    static FindFor() {
+    public static FindFor() {
         var outer = new D("outer")
         for (var i = 0; i < 5; i = i + 1) {
             var o = new D("f" + i)
@@ -11,7 +11,7 @@ class D {
         }
         return -1
     }
-    static FindForeach() {
+    public static FindForeach() {
         var items = [1, 2, 3]
         foreach (x in items) {
             var o = new D("e" + x)
@@ -19,7 +19,7 @@ class D {
         }
         return -1
     }
-    static FindWhile() {
+    public static FindWhile() {
         var k = 0
         while (true) {
             var o = new D("w" + k)

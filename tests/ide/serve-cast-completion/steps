@@ -1,0 +1,11 @@
+title: forge serve - completion after a cast (TYPING 4.2.1, 4.9): 'x!' offers the types (classes, the type words, widths 'int[8]', array forms 'int[]'), 'x$' only what can be cut, 'copy!' the types of a typed copy, a prefix '!x' (a not) the names as before
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"method":"open","params":{"path":"$OUT/a.fire","version":1,"text":"class Dog { }\nany a = 1\nvar d = a!Do\nvar n = a$by\nvar c = copy!Li\nvar z = !a\nvar w = a!in"}}' '{"id":2,"method":"completion","params":{"path":"$OUT/a.fire","offset":35}}' '{"id":3,"method":"completion","params":{"path":"$OUT/a.fire","offset":48}}' '{"id":4,"method":"completion","params":{"path":"$OUT/a.fire","offset":64}}' '{"id":5,"method":"completion","params":{"path":"$OUT/a.fire","offset":75}}' '{"id":6,"method":"completion","params":{"path":"$OUT/a.fire","offset":88}}' '{"id":7,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+contains "{\"id\":7,\"result\":null}"
+contains "{\"id\":2,\"result\":{\"replaceStart\":34,\"items\":[{\"text\":\"Dog\",\"kind\":\"class\""
+contains "{\"id\":3,\"result\":{\"replaceStart\":47,\"items\":[{\"text\":\"byte\",\"kind\":\"typeKeyword\",\"score\":0.787499964,\"detail\":\"cast (cuts)\"}]}}"
+sh grep "^{\"id\":4," $OUT/serve.out | grep -q "{\"text\":\"List\",\"kind\":\"class\"" && ! grep "^{\"id\":4," $OUT/serve.out | grep -q "\"kind\":\"keyword\""
+sh grep "^{\"id\":5," $OUT/serve.out | grep -q "{\"text\":\"a\",\"kind\":\"variable\""
+sh grep "^{\"id\":6," $OUT/serve.out | grep -q "{\"text\":\"int\[8\]\",\"kind\":\"typeKeyword\"" && grep "^{\"id\":6," $OUT/serve.out | grep -q "{\"text\":\"int\[\]\",\"kind\":\"typeKeyword\"" && ! grep "^{\"id\":6," $OUT/serve.out | grep -q "\"kind\":\"variable\""
+sh test ! -s $OUT/serve.err

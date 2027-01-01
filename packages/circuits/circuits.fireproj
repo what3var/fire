@@ -8,11 +8,18 @@
     "version": "1.0.0",
     "author": "fire",
     "license": "fire",
-    "description": "The standard library 'circuits' of fire: circuit simulation after Falstad - parts, nested circuits, sources, scope, multimeter and FFT; a kernel in C runs the compiled circuits."
+    "description": "The standard library 'circuits' of fire: circuit simulation after Falstad - parts, nested circuits, sources, scope, multimeter and FFT; a kernel in C runs the compiled circuits.",
+    "defaultNamespace": "Circuits"
   },
   "native": {
+    "capability": "none",
     "sources": [
       "native/fire_bridge_circuits.h"
+    ],
+    "headers": [
+      "native/fire_circuits_link.h",
+      "native/fire_circuits_screens.h",
+      "native/fire_circuits_text.h"
     ],
     "discover": false,
     "linkLibraries": {
@@ -243,6 +250,14 @@
         "returnsReference": true
       },
       {
+        "name": "__CirRecTraces",
+        "returns": "any[]",
+        "arguments": 8,
+        "c": "fire_cir_RecTraces",
+        "needsList": true,
+        "returnsReference": true
+      },
+      {
         "name": "__CirRecPairs",
         "returns": "any[]",
         "arguments": 4,
@@ -253,7 +268,7 @@
       {
         "name": "__CirRecStats",
         "returns": "any[]",
-        "arguments": 3,
+        "arguments": 4,
         "c": "fire_cir_RecStats",
         "needsList": true,
         "returnsReference": true
@@ -261,7 +276,7 @@
       {
         "name": "__CirRecSpectrum",
         "returns": "any[]",
-        "arguments": 4,
+        "arguments": 5,
         "c": "fire_cir_RecSpectrum",
         "needsList": true,
         "returnsReference": true
@@ -321,10 +336,28 @@
         "c": "fire_cir_ChipSet"
       },
       {
+        "name": "__CirChipWrite",
+        "returns": "bool",
+        "arguments": 4,
+        "c": "fire_cir_ChipWrite"
+      },
+      {
+        "name": "__CirChipPicture",
+        "returns": "int",
+        "arguments": 3,
+        "c": "fire_cir_ChipPicture"
+      },
+      {
         "name": "__CirGateState",
         "returns": "bool",
         "arguments": 2,
         "c": "fire_cir_GateState"
+      },
+      {
+        "name": "__CirGateBits",
+        "returns": "int",
+        "arguments": 3,
+        "c": "fire_cir_GateBits"
       },
       {
         "name": "__CirAddTube",
@@ -511,6 +544,114 @@
         "returns": "int",
         "arguments": 4,
         "c": "fire_cir_StreamSimInput"
+      },
+      {
+        "name": "__CirLinkNew",
+        "returns": "int",
+        "arguments": 1,
+        "c": "fire_cir_LinkNew"
+      },
+      {
+        "name": "__CirLinkFree",
+        "returns": "undefined",
+        "arguments": 1,
+        "c": "fire_cir_LinkFree"
+      },
+      {
+        "name": "__CirLinkPin",
+        "returns": "int",
+        "arguments": 9,
+        "c": "fire_cir_LinkPin"
+      },
+      {
+        "name": "__CirLinkDrop",
+        "returns": "undefined",
+        "arguments": 2,
+        "c": "fire_cir_LinkDrop"
+      },
+      {
+        "name": "__CirLinkConverter",
+        "returns": "int",
+        "arguments": 6,
+        "c": "fire_cir_LinkConverter"
+      },
+      {
+        "name": "__CirLinkBit",
+        "returns": "int",
+        "arguments": 4,
+        "c": "fire_cir_LinkBit"
+      },
+      {
+        "name": "__CirLinkChip",
+        "returns": "int",
+        "arguments": 3,
+        "c": "fire_cir_LinkChip"
+      },
+      {
+        "name": "__CirLinkBindChip",
+        "returns": "bool",
+        "arguments": 4,
+        "c": "fire_cir_LinkBindChip"
+      },
+      {
+        "name": "__CirLinkNumber",
+        "returns": "int",
+        "arguments": 2,
+        "c": "fire_cir_LinkNumber"
+      },
+      {
+        "name": "__CirLinkFetch",
+        "returns": "int",
+        "arguments": 2,
+        "c": "fire_cir_LinkFetch"
+      },
+      {
+        "name": "__CirLinkSensed",
+        "returns": "int",
+        "arguments": 2,
+        "c": "fire_cir_LinkSensed"
+      },
+      {
+        "name": "__CirLinkBind",
+        "returns": "int",
+        "arguments": 4,
+        "c": "fire_cir_LinkBind"
+      },
+      {
+        "name": "__CirLinkFeed",
+        "returns": "int",
+        "arguments": 5,
+        "c": "fire_cir_LinkFeed"
+      },
+      {
+        "name": "__CirLinkSet",
+        "returns": "bool",
+        "arguments": 3,
+        "c": "fire_cir_LinkSet"
+      },
+      {
+        "name": "__CirLinkInfo",
+        "returns": "float",
+        "arguments": 2,
+        "c": "fire_cir_LinkInfo"
+      },
+      {
+        "name": "__CirLinkAdvance",
+        "returns": "int",
+        "arguments": 2,
+        "c": "fire_cir_LinkAdvance"
+      },
+      {
+        "name": "__CirLinkReach",
+        "returns": "int",
+        "arguments": 3,
+        "c": "fire_cir_LinkReach"
+      },
+      {
+        "name": "__CirLinkClock",
+        "returns": "float",
+        "arguments": 0,
+        "c": "fire_cir_LinkClock"
       }
     ],
     "reset": "fire_cir_reset",

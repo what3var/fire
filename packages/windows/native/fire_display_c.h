@@ -25,10 +25,10 @@
  *   int  fire_display_clipboardSetFiles(paths)                puts paths there (one per line; text/uri-list on the desktop)
  *   int  fire_display_clipboardHasFiles(void)
  *   int  fire_display_startDrag(w, text, paths)                 drags the text and/or the paths (one per line; both UTF-8, "" for none) out of the window into other programs
- *                                                             until the user lets go: 0 nothing, 1 copied, 2 moved (Window.StartDrag; fire_dragout.h does it for Windows and
- *                                                             X11). A display that has it defines FIRE_DISPLAY_START_DRAG; without it the bridge says 0.
- *   int  fire_display_canStartDrag(w)                         can fire_display_startDrag hand a drag to the desktop here (1), or does it always say 0 (Wayland,
- *                                                             macOS, a dummy driver, no desktop)? Window.CanStartDrag; a display that has it defines
+ *                                                             until the user lets go: 0 nothing, 1 copied, 2 moved (Window.StartDrag; fire_dragout.h does it for Windows,
+ *                                                             X11 and Wayland). A display that has it defines FIRE_DISPLAY_START_DRAG; without it the bridge says 0.
+ *   int  fire_display_canStartDrag(w)                         can fire_display_startDrag hand a drag to the desktop here (1), or does it always say 0 (macOS,
+ *                                                             a dummy driver, no desktop)? Window.CanStartDrag; a display that has it defines
  *                                                             FIRE_DISPLAY_CAN_START_DRAG, without it the bridge says 0. UI.Root keeps a drag inside the window then.
  * (A display without such a clipboard returns NULL / 0; one without a desktop keeps all kinds itself: fire_display_memClipboard below.)
  * A desktop also reports what the user drops onto a window: FIRE_EV_DROP_FILES (`data`: the paths, one per line) and FIRE_EV_DROP_TEXT (`data`: the text), at
@@ -38,14 +38,32 @@
  *   void fire_display_setTextInputRect(w, x, y, width, height)   [FIRE_DISPLAY_TEXT_INPUT_RECT] where the text cursor of the program is (framebuffer pixels): the input
  *                                                             method opens its window there
  *   int  fire_display_setBackdrop(w, kind)                    [FIRE_DISPLAY_BACKDROP] what the desktop shows behind the window (FIRE_BACKDROP_*); returns what it gives
+ *   void fire_display_setDark(w, dark)                       [FIRE_DISPLAY_DARK] Window.Dark: the window shows itself light (1) or dark (2; 0: as the system) - the
+ *                                                             desktop draws its frame and its backdrop to fit. Also called before the window opens (it is made with it)
  *   double fire_display_scale(w)                              [FIRE_DISPLAY_SCALE] pixels of the screen per logical pixel of the window's screen now
  *   void fire_display_presentArea(w, rgba, width, height, x, y, aw, ah)   [FIRE_DISPLAY_PRESENT_AREA] like fire_display_present, but only the area (x, y, aw, ah;
  *                                                             framebuffer pixels) changed since the last frame: a display may hand over only that (it may show more)
  *   int  fire_display_setFullscreen(w, on)                  [FIRE_DISPLAY_FULLSCREEN] Window.Fullscreen: 1 - without a frame over the whole screen (the monitor the window is on),
  *                                                             0 - back to the size, place and frame from before; the new size comes as FIRE_EV_RESIZE. Returns the state now
  *   int  fire_display_fullscreen(w)                         [FIRE_DISPLAY_FULLSCREEN] the state now - a window manager, the browser (Esc) or the user may change it
+ *   void fire_display_setTitle(w, title (UTF-8))            [FIRE_DISPLAY_TITLE] Window.Title after the window was opened: the text of its title bar, task bar entry and
+ *                                                             Alt+Tab (the browser: the page's title). Without it the bridge only keeps the text (a window opened later takes it)
+ *   void fire_display_setCaption(w, areas, count)          [FIRE_DISPLAY_CAPTION] the title bar of a window with FIRE_STYLE_CUSTOMCAPTION: `count` areas of five ints
+ *                                                             (FIRE_CAPTION_* kind, x, y, width, height; framebuffer pixels; a later one wins where they overlap)
+ *                                                             - where the desktop moves the window, and its buttons (Windows: the hit test, snap layouts on maximize)
  *   int  fire_display_presentPath(w)                        [FIRE_DISPLAY_PRESENT_PATH] how the window shows its frames: 2 through DirectComposition (Windows),
  *                                                             1 the display's usual way (Window.PresentPath)
+ *   void fire_display_setLimits(w, resizable, minW, minH, maxW, maxH)   [FIRE_DISPLAY_LIMITS] Window.Resizable and Window.MinWidth/MinHeight/MaxWidth/MaxHeight: what the
+ *                                                             user may do with the size of the window - `resizable` 0: nothing (no sizing border, no maximize box, or the same minimum and maximum
+ *                                                             size said to the window manager), the others: the smallest and the largest size of the window as fire_display_setSize counts it (the
+ *                                                             content, without the frame; 0: no limit; max >= min where both are set). Called before the window opens (the display keeps them for the
+ *                                                             window it makes) and whenever they change; a window that is open and outside them is brought inside (a FIRE_EV_RESIZE follows). The
+ *                                                             program's own fire_display_setSize is kept inside them by the bridge already; a window with `resizable` 0 is still sized by it
+ *   void fire_display_setLive(w, fn, ctx)                   [FIRE_DISPLAY_LIVE_RESIZE] Window.AutoResize = Fluent: while the user drags the edge of the window the desktop runs
+ *                                                             a loop of its own that blocks fire_display_pump (Windows); a display that has this calls fn(ctx) from inside that loop - about 60
+ *                                                             times a second - so that the program goes on (the bridge runs a cycle of the window in it: events, drawing, frame). fn is only set
+ *                                                             around a pump of the program's thread (NULL: none), and a call of fire_display_pump from inside fn takes what the loop has queued and
+ *                                                             fetches no messages. A display without such a loop (X11, Wayland: events keep coming while the window is dragged) leaves it out.
  * fire's own displays (fire_display_win32.h, _x11.h, _wayland.h, _cocoa.h, _web.h, _headless.h) share fire_display_common.h: the keys (fire_display_keys.h), the queue of a
  * window, drops, compositions and the events of the tests.
  * A board package of your own provides its own `fire_display.h` (see fire_display_headless.h for the simplest complete one) and puts the pixels on its screen. */
@@ -91,8 +109,17 @@ enum { FIRE_EV_UNKNOWN = 0, FIRE_EV_CLOSE = 1, FIRE_EV_CLOSE_REQUEST = 2, FIRE_E
  * alpha (TRANSPARENT), or the desktop also blurs what lies behind it (BLUR), as acrylic (ACRYLIC: blurred, tinted, with grain) or as Mica (MICA, Windows 11: the wallpaper,
  * blurred). A display that cannot give what is asked gives the next thing it can (MICA -> ACRYLIC -> BLUR -> TRANSPARENT -> NONE) and says which. */
 enum { FIRE_BACKDROP_NONE = 0, FIRE_BACKDROP_TRANSPARENT = 1, FIRE_BACKDROP_BLUR = 2, FIRE_BACKDROP_ACRYLIC = 3, FIRE_BACKDROP_MICA = 4 };
-/* Window.Frameless, Window.TopMost, not Window.ShowInTaskbar (fire_display_setStyle) */
-enum { FIRE_STYLE_FRAMELESS = 1, FIRE_STYLE_TOPMOST = 2, FIRE_STYLE_NOTASKBAR = 4 };
+/* Window.Frameless, Window.TopMost, not Window.ShowInTaskbar (fire_display_setStyle); Window.CustomTitleBar (CUSTOMCAPTION: the program draws the title bar,
+ * the window keeps what the desktop does with its frame - resizing at the edges, snapping, its shadow, maximized into the work area; sent together with
+ * FRAMELESS, so that a display that does not know it takes the window as frameless) and the buttons of the title bar the window does not offer
+ * (Window.CanMinimize/CanMaximize/CanClose false: NOMINIMIZE, NOMAXIMIZE, NOCLOSE - for the desktop's own frame, its shortcuts and its menu of the window). */
+enum { FIRE_STYLE_FRAMELESS = 1, FIRE_STYLE_TOPMOST = 2, FIRE_STYLE_NOTASKBAR = 4, FIRE_STYLE_CUSTOMCAPTION = 8, FIRE_STYLE_NOMINIMIZE = 16,
+       FIRE_STYLE_NOMAXIMIZE = 32, FIRE_STYLE_NOCLOSE = 64, FIRE_STYLE_NOACTIVATE = 128 /* Window.ActivateOnShow false */ };
+/* Maximized over the whole monitor (a frameless window, not one with its own title bar - that one gets the work area like a window with a frame). */
+#define FIRE_STYLE_MAXFULL(s) (((s) & FIRE_STYLE_FRAMELESS) && !((s) & FIRE_STYLE_CUSTOMCAPTION))
+/* The parts of the title bar a program draws itself (fire_display_setCaption; Window.SetTitleBarAreas): what a point of it is for the desktop. */
+enum { FIRE_CAPTION_CLIENT = 0, FIRE_CAPTION_DRAG = 1, FIRE_CAPTION_MINIMIZE = 2, FIRE_CAPTION_MAXIMIZE = 3, FIRE_CAPTION_CLOSE = 4 };
+#define FIRE_CAPTION_MAX 64
 
 /* One event; which fields count depends on `type` (positions are in framebuffer pixels: the window may be scaled). */
 typedef struct FireDisplayEvent {

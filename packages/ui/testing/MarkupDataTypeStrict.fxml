@@ -1,0 +1,31 @@
+<!-- DataType="local:DtModel" and Binding="strict": the class of the data context is declared; every path below was checked against it while translating, and the strict mode also checks the object that is given. -->
+<Window Class="MarkupDataTypeStrict" Binding="strict" DataType="local:DtModel" Title="DataType" Width="300" Height="300">
+  <Resources>
+    <DataTemplate Key="Row">
+      <StackPanel Horizontal="true">
+        <Label Text="{Binding Name}"/>
+        <Label Text="{Binding Stats.Hp}"/>
+        <ListBox ItemTemplate="Friend" ItemsSource="{Binding Friends}"/>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate Key="Friend">
+      <Label Text="{Binding Name}"/>
+    </DataTemplate>
+    <DataTemplate Key="Stat" DataType="local:DtStats">
+      <Label Text="{Binding Hp}"/>
+    </DataTemplate>
+    <CollectionView Key="ByName" Source="{Binding People}" SortBy="Name"/>
+  </Resources>
+  <Stack>
+    <Label Name="title" Text="{Binding Title}"/>
+    <Label Name="best" Text="{Binding Best.Name}"/>
+    <Label Name="gone" Text="{Binding Gone.Name}"/>
+    <Label Name="hp" Text="{Binding Stats.Hp}"/>
+    <ListBox Name="people" Height="60" ItemTemplate="Row" ItemsSource="{Binding People}"/>
+    <ListBox Name="sorted" Height="40" ItemTemplate="Friend" View="ByName"/>
+    <ListBox Name="stats" Height="30" ItemTemplate="Stat"/>
+    <Stack DataContext="{Binding Best}">
+      <Label Name="inner" Text="{Binding Stats.Hp}"/>
+    </Stack>
+  </Stack>
+</Window>

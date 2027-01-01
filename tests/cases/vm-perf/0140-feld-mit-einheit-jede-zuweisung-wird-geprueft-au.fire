@@ -1,4 +1,4 @@
-class M { int len : mm = 0mm; construct() { this.len = 1mm } }
+class M { public int len : mm = 0mm; construct() { this.len = 1mm } }
 var m = new M()
 for (var i = 0; i < 3; i = i + 1) { m.len = 5mm }
 print(m.len)

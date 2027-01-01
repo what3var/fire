@@ -1,0 +1,22 @@
+// A literal whose values are known not to fit the array it is made for is an error of the type checker, as for `string s[] = [true]` (DECISIONS
+// Nachtrag 22.12.2026 (5), "die strenge Variante"): until 23.12.2026 `int a[] = ['a']` and `int bad[] = [1, "z"]` were the ArgumentException of the
+// run time only. A raw buffer keeps its own conversion; behind `any` the run time checks.
+class Dog { }
+class S {
+    public static undefined Ints(int a[]) { }
+    public static int[] Gives() { return [1, "x"] }
+}
+int a[] = ['a']
+int bad[] = [1, "z"]
+float f[] = ['a', 1]
+bool flags[] = [true, 1]
+Dog dogs[] = [new Dog(), "rex"]
+int grid[][] = [[1], ["a"]]
+S.Ints([1, true])
+// these fit
+int ok[] = [1, 2]
+float wide[] = [1, 2.5]
+byte raw[] = [1, 2]
+int some[] = [1, undefined]
+any mixed = [1, "z"]
+print(ok[0])

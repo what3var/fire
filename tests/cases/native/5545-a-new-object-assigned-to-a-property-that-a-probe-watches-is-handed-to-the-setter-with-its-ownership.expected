@@ -1,0 +1,33 @@
+changed probe, a new object: alive, from holder=True
+changed probe, a variable: alive, from holder=False
+changed probe, take: alive, from holder=True
+changed probe, the result of a call: alive, from holder=True
+changed probe, undefined: True
+handler: heard, alive True
+handler, a new object: alive, from holder=True
+only looked at peeked
+peek handler: peeked
+  destroy peeked
+after peek
+changed probe, plain assignment: alive, from holder=True
+  destroy cancelled
+cancelled: True
+changing probe, a new object: alive, from holder=True
+ProbeAll, a new object: alive, from holder=True
+ProbeAll, a variable: alive, from holder=False
+ProbeAll through any: alive, from holder=True
+Reflect.Probe, a new object: alive, from holder=True
+after silence, a new object: alive, from holder=True
+done
+  destroy fresh
+  destroy taken
+  destroy call
+  destroy silenced
+  destroy mine
+  destroy heard
+  destroy plain
+  destroy allowed
+  destroy all
+  destroy any-all
+  destroy all-mine
+  destroy probe

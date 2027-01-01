@@ -1,0 +1,33 @@
+dogs: rows 2
+dogs as animals: An array of List<Dog> cannot be stored where an array of List<Animal> is declared.
+ints: rows 1
+shelf: put 2
+shelf of cats: An array of List<Cat> cannot be stored where an array of List<Dog> is declared.
+packs: 2
+packs as animals: 2
+packs as cats: Parameter 'l' is of type IEnumerable<IEnumerable<Cat>>, not IEnumerable<Dog[]> (an object of class 'List').
+new dogs: dogs
+dogs of a shelf: dogs
+dogs as cats: Parameter 'l' is of type List<Cat[]>, not List<Dog[]>.
+words: words
+metres: metres
+bytes: bytes
+a number in dogs: Parameter 'value' is of type T (Dog[]), not Array.
+a dog in dogs: added
+lambdas: dog lambdas
+lambdas of cats: Parameter 'l' is of type List<(undefined lambda<Dog>)>, not List<(undefined lambda<Cat>)>.
+lambdas of texts: texts
+makers: dog makers
+on: on 1
+on cat: An array of (undefined lambda<Cat>) cannot be stored where an array of (undefined lambda<Dog>) is declared.
+grid: grid 2
+grid of cats: An array of Cat[] cannot be stored where an array of Dog[] is declared.
+where: 2
+sum: 17
+list: True
+where a cat: The lambda takes 'Cat' as parameter 1, its declaration passes 'Pet' - a lambda must take every value its declaration passes.
+any unit: 10cm
+one of two: two False
+both: two True
+map dog: map
+map cat: 'Map' asks 'where T is of Dog' - here 'T' is 'Cat'.

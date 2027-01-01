@@ -5,6 +5,10 @@
  *   void    fire_plat_sleepMs(int64_t ms)    the calling thread sleeps
  *   void    fire_plat_exit(int code)         ends the program (the streams are flushed already); never returns
  *
+ * and, where the system has them (FIRE_PLAT_FINE_CLOCK, FIRE_PLAT_FINE_SLEEP - `Sleep` then never ends a part of a millisecond early):
+ *   int64_t fire_plat_nowMicros(void)        the monotonic clock in microseconds
+ *   void    fire_plat_sleepMicros(int64_t us)  the calling thread sleeps less than a second
+ *
  * and with FIRE_THREADS (fire threads, see docs/spec/NATIVE_BACKEND.md):
  *
  *   fire_mutex          fire_mutex_init / fire_mutex_lock / fire_mutex_unlock      (not recursive)

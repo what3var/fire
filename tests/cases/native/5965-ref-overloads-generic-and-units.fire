@@ -1,0 +1,31 @@
+class B {
+    public static string I(ref int x) { return "int" }
+    public static string I(string x) { return "string" }
+    public static string L(ref int:mm x) { return "mm" }
+    public static string L(ref int x) { return "plain" }
+    public string K(ref int x) { return "a" }
+    public string K(ref string x) { return "b" }
+    public string Z<T>(ref T x, ref T y) { T h = x; x = y; y = h; return "swap" }
+    public string Z(ref int x, string y) { return "mix" }
+}
+class Gen<T> { public string P(ref T x) { return "T" } public string P(string x) { return "string" } public string R(ref T a[]) { return "T[]" } public string R(ref T a) { return "T" } }
+any b = new B()
+try { print(b.K(5)) } catch (Exception e) { print(e.Message) }
+try { print(b.K("t")) } catch (Exception e) { print(e.Message) }
+int:mm q = 4mm
+int p = 3
+print(B.L(q)); print(B.L(p))
+int x = 1
+int y = 2
+string s = "s"
+print(new B().Z(x, y)); print(x); print(new B().Z(x, s)); print(b.Z(x, y)); print(b.Z(x, s))
+var g = new Gen<int>()
+print(g.P(x)); print(g.P(s))
+int arr[] = [1]
+print(g.R(arr)); print(g.R(x))
+any gg = g
+print(gg.P(x)); print(gg.P(s)); print(gg.R(arr)); print(gg.R(x))
+var g2 = new Gen<string>()
+print(g2.P(s))
+foreach (m in ["a", "b"]) { print(b.K(s)); print(b.K(x)) }
+//# name: ref overloads with units and type parameters; a value is no variable

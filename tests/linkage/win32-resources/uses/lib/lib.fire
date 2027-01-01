@@ -1,0 +1,1 @@
+class ResLib { public static int One() { return 1 } }

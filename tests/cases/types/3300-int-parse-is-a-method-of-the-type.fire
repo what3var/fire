@@ -1,0 +1,10 @@
+// SPEC 8.12: int, float and word have the static methods Parse and TryParse and nothing else; their types are checked like those of any method
+int a = int.Parse("5")
+int b = float.Parse("5")
+word c = int.Parse("5")
+int d = int.Parse()
+var e = int.Parse
+bool lambda<string> f = int.Parse
+int lambda<string> g = int.TryParse
+//# modes: Release
+//# name: types: int.Parse is a static method of the type

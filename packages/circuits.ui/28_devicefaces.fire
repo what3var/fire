@@ -1,0 +1,424 @@
+namespace UI {
+    // The dots of the characters of a text display (HD44780, the set A00): five columns for each code, the lowest bit at the top.
+    class DotFont {
+        // the codes 32 to 125
+        static string letters = "000000000000005F00000007000700147F147F14242A7F2A12231308646236495522500005030000001C2241000041221C0014083E081408083E080800503000000808080808006060000020100804023E5149453E00427F400042615149462141454B311814127F1027454545393C4A49493001710905033649494936064949291E003636000000563600000814224100141414141400412214080201510906324979413E7E1111117E7F494949363E414141227F4141221C7F494949417F090909013E4149497A7F0808087F00417F41002040413F017F081422417F404040407F020C027F7F0408107F3E4141413E7F090909063E4151215E7F09192946464949493101017F01013F4040403F1F2040201F3F4038403F631408146307087008076151494543007F41410015167C16150041417F0004020102044040404040000102040020545454787F484444383844444420384444487F3854545418087E0901020C5252523E7F0804047800447D40002040443D007F1028440000417F40007C041804787C0804047838444444387C14141408081414187C7C080404084854545420043F4440203C4040207C1C2040201C3C4030403C44281028440C5050503C4464544C44000836410000007F00000041360800"
+        // those above that have a character (Circuits.TextDisplay.Special)
+        static string special = "08082A1C08081C2A0808000705070020555455787E014956207C10100C1C10207F0101384544453818241824185C6202625C3C4140217C6355494141047C047C4408082A0808FFFFFFFFFF0000000000"
+        static defined int Hex(string text, defined int at) { return ("0123456789ABCDEF").IndexOf(text.Substring(at, 1)) * 16 + ("0123456789ABCDEF").IndexOf(text.Substring(at + 1, 1)) }
+        /// The dots of the column (0 to 4) of a code; one without a character here is a frame.
+        public static defined int Column(defined int code, defined int column) {
+            if (code >= 32 && code < 126) { return UI.DotFont.Hex(UI.DotFont.letters, (code - 32) * 10 + column * 2) }
+            var at = Circuits.TextDisplay.Special().IndexOf(code)
+            if (at >= 0) { return UI.DotFont.Hex(UI.DotFont.special, at * 10 + column * 2) }
+            return column == 0 || column == 4 ? 0x7F : 0x41
+        }
+    }
+
+    // A keypad of 4 x 4 or 4 x 3 keys. A key is pressed as long as somebody holds it: the mouse or a finger, its letter or digit on the keyboard; Shift+click keeps it down until the next
+    // click, so that several are pressed.
+    class KeypadFace : FacePart {
+        string pressed = ""
+        string keys = ""
+        // who holds which key, and those that are kept down
+        Dictionary<int, string> holders
+        string latched = ""
+        construct(UI.CircuitFace face) : base(face, 168, 168) {
+            this.holders = new Dictionary<int, string>()
+            this.Fit()
+        }
+        defined int Columns { get { return this.keys.Length / 4 } }
+        undefined Fit() {
+            this.keys = Circuits.Keypad.KeysOf(this.Element.Get("layout"))
+            this.Width = 16 + 38 * this.Columns
+        }
+
+        public override bool Momentary() { return true }
+        public override bool Sample(bool slow) {
+            var had = this.keys
+            this.Fit()
+            var now = this.Element.Get("pressed")
+            if (now == this.pressed && had == this.keys) { return false }
+            this.pressed = now
+            return true
+        }
+        public override string State() { return this.pressed == "" ? this.Word("released") : this.Word("pressed") + ": " + this.pressed }
+
+        undefined Apply() {
+            var held = this.latched
+            foreach (who in this.holders.Keys) { held = held + this.holders[who] }
+            // (in the order of the keys)
+            var text = ""
+            for (var i = 0; i < this.keys.Length; i = i + 1) { if (held.IndexOf(this.keys.Substring(i, 1)) >= 0) { text = text + this.keys.Substring(i, 1) } }
+            this.Face.Operate(text)
+        }
+        undefined Hold(defined int who, string key) {
+            this.holders[who] = key
+            this.Apply()
+        }
+        undefined LetGo(defined int who) {
+            if (!this.holders.ContainsKey(who)) { return }
+            this.holders.Remove(who)
+            this.Apply()
+        }
+        // the key at a place ("": none)
+        string KeyAt(defined float x, defined float y) {
+            var column = Math.Floor((x - 8) / 38.0)!int
+            var row = Math.Floor((y - 8) / 38.0)!int
+            return column < 0 || column >= this.Columns || row < 0 || row > 3 ? "" : this.keys.Substring(row * this.Columns + column, 1)
+        }
+
+        public override undefined Down(Root root, defined int who, defined float x, defined float y) {
+            var key = this.KeyAt(x, y)
+            if (key == "") { return }
+            if (this.latched.IndexOf(key) >= 0) { this.latched = this.latched.Replace(key, "") }
+            else if (UI.Keyboard.Shift(root.Modifiers)) { this.latched = this.latched + key }
+            this.Hold(who, key)
+        }
+        public override undefined Up(Root root, defined int who) { this.LetGo(who) }
+        public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
+            var code = key!int
+            // (a star is Shift and + on many keyboards)
+            var name = code == 43 && UI.Keyboard.Shift(mod) ? "*" : code > 32 && code < 127 ? ("" + code.ToChar()).ToUpper() : ""
+            if (name == "" || this.keys.IndexOf(name) < 0) { return false }
+            if (!root.KeyRepeated) { this.Hold(-2, name) }
+            return true
+        }
+        public override undefined KeyUp(Root root, UI.Keys key) { this.LetGo(-2) }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            ink.Body(0, 0, w, h, 8, 0x3C3842, 0x26232A, 0x57505F)
+            for (var i = 0; i < this.keys.Length; i = i + 1) {
+                var name = this.keys.Substring(i, 1)
+                var x = 8.0 + 38 * (i % this.Columns) + 2
+                var y = 8.0 + 38 * (i / this.Columns) + 2
+                var down = this.pressed.IndexOf(name) >= 0
+                // the digits, and the others in red as on the usual ones
+                defined int[32] tone = name.CharAt(0).IsDigit() ? 0x2F5FA8 : 0xB3363E
+                if (down) {
+                    ink.Round(x, y, 34, 34, 5, UI.FaceInk.Mix(tone, 0x000000, 0.45))
+                    ink.RoundLine(x, y, 34, 34, 5, 0xFF479A, 2)
+                    if (this.latched.IndexOf(name) >= 0) { ink.RoundLine(x + 4, y + 4, 26, 26, 3, 0xFF479A, 1) }
+                } else { ink.Body(x, y, 34, 34, 5, UI.FaceInk.Mix(tone, 0xFFFFFF, 0.22), tone, UI.FaceInk.Mix(tone, 0x000000, 0.4)) }
+                ink.Text(x + 17, y + 17 + (down ? 1 : 0), name, 0xFFFFFF, 16, 2)
+            }
+        }
+    }
+
+    // A text display with its dots: 5 x 8 for a character, with a gap between them.
+    class TextFace : FacePart {
+        List<int> codes
+        int glyphs[] = new int[64]
+        defined int version = -1
+        defined int columns = 16
+        defined int rows = 2
+        defined bool powered = false
+        defined bool isOn = false
+        defined bool light = false
+        // the cursor: its place (row * 100 + column, -1 none), the line, the block that blinks
+        defined int cursor = -1
+        defined bool block = false
+        construct(UI.CircuitFace face) : base(face, 226, 78) {
+            this.codes = new List<int>()
+            this.Fit()
+        }
+        public override bool Operable() { return false }
+
+        Circuits.TextDisplay Display() {
+            var e = this.Element
+            return e == undefined || e.Part == undefined ? undefined : e.Part!Circuits.TextDisplay
+        }
+        undefined Fit() {
+            var d = this.Display()
+            if (d == undefined) { return }
+            this.columns = d.Columns
+            this.rows = d.Rows
+            this.Width = 34 + 12 * this.columns
+            this.Height = 34 + 20 * this.rows
+        }
+        public override bool Sample(bool slow) {
+            var d = this.Display()
+            if (d == undefined) { return false }
+            var version = d.Version
+            // (on for half a second and a bit, then off; still while the program stands)
+            var block = d.Blinks && ((this.Face.Steady ?? false) || Math.Floor(Circuits.RealTimeClock.Now() * 2.4)!int % 2 == 0)
+            if (!slow && version == this.version && block == this.block) { return false }
+            var changed = block != this.block || d.Columns != this.columns || d.Rows != this.rows
+            this.Fit()
+            this.version = version
+            this.block = block ?? false
+            var powered = d.HasPower ?? false
+            var isOn = d.IsOn ?? false
+            var light = d.Light ?? false
+            if (powered != this.powered || isOn != this.isOn || light != this.light) { changed = true }
+            this.powered = powered
+            this.isOn = isOn
+            this.light = light
+            var cursor = -1
+            var own = false
+            var n = 0
+            for (var r = 0; r < this.rows; r = r + 1) {
+                for (var c = 0; c < this.columns; c = c + 1) {
+                    var code = d.CodeAt(r, c)
+                    if (code >= 0 && code < 16) { own = true }
+                    if (n >= this.codes.Count) {
+                        this.codes.Add(code)
+                        changed = true
+                    } else if (this.codes[n] != code) {
+                        this.codes[n] = code
+                        changed = true
+                    }
+                    n = n + 1
+                    if (cursor < 0 && (d.ShowsCursor || d.Blinks) && d.CursorAt(r, c)) { cursor = r * 100 + c }
+                }
+            }
+            if (cursor != this.cursor) { changed = true }
+            this.cursor = cursor
+            for (var i = 0; i < 64 && own; i = i + 1) {
+                var dots = d.Glyph(i / 8, i % 8)
+                if (dots != this.glyphs[i]) {
+                    this.glyphs[i] = dots
+                    changed = true
+                }
+            }
+            return changed
+        }
+        public override string State() {
+            var d = this.Display()
+            if (d == undefined) { return "" }
+            if (!this.powered) { return this.Word("noSupply") }
+            if (!this.isOn) { return this.Word("off") }
+            return "\"" + d.Text.Replace("\n", "\"\n\"") + "\""
+        }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            var blue = this.Element.Get("color") == "blue"
+            // the board with its holes, the frame, the glass
+            ink.Round(0, 0, w, h, 4, 0x1E5B3A)
+            foreach (sx in [6.0, w - 6]) { foreach (sy in [6.0, h - 6]) { ink.Circle(sx, sy, 3, 0xC9B26A) } }
+            ink.Body(8, 6, w - 16, h - 12, 3, 0x2E2A33, 0x141216, 0x0C0B0D)
+            defined int[32] glass = blue ? (this.light ? 0x2247D0 : 0x141C48) : this.light ? 0x9CC63C : 0x66734A
+            defined int[32] dots = blue ? (this.light ? 0xF2F6FF : 0x6E7CB8) : 0x1C2610
+            ink.Rect(12, 11, w - 24, h - 22, glass)
+            var cell = UI.FaceInk.Mix(glass, dots, 0.07)
+            var n = 0
+            for (var r = 0; r < this.rows; r = r + 1) {
+                for (var c = 0; c < this.columns; c = c + 1) {
+                    var x = 18.0 + 12 * c
+                    var y = 18.0 + 20 * r
+                    ink.Rect(x, y, 10, 16, cell)
+                    var code = n < this.codes.Count ? this.codes[n] ?? -1 : -1
+                    n = n + 1
+                    var here = this.cursor == r * 100 + c
+                    var whole = here && this.block
+                    if (code < 0 && !here) { continue }
+                    for (var i = 0; i < 5; i = i + 1) {
+                        var column = 0
+                        if (code >= 0 && code < 16) { for (var k = 0; k < 8; k = k + 1) { if (((this.glyphs[(code & 7) * 8 + k] ?? 0) & (16 >> i)) != 0) { column = column | (1 << k) } } }
+                        else if (code > 32) { column = UI.DotFont.Column(code, i) }
+                        if (here) { column = whole ? 255 : column | 128 }
+                        for (var k = 0; column != 0; k = k + 1) {
+                            if ((column & 1) != 0) { ink.Rect(x + 2 * i, y + 2 * k, 1.6, 1.6, dots) }
+                            column = column >> 1
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // A motor with a disc on its shaft, or a fan with its blades: it turns as fast as the circuit makes it - up to what the eye can follow. Pressed it is held; the wheel and the arrow keys
+    // give it a load.
+    class MotorFace : FacePart {
+        defined float angle = 0.0
+        defined float last = -1.0
+        string speed = ""
+        // too fast for the eye; when that was looked at last (the clock of the machine)
+        defined bool blurred = false
+        defined float looked = 0.0
+        defined bool held = false
+        defined int load = 0
+        construct(UI.CircuitFace face) : base(face, 110, 134) { }
+        public override bool Momentary() { return true }
+
+        Circuits.Motor Motor() {
+            var e = this.Element
+            return e == undefined || e.Part == undefined ? undefined : e.Part!Circuits.Motor
+        }
+        public override bool Sample(bool slow) {
+            var m = this.Motor()
+            if (m == undefined || this.Face.Circuit == undefined) { return false }
+            var now = this.Face.Circuit.Time / 1s
+            var passed = this.last < 0.0 || now < this.last ? 0.0 : now - this.last
+            this.last = now!float
+            var turned = m.Speed * 6.0 * passed
+            var changed = false
+            // (more than a sixth of a turn between two pictures of thirty in a second: the eye sees a disc. A circuit in slow motion lets it turn; a picture right after the last one
+            // says nothing)
+            var clock = Circuits.RealTimeClock.Now()
+            var blurred = this.blurred
+            if (this.looked == 0.0) { blurred = Math.Abs(m.Speed) > 330.0 }
+            else if (passed > 0.0 && clock - this.looked > 0.015) { blurred = Math.Abs(turned) > (this.blurred ? 50.0 : 60.0) }
+            this.looked = clock!float
+            if (blurred != this.blurred) {
+                this.blurred = blurred ?? false
+                changed = true
+            }
+            if (!blurred && Math.Abs(turned) > 0.2) {
+                this.angle = ((this.angle + turned) % 360.0)!float
+                changed = true
+            }
+            var held = m.Held ?? false
+            var load = Math.Round(m.Load * 100.0)!int
+            if (held != this.held || load != this.load) { changed = true }
+            this.held = held
+            this.load = load
+            if (slow || this.speed == "") {
+                // (four digits are enough; a motor that runs out has an end)
+                var rpm = Math.Round(m.Speed)!int
+                if (Math.Abs(rpm) >= 10000) { rpm = Math.Round(rpm / 10.0)!int * 10 }
+                var text = rpm + " " + this.Word("rpm")
+                if (text != this.speed) {
+                    this.speed = text
+                    changed = true
+                }
+            }
+            return changed
+        }
+        public override string State() {
+            var text = this.speed + ", " + this.CurrentText()
+            if (this.held) { text = text + ", " + this.Word("held") }
+            return this.load > 0 ? text + ", " + this.Word("load") + " " + this.load + " %" : text
+        }
+
+        public override undefined Down(Root root, defined int who, defined float x, defined float y) {
+            if (this.Holder != 0) { return }
+            this.Holder = who
+            this.Face.Operate("held=true")
+        }
+        public override undefined Up(Root root, defined int who) {
+            if (who != this.Holder) { return }
+            this.Holder = 0
+            this.Face.Operate("held=false")
+        }
+        undefined Turn(defined int percent) {
+            var m = this.Motor()
+            if (m == undefined) { return }
+            var to = UI.M.Clamp(Math.Round(m.Load * 100.0)!int + percent, 0, 95)
+            this.Face.Operate("load=" + to / 100.0)
+        }
+        public override bool Wheel(Root root, defined int steps, defined float x, defined float y) {
+            this.Turn(5 * steps)
+            return true
+        }
+        public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
+            var step = UI.FacePart.Step(key)
+            if (step != 0) { this.Turn(5 * step) }
+            else if (key == UI.Keys.Home) { this.Turn(-100) }
+            else if (key == UI.Keys.Space) { if (!root.KeyRepeated) { this.Down(root, -2, 0, 0) } }
+            else { return false }
+            return true
+        }
+        public override undefined KeyUp(Root root, UI.Keys key) { if (key == UI.Keys.Space) { this.Up(root, -2) } }
+        public override undefined OwnKey(Root root, bool down) { if (down) { this.Down(root, -3, 0, 0) } else { this.Up(root, -3) } }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            var cx = w / 2
+            var cy = 50.0
+            var fan = this.Element.Flag("fan") ?? false
+            if (fan) {
+                // the frame with its screws, the opening, the blades
+                ink.Body(cx - 46, cy - 46, 92, 92, 8, 0x4C4754, 0x2C282F, 0x17151A)
+                foreach (sx in [-1, 1]) { foreach (sy in [-1, 1]) { ink.Circle(cx + 39.0 * sx, cy + 39.0 * sy, 3.5, 0x0C0B0D) } }
+                ink.Circle(cx, cy, 42, 0x0C0B0D)
+                if (this.blurred) {
+                    ink.Circle(cx, cy, 39, 0x57505F)
+                    ink.CircleLine(cx, cy, 30, 0x6A6572)
+                    ink.CircleLine(cx, cy, 21, 0x6A6572)
+                } else {
+                    for (var i = 0; i < 5; i = i + 1) {
+                        var a = this.angle + 72.0 * i
+                        defined float blade[] = new float[10]
+                        var k = 0
+                        foreach (p in [[-12.0, 10.0], [-8.0, 30.0], [6.0, 39.0], [34.0, 38.0], [24.0, 12.0]]) {
+                            blade[k] = UI.FaceInk.Px(cx, a + (p[0] ?? 0.0)!float, (p[1] ?? 0.0)!float)
+                            blade[k + 1] = UI.FaceInk.Py(cy, a + (p[0] ?? 0.0)!float, (p[1] ?? 0.0)!float)
+                            k = k + 2
+                        }
+                        ink.Polygon(blade, 0x7C7784)
+                    }
+                }
+                ink.Dome(cx, cy, 13, 0x26232A, 0x6A6572)
+            } else {
+                // the can, a disc with a mark on its shaft
+                ink.Circle(cx + 2, cy + 3, 44, 0x000000, 60)
+                ink.Dome(cx, cy, 44, 0x85808C, 0xE4E2EA)
+                foreach (sx in [-1, 1]) { ink.Circle(cx + 36.0 * sx, cy, 3, 0x2E2A33) }
+                ink.Dome(cx, cy, 30, 0xA8791C, 0xF9DC8C)
+                if (this.blurred) { ink.CircleLine(cx, cy, 21, 0xC79A3C, 7) }
+                else { for (var i = 0; i < 3; i = i + 1) { ink.Circle(UI.FaceInk.Px(cx, this.angle + 120.0 * i, 20), UI.FaceInk.Py(cy, this.angle + 120.0 * i, 20), i == 0 ? 6 : 4, i == 0 ? 0xB3363E : 0x5F4410) } }
+                ink.Dome(cx, cy, 7, 0x6A6572, 0xFFFFFF)
+            }
+            if (this.held) { ink.CircleLine(cx, cy, fan ? 42 : 44, 0xFF479A, 3) }
+            // the load: ten marks
+            for (var i = 0; i < 10; i = i + 1) { ink.Round(cx - 45 + 9.0 * i, 102, 7, 6, 1.5, i < (this.load + 5) / 10 ? 0xF9CB5C : ink.Dark ? 0x3A363F : 0xCFC9D4) }
+            ink.Text(cx, h - 13, this.speed, ink.TextColor, 13, 2)
+        }
+    }
+
+    // A servo with its horn on a scale.
+    class ServoFace : FacePart {
+        defined float angle = -1.0
+        string pulse = ""
+        construct(UI.CircuitFace face) : base(face, 118, 128) { }
+        public override bool Operable() { return false }
+
+        Circuits.Servo Servo() {
+            var e = this.Element
+            return e == undefined || e.Part == undefined ? undefined : e.Part!Circuits.Servo
+        }
+        public override bool Sample(bool slow) {
+            var s = this.Servo()
+            if (s == undefined) { return false }
+            var angle = Math.Round(s.Angle * 2.0)!float / 2.0
+            var pulse = this.pulse
+            if (slow || pulse == "") { pulse = s.Pulse == 0.0 ? "-" : UI.CircuitView.Show(Math.Round(s.Pulse * 100000.0)!float / 100000.0, "s") }
+            if (angle == this.angle && pulse == this.pulse) { return false }
+            this.angle = angle
+            this.pulse = pulse
+            return true
+        }
+        public override string State() { return Math.Round(this.angle)!int + "°, " + (this.pulse == "-" ? this.Word("noPulse") : this.pulse) + ", " + this.CurrentText() }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            var s = this.Servo()
+            var range = s == undefined ? 180 : s.Range
+            var cx = w / 2
+            var cy = 58.0
+            // 0 on the left, the middle at the top
+            var spread = UI.M.Min(range, 300) * 1.0
+            for (var i = 0; i <= 12; i = i + 1) {
+                var a = -spread / 2.0 + spread * i / 12.0
+                ink.Ray(cx, cy, a, 45, i % 6 == 0 ? 52.0 : 49.0, ink.DimColor, i % 6 == 0 ? 2.0 : 1.0)
+            }
+            ink.Body(cx - 24, cy - 26, 48, 74, 4, 0x3E6FC0, 0x24488A, 0x16305F)
+            ink.Dome(cx, cy, 15, 0x1B3A72, 0x5F8ADA)
+            var angle = -spread / 2.0 + spread * Math.Max(0.0, this.angle) / range
+            // the horn
+            defined float horn[] = new float[8]
+            for (var i = 0; i < 4; i = i + 1) {
+                var side = [90.0, 4.0, -4.0, -90.0][i]
+                var far = i == 1 || i == 2 ? 41.0 : 7.0
+                horn[2 * i] = UI.FaceInk.Px(cx, (angle + side)!float, far)
+                horn[2 * i + 1] = UI.FaceInk.Py(cy, (angle + side)!float, far)
+            }
+            ink.Polygon(horn, 0xF2EFF5)
+            ink.Path(horn, 0x6A6572, 1, true)
+            ink.Circle(cx, cy, 8, 0xF2EFF5)
+            ink.CircleLine(cx, cy, 8, 0x6A6572)
+            ink.Circle(cx, cy, 2.5, 0x4A4652)
+            foreach (far in [20.0, 28.0, 36.0]) { ink.Circle(UI.FaceInk.Px(cx, angle!float, far), UI.FaceInk.Py(cy, angle!float, far), 1.5, 0x4A4652) }
+            ink.Text(cx, h - 11, Math.Round(this.angle)!int + "°  " + this.pulse, ink.TextColor, 12, 2)
+        }
+    }
+}

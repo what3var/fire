@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "shared",
+  "type": "exe",
+  "entry": "main.fire",
+  // (no "windowClass": shared, the program's name)
+  "settings": { "subsystem": "console" }
+}

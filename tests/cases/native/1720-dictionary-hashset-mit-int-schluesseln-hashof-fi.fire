@@ -14,7 +14,7 @@ print(hs.Count + " " + hs.Contains(3) + " " + hs.Contains(4))
 var hsS = new HashSet<string>()
 hsS.Add("x"); hsS.Add("y"); hsS.Add("x")
 print(hsS.Count)
-class Node { int v; construct(int v) { this.v = v } }
+class Node { public int v; construct(int v) { this.v = v } }
 var owned = new Dictionary<int, Node>(Owns.Values)
 owned[1] = new Node(5)
 owned[1] = new Node(6)
@@ -28,7 +28,7 @@ du[nothing] = 9
 du[2] = nothing
 print(du[nothing] + " " + du[2] + " " + du.Count)
 class Table<K, V> {
-    string Kind(K key) { return "generic" }
+    public string Kind(K key) { return "generic" }
     string Kind<int, any>(defined int key) { return "int key" }
 }
 print(new Table<int, string>().Kind(1) + " " + new Table<int, float>().Kind(1) + " " + new Table<string, int>().Kind("a") + " " + new Table<int, int>().Kind(nothing))

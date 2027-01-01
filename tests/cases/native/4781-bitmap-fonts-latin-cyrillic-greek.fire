@@ -1,0 +1,40 @@
+#import "graphics"
+// the built-in bitmap fonts beyond code page 437: Print, DrawText in the size of the font and in others, what is not there; the same pixels in the VM and natively
+class H {
+    public static int Of(Renderer r) {
+        defined int h = 17
+        for (defined int y = 0; y < 60; y = y + 1) {
+            for (defined int x = 0; x < 300; x = x + 1) { h = (h * 3 + r.GetPixelIndex(x, y) + x % 7) % 9973 }
+        }
+        return h
+    }
+}
+var fb = new Framebuffer(300, 60, ColorMode.Palette)
+var r = new Renderer(fb)
+r.SetColor(1, 0)
+var white = new SolidBrush(1)
+string texts[] = ["Zażółć gęślą jaźń", "Şişli ğıİĞ Őszi ț", "Съешь ещё Їжак ґ", "Ξενοδοχείο ψυχή Ώ", "€ „a“ – … ™ ≠ ẞ", "ÄÖßαδεπστφΓΘΣΦΩ", "\u2211\u2126\u2208\u00B5"]
+foreach (text in texts) {
+    r.ClearTo(0)
+    r.Locate(0, 0)
+    r.Print(text)
+    var line = "" + H.Of(r)
+    foreach (size in [8, 11, 14, 16, 18, 23, 27, 28, 48]) {
+        r.ClearTo(0)
+        r.DrawText(0, 0, text, white, undefined, undefined, size)
+        line = line + " " + H.Of(r)
+    }
+    r.ClearTo(0)
+    r.DrawText(0, 0, text, white, undefined, Fonts.Get("8x8"))
+    r.DrawText(0, 20, text, white, undefined, Fonts.Get("8x16"), 21)
+    print(line + " " + H.Of(r))
+}
+// a letter with an accent the fonts lack is the letter without it, everything else a question mark; the Greek letters are not the signs of code page 437
+foreach (pair in ["ảa", "ẾE", "中?", "АA", "éé", "Éé", "Σ\u2211", "Ω\u2126", "ẞß"]) {
+    r.ClearTo(0)
+    r.DrawText(0, 0, pair.Substring(0, 1), white)
+    var first = H.Of(r)
+    r.ClearTo(0)
+    r.DrawText(0, 0, pair.Substring(1, 1), white)
+    print(first == H.Of(r))
+}

@@ -1,0 +1,14 @@
+Parameter 'x' is declared 'ref int': a variable declared 'int[8]' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'x' is declared 'ref int': a variable declared 'byte' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'x' is declared 'ref int': a variable declared 'byte' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'x' is declared 'ref int': a variable declared 'int[8]' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'x' is declared 'ref int': a variable declared 'int[8]' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'x' is declared 'ref float': a variable declared 'float[32]' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'x' is declared 'ref int[8]': a variable declared 'int' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'x' is declared 'ref byte': a variable declared 'int[8]' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+Parameter 'x' is declared 'ref int[8]:mm': a variable declared 'int' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+No overload of 'F' takes the variables given to its 'ref' parameters: a variable must have exactly the type of the parameter.
+1 1 1 1 1 1 500 1mm
+1000 1000 0.1 7 7 7 200 200 3mm 7
+Parameter 'x' is declared 'ref int': a variable declared 'int[8]' cannot go there - the method reads and writes the variable itself, it must have exactly this type.
+9 1000

@@ -26,12 +26,12 @@ Vector shapes are elements like any other: they take part in the layout, can be 
 #include "Shapes.fxml"
 
 class ShapesWindow : ShapesBase {
-    override undefined PaintWave(any sender, UI.DrawingCanvas canvas) {
-        var r = canvas.renderer
+    public override undefined PaintWave(any sender, UI.DrawingCanvas canvas) {
+        var r = canvas.Renderer
         r.ClearTo(UI.Color.Rgb(250, 250, 250))
         var pen = new Pen(UI.Color.Rgb(200, 40, 40), 2)
-        var w = canvas.framebuffer.Width()
-        var h = canvas.framebuffer.Height()
+        var w = canvas.Framebuffer.Width()
+        var h = canvas.Framebuffer.Height()
         var lastY = h / 2
         for (var x = 1; x < w; x++) {
             var y = h / 2 - Math.Round(Math.Sin(x / 12.0) * (h / 3))!int
@@ -85,6 +85,13 @@ print(g.Width() + " x " + g.Height())
 `UI.Icons` has ready-made 16 x 16 symbols: `Up`, `Down`, `Back`, `Forward`, `Home`, `Folder`, `File`, `Close`, `Check`, `Add` - a button shows
 them with `Icon` ([controls](controls.md#button)).
 
+More symbols come from the icon font of `ui` (`Assets/ui-icons.ttf`, from Material Design Icons; `tools/spark/app/Assets/icons/make-icons.py` makes
+it): `UI.Icons.Glyph("Search")` gives the glyph as a `UI.Geometry` - `undefined` for an unknown name or when the font cannot be read -,
+`UI.Icons.Material("Folder", UI.Icons.Folder())` the glyph or else the drawn shape, `UI.Icons.Names()` the names: Back, Forward, Up, Refresh, Search,
+ChevronRight, ChevronDown, Home, Desktop, Documents, Downloads, Pictures, Music, Videos, Drive, Removable, Network, Recent, Temporary, Current, Folder,
+FolderOpen, FolderOutline, NewFolder, File, FileText, FileImage, FileMusic, FileVideo, FileCode, FileArchive, FilePdf, FileTable, FileCog,
+FileMarkdown, Fire, Close, Check, Info, Warning, Error, Question, MessageInformation, MessageWarning, MessageError, MessageQuestion (the last four filled, for message boxes).
+
 ## Image
 
 See [controls](controls.md#image): a picture from a file or a framebuffer, with `Stretch`.
@@ -96,10 +103,10 @@ A surface with a framebuffer of its own, as large as the element:
 | Member | Meaning |
 | --- | --- |
 | `OnPaint` | runs when the surface is new or got another size, after `Invalidate()` and - with `Continuous` - in every cycle. In markup a handler `(sender, canvas)`, in code `func (UI.DrawingCanvas c) => { ... }` |
-| `framebuffer`, `renderer` | what to paint on, and with |
+| `Framebuffer`, `Renderer` | what to paint on, and with |
 | `Continuous` | paint in every cycle (an animation, a live picture) |
 | `Invalidate()` | paint again at the next cycle |
-| `SetSource(framebuffer)` | show another framebuffer instead (a camera picture, the output of a 3D scene) |
+| `SetSource(source)` | show another framebuffer instead (a camera picture, the output of a 3D scene) |
 | `OnMouseDown(x, y, button)`, `OnMouseMove(x, y)`, `OnMouseUp(x, y, button)` | the mouse, relative to the surface |
 
 A small paint program in code:
@@ -113,13 +120,13 @@ var ui = new UI.Root(fb, win)
 var canvas = new UI.DrawingCanvas(0, 0, 320, 240)
 var down = false
 var pen = new Pen(UI.Color.Rgb(30, 30, 30), 3)
-var lastX = 0
-var lastY = 0
-canvas.OnPaint = func (UI.DrawingCanvas c) => { c.renderer.ClearTo(UI.Color.Rgb(255, 255, 255)) }
+defined int lastX = 0
+defined int lastY = 0
+canvas.OnPaint = func (UI.DrawingCanvas c) => { c.Renderer.ClearTo(UI.Color.Rgb(255, 255, 255)) }
 canvas.OnMouseDown = func (int x, int y, int button) => { down = true; lastX = x; lastY = y }
 canvas.OnMouseMove = func (int x, int y) => {
     if (!down) { return }
-    canvas.renderer.DrawLine(lastX, lastY, x, y, pen)
+    canvas.Renderer.DrawLine(lastX, lastY, x, y, pen)
     lastX = x
     lastY = y
     canvas.Invalidate()
@@ -129,5 +136,5 @@ ui.Add(canvas)
 ui.Run()
 ```
 
-Painting with `renderer` from outside `OnPaint` stays until the next `OnPaint` (a new size, or `Invalidate()` - which also repaints: so the paint
+Painting with `Renderer` from outside `OnPaint` stays until the next `OnPaint` (a new size, or `Invalidate()` - which also repaints: so the paint
 program above clears its picture only when the window size changes). What the renderer can draw is in [graphics](../graphics/README.md).

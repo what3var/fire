@@ -1,0 +1,42 @@
+{"$type":"List<int[]>","$values":[[3]]}
+{"$type":"List<int[][]>","$values":[[[3]]]}
+{"$type":"List<int:any[]>","$values":[[3]]}
+{"$type":"List<List<int:any>[]>","$values":[[[3]]]}
+{"$type":"List<List<int:any[]>>","$values":[[[3]]]}
+{"$type":"List<int[]>","$values":[[null,3]]}
+{"$type":"List<float[]>","$values":[[2.5]]}
+{"$type":"List<int[]>","$values":[[3]]}
+{"$type":"List<int:any[]>","$values":[[3]]}
+{"$type":"List<int[]>","$values":[[3]]}
+{"$type":"List<int:cm[]>","$values":[[{"$value":1,"$unit":"cm"}]]}
+{"$type":"List<int[]>","$values":[[1]]}
+{"$type":"List<int:any[]>","$values":[]}
+{"$type":"List<int[]>","$values":[[3]]}
+{"$type":"List<int:any[]>","$values":[[3]]}
+3
+2
+{"$type":"List<int:cm[]>","$values":[[{"$value":5,"$unit":"cm"}]]}
+{"$type":"List<int:cm[][]>","$values":[[[{"$value":5,"$unit":"cm"}]]]}
+{"$type":"List<int:any[]>","$values":[[{"$value":5,"$unit":"cm"}]]}
+{"$type":"List<List<int:any>[]>","$values":[[[{"$value":5,"$unit":"cm"}]]]}
+{"$type":"List<List<int:any[]>>","$values":[[[{"$value":5,"$unit":"cm"}]]]}
+{"$type":"List<int:cm[]>","$values":[[null,{"$value":5,"$unit":"cm"}]]}
+{"$type":"List<float:m[]>","$values":[[{"$value":2.5,"$unit":"m"}]]}
+{"$type":"List<int:cm[]>","$values":[[{"$value":5,"$unit":"cm"}]]}
+{"$type":"List<int:any[]>","$values":[[{"$value":5,"$unit":"cm"}]]}
+{"$type":"List<int[]>","$values":[[3]]}
+{"$type":"List<int:cm[]>","$values":[[{"$value":1,"$unit":"cm"}]]}
+{"$type":"List<int[]>","$values":[[1]]}
+{"$type":"List<int:any[]>","$values":[]}
+{"$type":"List<int:cm[]>","$values":[[{"$value":5,"$unit":"cm"}]]}
+{"$type":"List<int:any[]>","$values":[[{"$value":5,"$unit":"cm"}]]}
+5cm
+2
+ok 3
+! Variable 'l' is of type List<int[]>, not List<int:cm[]>.
+! Variable 'l' is of type List<int:cm[]>, not List<int[]>.
+ok 3cm
+added
+! Parameter 'value' is of type T (int:cm[]), not Array.
+! Expected unit 'cm', got: (no unit).
+! Parameter 'value' is of type T (int[]), not Array.

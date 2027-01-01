@@ -1,0 +1,26 @@
+I x: An array of int is declared here, not String.
+I xs: An element of an array of int must be an int (or undefined), not String.
+2
+I ns: ok
+RI xs: An element of an array of int must be an int (or undefined), not String.
+RI x: An array of int is declared here, not String.
+C x: An array of A is declared here, not String.
+C xs: An element of an array of A must be of type A (or undefined), not String.
+RC xs: An element of an array of A must be of type A (or undefined), not String.
+B 300: An element of a byte buffer must be an int from 0 to 255, not 300 (element 0) - 'copy$byte[] x' cuts the elements.
+2m
+U m: ok
+U x: An element of an array of float must be a number (or undefined), not String.
+T xs: Cannot convert an array to 'int[]': its element 0 is of type 'String', not 'int'.
+RT x: Parameter 'p' is of type T (int), not String.
+4
+E x: An array of any is declared here, not String.
+1
+E xs: ok
+lambda byte: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+lambda int[]: An array of int is declared here, not String.
+lambda byte untyped: 300 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+lambda int[] untyped: An array of int is declared here, not String.
+lambda A[] untyped: An array of A is declared here, not String.
+lambda A[] untyped: An element of an array of A must be of type A (or undefined), not String.
+local T xs: Cannot convert an array to 'int[]': its element 0 is of type 'String', not 'int'.

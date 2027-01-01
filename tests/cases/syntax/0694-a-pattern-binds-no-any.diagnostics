@@ -1,0 +1,1 @@
+0694-a-pattern-binds-no-any.fire(4): error E3000: A pattern binds a class, an interface, an enum or a value type, not 'any' (test it with 'is of any' alone)

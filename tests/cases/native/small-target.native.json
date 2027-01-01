@@ -1,0 +1,5 @@
+{
+  // the target linux as a small one (dos, esp32, ...) for the cases native/6420 to 6428: without the guards of the PC (the check of the stack, the crash
+  // handler), with the small reserve for the OutOfMemoryException and its safe points, one lock for all threads (docs/spec/STACKTRACE.md section 14)
+  "targets": { "linux": { "defines": ["FIRE_NO_GUARDS", "FIRE_NO_OBJ_POOL", "FIRE_GIL"], "memoryReserve": "4 KB" } }
+}

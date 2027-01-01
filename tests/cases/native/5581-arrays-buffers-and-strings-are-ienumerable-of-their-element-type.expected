@@ -1,0 +1,18 @@
+ok
+ArgumentException: Parameter 'xs' is of type IEnumerable<int>, not IEnumerable<any> (an array).
+ArgumentException: Parameter 'xs' is of type IEnumerable<int>, not IEnumerable<char> (a string).
+ok
+ok
+ok
+ok
+ArgumentException: Parameter 'xs' is of type IEnumerable<Animal>, not IEnumerable<int> (an array).
+ArgumentException: Cannot convert a value of type 'IEnumerable<any>' to 'IEnumerable<int>'.
+ok
+ok
+ok
+ArgumentException: Parameter 'x' is of type T (IEnumerable<int>), not IEnumerable<any> (an array).
+True
+True
+True
+False
+True

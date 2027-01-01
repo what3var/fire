@@ -1,0 +1,28 @@
+111 103 6 16
+int 1
+text one
+float 1.5
+7
+- eaten0
+ate eaten0
+- kept0
+ate kept0
+finally s3
+6 -1 500
+111 103 6 16
+int 1
+text one
+float 1.5
+7
+- eaten1
+ate eaten1
+- kept1
+ate kept1
+finally s3
+6 -1 500
+Stack overflow: the calls are nested too deeply.
+Stack overflow: the calls are nested too deeply.
+2 300
+from a lambda
+- from a lambda
+4950

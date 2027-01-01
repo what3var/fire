@@ -1,8 +1,7 @@
-/* native/forge/gen/support.c - what the generator needs from the rest of fire (commit 808e9788): OpInfo.cs (Decode), src/fire/Bytecode/DeclaredType.cs
- * (Parse, ConditionOf, NumberDemand, DisplayOf, TypedElementOf, ArrayOfTypeArg, LambdaParamsOf), the queries of src/fire/Bytecode/RuntimeClass.cs
- * (FlattenedFieldNames, FieldIndex, the Find* of a field, Candidates, FindMethodWithAccess, FindConstructor, ComputedSources, ...), Overloads.Overrides,
- * src/fire/Values/ArrayElem.cs (the parts the generator asks), GenericClassNames.PlainName, and the helpers of the port: texts (Split, Join, the
- * culture's order of texts), sets of ints, sorted keys. */
+/* native/forge/gen/support.c - what the generator needs from the rest of the compiler: the decoded instruction (Instr), the declared types
+ * (what a type text says: its unit, its elements, the type arguments of an array, the parameters of a lambda), the questions about a class
+ * (its fields with those of its bases, the overloads of a name, access, computed fields, ...), the kinds of elements of an array,
+ * and helpers: texts (Split, Join, the order of texts), sets of ints, sorted keys. */
 
 /* ---- texts ---- */
 #define FG_STREQ(a, b) (strcmp((a), (b)) == 0)
@@ -39,9 +38,7 @@ static const char* fgJoin(FcCtx* c, const FcList* l, const char* sep) {
     for (i = 0; l && i < l->count; i++) { if (i) fcBufStr(&b, sep); fcBufStr(&b, (const char*)l->items[i]); }
     return fcBufDone(c, &b);
 }
-static const char* fgSub(FcCtx* c, const char* s, int start, int len) { return fcStrN(c, s + start, (size_t)len); }
 static int fgIndexOf(const char* s, char ch) { const char* p = strchr(s, ch); return p ? (int)(p - s) : -1; }
-static bool fgContains(const char* s, const char* part) { return strstr(s, part) != NULL; }
 static const char* fgTrimStart(const char* s, char ch) { while (*s == ch) s++; return s; }
 /* string.Trim() of ASCII white space */
 static const char* fgTrim(FcCtx* c, const char* s) {
@@ -112,12 +109,19 @@ static FcList* fgKeys(FcCtx* c, const FcDict* d) {
 }
 
 /* ---- sets and maps of ints: the int as the key text ---- */
-static const char* fgIntKey(FcCtx* c, int v) { return fcFmt(c, "%d", v); }
-static bool fgISetHas(FcCtx* c, const FcDict* d, int v) { char k[16]; (void)c; snprintf(k, sizeof k, "%d", v); return fcDictHas(d, k); }
-static bool fgISetAdd(FcCtx* c, FcDict* d, int v) { char k[16]; snprintf(k, sizeof k, "%d", v); if (fcDictHas(d, k)) return false; fcDictPut(d, fcStr(c, k), (void*)1); return true; }
-static bool fgISetRemove(FcDict* d, int v) { char k[16]; snprintf(k, sizeof k, "%d", v); return fcDictRemove(d, k); }
-static bool fgIMapTry(const FcDict* d, int key, void** value) { char k[16]; snprintf(k, sizeof k, "%d", key); return fcDictTry(d, k, value); }
-static void fgIMapPut(FcCtx* c, FcDict* d, int key, void* value) { char k[16]; void** at; snprintf(k, sizeof k, "%d", key); at = fcDictRef(d, k); if (at) *at = value; else fcDictPut(d, fcStr(c, k), value); }
+/* (snprintf "%d", which was a twentieth of the whole generation) */
+static const char* fgIntKey(char* k, int v) {
+    char* p = k + 15;
+    unsigned u = v < 0 ? 0u - (unsigned)v : (unsigned)v;
+    *p = 0;
+    do { *--p = (char)('0' + u % 10); u /= 10; } while (u);
+    if (v < 0) *--p = '-';
+    return p;
+}
+static bool fgISetHas(FcCtx* c, const FcDict* d, int v) { char k[16]; (void)c; return fcDictCount(d) != 0 && fcDictHas(d, fgIntKey(k, v)); }
+static bool fgISetAdd(FcCtx* c, FcDict* d, int v) { char b[16]; const char* k = fgIntKey(b, v); if (fcDictHas(d, k)) return false; fcDictPut(d, fcStr(c, k), (void*)1); return true; }
+static bool fgIMapTry(const FcDict* d, int key, void** value) { char k[16]; return fcDictTry(d, fgIntKey(k, key), value); }
+static void fgIMapPut(FcCtx* c, FcDict* d, int key, void* value) { char b[16]; void** at; const char* k = fgIntKey(b, key); at = fcDictRef(d, k); if (at) *at = value; else fcDictPut(d, fcStr(c, k), value); }
 static int fgCmpInt(const void* a, const void* b) { int x = *(const int*)a, y = *(const int*)b; return x < y ? -1 : x > y; }
 /* the ints of a set, in its order (sorted: SortedSet<int>, OrderBy) */
 static int* fgISetItems(FcCtx* c, const FcDict* d, bool sorted, int* count) {
@@ -132,7 +136,7 @@ static int* fgISetItems(FcCtx* c, const FcDict* d, bool sorted, int* count) {
 /* ---- OpInfo.Decode ---- */
 static const char* fgOperandSizes(int op) {
     switch (op) {
-#define FIRE_OP(name, number, operands) case number: return operands;
+#define FIRE_OP(name, number, operands, feature) case number: return operands;
 #include "../../tables/opcodes.def"
 #undef FIRE_OP
         default: return NULL;
@@ -140,7 +144,7 @@ static const char* fgOperandSizes(int op) {
 }
 static const char* fgOpName(int op) {
     switch (op) {
-#define FIRE_OP(name, number, operands) case number: return #name;
+#define FIRE_OP(name, number, operands, feature) case number: return #name;
 #include "../../tables/opcodes.def"
 #undef FIRE_OP
         default: return "?";
@@ -174,10 +178,26 @@ static FgCode fgDecode(FcCtx* c, const FcChunk* chunk) {
             else ins->a[i] = chunk->code[ip] | (chunk->code[ip + 1] << 8);
             ip += sizes[i] - '0';
         }
+        /* (TypeArray: the bits above the rank are the mode of the site, feature level 5 - a[4]; a[1] is the rank) */
+        if (op == OP_TypeArray) { ins->a[4] = ins->a[1] >> 4; ins->a[1] &= 0xF; }
+        if (op == OP_ArithChecked) { ins->op = ins->a[0]; ins->a[0] = 0; ins->n = 0; ins->checked = true; }
         ins->next = ip;
     }
     r.n = n;
     return r;
+}
+/* The instructions of a chunk, decoded once: the generator looks at a chunk many times (each round of the fixpoint, the trampolines, the C interface, ...);
+ * nothing writes them */
+static FgCode fgDecodedOf(FgGen* g, const FcChunk* chunk) {
+    FgCode* code = (FgCode*)fcDictGet(g->decodedChunks, chunk);
+    if (!code) {
+        fgPermIn(g);
+        code = (FgCode*)fcAlloc(g->c, sizeof *code);
+        *code = fgDecode(g->c, chunk);
+        fcDictPut(g->decodedChunks, chunk, code);
+        fgPermOut(g);
+    }
+    return *code;
 }
 
 /* Chunk.GetLocation */
@@ -197,7 +217,7 @@ static double fgConstF(const FcConst* c) { return c->f; }
 static const FcConst* fgConst(const FcChunk* chunk, int k) { return (const FcConst*)chunk->constants->items[k]; }
 
 /* ---- DeclaredType ---- */
-typedef struct FgCond { bool isUnit; const char* name; const FcU* unit; } FgCond;
+typedef struct FgCond { bool isUnit; const char* name; const FcU* unit; bool isByte; } FgCond;
 typedef struct FgAlt { FgCond** conds; int count; } FgAlt;
 typedef struct FgSpec {
     const char* display;
@@ -205,30 +225,73 @@ typedef struct FgSpec {
     int typeParamIndex;
     const char* typeParamClass;
     bool nonNull;
+    bool mayUndef;   /* (`undefined T x`: undefined fits, whatever T stands for) */
     FcList* typeArgs;   /* NULL: none */
 } FgSpec;
 
 /* NumberDemand: kind "int"/"float" and the demand; false: no number type argument */
-static bool fgNumberDemand(FcCtx* c, const char* typeArg, const char** kind, const char** demand) {
-    const char* k = fcStartsWith(typeArg, "int") ? "int" : fcStartsWith(typeArg, "float") ? "float" : "";
-    size_t kl = strlen(k);
-    const char* unit;
-    if (kl == 0 || (strlen(typeArg) > kl && typeArg[kl] != ':')) return false;
-    unit = strlen(typeArg) > kl ? typeArg + kl + 1 : "unitless";
-    if (kind) *kind = k;
-    if (demand) *demand = streq0(k, "float") ? fcFmt(c, "#%s", unit) : unit;
+/* (the text may carry a width since feature level 7 - "byte", "int[16]", "float[32]:m": targNumParse of the runtime reads it, fgNumberWidth gives it) */
+typedef struct FgTNum { bool isFloat, isUnsigned; int bits; const char* demand; } FgTNum;
+/* (the same reading as targNumParse of fire_rt.h, which the forge does not include here) */
+static bool fgTNumParse(const char* t, size_t len, FgTNum* n) {
+    size_t k;
+    n->isFloat = false; n->isUnsigned = false; n->bits = 0; n->demand = NULL;
+    if (len > 2 && t[len - 1] == ']' && t[len - 2] == '[') return false;   /* (an array type: "int[8][]", "float:m[]") */
+    if (len >= 4 && !memcmp(t, "byte", 4)) { k = 4; n->bits = 8; n->isUnsigned = true; }
+    else if (len >= 5 && !memcmp(t, "float", 5)) { k = 5; n->isFloat = true; }
+    else if (len >= 3 && !memcmp(t, "int", 3)) k = 3;
+    else return false;
+    if (k < len && t[k] == '[' && n->bits == 0) {
+        size_t j = k + 1;
+        int b = 0;
+        if (j < len && t[j] == 'u') { n->isUnsigned = true; j++; }
+        if (j >= len || t[j] < '0' || t[j] > '9') return false;
+        while (j < len && t[j] >= '0' && t[j] <= '9' && b < 1000) b = b * 10 + (t[j++] - '0');
+        if (j >= len || t[j] != ']') return false;
+        n->bits = b;
+        k = j + 1;
+    }
+    if (k < len && t[k] != ':') return false;
+    if (k < len) n->demand = t + k + 1;
     return true;
 }
+/* a type argument without its `defined` ("!int": "int") */
+static const char* fgPlainTArgText(const char* t) { return t[0] == '!' ? t + 1 : t; }
+static bool fgNumberWidth(const char* typeArg, int* bits, bool* isUnsigned, bool* isFloat) {
+    FgTNum n;
+    if (!typeArg || !fgTNumParse(typeArg, strlen(typeArg), &n)) return false;
+    if (bits) *bits = n.bits;
+    if (isUnsigned) *isUnsigned = n.isUnsigned;
+    if (isFloat) *isFloat = n.isFloat;
+    return true;
+}
+static bool fgNumberDemand(FcCtx* c, const char* typeArg, const char** kind, const char** demand) {
+    FgTNum n;
+    const char* k;
+    const char* unit;
+    if (!typeArg || !fgTNumParse(typeArg, strlen(typeArg), &n)) return false;
+    k = n.isFloat ? "float" : "int";
+    unit = n.demand ? n.demand : "unitless";
+    if (kind) *kind = k;
+    if (demand) *demand = n.isFloat ? fcFmt(c, "#%s", unit) : unit;
+    return true;
+}
+/* the text up to the unit: "int[16]" of "int[16]:m" */
+static const char* fgNumberHead(FcCtx* c, const char* typeArg) { const char* colon = strchr(typeArg, ':'); return colon ? fcStrN(c, typeArg, (size_t)(colon - typeArg)) : typeArg; }
 static const FcU* fgDemandUnitParse(FcCtx* c, const char* text);
 static FgCond* fgConditionOf(FcCtx* c, FcDict* cache, const char* text) {
     FgCond* cond = (FgCond*)fcDictGet(cache, text);
     const char* kind;
+    int was;
     if (cond) return cond;
+    was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
+    text = fcStr(c, text);
     cond = (FgCond*)fcAlloc(c, sizeof *cond);
     if (fcStartsWith(text, "in:")) { cond->isUnit = true; cond->name = text + 3; cond->unit = fgDemandUnitParse(c, text + 3); }
-    else if (fgNumberDemand(c, text, &kind, NULL)) cond->name = kind;
+    else if (fgNumberDemand(c, text, &kind, NULL)) { cond->name = kind; cond->isByte = streq0(text, "byte"); }
     else cond->name = text;
-    fcDictPut(cache, fcStr(c, text), cond);
+    fcDictPut(cache, text, cond);
+    fcScratchResume(c, was);
     return cond;
 }
 static FgSpec* fgParseSpec(FcCtx* c, FcDict* cache, FcDict* condCache, const char* text) {
@@ -237,11 +300,16 @@ static FgSpec* fgParseSpec(FcCtx* c, FcDict* cache, FcDict* condCache, const cha
     const char* end;
     const char* rest;
     const char* marks;
+    int was;
     if (spec) return spec;
+    was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
+    t = text = fcStr(c, text);
     spec = (FgSpec*)fcAlloc(c, sizeof *spec);
     spec->typeParamIndex = -1;
     spec->nonNull = t[0] == DT_NonNullMark;
     if (spec->nonNull) t++;
+    spec->mayUndef = t[0] == DT_MayUndefMark;
+    if (spec->mayUndef) t++;
     if ((marks = strchr(t, DT_TypeArgsMark)) != NULL) {
         spec->typeArgs = fgSplitStr(c, marks + 1, DT_TypeArgSep);
         t = fcStrN(c, t, (size_t)(marks - t));
@@ -271,7 +339,8 @@ static FgSpec* fgParseSpec(FcCtx* c, FcDict* cache, FcDict* condCache, const cha
             for (k = 0; k < conds->count; k++) spec->alts[i].conds[k] = fgConditionOf(c, condCache, (const char*)conds->items[k]);
         }
     }
-    fcDictPut(cache, fcStr(c, text), spec);
+    fcDictPut(cache, text, spec);
+    fcScratchResume(c, was);
     return spec;
 }
 static const char* fgSpecSingleName(const FgSpec* s) { return s->altCount == 1 && s->alts[0].count == 1 && !s->alts[0].conds[0]->isUnit ? s->alts[0].conds[0]->name : NULL; }
@@ -279,10 +348,12 @@ static const char* fgSpecSingleName(const FgSpec* s) { return s->altCount == 1 &
 static const char* fgDisplayOf(FcCtx* c, const char* typeArg) {
     const char* kind;
     if (fcStartsWith(typeArg, "in:")) return fcFmt(c, "in %s", typeArg + 3);
-    if (fgNumberDemand(c, typeArg, &kind, NULL) && strchr(typeArg, ':')) return fcFmt(c, "%s : %s", kind, typeArg + strlen(kind) + 1);
+    if (fgNumberDemand(c, typeArg, &kind, NULL) && strchr(typeArg, ':')) return fcFmt(c, "%s : %s", fgNumberHead(c, typeArg), strchr(typeArg, ':') + 1);
+    if (fcStartsWith(typeArg, "int") || fcStartsWith(typeArg, "float")) { const char* colon = strchr(typeArg, ':'); if (colon && !strchr(typeArg, '<')) return typeArg; }   /* ("float:kg.m[]": the dot is the unit's) */
     return fcPlainName(c, typeArg);
 }
-static int fgLambdaParamsOf(const char* name) { return fcStartsWith(name, "lambda/") ? atoi(name + 7) : -1; }
+/* the number of parameters of a lambda type as a type argument ("lambda/2", "lambda/1/..."); -1: another type, also an array of lambdas ("lambda/1/...[]") */
+static int fgLambdaParamsOf(const char* name) { return fcStartsWith(name, "lambda/") && !fcEndsWith(name, "[]") ? atoi(name + 7) : -1; }
 /* TypedElementOf: the array width code of `int`/`float`/`bool`/`char` (TypeRef.ArrayWidthCode(1)); 0: none */
 static int fgTypedElementOf(const char* typeArg) {
     if (FG_STREQ(typeArg, "int")) return 0x10000 | (1 << 8) | AE_I64;
@@ -307,60 +378,121 @@ static const char* fgFieldRequiredType(const FcRtClass* rc, const char* name) { 
 static const char* fgFieldArrayOfParam(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->arrayOfParam : NULL; }
 static const char* fgFieldArrayUnit(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? (f->requiredArrayType ? f->requiredArrayType : f->requiredUnit) : NULL; }
 static const char* fgFieldRequiredArrayType(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredArrayType : NULL; }
+/* do the numbers of an array field have a unit (`int a[] : cm`, `int a[] : any`)? */
+static bool fgFieldArrayHasUnit(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f && (f->requiredUnit || (f->requiredArrayType && (f->requiredArray & 0x3F) != 13)); }
 static int fgFieldRequiredArray(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredArray : 0; }
+/* a field `int[64]`: no width to check, but a word becomes an int for it */
+static bool fgFieldIsInt64(const FcRtClass* rc, const char* name) {
+    FcFieldInfo* f = fgFindField(rc, name);
+    const char* t = f ? f->typeText : NULL;
+    if (t != NULL && fcStartsWith(t, "defined ")) t += 8;
+    return t != NULL && fcStartsWith(t, "int[64]") && (!t[7] || t[7] == ':' || t[7] == ' ');
+}
+/* the width of a field's number for storeWidth of the runtime (its storeWidthOfText), 0: none */
+static int fgFieldWidth(const FcRtClass* rc, const char* name) {
+    static const struct { const char* name; int code; } widths[] = { {"byte", 8 | 0x200}, {"word", 0x400}, {"int[8]", 8}, {"int[16]", 16}, {"int[32]", 32}, {"float[8]", 8 | 0x100}, {"float[16]", 16 | 0x100}, {"float[32]", 32 | 0x100} };
+    FcFieldInfo* f = fgFindField(rc, name);
+    const char* t = f ? f->typeText : NULL;
+    int i;
+    if (t == NULL) return 0;
+    if (fcStartsWith(t, "defined ")) t += 8;
+    for (i = 0; i < (int)(sizeof widths / sizeof *widths); i++) {
+        size_t n = strlen(widths[i].name);
+        if (fcStartsWith(t, widths[i].name) && (!t[n] || t[n] == ':' || t[n] == ' ')) return widths[i].code;
+    }
+    return 0;
+}
 static int fgFieldRequiredKind(const FcRtClass* rc, const char* name) { FcFieldInfo* f = fgFindField(rc, name); return f ? f->requiredKind : 0; }
 static const char* fgDerivedFieldWhat(FcCtx* c, const char* name) { return fcFmt(c, "Field '%s' (derived as never undefined: nothing in the program stores undefined in it)", name); }
-static const char* fgDerivedParameterWhat(FcCtx* c, const char* name) { return fcFmt(c, "Parameter '%s' (derived as never undefined: every call in the program gives a value)", name); }
 static const char* fgFieldWhat(FcCtx* c, const FcRtClass* rc, const char* name) {
     FcFieldInfo* f = fgFindField(rc, name);
     return f && f->derivedDefined ? fgDerivedFieldWhat(c, name) : fcFmt(c, "Field '%s'", name);
 }
 /* FindFieldAccess: the declaring class and the access; NULL: none */
 static const FcRtClass* fgFieldAccess(const FcRtClass* rc, const char* name, int* access) {
-    for (; rc; rc = rc->base) { FcFieldInfo* f = fgOwnField(rc, name); if (f) { *access = f->access; return rc; } }
+    for (; rc; rc = rc->base) {
+        FcFieldInfo* f = fgOwnField(rc, name);
+        const FcRtClass* b;
+        if (!f) continue;
+        *access = f->access;
+        /* (a protected field declared once more is the same field: it is the one of the class that declares it first, for its code too) */
+        if (f->access == ACC_Protected && !f->isStatic)
+            for (b = rc->base; b; b = b->base) { FcFieldInfo* of = fgOwnField(b, name); if (of && (of->isStatic || of->access != ACC_Protected)) break; if (of) rc = b; }
+        return rc;
+    }
     return NULL;
 }
 static bool fgIsNoCopy(const FcRtClass* rc) { for (; rc; rc = rc->base) if (rc->noCopy) return true; return false; }
 static bool fgIsNotSerializable(const FcRtClass* rc) { for (; rc; rc = rc->base) if (rc->notSerializable) return true; return false; }
-static bool fgHasDestructorInChain(const FcRtClass* rc) { for (; rc; rc = rc->base) if (rc->destructor) return true; return false; }
 static bool fgHasMethodNamed(const FcRtClass* rc, const char* name) { for (; rc; rc = rc->base) if (fcDictHas(rc->methods, name)) return true; return false; }
 
 /* the caches of the queries of the classes (FlattenedFieldNames, FieldIndex, Candidates): per context */
-typedef struct FgCands { FcProto** protos; const FcRtClass** declaring; int count; bool runtimeChoice; } FgCands;
+typedef struct FgCands { FcProto** protos; const FcRtClass** declaring; const FcRtClass** grants; int count; bool runtimeChoice; FcList* methodsFor; } FgCands;   /* methodsFor: MethodsFor (gen/overloads.c), made once */
 static FcList* fgFlattenedFieldNames(FcCtx* c, FcDict* cache, const FcRtClass* rc) {
     FcList* names = (FcList*)fcDictGet(cache, rc);
     int i;
+    int was;
     if (names) return names;
+    was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     names = rc->base ? fcListCopy(c, fgFlattenedFieldNames(c, cache, rc->base)) : fcListNew(c);
-    for (i = 0; i < rc->fieldNames->count; i++) fcListAdd(c, names, rc->fieldNames->items[i]);
+    /* (a field of a base class declared once more - with the same type, TC041 - is the same field: it keeps its place, which the code of the base class - perhaps in
+     * a library that knows nothing of this class - reads directly) */
+    for (i = 0; i < rc->fieldNames->count; i++) {
+        const char* name = (const char*)rc->fieldNames->items[i];
+        if (!(rc->base && fcListHasStr(names, name))) fcListAdd(c, names, (void*)name);
+    }
     fcDictPut(cache, rc, names);
+    fcScratchResume(c, was);
     return names;
 }
-/* FieldIndex: name -> index + 1 (the last of a name wins, as the C# dictionary's indexer) */
+/* FieldIndex: name -> index + 1 (the last of a name wins) */
 static FcDict* fgFieldIndex(FcCtx* c, FcDict* namesCache, FcDict* cache, const FcRtClass* rc) {
     FcDict* index = (FcDict*)fcDictGet(cache, rc);
     FcList* names;
     int i;
+    int was;
     if (index) return index;
+    was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     names = fgFlattenedFieldNames(c, namesCache, rc);
     index = fcDictNew(c, FC_KEY_STR);
     for (i = 0; i < names->count; i++) fcDictPut(index, names->items[i], FC_IVAL(i + 1));
     fcDictPut(cache, rc, index);
+    fcScratchResume(c, was);
     return index;
 }
 
-/* Overloads.IsLoose / Overrides */
-static bool fgIsLoose(const char* d) { return !d || !*d || d[0] == 'g'; }
+/* fgIsLoose / Overrides */
+static bool fgIsLoose(const char* d) { if (d && *d == '&') d++; return !d || !*d || d[0] == 'g'; }
 static bool fgOverrides(const FcProto* derived, const FcProto* baseProto) {
     int i;
     if (derived->paramCount != baseProto->paramCount) return false;
     for (i = 0; i < derived->paramCount; i++) {
         const char* a = fcOverloadTypeAt(derived, i);
         const char* b = fcOverloadTypeAt(baseProto, i);
-        if (strcmp(a, b) == 0 || fgIsLoose(a) || fgIsLoose(b)) continue;
+        if (fgIsLoose(a) || fgIsLoose(b)) continue;
+        /* (the same full type: the kind and the signature behind it; `List<T>` of the base class is replaced by `List<int>`, as before) */
+        if (fcSameOverloadType(derived, baseProto, i)) continue;
+        if (strcmp(a, b) == 0 && (fcSigKeyOfParam(fcOverloadSigAt(derived, i)) || fcSigKeyOfParam(fcOverloadSigAt(baseProto, i)))) continue;
         return false;
     }
     return true;
+}
+/* The class whose code, and that of the classes derived from it, may use the method `proto` of `declaring`: with a protected override the first class that declares the
+ * member (SPEC 5.1.1) - its code calls it on every object, and the override runs. */
+static const FcRtClass* fgGrantingClass(const FcRtClass* declaring, const char* name, const FcProto* proto) {
+    const FcRtClass* grants = declaring;
+    const FcRtClass* rc;
+    int k;
+    if (proto->access != ACC_Protected || proto->isStatic) return declaring;
+    for (rc = declaring->base; rc; rc = rc->base) {
+        FcList* overloads = (FcList*)fcDictGet(rc->methods, name);
+        const FcProto* over = NULL;
+        for (k = 0; overloads && k < overloads->count && !over; k++) if (fgOverrides(proto, (FcProto*)overloads->items[k])) over = (FcProto*)overloads->items[k];
+        if (!over) continue;
+        if (over->isStatic || over->access != ACC_Protected) break;
+        grants = rc;
+    }
+    return grants;
 }
 static bool fgAllTrailingHaveDefaults(const FcProto* proto, int supplied) {
     int i;
@@ -379,14 +511,47 @@ static bool fgNeedsRuntimeChoice(FcProto** protos, int count, int argc) {
     return false;
 }
 static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, const char* name, int argc) {
-    const char* key = fcFmt(c, "%p\x01%s\x01%d", (const void*)self, name, argc);
-    FgCands* r = (FgCands*)fcDictGet(cache, key);
+    char small[256];
+    const char* key;
+    int n;
+    FgCands* r;
     FcList* protos;
     FcList* declaring;
     FcList* seen;
     const FcRtClass* rc;
+    uint32_t h;
     int i;
-    if (r) return r;
+    int was;
+    /* (no class of the chain has a method of that name - most of what the dispatchers ask, every class for every name: one empty set for all of them) */
+    h = fcDictHashOf(cache, name);
+    for (rc = self; rc && !fcDictHasHashed(rc->methods, name, h); rc = rc->base) { }
+    if (!rc) {
+        if (!(r = (FgCands*)fcDictGet(cache, "\x01none"))) {
+            int was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
+            r = (FgCands*)fcAlloc(c, sizeof *r);
+            r->protos = (FcProto**)fcAlloc(c, sizeof(void*));
+            r->declaring = r->grants = (const FcRtClass**)fcAlloc(c, sizeof(void*));
+            fcDictPut(cache, "\x01none", r);
+            fcScratchResume(c, was);
+        }
+        return r;
+    }
+    /* (the key on the stack: the lookup runs for every call the generator looks at, in every round of the fixpoint - copied into the arena only when new) */
+    n = (int)strlen(name);
+    if ((size_t)n + 32 < sizeof small) {
+        uintptr_t p = (uintptr_t)self;
+        char number[16];
+        char* to = small;
+        do { *to++ = (char)('a' + (p & 15)); p >>= 4; } while (p);
+        *to++ = '\x01';
+        memcpy(to, name, (size_t)n);
+        to += n;
+        *to++ = '\x01';
+        strcpy(to, fgIntKey(number, argc));
+    }
+    key = (size_t)n + 32 < sizeof small ? small : fcFmt(c, "%p\x01%s\x01%d", (const void*)self, name, argc);
+    if ((r = (FgCands*)fcDictGet(cache, key)) != NULL) return r;
+    was = fcScratchPause(c, cache);   /* (a cache of the whole generation; the lists for the search too - rare) */
     protos = fcListNew(c); declaring = fcListNew(c); seen = fcListNew(c);
     for (rc = self; rc; rc = rc->base) {
         FcList* overloads = (FcList*)fcDictGet(rc->methods, name);
@@ -417,19 +582,24 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
     r->count = protos->count;
     r->protos = (FcProto**)fcAlloc(c, sizeof(void*) * (size_t)(protos->count + 1));
     r->declaring = (const FcRtClass**)fcAlloc(c, sizeof(void*) * (size_t)(protos->count + 1));
-    for (i = 0; i < protos->count; i++) { r->protos[i] = (FcProto*)protos->items[i]; r->declaring[i] = (const FcRtClass*)declaring->items[i]; }
+    r->grants = (const FcRtClass**)fcAlloc(c, sizeof(void*) * (size_t)(protos->count + 1));
+    for (i = 0; i < protos->count; i++) {
+        r->protos[i] = (FcProto*)protos->items[i]; r->declaring[i] = (const FcRtClass*)declaring->items[i];
+        r->grants[i] = fgGrantingClass(r->declaring[i], name, r->protos[i]);
+    }
     r->runtimeChoice = fgNeedsRuntimeChoice(r->protos, r->count, argc);
-    fcDictPut(cache, key, r);
+    fcDictPut(cache, key == small ? fcStr(c, small) : key, r);
+    fcScratchResume(c, was);
     return r;
 }
 static int fgAccessOf(const FcProto* p) { return p->access < 0 ? ACC_Public : p->access; }
 /* FindMethodWithAccess(name, argc): the first candidate */
-typedef struct FgFound { FcProto* proto; const FcRtClass* declaring; int access; } FgFound;
+typedef struct FgFound { FcProto* proto; const FcRtClass* declaring; const FcRtClass* grants; int access; } FgFound;   /* grants: fgGrantingClass, for the access check */
 static FgFound fgFindMethodWithAccess(FcCtx* c, FcDict* cache, const FcRtClass* rc, const char* name, int argc) {
     FgCands* set = fgCandidates(c, cache, rc, name, argc);
     FgFound r;
-    if (set->count == 0) { r.proto = NULL; r.declaring = NULL; r.access = ACC_Public; return r; }
-    r.proto = set->protos[0]; r.declaring = set->declaring[0]; r.access = fgAccessOf(set->protos[0]);
+    if (set->count == 0) { r.proto = NULL; r.declaring = r.grants = NULL; r.access = ACC_Public; return r; }
+    r.proto = set->protos[0]; r.declaring = set->declaring[0]; r.grants = set->grants[0]; r.access = fgAccessOf(set->protos[0]);
     return r;
 }
 static FcProto* fgFindMethod(FcCtx* c, FcDict* cache, const FcRtClass* rc, const char* name, int argc) { return fgFindMethodWithAccess(c, cache, rc, name, argc).proto; }
@@ -491,12 +661,9 @@ static FcList* fgReflectedInterfaces(FcCtx* c, const FcRtClass* rc, bool declare
 /* ---- ArrayElem ---- */
 static int fgAeTypeOf(int code) { return code & 0x3F; }
 static bool fgAeIsDefined(int code) { return (code & 0x40) != 0; }
+static int fgAeFlags(int code) { return (code & 0x40 ? 8 : 0) | (code & 0x80 ? 32 : 0); }   /* TU_DEFINED, TU_FROZEN */
+/* (the key of an entry of g_arrClasses for arrays of arrays: `[<ArrayElem code>]<text>`, see TypeArrayOuter) */
+static bool fgArrKeyIsArray(const char* text) { return text && text[0] == '['; }
+static int fgArrKeyCode(const char* text) { return atoi(text + 1); }
+static const char* fgArrKeyRest(const char* text) { const char* close = strchr(text, ']'); return close && close[1] ? close + 1 : NULL; }
 static const char* fgAeClassText(FcCtx* c, const char* unit) { const char* at = strchr(unit, '\x02'); return at ? fcStrN(c, unit, (size_t)(at - unit)) : unit; }
-static const char* fgAeName0(int type) {
-    switch (type) {
-        case AE_I8: return "int[8]"; case AE_I16: return "int[16]"; case AE_I32: return "int[32]"; case AE_I64: return "int";
-        case AE_F8: return "float[8]"; case AE_F16: return "float[16]"; case AE_F32: return "float[32]"; case AE_F64: return "float";
-        case AE_Bool: return "bool"; case AE_Char: return "char"; case AE_U8: return "byte"; case AE_Word: return "word"; default: return "any";
-    }
-}
-static bool fgAeIsFloat(int type) { return type == AE_F8 || type == AE_F16 || type == AE_F32 || type == AE_F64; }

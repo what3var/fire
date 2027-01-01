@@ -1,0 +1,14 @@
+// `l[9] = 3` on a List<int>: the way for `int`, one message - not the general one, which reads the old value first
+class T {
+    public static undefined Run(List<int> l, List<float> f, any n) {
+        l[0] = 4; l[1] = n; f[0] = 1.5
+        print(l[0] + " " + l[1] + " " + f[0])
+        try { l[9] = 3; print("goes on") } catch (e) { print(e.Message); e.resume() }
+        try { print(l[9]) } catch (e) { print(e.Message); e.resume() }
+        any a = l
+        try { a[9] = 3; print("goes on") } catch (e) { print(e.Message); e.resume() }
+    }
+}
+var l = new List<int>(); l.Add(1); l.Add(2)
+var f = new List<float>(); f.Add(1)
+T.Run(l, f, 7)

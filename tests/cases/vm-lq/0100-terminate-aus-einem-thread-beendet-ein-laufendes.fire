@@ -1,5 +1,5 @@
 #import "time"
-class Exception { string message; construct(string message = "") { this.message = message } }
+class Exception { public string message; construct(string message = "") { this.message = message } }
 fire { Sleep(100ms); terminate(3) }
 Sleep(20s)
 print("nie")

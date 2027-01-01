@@ -1,0 +1,1 @@
+6305-rawadd-with-an-argument.fire(1): error E3205: [RawAdd] takes nothing behind its name - the array and the number of elements are those of [RawList "count"]

@@ -1,0 +1,39 @@
+#intwidth 16
+#arraywidth 32
+int numbers[] = new int[40000]
+byte bytes[] = new byte[70000]
+word words[] = new word[40000]
+any values[] = new any[40000]
+values[39999] = "last"
+float floats[] = new float[33000]
+int[64] n = 0
+foreach (v in numbers) { n++ }
+print(n)
+n = 0
+foreach (v in bytes) { n++ }
+print(n)
+n = 0
+foreach (v in words) { n++ }
+print(n)
+n = 0
+any last = undefined
+foreach (v in values) { n++
+ last = v }
+print(n + " " + last)
+n = 0
+foreach (v in floats) { n++ }
+print(n)
+string text = "0123456789"
+for (int i = 0; i < 12; i++) { text = text + text }
+n = 0
+foreach (c in text) { n++ }
+print(n)
+any enumerator = bytes
+n = 0
+var walk = enumerator.GetEnumerator()
+while (walk.MoveNext()) { n++ }
+print(n)
+n = 0
+foreach (v in enumerator) { n++ }
+print(n)
+//# name: #intwidth 16: `foreach` and an enumerator go to the end of an array or a string, also behind 32767 elements (#arraywidth 32)

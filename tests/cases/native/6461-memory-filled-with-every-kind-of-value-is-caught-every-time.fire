@@ -1,0 +1,36 @@
+#extern "libc.so.6"
+extern int malloc(int size)
+extern int getrlimit(int resource, int limit)
+extern int setrlimit(int resource, int limit)
+extern int sscanf(string text, string format, int out)
+class P { public int x; public string s; public P next }
+class T {
+  public static int Fill(string kind) {
+    int n = 0
+    if (kind == "objects") { var l = new List<P>(); while (true) { var p = new P(); p.x = n; l.Add(p); n++ } }
+    if (kind == "chain") { P head; while (true) { var p = new P(); p.next = head; head = p; n++ } }
+    if (kind == "strings") { var l = new List<string>(); while (true) { l.Add("text " + n); n++ } }
+    if (kind == "dict") { var d = new Dictionary<int, string>(); while (true) { d[n] = "v" + n; n++ } }
+    if (kind == "dictobj") { var d = new Dictionary<string, P>(); while (true) { d["k" + n] = new P(); n++ } }
+    if (kind == "arrays") { var l = new List<int[]>(); while (true) { l.Add(new int[16]); n++ } }
+    if (kind == "lambdas") { var l = new List<any>(); while (true) { int k = n; l.Add(() => k + 1); n++ } }
+    if (kind == "ints") { var l = new List<int>(); while (true) { l.Add(n); n++ } }
+    if (kind == "raw") { var a = new string[2000000]; while (n < a.length) { a[n] = "some text of a few characters " + n; n++ } }
+    return n
+  }
+}
+// RLIMIT_AS (9 on Linux): the address space of the process at most 70 MB
+var lim = malloc(16)
+getrlimit(9, lim)
+sscanf("70000000", "%ld", lim)
+print(setrlimit(9, lim))
+foreach (kind in ["objects", "chain", "strings", "dict", "dictobj", "arrays", "lambdas", "ints", "raw"]) {
+  for (int round = 1; round <= 2; round++) {
+    try { T.Fill(kind); print("filled") }
+    catch (OutOfMemoryException e) { print(kind + " " + round + ": " + e.Message) }
+  }
+}
+//# note: the limit of the address space comes from setrlimit of the C library of Linux; a sanitizer has its own allocator (it ends the program)
+//# needs: linux nosanitize
+//# windows: not run - setrlimit of libc.so.6, a name of Linux
+//# name: memory filled with objects, strings, dictionaries, arrays and lambdas, each twice: every time the OutOfMemoryException is caught and the memory comes back

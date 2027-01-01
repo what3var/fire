@@ -7,5 +7,5 @@ print(arr.length)
 int fixedArr[3]
 fixedArr[0] = 99
 print(fixedArr[0])
-//# note: what the test program said to expect (for a reader, it was not checked): 30 / 5 / 99
+//# note: what to expect, for a reader (not checked): 30 / 5 / 99
 //# name: Bytecode-Test: Arrays (new, Index-Zugriff, length, Deklarator-Sugar)

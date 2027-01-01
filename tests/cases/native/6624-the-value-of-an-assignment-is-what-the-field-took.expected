@@ -1,0 +1,155 @@
+--- a
+int: int 97
+any: int 97
+this: int 97
+bare: int 97
+float: Field 'f' is a float, not Char.
+float any: Field 'f' is a float, not Char.
+int[8]: int 97
+float[16]: Field 'h' is a float, not Char.
+string: string a
+cm: Expected unit 'cm', got: (no unit).
+m: Field 'l' is a float, not Char.
+defined: Field 'd' is a float, not Char.
+static: Field 'st' is a float, not Char.
+chain: int 97
+chain any: int 97
+chain float: Field 'f' is a float, not Char.
+local: int 97
+add: int 97
+add any: float 97.5
+add cm: Incompatible units: 'cm' cannot be converted to 'unitless'.
+--- Green
+int: int 1
+any: int 1
+this: int 1
+bare: int 1
+float: float 1
+float any: float 1
+int[8]: int 1
+float[16]: float 1
+string: string Green
+cm: Expected unit 'cm', got: (no unit).
+m: Expected unit 'm', got: (no unit).
+defined: float 1
+static: float 1
+chain: int 1
+chain any: int 1
+chain float: float 1
+local: int 1
+add: int 1
+add any: float 1.5
+add cm: Incompatible units: 'cm' cannot be converted to 'unitless'.
+--- 3
+int: int 3
+any: int 3
+this: int 3
+bare: int 3
+float: float 3
+float any: float 3
+int[8]: int 3
+float[16]: float 3
+string: string 3
+cm: Expected unit 'cm', got: (no unit).
+m: Expected unit 'm', got: (no unit).
+defined: float 3
+static: float 3
+chain: int 3
+chain any: int 3
+chain float: float 3
+local: int 3
+add: int 3
+add any: float 3.5
+add cm: Incompatible units: 'cm' cannot be converted to 'unitless'.
+--- 2.6
+int: Field 'i' is an int, not Float.
+any: Field 'i' is an int, not Float.
+this: Field 'i' is an int, not Float.
+bare: Field 'i' is an int, not Float.
+float: float 2.6
+float any: float 2.6
+int[8]: Field 'b' is an int, not Float.
+float[16]: float 2.599609375
+string: string 2.6
+cm: Expected unit 'cm', got: (no unit).
+m: Expected unit 'm', got: (no unit).
+defined: float 2.6
+static: float 2.6
+chain: Field 'i' is an int, not Float.
+chain any: Field 'i' is an int, not Float.
+chain float: float 2.6
+local: Variable 'q' is an int, not Float.
+add: Field 'i' is an int, not Float.
+add any: float 3.1
+add cm: Incompatible units: 'cm' cannot be converted to 'unitless'.
+--- 7mm
+int: Expected unit 'unitless', got: mm.
+any: Expected unit 'unitless', got: mm.
+this: Expected unit 'unitless', got: mm.
+bare: Expected unit 'unitless', got: mm.
+float: Expected unit 'unitless', got: mm.
+float any: Expected unit 'unitless', got: mm.
+int[8]: Expected unit 'unitless', got: mm.
+float[16]: Expected unit 'unitless', got: mm.
+string: string 7mm
+cm: int 1cm
+m: float 0.007m
+defined: Expected unit 'unitless', got: mm.
+static: Expected unit 'unitless', got: mm.
+chain: Expected unit 'unitless', got: mm.
+chain any: Expected unit 'unitless', got: mm.
+chain float: Expected unit 'unitless', got: mm.
+local: Expected unit 'unitless', got: mm.
+add: Incompatible units: 'unitless' cannot be converted to 'mm'.
+add any: Incompatible units: 'unitless' cannot be converted to 'mm'.
+add cm: int 2cm
+--- 2m
+int: Expected unit 'unitless', got: m.
+any: Expected unit 'unitless', got: m.
+this: Expected unit 'unitless', got: m.
+bare: Expected unit 'unitless', got: m.
+float: Expected unit 'unitless', got: m.
+float any: Expected unit 'unitless', got: m.
+int[8]: Expected unit 'unitless', got: m.
+float[16]: Expected unit 'unitless', got: m.
+string: string 2m
+cm: int 200cm
+m: float 2m
+defined: Expected unit 'unitless', got: m.
+static: Expected unit 'unitless', got: m.
+chain: Expected unit 'unitless', got: m.
+chain any: Expected unit 'unitless', got: m.
+chain float: Expected unit 'unitless', got: m.
+local: Expected unit 'unitless', got: m.
+add: Incompatible units: 'unitless' cannot be converted to 'm'.
+add any: Incompatible units: 'unitless' cannot be converted to 'm'.
+add cm: int 201cm
+--- 300
+int: int 300
+any: int 300
+this: int 300
+bare: int 300
+float: float 300
+float any: float 300
+int[8]: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+float[16]: float 300
+string: string 300
+cm: Expected unit 'cm', got: (no unit).
+m: Expected unit 'm', got: (no unit).
+defined: float 300
+static: float 300
+chain: int 300
+chain any: int 300
+chain float: float 300
+local: int 300
+add: int 300
+add any: float 300.5
+add cm: Incompatible units: 'cm' cannot be converted to 'unitless'.
+int 97
+int 4
+float 3 1.5
+float 3 1.5
+float 3 1.5
+float 3 1.5
+int 4 int 6 int 1 int 0cm
+9 1

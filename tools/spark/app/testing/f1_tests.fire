@@ -1,0 +1,709 @@
+// The parts of the frame (ROADMAP_IDE "Was F-M1 noch fehlt"): a file changed on the disk, Ctrl+Click, the filters of the Error List, renaming a symbol,
+// the settings pages of the extensions, the explorer's context menu and dragging, the program arguments, CPU and memory, the test tree, the progress
+// bar, floating panels in the layout. Headless (the tests set FIRE_DISPLAY=headless and FIRE_SYSTEM_THEME=off themselves), against the real forge serve,
+// forge plan and the VM that `forge test` names.
+#import "testing"
+#import "filesystem"
+
+class F1 {
+    // Cycles of the window until `condition()` holds (the watchers and the clients are pumped there).
+    public static bool Until(SparkApp.MainWindow w, bool lambda condition, defined int ms = 20000) { return w.Services.RunUntil(condition, ms) }
+
+    // Cycles for `ms` milliseconds (to see that nothing comes).
+    public static undefined Idle(SparkApp.MainWindow w, defined int ms) {
+        var end = Spark.Services.Clock.Ticks() + ms
+        w.Services.RunUntil(func () => { return Spark.Services.Clock.Ticks() >= (taking end) }, ms + 1000)
+    }
+}
+
+class F1Tests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "a file changed on the disk: read again without changes; with changes spark asks - No keeps them, Yes reloads; spark's own save is no change"]
+    undefined DiskReload() {
+        var w = SparkShots.Make("disk")
+        w.Begin(new string[0])
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-disk")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        var path = IO.Path.Combine(dir, "notes.txt")
+        IO.File.WriteAllText(path, "one\n")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        var t = Fixture.Editor(w)
+        Testing.Assert.IsTrue(w.Disk.Watches(dir))
+        // another program writes it: the document is clean, so it is read again
+        IO.File.WriteAllText(path, "two\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on t => { return this.Code.Text == "two\n" }), "not read again: " + t.Code.Text)
+        Testing.Assert.IsFalse(w.ActiveDocument.Doc.IsDirty)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        // with changes: spark asks; No keeps the text of the editor
+        t.Code.SetCaret(0)
+        t.Code.InsertText("x")
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        IO.File.WriteAllText(path, "three\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog != undefined }), "no question")
+        SparkApp.ConfirmDialog c = w.OpenDialog!SparkApp.ConfirmDialog
+        Testing.Assert.AreEqual("reload", c.Purpose)
+        c.Press("cancel")
+        Testing.Assert.AreEqual("xtwo\n", t.Code.Text)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        // the same text again is no new question
+        F1.Idle(w, 400)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        // changed once more: Yes takes the file
+        IO.File.WriteAllText(path, "four\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return OpenDialog != undefined }), "no second question")
+        SparkApp.ConfirmDialog c2 = w.OpenDialog!SparkApp.ConfirmDialog
+        c2.Press("yes")
+        Testing.Assert.AreEqual("four\n", t.Code.Text)
+        Testing.Assert.IsFalse(w.ActiveDocument.Doc.IsDirty)
+        // spark saves: no question, no reload
+        t.Code.SetCaret(0)
+        t.Code.InsertText("y")
+        w.Save(w)
+        F1.Idle(w, 600)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual("yfour\n", t.Code.Text)
+        // a closed document's folder is not watched any more
+        w.dock.Documents().Close(w.ActiveDocument.Tab)
+        Testing.Assert.IsFalse(w.Disk.Watches(dir))
+    }
+
+    [Test "Ctrl+click goes to the definition (another file opens); the Error List filters errors, warnings, messages and the active document"]
+    undefined CtrlClickAndFilters() {
+        var sln = Fixture.Solution("ctrlclick")
+        var w = Fixture.Opened("ctrlclick", sln)
+        var main = Fixture.Main(sln)
+        w.OpenPath(main)
+        var t = Fixture.Editor(w)
+        var root = w.UIRoot
+        SparkShots.Settle(w)
+        // Ctrl+click on "Greeter" in main.fire: greeter.fire opens at the class
+        var c = t.Code
+        var at = c.Text.IndexOf("Greeter") + 2
+        var x = c.TextLeft() + c.XInRow(root, at) - c.Hbar.Offset + 1
+        var y = c.RowY(0) + 3
+        root.Modifiers = UI.KeyMods.LeftCtrl
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+        root.Modifiers = UI.KeyMods.None
+        Testing.Assert.AreEqual(at, c.Caret)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ActiveDocument.Doc.Title == "greeter.fire" }, 30000), "Ctrl+click did not open greeter.fire")
+        Testing.Assert.AreEqual(0, Fixture.Editor(w).Code.CaretLine)
+        // an ordinary click only moves the caret
+        w.OpenPath(main)
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+        F1.Idle(w, 300)
+        Testing.Assert.AreEqual("main.fire", w.ActiveDocument.Doc.Title)
+        // an error in main.fire: the filter of the errors hides it, the strip still counts it
+        t.Code.SetCaret(t.Code.Text.Length)
+        t.Code.InsertText("var z = nope\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.ErrorRows.Count > 0 }, 60000), "no error came")
+        Testing.Assert.AreEqual("Errors (1)", w.ErrorTools.Find("errors.errors").Text)
+        Testing.Assert.IsTrue(w.ErrorStrip != undefined)
+        // the symbol column of the grid (first, before the file): the error symbol in the red of errors, a row of none has no symbol; it sorts by severity
+        var sym = w.errors.Columns[0]
+        Testing.Assert.AreEqual(1, w.ErrorRows[0].Severity)
+        Testing.Assert.IsTrue(sym.Icon(1) != undefined)
+        Testing.Assert.IsTrue(sym.Icon(2) != undefined)
+        Testing.Assert.IsTrue(sym.Icon(3) != undefined)
+        Testing.Assert.IsTrue(sym.Icon(0) == undefined)
+        Testing.Assert.IsTrue(sym.IconBrush(1) != undefined)
+        Testing.Assert.IsTrue(sym.Sortable)
+        w.SetErrorFilter("errors", false)
+        Testing.Assert.AreEqual(0, w.ErrorRows.Count)
+        Testing.Assert.AreEqual("Errors (1)", w.ErrorTools.Find("errors.errors").Text)
+        w.SetErrorFilter("errors", true)
+        Testing.Assert.AreEqual(1, w.ErrorRows.Count)
+        // a click on the button of the strip toggles it as well
+        w.ToolClicked(w.ErrorTools.Find("errors.errors"))
+        Testing.Assert.AreEqual(0, w.ErrorRows.Count)
+        w.ToolClicked(w.ErrorTools.Find("errors.errors"))
+        // only the active document: greeter.fire has none, main.fire one
+        w.SetErrorFilter("current", true)
+        Testing.Assert.AreEqual(1, w.ErrorRows.Count)
+        w.OpenPath(IO.Path.Combine(IO.Path.GetDirectoryName(main), "greeter.fire"))
+        Testing.Assert.AreEqual(0, w.ErrorRows.Count)
+        Testing.Assert.AreEqual("Errors (0)", w.ErrorTools.Find("errors.errors").Text)
+        w.OpenPath(main)
+        Testing.Assert.AreEqual(1, w.ErrorRows.Count)
+        w.SetErrorFilter("current", false)
+        SparkShots.Settle(w)
+    }
+
+    [Test "the Error List has a symbol column before the file (error, warning, message in their colours), sorted by a click on its header; the picture"]
+    undefined SeveritySymbols() {
+        var sln = Fixture.Solution("severity")
+        var w = Fixture.Opened("severity", sln)
+        var main = Fixture.Main(sln)
+        var items = new List<Spark.Diagnostic>()
+        items.Add(new Spark.Diagnostic(main, 2, 5, "a message of the build", Spark.Severity.Information))
+        items.Add(new Spark.Diagnostic(main, 3, 1, "a warning of the build", Spark.Severity.Warning))
+        items.Add(new Spark.Diagnostic(main, 1, 9, "an error of the build", Spark.Severity.Error))
+        w.Publish(main, "build", items)
+        // the rows: errors first, then warnings, then messages, each with its severity
+        Testing.Assert.AreEqual(3, w.ErrorRows.Count)
+        Testing.Assert.AreEqual("1,2,3", "" + w.ErrorRows[0].Severity + "," + w.ErrorRows[1].Severity + "," + w.ErrorRows[2].Severity)
+        Testing.Assert.AreEqual("Severity", w.errors.Columns[0].Member)
+        Testing.Assert.AreEqual("File", w.errors.Columns[1].Member)
+        Testing.Assert.AreEqual("Column", w.errors.Columns[3].Member)
+        // a click on the header of the symbol column sorts by it (the program's list is not changed: the grid shows its own order): the messages first, then the other way
+        w.errors.Sort(0, true)
+        Testing.Assert.AreEqual("a message of the build", w.errors.RowAt(0).Message)
+        w.errors.Sort(0, false)
+        Testing.Assert.AreEqual("an error of the build", w.errors.RowAt(0).Message)
+        w.panelErrors.Show()
+        w.panelErrors.Activate()
+        SparkShots.Check(w, "f5-errors")
+    }
+
+    [Test "the Error List has one row for a finding that forge serve and the last build both report (full path and column kept); what only the build said stays when the analysis no longer says it"]
+    undefined OneRowPerFinding() {
+        var sln = Fixture.Solution("onerow")
+        var w = Fixture.Opened("onerow", sln)
+        var greeter = IO.Path.Combine(IO.Path.GetDirectoryName(Fixture.Main(sln)), "greeter.fire")
+        // the build: the path as forge printed it, no column - and a finding only the build has
+        var build = new Spark.Diagnostic("greeter.fire", 4, 0, "Expected ')'", Spark.Severity.Error)
+        build.Code = "E3000"
+        build.Source = "build"
+        w.AddDiagnostic(build)
+        var only = new Spark.Diagnostic("greeter.fire", 9, 0, "something only the build sees", Spark.Severity.Warning)
+        only.Code = "W1"
+        only.Source = "build"
+        w.AddDiagnostic(only)
+        Testing.Assert.AreEqual(2, w.ErrorRows.Count)
+        // forge serve reports the first one too: one row, with the full path and the column
+        var serve = new Spark.Diagnostic(greeter, 4, 17, "Expected ')'", Spark.Severity.Error)
+        serve.Code = "E3000"
+        var items = new List<Spark.Diagnostic>()
+        items.Add(serve)
+        w.Publish(greeter, "serve", items)
+        Testing.Assert.AreEqual(2, w.ErrorRows.Count)
+        Testing.Assert.AreEqual(greeter, w.ErrorRows[0].Path)
+        Testing.Assert.AreEqual(17, w.ErrorRows[0].Column)
+        Testing.Assert.AreEqual("E3000", w.ErrorRows[0].Code)
+        Testing.Assert.AreEqual(2, w.AllDiagnostics().Count, "get_diagnostics of the MCP server reads the same")
+        // each source still has its own (the squiggles, the next publication of a source)
+        Testing.Assert.AreEqual(1, w.DiagnosticsOf(greeter, "serve").Count)
+        Testing.Assert.AreEqual(2, w.DiagnosticsOf("greeter.fire", "build").Count)
+        // the analysis no longer reports it: what the last build said is still in the list, until the next build
+        w.Publish(greeter, "serve", new List<Spark.Diagnostic>())
+        Testing.Assert.AreEqual(2, w.ErrorRows.Count)
+        Testing.Assert.AreEqual("greeter.fire", w.ErrorRows[0].Path)
+        w.ClearDiagnostics("build")
+        Testing.Assert.AreEqual(0, w.ErrorRows.Count)
+    }
+
+    [Test "rename a symbol: the new name is asked, the open document changes in its editor (one undo), a file that is not open on the disk after a question; a file that changed since is left"]
+    undefined RenameSymbol() {
+        var sln = Fixture.Solution("rename")
+        var w = Fixture.Opened("rename", sln)
+        var main = Fixture.Main(sln)
+        var greeter = IO.Path.Combine(IO.Path.GetDirectoryName(main), "greeter.fire")
+        w.OpenPath(greeter)
+        var t = Fixture.Editor(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Services.Serve.IsReady }, 30000))
+        w.UIRoot.SetFocus(t.Code)
+        SparkShots.Settle(w)
+        // F2 on the class name: the dialog asks for the new name
+        t.Code.SetCaret(t.Code.Text.IndexOf("Greeter") + 2)
+        SparkShots.Key(w.UIRoot, 1073741883)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.RefactorDialog, "no dialog")
+        SparkApp.RefactorDialog ask = w.OpenDialog!SparkApp.RefactorDialog
+        Testing.Assert.AreEqual("Greeter", ask.Field.Text)
+        // the scope: the solution at first
+        Testing.Assert.AreEqual(1, ask.Scope.SelectedIndex)
+        // a bad name keeps it open
+        ask.Field.Text = "9x"
+        ask.Press("preview")
+        Testing.Assert.IsTrue(ask.Problem.Text != "")
+        Testing.Assert.IsFalse(ask.Planned)
+        ask.Field.Text = "Hello"
+        ask.Press("preview")
+        Testing.Assert.IsTrue(F1.Until(w, func () on ask => { return Planned }, 30000), "no preview: " + ask.Problem.Text)
+        // the places of the two files are shown: greeter.fire (open) and main.fire (on the disk)
+        Testing.Assert.AreEqual(2, ask.FilePaths.Count)
+        Testing.Assert.IsTrue(ask.FilePaths.Contains(main))
+        ask.Press("apply")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "still open: " + ask.Problem.Text)
+        Testing.Assert.IsTrue(Fixture.Has(t.Code.Text, "class Hello {"), t.Code.Text)
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(main), "new Hello(\"fire\")"), IO.File.ReadAllText(main))
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        // one step of undo in the editor
+        t.Code.Undo()
+        Testing.Assert.IsTrue(Fixture.Has(t.Code.Text, "class Greeter {"), t.Code.Text)
+        t.Code.Redo()
+        // the whole refactoring can be taken back (the disk file, the open document, one action)
+        Testing.Assert.IsTrue(w.Renamer.CanUndo)
+        Testing.Assert.AreEqual("", w.Renamer.UndoLast())
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(main), "new Greeter(\"fire\")"), IO.File.ReadAllText(main))
+        Testing.Assert.IsTrue(Fixture.Has(t.Code.Text, "class Greeter {"), t.Code.Text)
+        // the project is read again (serve gets the file from the disk); main.fire changes on the disk afterwards: all or none - nothing is written
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plans >= 2 }, 30000), "the plan was not read again")
+        F1.Idle(w, 300)
+        t.Code.SetCaret(t.Code.Text.IndexOf("Text") + 1)
+        w.RenameSymbol(w)
+        SparkApp.RefactorDialog ask2 = w.OpenDialog!SparkApp.RefactorDialog
+        ask2.Field.Text = "Say"
+        ask2.Press("preview")
+        Testing.Assert.IsTrue(F1.Until(w, func () on ask2 => { return Planned }, 30000), "no second preview: " + ask2.Problem.Text)
+        var before = IO.File.ReadAllText(main)
+        IO.File.WriteAllText(main, "// moved\n" + before)
+        ask2.Press("apply")
+        Testing.Assert.IsTrue(w.OpenDialog == ask2, "closed")
+        Testing.Assert.IsTrue(Fixture.Has(ask2.Problem.Text, "main.fire"), ask2.Problem.Text)
+        Testing.Assert.IsTrue(Fixture.Has(t.Code.Text, "string Text()"), t.Code.Text)
+        Testing.Assert.AreEqual("// moved\n" + before, IO.File.ReadAllText(main))
+        // the file is as serve read it again: the same plan fits, and then it works
+        IO.File.WriteAllText(main, before)
+        ask2.Press("preview")
+        Testing.Assert.IsTrue(F1.Until(w, func () on ask2 => { return Planned }, 30000), "no third preview")
+        ask2.Press("apply")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, ask2.Problem.Text)
+        Testing.Assert.IsTrue(Fixture.Has(t.Code.Text, "string Say()"), t.Code.Text)
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(main), "g.Say()"), IO.File.ReadAllText(main))
+        // a name of the standard library cannot be renamed
+        var m = w.OpenPath(main)
+        var t2 = Fixture.Editor(w)
+        t2.Code.SetCaret(t2.Code.Text.IndexOf("print") + 2)
+        w.RenameSymbol(w)
+        SparkApp.RefactorDialog ask3 = w.OpenDialog!SparkApp.RefactorDialog
+        ask3.Field.Text = "show"
+        ask3.Press("preview")
+        Testing.Assert.IsTrue(F1.Until(w, func () on ask3 => { return this.Problem.Text.Contains("cannot") }, 30000), ask3.Problem.Text)
+        ask3.Press("cancel")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+    }
+
+    [Test "the settings dialog: the settings an extension declares (a page each, by their page) and its settings pages (ISettingsPage); a value that is no number and a page that says no keep it open"]
+    undefined ExtensionSettings() {
+        var w = SparkShots.Make("extsettings")
+        w.Begin(new string[0])
+        var d = new Spark.Description()
+        d.Name = "pixel"
+        foreach (x in [["pixel.grid", "bool", "Show the grid", "Editors/Pixel"], ["pixel.zoom", "int", "Zoom", "Editors/Pixel"], ["pixel.mode", "choice", "Mode", ""], ["pixel.name", "string", "Name", ""]]) {
+            var info = new Spark.SettingInfo()
+            info.Id = x[0]
+            info.Type = x[1]
+            info.Title = x[2]
+            info.Page = x[3]
+            if (info.Type == "choice") {
+                info.Choices.Add("fast")
+                info.Choices.Add("exact")
+                info.Default = "exact"
+            }
+            if (info.Type == "int") { info.Default = 2 }
+            d.Settings.Add(info)
+        }
+        var pageInfo = new Spark.SettingsPageInfo()
+        pageInfo.Id = "colors"
+        pageInfo.Title = "Pixel colours"
+        d.SettingsPages.Add(pageInfo)
+        var missing = new Spark.SettingsPageInfo()
+        missing.Id = "other"
+        missing.Title = "Not loaded"
+        d.SettingsPages.Add(missing)
+        // (the pages of the extensions built into spark come first: Editors/Markdown, Editors/Profile, Editors/Pixel - the test's settings of the
+        // page Editors/Pixel go onto the page of spark.pixel)
+        w.Options(w)
+        SparkApp.SettingsDialog before = w.OpenDialog!SparkApp.SettingsDialog
+        var builtIn = before.PageCount
+        var b = before.Declared.Count
+        before.Press("cancel")
+        w.Extensions.Add(d)
+        var page = new ColoursPage()
+        w.RegisterSettingsPage("pixel", "colors", page)
+        w.Options(w)
+        SparkApp.SettingsDialog s = w.OpenDialog!SparkApp.SettingsDialog
+        // and the test's own: pixel (the settings without a page), Pixel colours, Not loaded
+        Testing.Assert.AreEqual(builtIn + 3, s.PageCount)
+        var pixelPage = s.PageNamed("Editors/Pixel")
+        Testing.Assert.IsTrue(pixelPage > 0)
+        Testing.Assert.AreEqual(builtIn, s.PageNamed("pixel"))
+        Testing.Assert.AreEqual(b + 4, s.Declared.Count)
+        Testing.Assert.AreEqual(1, page.Views)
+        Testing.Assert.AreEqual("2", s.Declared[b + 1].Field.Text)
+        Testing.Assert.AreEqual(1, s.Declared[b + 2].Choice.SelectedIndex)
+        s.ShowPage(pixelPage)
+        Testing.Assert.IsTrue(s.Pages[pixelPage].View.Visible)
+        Testing.Assert.IsFalse(s.Pages[0].View.Visible)
+        SparkShots.Settle(w)
+        // a zoom that is no number: the dialog stays, on its page
+        s.ShowPage(0)
+        s.Declared[b].Check.IsChecked = true
+        s.Declared[b + 1].Field.Text = "big"
+        s.Declared[b + 2].Choice.SelectedIndex = 0
+        s.Declared[b + 3].Field.Text = "sprite"
+        s.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == s)
+        Testing.Assert.IsTrue(s.Pages[pixelPage].View.Visible)
+        Testing.Assert.IsTrue(Fixture.Has(s.Problem.Text, "Zoom"), s.Problem.Text)
+        // the page of the extension says no once
+        s.Declared[b + 1].Field.Text = "4"
+        page.Refuse = true
+        s.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == s)
+        Testing.Assert.IsTrue(s.Pages[builtIn + 1].View.Visible)
+        page.Refuse = false
+        s.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual(true, w.Settings.Get("pixel", "pixel.grid", false))
+        Testing.Assert.AreEqual(4, w.Settings.Get("pixel", "pixel.zoom", 0))
+        Testing.Assert.AreEqual("fast", w.Settings.Get("pixel", "pixel.mode", ""))
+        Testing.Assert.AreEqual("sprite", w.Settings.Get("pixel", "pixel.name", ""))
+        Testing.Assert.AreEqual("#336699", w.Settings.Get("pixel", "colour", ""))
+        // opened again: the values are there
+        w.Options(w)
+        SparkApp.SettingsDialog again = w.OpenDialog!SparkApp.SettingsDialog
+        Testing.Assert.IsTrue(again.Declared[b].Check.IsChecked)
+        Testing.Assert.AreEqual("4", again.Declared[b + 1].Field.Text)
+        again.Press("cancel")
+    }
+
+    [Test "the settings dialog: the ESP-IDF folder (spark.idfPath) on General - the line below says what is found (the folder esp-idf/tools as its parent), a folder without tools/idf.py says so, OK keeps it"]
+    undefined IdfFolder() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-idf-setting-" + Spark.Services.Clock.Ticks())
+        var root = IO.Path.Combine(IO.Path.Combine(dir, "v6.1.1"), "esp-idf")
+        IO.Directory.CreateDirectory(IO.Path.Combine(root, "tools"))
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(root, "tools"), "idf.py"), "")
+        var w = SparkShots.Make("idfsetting")
+        w.Begin(new string[0])
+        w.Options(w)
+        SparkApp.SettingsDialog s = w.OpenDialog!SparkApp.SettingsDialog
+        Testing.Assert.AreEqual("", s.IdfPath.Text)
+        Testing.Assert.IsTrue(s.IdfFound.Text != "", "the line says what is found or where it looked")
+        var none = IO.Path.Combine(dir, "nothing")
+        s.IdfPath.Text = none
+        s.ShowIdf()
+        Testing.Assert.IsTrue(s.IdfFound.Text.Contains(none), s.IdfFound.Text)
+        s.IdfPath.Text = IO.Path.Combine(root, "tools")
+        s.ShowIdf()
+        Testing.Assert.AreEqual("ESP-IDF 6.1.1 in " + root + " (setting).", s.IdfFound.Text)
+        s.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual(IO.Path.Combine(root, "tools"), w.Settings.Get("spark", "idfPath", ""))
+        w.Options(w)
+        SparkApp.SettingsDialog again = w.OpenDialog!SparkApp.SettingsDialog
+        Testing.Assert.AreEqual(IO.Path.Combine(root, "tools"), again.IdfPath.Text)
+        again.Press("cancel")
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the settings dialog: the ESP8266_RTOS_SDK folder (spark.idf8266Path) below the ESP-IDF folder - its line names the SDK it takes, only ESP-IDF there: the message of the target esp8266; an ESP8266_RTOS_SDK in the ESP-IDF field says where it belongs; OK keeps it"]
+    undefined Idf8266Folder() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-idf8266-setting-" + Spark.Services.Clock.Ticks())
+        var idf = IO.Path.Combine(IO.Path.Combine(dir, "v6.1.1"), "esp-idf")
+        IO.Directory.CreateDirectory(IO.Path.Combine(idf, "tools"))
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(idf, "tools"), "idf.py"), "")
+        var sdk = IO.Path.Combine(dir, "ESP8266_RTOS_SDK")
+        var include = IO.Path.Combine(IO.Path.Combine(IO.Path.Combine(sdk, "components"), "esp8266"), "include")
+        IO.Directory.CreateDirectory(include)
+        IO.Directory.CreateDirectory(IO.Path.Combine(sdk, "tools"))
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(sdk, "tools"), "idf.py"), "")
+        IO.File.WriteAllText(IO.Path.Combine(include, "esp_idf_version.h"), "#define ESP_IDF_VERSION_MAJOR   3\n#define ESP_IDF_VERSION_MINOR   4\n#define ESP_IDF_VERSION_PATCH   0\n")
+        var w = SparkShots.Make("idf8266setting")
+        w.Begin(new string[0])
+        w.Options(w)
+        SparkApp.SettingsDialog s = w.OpenDialog!SparkApp.SettingsDialog
+        Testing.Assert.AreEqual("", s.Idf8266Path.Text)
+        Testing.Assert.IsTrue(s.Idf8266Found.Text != "", "the line says what is found or where it looked")
+        s.Idf8266Path.Text = sdk
+        s.ShowIdf()
+        Testing.Assert.AreEqual("ESP8266_RTOS_SDK 3.4.0 in " + sdk + " (setting).", s.Idf8266Found.Text)
+        // only ESP-IDF (the ESP-IDF field): the line of the ESP8266 says what is missing
+        s.Idf8266Path.Text = ""
+        s.IdfPath.Text = idf
+        s.ShowIdf()
+        Testing.Assert.AreEqual("ESP-IDF 6.1.1 in " + idf + " (setting).", s.IdfFound.Text)
+        Testing.Assert.IsTrue(s.Idf8266Found.Text.StartsWith("The target esp8266 needs ESP8266_RTOS_SDK; found only ESP-IDF v6.1.1 (ESP32 family) at " + idf), s.Idf8266Found.Text)
+        // the SDK in the ESP-IDF field: that line says where it belongs, the ESP8266 takes it
+        s.IdfPath.Text = sdk
+        s.ShowIdf()
+        Testing.Assert.IsTrue(s.IdfFound.Text.Contains(sdk) && s.IdfFound.Text.Contains("esp8266"), s.IdfFound.Text)
+        Testing.Assert.AreEqual("ESP8266_RTOS_SDK 3.4.0 in " + sdk + " (setting).", s.Idf8266Found.Text)
+        s.IdfPath.Text = ""
+        s.Idf8266Path.Text = sdk
+        s.Press("ok")
+        Testing.Assert.AreEqual(sdk, w.Settings.Get("spark", "idf8266Path", ""))
+        w.Options(w)
+        SparkApp.SettingsDialog again = w.OpenDialog!SparkApp.SettingsDialog
+        Testing.Assert.AreEqual(sdk, again.Idf8266Path.Text)
+        again.Press("cancel")
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the explorer's context menu: what fits the node (files, a project, the solution), set as startup project, add a reference; a file dragged into a folder moves (an open document follows)"]
+    undefined ExplorerMenuAndDrag() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-sln-menu")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "sub"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib"))
+        var sln = IO.Path.Combine(dir, "S.firesln")
+        IO.File.WriteAllText(sln, "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\"], \"startup\": \"App\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "helper.fire"), "class Helper { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "sub", "x.fire"), "class X { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "Lib.fireproj"), "{ \"format\": 1, \"name\": \"Lib\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "lib.fire"), "class L { }\n")
+        var w = Fixture.Opened("menu", sln)
+        var tree = w.solutionTree
+        var root = w.UIRoot
+        SparkShots.Settle(w)
+        UI.TreeNode top = tree.Nodes[0]
+        Testing.Assert.AreEqual(3, top.Children.Count, "the notes row of the solution, App and Lib")
+        UI.TreeNode lib = top.Children[2]
+        // a right click on the row of Lib: it is selected, the rows of a project
+        var index = tree.VisibleNodes.IndexOf(lib)
+        Testing.Assert.IsTrue(index >= 0)
+        root.MouseX = tree.Ax + 30
+        root.MouseY = tree.Ay + 1 + index * tree.RowHeight(root) + 3 - tree.Scroller.Offset
+        generic List rows = tree.BuiltInMenu(root)
+        Testing.Assert.IsTrue(rows != undefined, "no menu")
+        Testing.Assert.IsTrue(tree.Selected == lib)
+        var headers = new List<string>()
+        foreach (r in rows) { headers.Add(r.Header) }
+        Testing.Assert.IsTrue(headers.Contains("Set as Startup Project"), ",".Join(headers))
+        Testing.Assert.IsTrue(headers.Contains("Add Reference..."), ",".Join(headers))
+        Testing.Assert.IsFalse(headers.Contains("Delete"), ",".Join(headers))
+        foreach (r in rows) {
+            if (r.Header == "Set as Startup Project") { r.OnClick() }
+        }
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(sln), "\"startup\": \"Lib\""), IO.File.ReadAllText(sln))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan.Startup == "Lib" }, 30000), "the plan did not follow")
+        // a file: open, new, rename, delete
+        UI.TreeNode file = undefined
+        foreach (n in w.solutionTree.Nodes[0].Children[1].Children) {
+            if (n.Text == "helper.fire") { file = n }
+        }
+        var menu = new UI.MenuItem("")
+        w.Explorer.MenuFor(file, menu)
+        var fileRows = new List<string>()
+        foreach (r in menu.Items) { fileRows.Add(r.Header) }
+        Testing.Assert.IsTrue(fileRows.Contains("Open") && fileRows.Contains("Rename...") && fileRows.Contains("Delete"), ",".Join(fileRows))
+        Testing.Assert.IsFalse(fileRows.Contains("Set as Startup Project"))
+        // Add reference on App: the dialog offers Lib (a library, not referenced yet)
+        foreach (n in w.solutionTree.Nodes[0].Children) {
+            if (n.Text.StartsWith("App")) { w.solutionTree.SelectNode(n) }
+        }
+        w.Explorer.AddReferenceSelected()
+        SparkApp.ReferenceDialog rd = w.OpenDialog!SparkApp.ReferenceDialog
+        Testing.Assert.AreEqual(1, rd.Candidates.Count)
+        rd.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "the dialog stayed")
+        var proj = IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj"))
+        Testing.Assert.IsTrue(Fixture.Has(proj, "\"project\": \"../Lib/Lib.fireproj\""), proj)
+        Testing.Assert.IsTrue(Fixture.Has(proj, "\"entry\": \"main.fire\""), proj)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan.Projects[0].References.Count == 1 }, 30000), "the reference is not in the plan")
+        Testing.Assert.AreEqual(0, w.Explorer.ReferenceCandidates(IO.Path.Combine(dir, "App", "App.fireproj")).Count)
+        // drag helper.fire (open) onto the folder sub: it moves, the document follows
+        var helper = IO.Path.Combine(dir, "App", "helper.fire")
+        w.OpenPath(helper)
+        UI.TreeNode helperNode = undefined
+        UI.TreeNode subNode = undefined
+        foreach (n in w.solutionTree.Nodes[0].Children[1].Children) {
+            if (n.Text == "helper.fire") { helperNode = n }
+            if (n.Text == "sub") { subNode = n }
+        }
+        Testing.Assert.IsTrue(subNode != undefined, "no folder sub")
+        var data = w.Explorer.DragOf(helperNode)
+        Testing.Assert.IsTrue(data != undefined)
+        Testing.Assert.AreEqual(UI.DropEffect.None, w.Explorer.DropEffectOn(helperNode, data))
+        Testing.Assert.AreEqual(UI.DropEffect.Move, w.Explorer.DropEffectOn(subNode, data))
+        Testing.Assert.AreEqual(UI.DropEffect.Move, w.Explorer.DropOnto(subNode, data))
+        var moved = IO.Path.Combine(dir, "App", "sub", "helper.fire")
+        Testing.Assert.IsTrue(IO.File.Exists(moved))
+        Testing.Assert.IsFalse(IO.File.Exists(helper))
+        Testing.Assert.AreEqual(moved, w.ActiveDocument.Doc.Path)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan.Projects[0].Files.Contains((taking moved)) }, 30000), "the plan did not follow the move")
+    }
+
+    [Test "Run > Program Arguments: the arguments of the script reach the program (quotes keep spaces), kept per target; the runtime panel shows CPU and memory as text and graphs"]
+    undefined ArgumentsAndStats() {
+        var w = SparkShots.Make("runargs")
+        var path = SparkShots.Sample("args.fire", "#import \"time\"\nvar a = Environment.Args\nprint(\"args \" + a.length)\nforeach (x in a) { print(\"arg \" + x) }\nvar n = 0\nvar end = DateTime.UtcNow.Ticks / 10000 + 1800\nwhile (DateTime.UtcNow.Ticks / 10000 < end) { n = n + 1 }\nprint(\"done\")\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        SparkShots.Settle(w)
+        w.RunSettings(w)
+        SparkApp.RunSettingsDialog d = w.OpenDialog!SparkApp.RunSettingsDialog
+        Testing.Assert.AreEqual("", d.Field.Text)
+        d.Field.Text = "one \"two three\" 'x y'"
+        d.Press("ok")
+        Testing.Assert.AreEqual(3, w.Runner.ArgumentsFor(path).Count)
+        Testing.Assert.AreEqual("two three", w.Runner.ArgumentsFor(path)[1])
+        // another file has none
+        Testing.Assert.AreEqual(0, w.Runner.ArgumentsFor(path + "x").Count)
+        w.Runner.SampleEvery = 200
+        w.Start(w)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Runner.Programs > 0 && this.Runner.State == "ended" }, 60000), "state " + w.Runner.State + ": " + w.output.Text)
+        var out = w.output.Text
+        Testing.Assert.IsTrue(Fixture.Has(out, "args 3"), out)
+        Testing.Assert.IsTrue(Fixture.Has(out, "arg two three"), out)
+        Testing.Assert.IsTrue(Fixture.Has(out, "arg x y"), out)
+        if (Environment.Platform == "linux") {
+            Testing.Assert.IsTrue(w.Runner.Stats.CpuHistory.Count >= 2, "samples: " + w.Runner.Stats.CpuHistory.Count)
+            Testing.Assert.IsTrue(w.Runner.Stats.Memory > 0)
+            Testing.Assert.IsTrue(Fixture.Has(w.runtimeCpu.Text, "%"), w.runtimeCpu.Text)
+            Testing.Assert.IsTrue(Fixture.Has(w.runtimeMemory.Text, "B"), w.runtimeMemory.Text)
+            float most = 0.0
+            foreach (c in w.Runner.Stats.CpuHistory) { if (c > most) { most = c } }
+            Testing.Assert.IsTrue(most > 10.0, "the busy loop: " + most)
+        }
+        SparkShots.Settle(w)
+        // the dialog shows what is kept
+        w.RunSettings(w)
+        SparkApp.RunSettingsDialog again = w.OpenDialog!SparkApp.RunSettingsDialog
+        Testing.Assert.AreEqual("one \"two three\" 'x y'", again.Field.Text)
+        again.Press("cancel")
+        Testing.Assert.AreEqual("", Spark.Services.ProcessStats.Bytes(512 * 1024) == "512 KB" ? "" : Spark.Services.ProcessStats.Bytes(512 * 1024))
+        Testing.Assert.AreEqual("1.5 MB", Spark.Services.ProcessStats.Bytes(1536 * 1024))
+    }
+
+    [Test "the Test Explorer is a tree: a class with its tests (a failed one opens it), its strip runs all, the selected class or test again, and stops"]
+    undefined TestTree() {
+        var w = SparkShots.Make("testtree")
+        w.Begin(new string[0])
+        var path = SparkShots.Sample("tree_tests.fire", "#import \"testing\"\nclass T {\n    [Test]\n    undefined Good() { Testing.Assert.AreEqual(1, 1) }\n    [Test]\n    undefined Bad() { Testing.Assert.AreEqual(1, 2) }\n}\nclass U {\n    [Test]\n    undefined Fine() { Testing.Assert.IsTrue(true) }\n}\n")
+        w.OpenPath(path)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.TestStrip != undefined)
+        w.ToolClickedId("tests", "tests.runAll")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.TestRows.Count >= 3 && !this.Services.Tests.IsRunning }, 120000), "tests: " + w.Runner.TestRows.Count)
+        var tree = w.testTree
+        Testing.Assert.AreEqual(2, tree.Nodes.Count)
+        UI.TreeNode t = tree.Nodes[0]
+        UI.TreeNode u = tree.Nodes[1]
+        Testing.Assert.AreEqual("class:T", t.Value)
+        Testing.Assert.IsTrue(Fixture.Has(t.Text, "1 of 2"), t.Text)
+        Testing.Assert.AreEqual(2, t.Children.Count)
+        Testing.Assert.IsTrue(t.Expanded)
+        Testing.Assert.IsFalse(u.Expanded)
+        Testing.Assert.IsTrue(Fixture.Has(u.Text, "1 of 1"), u.Text)
+        var texts = ""
+        foreach (c in t.Children) { texts = texts + c.Text + "|" }
+        Testing.Assert.IsTrue(Fixture.Has(texts, "failed"), texts)
+        Testing.Assert.IsTrue(Fixture.Has(texts, "passed"), texts)
+        // the selected test again: only it runs, the others stay
+        UI.TreeNode bad = undefined
+        foreach (c in t.Children) {
+            if (c.Value == "test:T.Bad") { bad = c }
+        }
+        tree.SelectNode(bad)
+        // a double click goes to the test: its file at the line of its method (forge test --report json names the place)
+        w.TestActivated(w)
+        Testing.Assert.AreEqual(path, w.ActiveDocument.Doc.Path)
+        SparkApp.TextEditor te = w.ActiveDocument.Editor!SparkApp.TextEditor
+        Testing.Assert.AreEqual(5, te.Code.CaretLine, "the line of Bad (from 0)")
+        // the strip: Go to test on a class goes to its first test
+        tree.SelectNode(u)
+        w.ToolClickedId("tests", "tests.goTo")
+        Testing.Assert.AreEqual(9, te.Code.CaretLine, "the line of U.Fine (from 0)")
+        tree.SelectNode(bad)
+        w.ToolClickedId("tests", "tests.runSelected")
+        Testing.Assert.AreEqual("T.Bad", w.Services.Tests.Filter)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.TestRows.Count >= 3 && !this.Services.Tests.IsRunning }, 120000), "again: " + w.Runner.TestRows.Count)
+        Testing.Assert.AreEqual(3, w.Runner.TestRows.Count)
+        Testing.Assert.AreEqual("test:T.Bad", w.testTree.Selected.Value)
+        // collapse and expand from the strip
+        w.ToolClickedId("tests", "tests.collapse")
+        Testing.Assert.IsFalse(w.testTree.Nodes[0].Expanded)
+        w.ToolClickedId("tests", "tests.expand")
+        Testing.Assert.IsTrue(w.testTree.Nodes[1].Expanded)
+        // nothing selected that names tests: a word in the status bar
+        w.testTree.Selected = undefined
+        w.Runner.RunSelectedTest()
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Test Explorer"), w.statusText.Text)
+        SparkShots.Settle(w)
+    }
+
+    [Test "progress as a bar in the status bar: the steps of a build (done of total), hidden at its end; the results of a test run"]
+    undefined ProgressBar() {
+        var w = SparkShots.Make("progress")
+        w.Begin(new string[0])
+        var bar = w.statusProgress
+        Testing.Assert.IsFalse(bar.Visible)
+        w.Runner.BuildEvent(Spark.Services.ForgeEvent.Parse("{\"type\":\"progress\",\"phase\":\"compile\",\"done\":3,\"total\":12}"))
+        Testing.Assert.IsTrue(bar.Visible)
+        Testing.Assert.AreEqual(3, bar.Value)
+        Testing.Assert.AreEqual(12, bar.Maximum)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "3/12"), w.statusText.Text)
+        SparkShots.Settle(w)
+        // a phase without steps leaves the bar; the end hides it
+        w.Runner.BuildEvent(Spark.Services.ForgeEvent.Parse("{\"type\":\"progress\",\"phase\":\"link\"}"))
+        Testing.Assert.IsTrue(bar.Visible)
+        w.Runner.BuildEvent(Spark.Services.ForgeEvent.Parse("{\"type\":\"end\",\"ok\":true,\"exitCode\":0}"))
+        Testing.Assert.IsFalse(bar.Visible)
+        // a test run: the bar counts the results
+        var path = SparkShots.Sample("bar_tests.fire", "#import \"testing\"\nclass B {\n    [Test]\n    undefined One() { Testing.Assert.AreEqual(1, 1) }\n    [Test]\n    undefined Two() { Testing.Assert.AreEqual(2, 2) }\n}\n")
+        w.OpenPath(path)
+        w.Runner.RunTests()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.TestsDone >= 1 }, 120000), "no result")
+        var seen = bar.Maximum
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.TestRows.Count >= 2 && !this.Services.Tests.IsRunning }, 120000), "the run")
+        Testing.Assert.IsTrue(seen >= 1)
+        Testing.Assert.IsFalse(bar.Visible)
+        Testing.Assert.AreEqual(2, w.Runner.TestsDone)
+    }
+
+    [Test "a floating panel is in the saved layout: it floats again where it was, with its size and the edge it docks back to; docked again, it stays docked"]
+    undefined FloatingLayout() {
+        var home = SparkShots.Home("floatlayout")
+        var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        w.AskFirstStart = false
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        w.panelOutline.Float(100, 120)
+        Testing.Assert.IsTrue(w.panelOutline.IsFloating)
+        var f = SparkApp.Workbench.FrameOf(w.panelOutline)
+        Testing.Assert.IsTrue(f != undefined)
+        f.Width = 300
+        f.Height = 220
+        w.SaveLayoutIfChanged()
+        Testing.Assert.IsTrue(Fixture.Has(w.Settings.Json("spark.layout"), "\"float\""), w.Settings.Json("spark.layout"))
+        w.Settings.Save()
+        var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        again.AskFirstStart = false
+        SparkShots.BeginFull(again)
+        SparkShots.Settle(again)
+        Testing.Assert.IsTrue(again.panelOutline.IsFloating, again.Settings.Json("spark.layout"))
+        var g = SparkApp.Workbench.FrameOf(again.panelOutline)
+        Testing.Assert.AreEqual(100, g.Left)
+        Testing.Assert.AreEqual(120, g.Top)
+        Testing.Assert.AreEqual(300, g.Width)
+        Testing.Assert.AreEqual(220, g.Height)
+        Testing.Assert.AreEqual(UI.Dock.Left, again.panelOutline.LastSide)
+        Testing.Assert.IsFalse(again.panelSolution.IsFloating)
+        // docked again: the next start has it at the edge
+        again.panelOutline.DockTo(UI.Dock.Right)
+        again.SaveLayoutIfChanged()
+        again.Settings.Save()
+        var third = new SparkApp.MainWindow(new SparkApp.Settings(home))
+        third.AskFirstStart = false
+        SparkShots.BeginFull(third)
+        Testing.Assert.IsFalse(third.panelOutline.IsFloating)
+        Testing.Assert.AreEqual(UI.Dock.Right, third.panelOutline.Side)
+    }
+}
+
+// A settings page of an extension (Spark.ISettingsPage) for the test: one field; Apply says no while `refuse`.
+class ColoursPage : Spark.ISettingsPage {
+    UI.TextBox field
+    public bool Refuse = false
+    public int Views = 0
+
+    public UI.Element View(Spark.ISettings settings) {
+        this.Views = this.Views + 1
+        this.field = new UI.TextBox(settings.Text("colour", "#336699"), 0, 0, -1, 28)
+        return this.field
+    }
+
+    public bool Apply(Spark.ISettings settings) {
+        if (this.Refuse) { return false }
+        settings.Set("colour", this.field.Text)
+        return true
+    }
+}

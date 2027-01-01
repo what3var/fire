@@ -1,0 +1,142 @@
+#import "io"
+#import "filesystem"
+
+namespace Platform {
+    /// <summary>A shortcut to a program: a `.lnk` file on Windows, a desktop entry on Linux.
+    ///
+    ///     var shortcut = new Platform.Shortcut("Shop", IO.Path.Combine(folder, "Shop"))
+    ///     shortcut.Comment = "Buys and sells"
+    ///     shortcut.Create(Platform.Place.Menu, scope)
+    /// </summary>
+    class Shortcut {
+        /// The name the user sees; also the name of the file.
+        public string Name
+        /// The program, with its full path. On Windows ".exe" is added when it has no extension.
+        public string Program
+        public List<string> Arguments = new List<string>()
+        /// Windows: more arguments, exactly as they are written - for a program with rules of its own, as cmd.exe has.
+        public string RawArguments = ""
+        /// The folder it starts in ("": that of the program). On Windows %NAME% is replaced when it starts.
+        public string WorkingDirectory = ""
+        /// A short description.
+        public string Comment = ""
+        /// Windows: a file with the icon (".ico", or "program.exe,-101"); Linux: a picture or the name of an icon of the system. "": that of the program (Linux: the one forge puts
+        /// next to it, icons/hicolor/<size>/apps/<program>.png).
+        public string Icon = ""
+        /// Linux: starts in a terminal.
+        public bool Terminal = false
+
+        construct(string name, string program) {
+            this.Name = name
+            this.Program = program
+        }
+
+        /// Creates the shortcut in the menu, on the desktop or in the autostart (Place.Menu, Desktop, Autostart); one of the same name is replaced. Throws a PlatformException when
+        /// the place takes none; while an installation is at work it only logs that, so that Product.Register can ask for a desktop for everybody, which Linux has not.
+        public Change Create(Place place, Scope scope = Scope.User) {
+            var folder = Folders.Get(place, scope)
+            if (folder == undefined && Changes.Listener != undefined) {
+                Changes.Note("no shortcut: this system has no place '" + place + "' for '" + scope + "'")
+                return new Change("nothing")
+            }
+            if (folder == undefined || !(place == Place.Menu || place == Place.Desktop || place == Place.Autostart)) {
+                throw new PlatformException("No shortcut can be created at '" + place + "' for '" + scope + "' on this system.")
+            }
+            var program = Primitives.ProgramFile(this.Program)
+            var file = IO.Path.Combine(folder, Shortcut.FileName(this.Name) + Shortcut.Ending)
+            var change = new Change("shortcut").With("target", file).With("program", program)
+            if (Changes.Begin(change)) {
+                if (Environment.Platform == "windows") { this.WriteLink(file, program) }
+                // (the entry the program made with its file types is its entry in the menu too: without them it would open nothing any more)
+                else if (Shortcut.HasFileTypes(file, program)) { Changes.Note("the entry with the file types stays: " + file) }
+                else { Primitives.WriteText(file, this.Entry(program), place == Place.Desktop) }    // (a desktop starts an entry only when it may be started)
+            }
+            return change
+        }
+
+        public static string Ending { get { return Environment.Platform == "windows" ? ".lnk" : ".desktop" } }
+        // the program of a shortcut that is there; undefined: none, or one of somebody else (Linux)
+        public static string ProgramOf(string file) {
+            if (!IO.File.Exists(file)) { return undefined }
+            if (Environment.Platform == "windows") { return __PlatShortcutTarget(file) }
+            foreach (line in IO.File.ReadAllLines(file)) { if (line.StartsWith("X-Fire-Program=")) { return Change.Unescape(line.Substring(15)) } }
+            return undefined
+        }
+        static bool HasFileTypes(string file, string program) {
+            if (!IO.File.Exists(file)) { return false }
+            var text = "\n" + IO.File.ReadAllText(file)
+            return text.Contains("\nX-Fire-RegisteredBy=") && text.Contains("\nTryExec=" + program.Replace("\\", "\\\\") + "\n")
+        }
+        // (Change.Undo)
+        public static undefined Remove(Change change) {
+            var now = Shortcut.ProgramOf(change.Field("target"))
+            if (now == undefined || !Primitives.SamePath(now, change.Field("program"))) { return }
+            Primitives.DeleteFile(change.Field("target"))
+            // (the group of an InnoSetup installation in the menu)
+            if (change.Field("group") != "") { Paths.RemoveEmpty(IO.Path.GetDirectoryName(change.Field("target"))) }
+        }
+
+        undefined WriteLink(string file, string program) {
+            var arguments = ""
+            foreach (a in this.Arguments) { arguments = arguments + (arguments == "" ? "" : " ") + Primitives.WindowsArgument(a) }
+            if (this.RawArguments != "") { arguments = arguments == "" ? this.RawArguments : arguments + " " + this.RawArguments }
+            var icon = this.Icon
+            defined int index = 0
+            var comma = icon.LastIndexOf(",")
+            if (comma > 0) {
+                index = Shortcut.Number(icon.Substring(comma + 1))
+                icon = icon.Substring(0, comma)
+            }
+            Changes.Touching("file", file)
+            IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(file))
+            var folder = this.WorkingDirectory != "" ? this.WorkingDirectory : IO.Path.GetDirectoryName(program)
+            if (!__PlatWriteShortcut(file, program, arguments, folder, this.Comment, icon, index)) { throw new PlatformException("The shortcut '" + file + "' cannot be written.") }
+            Changes.Touched("file", file)
+        }
+        // the desktop entry
+        string Entry(string program) {
+            var command = Primitives.ExecArgument(program)
+            foreach (a in this.Arguments) { command = command + " " + Primitives.ExecArgument(a) }
+            var r = "[Desktop Entry]\nType=Application\nName=" + Change.Escape(this.Name) + "\nExec=" + command + "\nTryExec=" + Change.Escape(program) + "\n"
+            r = r + "Path=" + Change.Escape(this.WorkingDirectory != "" ? this.WorkingDirectory : IO.Path.GetDirectoryName(program)) + "\n"
+            if (this.Comment != "") { r = r + "Comment=" + Change.Escape(this.Comment) + "\n" }
+            var icon = this.Icon != "" ? this.Icon : Shortcut.IconNear(program)
+            if (icon != "") { r = r + "Icon=" + Change.Escape(icon) + "\n" }
+            return r + "Terminal=" + (this.Terminal ? "true" : "false") + "\nX-Fire-Program=" + Change.Escape(program) + "\n"
+        }
+        // the largest icon forge put next to the program ("": none)
+        static string IconNear(string program) {
+            var folder = IO.Path.Combine(IO.Path.GetDirectoryName(program), "icons", "hicolor")
+            var best = ""
+            defined int size = 0
+            if (!IO.Directory.Exists(folder)) { return "" }
+            foreach (sub in IO.Directory.GetDirectories(folder)) {
+                var n = Shortcut.Number(IO.Path.GetFileName(sub).Split("x")[0])
+                var file = IO.Path.Combine(sub, "apps", IO.Path.GetFileName(program) + ".png")
+                if (n > size && IO.File.Exists(file)) {
+                    best = file
+                    size = n
+                }
+            }
+            return best
+        }
+        static defined int Number(string text) {
+            var t = text.Trim()
+            var minus = t.StartsWith("-")
+            defined int n = 0
+            for (int i = minus ? 1 : 0; i < t.length && i < 9; i++) { if (t[i].IsDigit()) { n = n * 10 + (t[i]!int - '0'!int) } }
+            return minus ? -n : n
+        }
+        // a name without what a file name may not have
+        public static string FileName(string name) {
+            var r = ""
+            for (int i = 0; i < name.length; i++) {
+                var ch = name.Substring(i, 1)
+                r = r + ("\\/:*?\"<>|".IndexOf(ch) >= 0 || name[i]!int < 32 ? "-" : ch)
+            }
+            r = r.Trim()
+            if (r == "" || r.StartsWith(".")) { throw new PlatformException("'" + name + "' cannot be the name of a shortcut.") }
+            return r
+        }
+    }
+}

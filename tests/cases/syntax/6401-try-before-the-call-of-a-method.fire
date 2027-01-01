@@ -1,0 +1,4 @@
+class Sensor { public int Read() { return 1 } }
+var s = new Sensor()
+print(try s.Read())
+//# name: syntax: try before the call of a method

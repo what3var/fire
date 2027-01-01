@@ -1,0 +1,44 @@
+#import "linq"
+class P { public static undefined Try(string what, undefined lambda<> f) { try { f()
+ print(what + " ok") } catch (e) { print(what + ": " + e.Message) } } }
+List<defined int> l = new List<defined int>()
+l.Add(1)
+P.Try("i", () => { defined int z = l[5]
+ print(z) })
+P.Try("i100", () => { defined int z = l[100]
+ print(z) })
+P.Try("neg", () => { defined int z = l[-1]
+ print(z) })
+List<defined string> s = new List<defined string>()
+s.Add("a")
+P.Try("s", () => { defined string z = s[5]
+ print(z) })
+IReadOnlyList<defined int> r = l
+P.Try("r", () => { defined int z = r[5]
+ print(z) })
+Dictionary<int, defined int> d = new Dictionary<int, defined int>()
+P.Try("get", () => { defined int z = d.Get(5)
+ print(z) })
+P.Try("get2", () => { defined int z = d.Get(5, 7)
+ print(z) })
+defined int slot
+P.Try("tryget", () => { print(d.TryGet(3, slot))
+ print(slot) })
+P.Try("set", () => { any u = undefined
+ l[0] = u!int })
+Channel<defined int> c = new Channel<defined int>()
+c.Send(4)
+P.Try("recv", () => { defined int z = c.Receive()
+ print(z) })
+P.Try("try", () => { defined int z = c.TryReceive()
+ print(z) })
+P.Try("tryp", () => { print(c.TryReceive()) })
+c.Send(5)
+c.Close()
+foreach (x in c) { defined int q = x
+ print(q) }
+P.Try("first", () => { defined int z = l.Where((x) => x > 10).FirstOrDefault(-3)
+ print(z) })
+P.Try("first", () => { defined int z = l.First()
+ print(z) })
+//# name: what comes out of a List<defined int>, a Channel and a Dictionary of defined values

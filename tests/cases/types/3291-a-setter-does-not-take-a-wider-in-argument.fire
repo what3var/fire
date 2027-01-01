@@ -1,0 +1,6 @@
+// E4066: the interface lets a caller set an IS<Dog>, the class would call it with any Animal (the right way round: types/3140)
+class Animal {}
+class Dog : Animal {}
+interface IS<in T> { undefined Put(T v) }
+interface IW { IS<Dog> W { set; } }
+class Y : IW { public IS<Animal> W { set { value.Put(new Animal()) } } }

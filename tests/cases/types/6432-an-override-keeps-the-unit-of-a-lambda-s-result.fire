@@ -1,0 +1,5 @@
+interface IGive { float:m lambda<int> Give() }
+class A : IGive { public float:m lambda<int> Give() { return x => 1m } }
+class B : IGive { public float:s lambda<int> Give() { return x => 1s } }
+//# name: an override and the method of an interface keep the unit of a lambda's result
+//# types: strict

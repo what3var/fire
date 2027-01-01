@@ -1,4 +1,4 @@
-/* native/forge/compilertrees.c - port of src/fire.Compiler/Compiler.Trees.cs (commit 6bc618e7): a `lambda expression<T>` becomes the tree that
+/* native/forge/compilertrees.c - expression trees: a `lambda expression<T>` becomes the tree that
  * describes it (docs/ROADMAP_EXPRESSIONS.md) - a builder lambda that makes the nodes (`new LambdaExpression(...)`), with the compiled lambda attached
  * (`__Attach`). The nodes are made as expressions of the tree and compiled like the code around them. */
 

@@ -1,0 +1,15 @@
+# a list from a field and from a parameter: the number of its elements is asked once, no way over the enumerator, no list of temporaries in the loop
+# (made of modules the list may be a class of its own of another module: the way over the enumerator stays beside the count)
+%one piece
+!call_MoveNext_0
+!call_GetCurrent_0
+=2 = 0; if (FIRE_UNLIKELY(!fen_0(s*
+# an element that is an int is read as one
+=1 = foreachInt(s*
+# an object: the check of its class, but no claim - it is in no list of temporaries
+=1 = foreachGet(s*
+guardClassFailed(s*, "IShape", "Variable 's'"); } } B*_0 = s*;
+%modules
+# a list is counted all the same, an int is read as one
+_feb_0(s0, &fe*_n_)
+= foreachInt(s*

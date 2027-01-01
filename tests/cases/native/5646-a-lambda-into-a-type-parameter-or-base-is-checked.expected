@@ -1,0 +1,12 @@
+add: The lambda takes 'int' as parameter 1, its declaration passes 'string' - a lambda must take every value its declaration passes.
+string ok
+holder: The lambda takes 'int' as parameter 1, its declaration passes 'string' - a lambda must take every value its declaration passes.
+put: The lambda takes 'int' as parameter 1, its declaration passes 'string' - a lambda must take every value its declaration passes.
+any held
+base: The lambda takes 'int' as parameter 1, its declaration passes 'string' - a lambda must take every value its declaration passes.
+string b
+base.Set: The lambda takes 'int' as parameter 1, its declaration passes 'string' - a lambda must take every value its declaration passes.
+apply: The lambda takes 'int' as parameter 1, its declaration passes 'any' - a lambda must take every value its declaration passes: give the parameter the type 'any' and narrow it inside, or declare the type it takes.
+any x
+string y
+apply int: The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.

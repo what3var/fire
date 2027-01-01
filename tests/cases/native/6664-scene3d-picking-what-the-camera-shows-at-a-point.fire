@@ -1,0 +1,95 @@
+#import "graphics"
+#import "scene3d"
+// Camera.Pick: the object at a point of the picture, how far and where - without physics and without a picture before. It is exact to the triangle: over the whole picture it finds
+// the object that was drawn there. Parts, billboards, coarser models, two-sided surfaces and turned cameras count, invisible objects and backdrops do not.
+class H {
+    public static string R(float v) { var r = Math.Round(v * 100.0) / 100.0; if (r == 0.0) { r = 0.0 }; return "" + r }
+    public static string Say(PickHit h) {
+        if (h == undefined) { return "nothing" }
+        return h.Object.Key + " at " + H.R((h.Distance:m) / 1m) + " m, point " + H.R((h.X:m) / 1m) + " " + H.R((h.Y:m) / 1m) + " " + H.R((h.Z:m) / 1m)
+             + ", normal " + H.R(h.NormalX) + " " + H.R(h.NormalY) + " " + H.R(h.NormalZ)
+    }
+}
+var fb = new Framebuffer(100, 80)
+var scene = new Scene()
+scene.Shadows = false
+var cam = new Camera(fb)
+cam.Background = S3D.Rgb(0, 0, 0)
+scene.Add(cam)
+var box = new Object(Template.Box, 0m, 0m, -5m, 2m, 2m, 2m)
+box.Key = "box"
+scene.Add(box)
+print("the middle: " + H.Say(cam.Pick(50, 40)))
+print("a corner of the picture: " + H.Say(cam.Pick(0, 0)))
+box.RotationY = 45deg
+print("turned: " + H.Say(cam.Pick(49.9, 40)))
+box.RotationY = 0deg
+var near = new Object(Template.Sphere, 0m, 0m, -3m, 0.5m, 0.5m, 0.5m, 32)
+near.Key = "ball"
+scene.Add(near)
+print("something before it: " + H.Say(cam.Pick(50, 40)))
+near.Visible = false
+print("invisible: " + H.Say(cam.Pick(50, 40)))
+near.Visible = true
+near.Z = 3m
+print("behind the camera: " + H.Say(cam.Pick(50, 40)))
+cam.Near = 5m
+print("nearer than Near, the back of the box is no surface: " + H.Say(cam.Pick(50, 40)))
+box.Material = new Material()
+box.Material.TwoSided = true
+print("two-sided: " + H.Say(cam.Pick(50, 40)))
+cam.Near = 0.1m
+cam.SetPosition(-5m, 0m, -5m)
+cam.RotationY = -90deg
+print("from the side: " + H.Say(cam.Pick(50, 40)))
+var sky = new Object(Template.Box, -5m, 0m, -5m, 50m, 50m, 50m)
+sky.Background = true
+sky.Material = new Material()
+sky.Material.TwoSided = true
+sky.Key = "sky"
+scene.Add(sky)
+box.Visible = false
+print("a backdrop is not met: " + H.Say(cam.Pick(50, 40)))
+box.Visible = true
+var part = new Object(Template.Box, -2m, 0m, 0m, 0.2m, 0.2m, 0.2m)
+part.Parent = box
+part.Key = "part"
+scene.Add(part)
+print("a part: " + H.Say(cam.Pick(50, 40)))
+part.Visible = false
+box.AddLod(1m, undefined)
+print("drawn no more in the distance: " + H.Say(cam.Pick(50, 40)))
+scene.Remove(box)
+
+// over the whole picture: every pixel finds the object whose colour it has
+var many = new Scene()
+many.Shadows = false
+var view = new Framebuffer(120, 90)
+var eye = new Camera(view)
+eye.SetPosition(1m, 2m, 6m)
+eye.LookAt(0m, 0m, -2m)
+eye.Background = 0xFF000000
+many.Add(eye)
+Template ts[] = [Template.Box, Template.Sphere, Template.Cone, Template.Cylinder, Template.Quad, Template.Plane]
+for (int i = 0; i < 24; i++) {
+    var o = new Object(ts[i % 6], (i % 5 - 2) * 1.3m, (i % 3 - 1) * 1.1m, (0 - i / 4) * 0.9m, 1.1m, i % 6 == 5 ? 0m : 0.9m, i % 6 == 4 ? 0m : 1m, 12)
+    o.SetRotation(i * 17deg, i * 31deg, i * 11deg)
+    if (i % 7 == 0) { o.Billboard = BillboardMode.Facing }
+    o.Lit = false
+    o.Color = S3D.Rgb(10 * i + 15, 0, 0)
+    o.Key = "" + i
+    many.Add(take o)
+}
+eye.Render()
+var px = view.ReadBytes()
+var wrong = 0
+var found = 0
+for (var y = 0; y < 90; y++) {
+    for (var x = 0; x < 120; x++) {
+        var h = eye.Pick(x + 0.5, y + 0.5)
+        var red = 0
+        if (h != undefined) { red = h.Object.Color & 255; found++ }
+        if (red != px[(y * 120 + x) * 4]) { wrong++ }
+    }
+}
+print("pixels with an object: " + (found > 1000) + ", other than drawn: " + wrong)

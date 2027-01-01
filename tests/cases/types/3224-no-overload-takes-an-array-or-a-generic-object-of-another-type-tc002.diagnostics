@@ -1,0 +1,6 @@
+error TC002: No overload of 'F' of 'S' takes (bool[]) - the candidates are F(int[]), F(string[]) (line 17)
+error TC002: No overload of 'F' of 'S' takes (int[][]) - the candidates are F(int[]), F(string[]) (line 19)
+error TC002: No overload of 'G' of 'S' takes (List<float>) - the candidates are G(List<int>), G(List<string>) (line 20)
+error TC002: No overload of 'U' of 'S' takes (float : kg) - the candidates are U(float : m), U(float : s) (line 21)
+error TC002: No overload of 'L' of 'S' takes (bool lambda<bool>) - the candidates are L(int lambda<int>), L(string lambda<string>) (line 22)
+error TC002: No overload of 'Z' of 'S' takes (Animal[]) - the candidates are Z(Dog[]), Z(int[]) (line 24)

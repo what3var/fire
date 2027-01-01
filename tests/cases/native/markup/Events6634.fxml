@@ -1,0 +1,6 @@
+<View Class="Events6634" Width="300" Height="200" OnLoaded="Ready" OnUnloaded="Gone" OnKeyPreview="Key">
+  <StackPanel>
+    <Label Name="said" Text="-"/>
+    <TextBox Name="box" Text="x"/>
+  </StackPanel>
+</View>

@@ -1,0 +1,28 @@
+{
+  "title": "Perfil",
+  "editor": "Vista de perfil",
+  "setting": {
+    "top": "Líneas en la lista de las más costosas"
+  },
+  "none": "No es un perfil (un .fireprofile de una ejecución con perfilador).",
+  "heading": "Perfil: {what}",
+  "summary": "{seconds} s, {total}",
+  "coverage": "{ran} de {code} líneas con código se ejecutaron, {never} nunca",
+  "top": "A dónde va el tiempo: las líneas más costosas",
+  "file": "{file}: {ran} de {code} líneas con código se ejecutaron",
+  "never": "Nunca se ejecutaron: líneas {lines}",
+  "col": {
+    "instructions": "Instrucciones",
+    "hits": "Entradas",
+    "line": "Línea",
+    "code": "Código"
+  },
+  "tool": {
+    "fallow": "Solo lo que nunca se ejecutó",
+    "fallow.tip": "Mostrar solo las líneas con código que nunca se ejecutaron",
+    "reload": "Recargar",
+    "reload.tip": "Volver a leer el archivo"
+  },
+  "noFile": "Esta fuente no tiene archivo (el documento sin guardar del programa).",
+  "status": "Perfil (solo lectura)"
+}

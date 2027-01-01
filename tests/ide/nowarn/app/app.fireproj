@@ -1,0 +1,12 @@
+{
+  "name": "app",
+  "files": ["main.fire"],
+  "references": [ { "project": "../lib/lib.fireproj" } ],
+  "settings": {
+    "noWarn": [
+      "W5",
+      "tc009",
+      "E4022"
+    ]
+  }
+}

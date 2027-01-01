@@ -1,0 +1,86 @@
+class Animal { public string Name = "animal" }
+class Dog : Animal { }
+class Counter {
+    public int Total = 5
+    public undefined lambda<ref int> Step
+    public undefined Bump(ref int x) { x = x + this.Total }
+    public undefined Run(undefined lambda<ref int> f) { f(this.Total) }
+    public static undefined Swap(ref int a, ref int b) { int t = a; a = b; b = t }
+    public static bool TryHalf(int n, ref int half) { if (n % 2 != 0) { return false } half = n / 2; return true }
+    public static undefined Reset<T>(ref T x) { x = undefined }
+    public static undefined Fill(ref int a[]) { a[0] = 9 }
+    public static undefined NewDog(ref Dog d) { d.Name = "rex" }
+    public static undefined Text(ref string s) { s = s + "!" }
+}
+class T { public static undefined Try(string w, undefined lambda<> f) { try { f() } catch (e) { print(w + ": " + e.Message) } } }
+undefined lambda<ref int> f = (ref int x) => { x++ }
+int i = 1
+f(i)
+print(i)
+undefined lambda<ref int> g = (ref x) => { x = x * 10 }
+g(i)
+print(i)
+var c = new Counter()
+f(c.Total)
+print(c.Total)
+int a[] = [1, 2, 3]
+f(a[1])
+print(a[1])
+undefined lambda<ref int> bump = c.Bump
+bump(i)
+print(i)
+c.Run(f)
+print(c.Total)
+c.Run((ref v) => { v = -1 })
+print(c.Total)
+undefined lambda<ref int, ref int> swap = Counter.Swap
+int j = 2
+swap(i, j)
+print($"{i} {j}")
+swap(a[0], a[2])
+print($"{a[0]} {a[2]}")
+bool lambda<int, ref int> half = Counter.TryHalf
+print(half(10, i))
+print(i)
+print(half(9, i))
+undefined lambda<ref Dog> reset = Counter.Reset
+Dog d = new Dog()
+reset(d)
+print(d)
+d = new Dog()
+undefined lambda<ref Dog> make = Counter.NewDog
+make(d)
+print(d.Name)
+undefined lambda<ref int[]> fill = Counter.Fill
+fill(a)
+print($"{a.Length} {a[0]}")
+undefined lambda<ref string> text = Counter.Text
+string s = "hey"
+text(s)
+print(s)
+c.Step = (ref int x) => { x = x + 100 }
+c.Step(i)
+print(i)
+any ac = c
+ac.Step(i)
+print(i)
+any af = f
+af(i)
+print(i)
+any an = (int x) => x + 1
+print(an(i))
+undefined lambda<ref int> bump2 = c.Bump
+print(bump == bump2)
+T.Try("value", () => { f(5) })
+T.Try("wrong", () => { any t = "text"; f(t); print(t) })
+T.Try("cast", () => { any r = (ref int x) => { x = 3 }; var k = r!(undefined lambda<ref int>); int q = 1; k(q); print(q) })
+T.Try("cast2", () => { any r = (ref int x) => { x = 3 }; var k = r!(undefined lambda<int>); print("no") })
+T.Try("cast3", () => { any r = (int x) => { }; var k = r!(undefined lambda<ref int>); print("no") })
+T.Try("cast4", () => { any r = (ref int x) => { }; var k = r!(undefined lambda<ref float>); print("no") })
+T.Try("cast5", () => { any r = (ref Dog x) => { }; var k = r!(undefined lambda<ref Animal>); print("no") })
+T.Try("cast6", () => { any r = (ref x) => { }; var k = r!(undefined lambda<ref int>); print("no") })
+any r = (ref int x) => { x = 3 }
+print(r is of (undefined lambda<ref int>))
+print(r is of (undefined lambda<int>))
+print(r is of (undefined lambda<ref any>))
+//# name: lambda types with ref parameters: calls, method references, casts, is of

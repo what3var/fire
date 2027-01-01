@@ -1,0 +1,2 @@
+print(0x1_FFFF_FFFF_FFFF_FFFF)
+//# name: A hexadecimal literal with more than 64 bits

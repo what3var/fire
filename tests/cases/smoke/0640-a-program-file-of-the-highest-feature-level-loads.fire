@@ -1,0 +1,8 @@
+// The program file carries the feature level its program needs (docs/spec/BYTECODE.md "Formatversion und Feature-Stufe"): written here as the highest
+// level this forge knows (FIRE_TEST_PROGRAM_LEVEL=max, a hook of the tests), which the VM of the same build runs.
+int a[] = [3, 1, 2]
+int sum = 0
+foreach (x in a) { sum += x }
+print("sum " + sum + ", sqrt " + Math.Sqrt(16))
+//# env: FIRE_TEST_PROGRAM_LEVEL=max
+//# name: Programmdatei: die höchste Feature-Stufe dieser VM lädt

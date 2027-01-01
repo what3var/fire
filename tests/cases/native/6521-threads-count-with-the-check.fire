@@ -1,0 +1,20 @@
+class P { public byte b = 250; public static byte s = 0 }
+int done = 0
+byte total = 0
+int over = 0
+var p = new P()
+for (int t = 0; t < 4; t++) {
+    fire {
+        byte own = 250
+        string text = ""
+        try { own += 10 } catch (OverflowException e) { text = e.Message }
+        for (int i = 0; i < 100; i++) {
+            sync global { try { total++; P.s += 1; p.b++ } catch (OverflowException e) { over += 1 } }
+        }
+        sync global { if (text == "260 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.") { done += 1 } else { print(text); done += 1 } }
+    }
+}
+while (true) { sync global { if (done == 4) { break } } int w = 0; w += 1 }
+print(total + " " + P.s + " " + p.b + " " + over)
+//# modes: Release
+//# name: threads: `+=` that does not fit throws in the thread, the shared variable keeps its value

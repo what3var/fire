@@ -1,0 +1,37 @@
+namespace App {
+    // a class with `static Level Parse(string)`: an attribute (or the text of a property element) is converted by it at run time
+    class Level {
+        public int V
+        public static Level Parse(string text) {
+            if (text == "bad") { throw new ArgumentException("no level: " + text) }
+            var l = new Level()
+            l.V = text.Length
+            return l
+        }
+    }
+    // only TryParse: a text it cannot read gives undefined
+    class Temp {
+        public int V
+        public static Temp TryParse(string text) {
+            if (text == "bad") { return undefined }
+            var t = new Temp()
+            t.V = text.Length
+            return t
+        }
+    }
+    [Markup]
+    class Series : UI.Element {
+        public string Title
+        construct() : base() { }
+    }
+    [Markup]
+    class Chart : UI.Stack {
+        public List<Series> Items = new List<Series>()
+        public Level Lvl
+        public Temp Tmp
+        public UI.Element Header
+        [Content]
+        public string Caption
+        construct() : base() { }
+    }
+}

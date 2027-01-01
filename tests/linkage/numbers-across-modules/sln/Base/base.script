@@ -1,0 +1,43 @@
+#nowarn TC014
+namespace Base {
+    // Numbers that go in and out of a library: a program calls the entry with C numbers of a method (fx_..._x) where the declaration says enough, else the one with Values
+    class N {
+        public static defined int Add(defined int a, defined int b) { return a + b }
+        public static defined float Half(defined float x) { return x / 2.0 }
+        public static defined bool Even(defined int a) { return a % 2 == 0 }
+        public static defined word Mask(defined word w) { return w & 0xFF$word }
+        public static defined float:m Metres(defined float:cm x) { return x }
+        public static defined int:cm Len(defined int:cm x) { return x + 1cm }
+        public static int Maybe(int a) { if (a == undefined) { return undefined } return a + 1 }
+        public static defined byte Small(defined byte b) { return b }
+        public static defined int Clamp(defined int v, defined int lo = 1, defined int hi = 9) { if (v < lo) { return lo } if (v > hi) { return hi } return v }
+        public static defined int Fails(defined int v) { if (v > 2) { throw new Exception("too big: " + v) } return v }
+        public static defined int Tries(defined int v) { try { return N.Fails(v) } catch (e) { return -1 } }
+        public static string Text(defined int v, string s) { return s + v }
+        public static defined int Same<T>(T a, defined int n) { if (a is of string) { return n + 1 } return n }
+    }
+    // (its private fields have the types they are declared with, whatever a class of the program derived from it calls its own)
+    class Table {
+        private defined int keys[]
+        private int names[]
+        protected defined int open[]
+        private defined int count
+        construct() { this.keys = new int[4]; this.names = new int[4]; this.open = new int[4]; this.count = 0 }
+        public undefined Put(defined int key, int name) { this.keys[this.count] = key; this.names[this.count] = name; this.open[this.count] = key; this.count = this.count + 1 }
+        public defined int Count { get { return this.count } }
+        public defined int Find(defined int key) { for (int i = 0; i < this.count; i++) { if (this.keys[i] == key) { return i } } return -1 }
+        public string Show() { string s = ""; for (int i = 0; i < this.count; i++) { s = s + this.keys[i] + ":" + this.names[i] + ":" + this.open[i] + " " } return s + this.keys.Length }
+        public defined int Twice(defined int v) { return v * 2 }
+    }
+    // (called by the library with numbers, overridden by the program)
+    class Meter {
+        public defined int Step(defined int v) { return v + 1 }
+        public defined float Rate(defined float f, int n) { return f * n }
+        public int Loose(int v) { return v }
+        public defined int Run(defined int n) { defined int t = 0; for (defined int i = 0; i < n; i++) { t += this.Step(i) } return t }
+        public string Show() { return this.Rate(1.5, 2) + " " + this.Loose(3) + " " + (this.Loose(undefined) == undefined) }
+    }
+    interface IGauge { defined int Read(defined int at); float Level(float x) }
+    class Gauge : IGauge { public defined int Read(defined int at) { return at * 3 } public float Level(float x) { return x / 2.0 } }
+    class Panel { public static string All(IGauge g, defined int n) { int t = 0; for (int i = 0; i < n; i++) { t += g.Read(i) } return t + " " + g.Level(5.0) } }
+}

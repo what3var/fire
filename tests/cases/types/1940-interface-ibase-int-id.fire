@@ -2,9 +2,9 @@ interface IBase { int Id() }
 interface ILeft : IBase { int L() }
 interface IRight : IBase { int R() }
 interface IBoth : ILeft, IRight { }
-class Both : IBoth { int Id() { return 1 }
- int L() { return 2 }
- int R() { return 3 } }
+class Both : IBoth { public int Id() { return 1 }
+ public int L() { return 2 }
+ public int R() { return 3 } }
 IBoth b = new Both()
 ILeft l = b
 IBase x = l

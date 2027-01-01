@@ -1,0 +1,35 @@
+#import "time"
+#extern "libc.so.6"
+extern int malloc(int size)
+extern int getrlimit(int resource, int limit)
+extern int setrlimit(int resource, int limit)
+extern int sscanf(string text, string format, int out)
+class P { public int a = 1; public any b = 2; public any c = 3 }
+class T {
+    public static bool Fill() {
+        int n = 0
+        var l = new List<P>()
+        try { while (true) { l.Add(new P()); n++ } } catch (OutOfMemoryException e) { return n > 100000 }
+        return false
+    }
+}
+any lim = malloc(16)
+getrlimit(9, lim)
+sscanf("300000000", "%ld", lim)
+print(setrlimit(9, lim))
+for (int i = 0; i < 2; i++) {
+    print(T.Fill())
+    // what the objects had serves an array
+    var big = new byte[50000000]
+    print(big.Length)
+}
+int done = 0
+fire { bool ok = T.Fill(); var big = new byte[50000000]; print(ok); print(big.Length); sync global { done++ } }
+while (done < 1) { Sleep(1ms) }
+var again = new byte[50000000]
+print(again.Length)
+//# note: the limit of the address space comes from setrlimit of the C library of Linux; a sanitizer has its own allocator (it ends the program)
+//# needs: linux nosanitize
+//# windows: not run - setrlimit of libc.so.6, a name of Linux
+//# name: the pool of the small objects gives its empty blocks back when the memory runs out: in the main program and in a thread
+//# engine: native

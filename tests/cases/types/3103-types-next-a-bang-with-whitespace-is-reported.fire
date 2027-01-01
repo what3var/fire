@@ -1,0 +1,9 @@
+// TYPING 4.2.1: '!' never stands alone - 'x !int' is the error E3178 of the parser, the first one stops the parse (types/3120-3122 cover the other
+// forms)
+float f = 2.6
+int a = f!int
+int b = f !int
+int e = f!
+print(a + " " + b + " " + e)
+//# modes: Release
+//# name: types: a '!' written with whitespace is the parser error E3178

@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "name": "strictc",
+  "type": "exe",
+  "entry": "main.fire"
+}

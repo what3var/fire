@@ -1,0 +1,14 @@
+// SPEC 5.1 "Access": a field, a property and a method without an access modifier are private - outside their class a use is TC012
+class Counter {
+    int count = 0
+    undefined Step() { this.count = this.count + 1 }
+    int Twice { get { return this.count * 2 } }
+    public int Value() { this.Step(); return this.count + this.Twice }
+}
+var c = new Counter()
+print(c.Value())
+print(c.count)
+c.Step()
+print(c.Twice)
+//# modes: Release
+//# name: types: a member without an access modifier is private - a field, a method and a property used from outside are TC012

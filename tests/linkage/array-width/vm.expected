@@ -1,0 +1,5 @@
+140000
+70000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+The plugin 'Kit' cannot be loaded: it is built for arrays of 16 bits, the program for arrays of 32 (#arraywidth) - build it again with the width of the program.
+50000 50000 70000
+50000 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.

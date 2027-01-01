@@ -1,0 +1,1 @@
+3132-an-interface-declares-only-the-indexer.fire(1): error E3186: An interface declares only the indexer 'operator[]' - the other operators belong to a class

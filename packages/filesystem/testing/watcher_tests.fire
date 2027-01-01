@@ -1,0 +1,194 @@
+// The watcher of folders against a temporary folder: files are created, written, renamed and deleted, and the changes that come back are checked - with
+// the natives of the system (inotify, kqueue, ReadDirectoryChangesW) and with the comparison of listings (UsePolling). In the VM and natively.
+
+class Seen {
+    public List<string> Lines
+    construct() { this.Lines = new List<string>() }
+    public undefined Add(IO.FileSystemEvent e) { this.Lines.Add(e.ToString()) }
+}
+
+class WatcherTests {
+    string folder = ""
+
+    [PrepareTesting]
+    undefined Start() {
+        this.folder = IO.Path.Combine(IO.Path.GetTempPath(), "fire-watcher-tests")
+        if (IO.Directory.Exists(this.folder)) { IO.Directory.Delete(this.folder, true) }
+        IO.Directory.CreateDirectory(this.folder)
+    }
+
+    [CleanTesting]
+    undefined Stop() { IO.Directory.Delete(this.folder, true) }
+
+    // A fresh, empty folder for one test.
+    string Fresh(string name) {
+        var f = IO.Path.Combine(this.folder, name)
+        IO.Directory.CreateDirectory(f)
+        return f
+    }
+
+    // The changes as text, waiting until `count` of them came (or 3 s passed).
+    static string Changes(IO.FileWatcher w, defined int count) {
+        var all = new List<string>()
+        var end = IO.FileWatcher.Now() + 3000
+        while (all.Count < count && IO.FileWatcher.Now() < end) {
+            var got = w.WaitForChanges(200)
+            foreach (e in got) { all.Add(e.ToString()) }
+        }
+        // (a little longer: nothing more may come)
+        var rest = w.WaitForChanges(250)
+        foreach (e2 in rest) { all.Add(e2.ToString()) }
+        return ", ".Join(all)
+    }
+
+    static undefined Write(string path, string text) { IO.File.WriteAllText(path, text) }
+
+    [Test]
+    undefined NativeEvents() {
+        var f = this.Fresh("native")
+        var w = new IO.FileWatcher(f)
+        w.Delay = 50
+        w.Start()
+        Testing.Assert.IsTrue(w.IsNative, "kind " + w.Kind)
+        WatcherTests.Write(IO.Path.Combine(f, "a.txt"), "one")
+        Testing.Assert.AreEqual("Created a.txt", WatcherTests.Changes(w, 1))
+        WatcherTests.Write(IO.Path.Combine(f, "a.txt"), "one two")
+        Testing.Assert.AreEqual("Changed a.txt", WatcherTests.Changes(w, 1))
+        IO.File.Move(IO.Path.Combine(f, "a.txt"), IO.Path.Combine(f, "b.txt"))
+        Testing.Assert.AreEqual("Renamed a.txt -> b.txt", WatcherTests.Changes(w, 1))
+        IO.File.Delete(IO.Path.Combine(f, "b.txt"))
+        Testing.Assert.AreEqual("Deleted b.txt", WatcherTests.Changes(w, 1))
+        // a new folder and a file in it (the folder is watched as soon as it comes)
+        IO.Directory.CreateDirectory(IO.Path.Combine(f, "sub"))
+        Testing.Assert.AreEqual("Created sub", WatcherTests.Changes(w, 1))
+        WatcherTests.Write(IO.Path.Combine(f, "sub", "c.md"), "x")
+        Testing.Assert.AreEqual("Created " + IO.Path.Combine("sub", "c.md"), WatcherTests.Changes(w, 1))
+        w.Stop()
+    }
+
+    // Changes in a row are merged: written three times is one change, created and deleted is nothing, a filter leaves out the rest.
+    [Test]
+    undefined Merged() {
+        var f = this.Fresh("merged")
+        var w = new IO.FileWatcher(f, "*.md")
+        w.Delay = 150
+        w.Start()
+        var md = IO.Path.Combine(f, "notes.md")
+        WatcherTests.Write(md, "1")
+        WatcherTests.Write(md, "12")
+        WatcherTests.Write(md, "123")
+        var tmp = IO.Path.Combine(f, "gone.md")
+        WatcherTests.Write(tmp, "x")
+        IO.File.Delete(tmp)
+        WatcherTests.Write(IO.Path.Combine(f, "other.txt"), "not watched")
+        Testing.Assert.AreEqual("Created notes.md", WatcherTests.Changes(w, 1))
+        w.Stop()
+    }
+
+    // The skip list: what is below a skipped folder (a name at any depth, or a path) tells nothing; the folder itself is told when it comes - with the
+    // natives and with the comparison of listings.
+    string SkipRun(string name, bool polling) {
+        var f = this.Fresh(name)
+        IO.Directory.CreateDirectory(IO.Path.Combine(f, "bin"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(f, "src", "obj"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(f, "docs", "old"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(f, "docs", "new"))
+        var w = new IO.FileWatcher(f)
+        w.Delay = 50
+        w.UsePolling = polling
+        w.PollInterval = 50
+        w.Skip.Add("bin")
+        w.Skip.Add("obj")
+        w.Skip.Add(IO.Path.Combine("docs", "old"))
+        w.Skip.Add(IO.Path.Combine(f, "docs", "private"))
+        w.Start()
+        WatcherTests.Write(IO.Path.Combine(f, "bin", "a.dll"), "x")
+        WatcherTests.Write(IO.Path.Combine(f, "src", "obj", "b.o"), "x")
+        WatcherTests.Write(IO.Path.Combine(f, "docs", "old", "c.md"), "x")
+        // (a skipped folder that comes later: itself is told, not what is in it)
+        IO.Directory.CreateDirectory(IO.Path.Combine(f, "docs", "private"))
+        WatcherTests.Write(IO.Path.Combine(f, "docs", "private", "d.md"), "x")
+        WatcherTests.Write(IO.Path.Combine(f, "docs", "new", "e.md"), "x")
+        WatcherTests.Write(IO.Path.Combine(f, "src", "main.fire"), "x")
+        var all = WatcherTests.Changes(w, 4)
+        w.Stop()
+        return all
+    }
+
+    [Test]
+    undefined SkipNative() {
+        var seen = this.SkipRun("skipnative", false)
+        var parts = seen.Split(", ")
+        var names = new List<string>()
+        foreach (x in parts) { names.Add(x) }
+        names.Sort((string a, string b) => a.CompareTo(b))
+        Testing.Assert.AreEqual("Created " + IO.Path.Combine("docs", "new", "e.md") + ", Created " + IO.Path.Combine("docs", "private") + ", Created " + IO.Path.Combine("src", "main.fire"), ", ".Join(names))
+    }
+
+    [Test]
+    undefined SkipPolling() {
+        var seen = this.SkipRun("skippolling", true)
+        var parts = seen.Split(", ")
+        var names = new List<string>()
+        foreach (x in parts) { names.Add(x) }
+        names.Sort((string a, string b) => a.CompareTo(b))
+        Testing.Assert.AreEqual("Created " + IO.Path.Combine("docs", "new", "e.md") + ", Created " + IO.Path.Combine("docs", "private") + ", Created " + IO.Path.Combine("src", "main.fire"), ", ".Join(names))
+    }
+
+    // Without the natives: the listings are compared (a rename is a delete and a create).
+    [Test]
+    undefined Polling() {
+        var f = this.Fresh("polling")
+        WatcherTests.Write(IO.Path.Combine(f, "old.txt"), "here before")
+        var w = new IO.FileWatcher(f)
+        w.UsePolling = true
+        w.PollInterval = 50
+        w.Delay = 0
+        w.Start()
+        Testing.Assert.IsFalse(w.IsNative)
+        Testing.Assert.AreEqual("polling", w.Kind)
+        WatcherTests.Write(IO.Path.Combine(f, "a.txt"), "one")
+        Testing.Assert.AreEqual("Created a.txt", WatcherTests.Changes(w, 1))
+        WatcherTests.Write(IO.Path.Combine(f, "a.txt"), "one and more")
+        Testing.Assert.AreEqual("Changed a.txt", WatcherTests.Changes(w, 1))
+        IO.File.Delete(IO.Path.Combine(f, "old.txt"))
+        Testing.Assert.AreEqual("Deleted old.txt", WatcherTests.Changes(w, 1))
+        w.Stop()
+    }
+
+    // With threads the handlers run by themselves, on the program's thread, while it waits.
+    [Test]
+    undefined Handlers() {
+        var f = this.Fresh("handlers")
+        var w = new IO.FileWatcher(f)
+        w.Delay = 50
+        var seen = new Seen()
+        w.OnEvent = func (IO.FileSystemEvent e) on seen => { Add(e) }
+        w.Start()
+        if (!w.Listening) {
+            // (no threads: the program polls, the handlers run inside Poll)
+            WatcherTests.Write(IO.Path.Combine(f, "h.txt"), "x")
+            w.WaitForChanges(2000)
+        } else {
+            WatcherTests.Write(IO.Path.Combine(f, "h.txt"), "x")
+            var end = IO.FileWatcher.Now() + 3000
+            while (seen.Lines.Count == 0 && IO.FileWatcher.Now() < end) { Sleep(10) }
+        }
+        Testing.Assert.AreEqual("Created h.txt", ", ".Join(seen.Lines))
+        w.Stop()
+    }
+
+    [Test]
+    undefined Patterns() {
+        Testing.Assert.IsTrue(IO.FileWatcher.Match("a.md", "*.md", 0, 0))
+        Testing.Assert.IsFalse(IO.FileWatcher.Match("a.mdx", "*.md", 0, 0))
+        Testing.Assert.IsTrue(IO.FileWatcher.Match("file1.txt", "file?.txt", 0, 0))
+        Testing.Assert.IsTrue(IO.FileWatcher.Match("x", "*", 0, 0))
+        var w = new IO.FileWatcher(this.folder)
+        try {
+            var missing = new IO.FileWatcher(IO.Path.Combine(this.folder, "not-there"))
+            missing.Start()
+            Testing.Assert.Fail("no exception")
+        } catch (IO.DirectoryNotFoundException e) { }
+    }
+}

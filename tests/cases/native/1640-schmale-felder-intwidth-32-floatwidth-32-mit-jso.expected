@@ -5,4 +5,4 @@ undefined 9 undefined undefined 4
 E Field 'a' is an int, not String.
 3 77 6 False 2.25
 3 1 {"k":1,"m":[1,2],"s":"t"}
-3 6 {"$type":"List","$values":[4,5,6]}
+3 6 {"$type":"List<int>","$values":[4,5,6]}

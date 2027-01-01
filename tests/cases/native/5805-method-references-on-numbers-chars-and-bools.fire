@@ -1,0 +1,80 @@
+// SPEC 4.2.2: a method of a number, a char, a bool, an enum value, a word as a value - an extension method (`class extends int`) or a built-in one. The value is
+// the one the reference was made with; two references on equal values of one type are equal.
+enum Mode { Off, On }
+flag enum Flags2 { A = 1, B = 2 }
+class extends int {
+    public int Twice() { return this * 2 }
+    public int Add(int x) { return this + x }
+    public int Add(int x, int y = 100) { return this + x + y }
+    public int lambda<> Same() { return this.Twice }
+}
+class extends float { public float Half() { return this / 2 } public int Twice() { return 2 } }
+class extends bool { public string Text() { return this ? "yes" : "no" } }
+class extends char { public bool IsX() { return this == 'x' } }
+class Box { public int n = 5; public int lambda<> f; public undefined Set(int x) { this.f = x.Twice } }
+int lambda<> a = 5.Twice
+print(a())
+int n = 7
+int lambda<> b = n.Twice
+n = 8
+print("made with 7: " + b())
+int lambda<int> one = n.Add
+int lambda<int, int> two = n.Add
+print("" + one(1) + " " + two(1, 2))
+int lambda<> c = 7.Twice
+print(b == c)
+c = 8.Twice
+print(b == c)
+int lambda<> i1 = 1.Twice
+int lambda<> i2 = 1.0.Twice
+print("an int and a float " + (i1 == i2))
+string lambda<> text = n.ToString
+print(text())
+string lambda<> textOfFloat = 1.5.ToString
+print(textOfFloat())
+float lambda<> half = 3.0.Half
+print(half())
+char digit = '7'
+bool lambda<> isDigit = digit.IsDigit
+print(isDigit())
+bool lambda<> isX = 'x'.IsX
+print(isX())
+char lambda<> up = 'x'.ToUpper
+print(up())
+char lambda<> toChar = 65.ToChar
+print(toChar())
+bool ok = true
+string lambda<> okText = ok.Text
+ok = false
+print(okText())
+string lambda<> okString = ok.ToString
+print(okString())
+Mode m = Mode.On
+string lambda<> modeText = m.ToString
+print(modeText())
+Flags2 set = Flags2.A | Flags2.B
+bool lambda<any> has = set.HasFlag
+print(has(Flags2.B))
+word w = 9
+string lambda<> wordText = w.ToString
+print(wordText())
+var box = new Box()
+box.Set(21)
+print(box.f())
+int lambda<> ofField = box.n.Twice
+box.n = 1
+print(ofField())
+print(4.Same()())
+int u
+try { int lambda<> none = u.Twice } catch (MissingMemberException e) { print(e.Message) }
+var list = new List<int lambda<>>()
+list.Add(3.Twice)
+print(list.Contains(3.Twice))
+list.Remove(3.Twice)
+print(list.Count)
+string s = "hé"
+string lambda<> same = s.ToString
+print(same())
+int lambda<any> at = s.IndexOf
+print(at("é"))
+//# name: Method references on numbers, chars, bools, enum values and words

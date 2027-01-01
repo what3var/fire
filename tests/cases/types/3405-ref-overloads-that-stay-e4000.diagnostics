@@ -1,0 +1,3 @@
+error E4000: Method 'F' with 1 parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types). (line 3)
+error E4000: Method 'G' with 1 parameter(s) of these types is already defined in this class (an overload needs a different number of parameters or other parameter types). (line 5)
+error E4000: Method 'H' with 1 parameter(s) of these types is already defined in this class: the two differ only in parameter 1 ('ref int' next to 'ref int[8]'), and the run time does not tell two values apart by that (the width of a single number: a value carries none) - through 'any' the call could not choose, so they are no overloads. (line 7)

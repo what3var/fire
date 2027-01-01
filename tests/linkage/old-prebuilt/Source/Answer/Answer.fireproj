@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "fire-answer",
+  "type": "library",
+  "import": "answer",
+  "standard": true,
+  "settings": { "version": "1.0.0" },
+  "native": {
+    "capability": "none",
+    "sources": ["answer.h"],
+    "discover": false,
+    "functions": [ { "name": "__AnswerValue", "returns": "int", "arguments": 0, "c": "answer_value" } ],
+    "exceptions": [],
+    "threadSafe": true,
+    "language": "c"
+  }
+}

@@ -1,6 +1,6 @@
-/* native/forge/tools/dump.c - `forge-c dump` (Phase D 4, commit a3e43117): src/fire/Bytecode/ProgramDump.cs - a linked program as text, everything a program
+/* native/forge/tools/dump.c - `forge-c dump`: a linked program as text, everything a program
  * file holds (programfile.c) in the order it holds it, one thing per line, made to be compared; a function or a chunk the program holds twice is printed once
- * and then named by its number. The texts are fc8; Q escapes by UTF-16 units as C# does. */
+ * and then named by its number. The texts are fc8; the escapes count UTF-16 units. */
 
 typedef struct TdDumper { FcCtx* c; FcBuf* w; bool lines; FcDict* protos; FcDict* chunks; } TdDumper;
 
@@ -37,7 +37,7 @@ static const char* tdL(FcCtx* c, const FcList* l) {
     fcBufChar(&b, ']');
     return fcBufDone(c, &b);
 }
-/* the keys of a set (a HashSet in the order of .NET) as L does it; NULL: null */
+/* the keys of a set (in the order of insertion) as L does it; NULL: null */
 static const char* tdLKeys(FcCtx* c, FcDict* set) {
     FcList* l;
     if (!set) return "null";
@@ -113,6 +113,7 @@ static const char* tdTypeText(FcCtx* c, const FcTypeRef* t) {
     }
     if (t->isUnsigned) fcBufStr(&b, " unsigned");
     if (t->nonNull) fcBufStr(&b, " defined");
+    if (t->mayUndef) fcBufStr(&b, " undefined");
     fcBufChar(&b, ')');
     return fcBufDone(c, &b);
 }
@@ -154,12 +155,12 @@ static void tdProtoRef(TdDumper* d, int indent, FcProto* proto) {
 }
 /* the operand sizes of the opcodes (OperandSizes.Table) */
 static const char* const tdOpNames[] = {
-#define FIRE_OP(name, number, operands) [number] = #name,
+#define FIRE_OP(name, number, operands, feature) [number] = #name,
 #include "../../tables/opcodes.def"
 #undef FIRE_OP
 };
 static const char* const tdOpSizes[] = {
-#define FIRE_OP(name, number, operands) [number] = operands,
+#define FIRE_OP(name, number, operands, feature) [number] = operands,
 #include "../../tables/opcodes.def"
 #undef FIRE_OP
 };
@@ -223,12 +224,15 @@ static void tdClass(TdDumper* d, const char* key, FcRtClass* rc) {
     int i;
     fcBufStr(&flags, "");
 #define TD_FLAG(x, name) if (x) fcBufFmt(&flags, "%s%s", flags.len ? " " : "", name)
-    TD_FLAG(rc->isActor, "actor"); TD_FLAG(rc->isRecord, "record"); TD_FLAG(rc->isReflectionHelper, "reflectionHelper"); TD_FLAG(rc->keep, "keep");
+    TD_FLAG(rc->isActor, "actor"); TD_FLAG(rc->isFrozen, "frozen"); TD_FLAG(rc->isReflectionHelper, "reflectionHelper"); TD_FLAG(rc->keep, "keep");
     TD_FLAG(rc->notSerializable, "notSerializable"); TD_FLAG(rc->noCopy, "noCopy");
 #undef TD_FLAG
     tdLine(d, 0, fcFmt(c, "class %s%s base=%s flags=[%s]", tdQ(c, key), strcmp(key, rc->name) != 0 ? fcFmt(c, " name=%s", tdQ(c, rc->name)) : "", tdQ(c, rc->base ? rc->base->name : NULL), fcBufDone(c, &flags)));
     tdLine(d, 1, fcFmt(c, "interfaces %s", tdL(c, rc->interfaces)));
     tdLine(d, 1, fcFmt(c, "baseTypeArgs %s", tdL(c, rc->baseTypeArgs)));
+    if (rc->interfaceTypeArgs)   /* (only where a class gives an interface type arguments: DECISIONS Nachtrag 19.12.2026 (3)) */
+        for (i = 0; i < rc->interfaceTypeArgs->count; i++)
+            if (rc->interfaceTypeArgs->items[i]) tdLine(d, 1, fcFmt(c, "interfaceTypeArgs %s %s", tdQ(c, (const char*)rc->interfaces->items[i]), tdL(c, (FcList*)rc->interfaceTypeArgs->items[i])));
     tdLine(d, 1, fcFmt(c, "keptMembers %s", tdL(c, rc->keptMembers)));
     tdLine(d, 1, fcFmt(c, "readonlyStatics %s", tdLKeys(c, rc->readonlyStatics)));
     if (rc->meta) {
@@ -261,7 +265,8 @@ static void tdClass(TdDumper* d, const char* key, FcRtClass* rc) {
     if (rc->thisReads) FC_DICT_EACH(rc->thisReads, e) tdLine(d, 1, fcFmt(c, "thisReads %s %s", tdQ(c, (const char*)e->key), tdL(c, (FcList*)e->value)));
 }
 static const char* const tdModes[] = { "Debug", "Release", "Performance" };
-/* ProgramDump.Text: the program as text into `w` (fc8) */
+static bool fcResourceToSha(void* to, const uint8_t* data, size_t n) { fcShaUpdate((FcSha256*)to, data, n); return true; }
+/* the program as text into `w` (fc8) */
 static void tdProgram(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* w) {
     TdDumper D;
     TdDumper* d = &D;
@@ -269,7 +274,16 @@ static void tdProgram(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* 
     FcDict* printed = fcDictNew(c, FC_KEY_PTR);
     int i, k;
     d->c = c; d->w = w; d->lines = lineTables; d->protos = fcDictNew(c, FC_KEY_PTR); d->chunks = fcDictNew(c, FC_KEY_PTR);
-    tdLine(d, 0, fcFmt(c, "program mode=%s float=%d int=%d word=%d firstUserSource=%d", tdModes[linked->mode], linked->floatWidth, linked->intWidth, linked->wordWidth, linked->firstUserSource));
+    {   /* (the feature level the program file has: as the writer computes it - written here once more, the header says it) */
+        FcBuf file = {0};
+        int level;
+        fcProgramFileWrite(c, linked, lineTables, &file);
+        level = file.len >= 8 ? (uint8_t)file.p[6] | ((uint8_t)file.p[7] << 8) : 0;
+        fcBufFree(&file);
+        tdLine(d, 0, fcFmt(c, "program mode=%s float=%d int=%d word=%d firstUserSource=%d level=%d", tdModes[linked->mode], linked->floatWidth, linked->intWidth, linked->wordWidth,
+            linked->firstUserSource, level));
+        if (linked->arrayWide) tdLine(d, 0, fcFmt(c, "arrays %d", linked->arrayWide));
+    }
     tdLine(d, 0, fcFmt(c, "nativeImports %s", tdLKeys(c, linked->nativeImports)));
     tdLine(d, 0, fcFmt(c, "packageNatives %s", tdL(c, linked->packageNatives)));
     tdLine(d, 0, fcFmt(c, "packageNativeLibraries %s", tdL(c, linked->packageNativeLibraries)));
@@ -291,7 +305,7 @@ static void tdProgram(FcCtx* c, const FcLinked* linked, bool lineTables, FcBuf* 
         const FcResourceEntry* r = (const FcResourceEntry*)p->resources->items[i];
         FcSha256 h;
         fcShaInit(&h);
-        fcShaUpdate(&h, r->data, r->size);
+        fcResourceEachOrThrow(c, r, fcResourceToSha, &h);
         tdLine(d, 0, fcFmt(c, "resource %s bytes=%zu sha256=%s", tdQ(c, r->name), r->size, fcShaHex(c, &h)));
     }
     for (i = 0; i < p->externNames->count; i++) {

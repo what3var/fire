@@ -1,9 +1,8 @@
-/* native/forge/project/fpk.c - the package file `.fpk` (Phase D 3, commit de45e7e4): src/fire.Package.Manager/Fpk.cs (Forge, ReadManifest, Extract) and
- * ProjectBuilder.PackLibrary of src/fire.Compiler/ProjectBuilder.cs. A package is a zip as System.IO.Compression's ZipArchive writes it: the entries in
+/* native/forge/project/fpk.c - the package file `.fpk`: written, read and unpacked, and a library packed as one (pjPackLibrary).
+ * A package is a zip: the entries in
  * the order they are added, no data descriptors, made by Unix (3) with version 2.0, the mode of the file in the external attributes (package.json: a
- * regular file 0644), Deflate (CompressionLevel.Optimal) - with the deflater of packages/compression at level 6, not zlib-ng: the compressed bytes
- * differ from those of the C# forge, everything else (names, order, CRC, sizes, attributes) is the same; the times are those of the files and of now,
- * as there. The reader takes any zip with Stored and Deflate entries. */
+ * regular file 0644), Deflate with the deflater of packages/compression at level 6; the times are those of the files and of now.
+ * The reader takes any zip with Stored and Deflate entries. */
 
 #include "../../../packages/compression/native/fire_cmp_deflate.h"
 
@@ -21,7 +20,7 @@ static void pkDosTime(time_t t, uint16_t* dosTime, uint16_t* dosDate) {
     *dosDate = (uint16_t)((tmv.tm_year - 80) << 9 | (tmv.tm_mon + 1) << 5 | tmv.tm_mday);
 }
 static bool pkNonAscii(const char* s) { for (; *s; s++) if ((unsigned char)*s >= 0x80) return true; return false; }
-/* one entry: the bytes compressed with Deflate (an empty one stored, as .NET does) */
+/* one entry: the bytes compressed with Deflate (an empty one stored) */
 static bool pkZipAdd(PkZipOut* z, const char* name, const uint8_t* data, size_t n, time_t mtime, uint32_t mode) {
     FcCtx* c = z->c;
     PkCentral* e = (PkCentral*)fcAlloc(c, sizeof *e);
@@ -36,7 +35,7 @@ static bool pkZipAdd(PkZipOut* z, const char* name, const uint8_t* data, size_t 
     e->name = utf8;
     e->crc = fire_cmp_crc(0, data, n);
     e->usize = (uint32_t)n;
-    if (n == 0) { e->method = 0; e->version = 20; }   /* (stored, the version as for Deflate - .NET's) */
+    if (n == 0) { e->method = 0; e->version = 20; }   /* (stored, the version as for Deflate) */
     else {
         FireDeflate* d = fire_def_new(FIRE_CMP_RAW, 6);
         uint8_t buf[65536];
@@ -161,15 +160,15 @@ static const PkZipEntry* pkZipFind(const PkZip* z, const char* name) {
     return NULL;
 }
 
-/* ---- Fpk.Forge ---- */
+/* ---- pkForge ---- */
 typedef struct PkForge { FcCtx* c; const char* baseDir; } PkForge;
 static const char* pkAbsolute(void* state, const char* path) { PkForge* f = (PkForge*)state; return pjFull(f->c, path, f->baseDir); }
 static bool pkAbsoluteExists(void* state, const char* path) { return nbFileExists(pkAbsolute(state, path)); }
 static const char* pkAbsoluteRead(void* state, const char* path) { const char* a = pkAbsolute(state, path); return nbFileExists(a) ? pjReadAllText(((PkForge*)state)->c, a) : NULL; }
 static PkManifest* pkManifestLoad(FcCtx* c, const char* path) {
     const char* text = pjReadAllText(c, path);
-    if (!text) pkThrow(c, fcFmt(c, "Cannot read '%s': Could not find file '%s'.", path, path));
-    return pkManifestParse(c, text);
+    if (!text) pkThrow(c, fcFmt(c, "Cannot read '%s': the file does not exist or cannot be opened.", path));
+    return pkManifestParse(c, text, path);
 }
 typedef struct PkPlace { FcCtx* c; PkForge* forge; FcDict* used /* lower */; FcDict* byFile /* lower abs -> entry */; FcList* sources; FcList* entries; const char* importName; } PkPlace;
 static const char* pkPlace(void* state, const char* source) {
@@ -239,7 +238,7 @@ static PkForgeResult pkForge(FcCtx* c, const char* forgeJsonPath, const char* ou
         }
     if (problems->count > 0) pkThrow(c, fcFmt(c, "The package description has problems:\n  %s", fgJoin(c, problems, "\n  ")));
     /* the forge copy: the same file with every path absolute */
-    forgeCopy = pkManifestParse(c, pkManifestToJson(c, manifest));
+    forgeCopy = pkManifestParse(c, pkManifestToJson(c, manifest), "package.json");
     for (i = 0; i < forgeCopy->imports->count; i++) {
         PkImport* imp = (PkImport*)forgeCopy->imports->items[i];
         if (!pjIsWhite(imp->prelude)) imp->prelude = pkAbsolute(&f, imp->prelude);
@@ -252,7 +251,7 @@ static PkForgeResult pkForge(FcCtx* c, const char* forgeJsonPath, const char* ou
         if (!nbDirExists(templatesDir)) pkThrow(c, fcFmt(c, "The templates folder '%s' does not exist.", manifest->templates));
     } else if (nbDirExists(nbCombine(c, f.baseDir, "templates"))) templatesDir = nbCombine(c, f.baseDir, "templates");
     /* the package: every file below a folder of its import */
-    packaged = pkManifestParse(c, pkManifestToJson(c, manifest));
+    packaged = pkManifestParse(c, pkManifestToJson(c, manifest), "package.json");
     memset(&place, 0, sizeof place);
     place.c = c; place.forge = &f; place.used = fcDictNew(c, FC_KEY_STR); place.byFile = fcDictNew(c, FC_KEY_STR); place.sources = fcListNew(c); place.entries = fcListNew(c);
     fcSetAdd(place.used, "package.json");
@@ -324,7 +323,7 @@ static PkForgeResult pkForge(FcCtx* c, const char* forgeJsonPath, const char* ou
         size_t n = 0;
         uint8_t* data = fbReadFile(source, &n);
         struct stat st;
-        if (!data && !nbFileExists(source)) { fclose(zip.f); unlink(fpk); pkThrow(c, fcFmt(c, "Could not find file '%s'.", source)); }
+        if (!data && !nbFileExists(source)) { fclose(zip.f); unlink(fpk); pkThrow(c, fcFmt(c, "The file '%s' does not exist.", source)); }
         stat(source, &st);
         pkZipAdd(&zip, (const char*)place.entries->items[i], data ? data : (const uint8_t*)"", n, st.st_mtime, (uint32_t)st.st_mode & 0xFFFF);
         free(data);
@@ -339,7 +338,7 @@ static PkForgeResult pkForge(FcCtx* c, const char* forgeJsonPath, const char* ou
     return result;
 }
 
-/* ---- Fpk.ReadManifest / Extract ---- */
+/* ---- pkReadManifest / Extract ---- */
 typedef struct PkInZip { const PkZip* zip; FcCtx* c; } PkInZip;
 static bool pkInZip(void* state, const char* path) { PkInZip* z = (PkInZip*)state; return pkZipFind(z->zip, pjReplaceChar(z->c, path, '\\', '/')) != NULL; }
 static PkManifest* pkReadManifestOf(FcCtx* c, const PkZip* zip, const char* fpkPath) {
@@ -361,7 +360,7 @@ static PkManifest* pkReadManifestOf(FcCtx* c, const PkZip* zip, const char* fpkP
     free(data);
     json = fc8FromU16(c, text.p, text.len);
     fcU16Free(&text);
-    m = pkManifestParse(c, json);
+    m = pkManifestParse(c, json, fcFmt(c, "%s/package.json", fpkPath));
     problems = pkValidate(c, m, pkInZip, &in);
     if (problems->count > 0) pkThrow(c, fcFmt(c, "The package '%s' has problems:\n  %s", fpkPath, fgJoin(c, problems, "\n  ")));
     return m;
@@ -369,7 +368,7 @@ static PkManifest* pkReadManifestOf(FcCtx* c, const PkZip* zip, const char* fpkP
 static PkManifest* pkReadManifest(FcCtx* c, const char* fpkPath) {
     PkZip zip;
     PkManifest* volatile m = NULL;
-    if (!nbFileExists(fpkPath)) pkThrow(c, fcFmt(c, "Cannot read '%s': Could not find file '%s'.", fpkPath, pjFull(c, fpkPath, ".")));
+    if (!nbFileExists(fpkPath)) pkThrow(c, fcFmt(c, "Cannot read '%s': the file '%s' does not exist.", fpkPath, pjFull(c, fpkPath, ".")));
     if (!pkZipOpen(c, fpkPath, &zip)) { pkZipFree(&zip); pkThrow(c, fcFmt(c, "'%s' is not a package file (.fpk).", fpkPath)); }
     FC_TRY(c) {
         m = pkReadManifestOf(c, &zip, fpkPath);

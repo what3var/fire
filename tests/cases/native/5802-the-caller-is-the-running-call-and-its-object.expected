@@ -1,0 +1,50 @@
+constructor True
+~g0
+constructor True
+destructor False
+method True
+~g
+getter True
+destructor False
+take True False
+~g
+destructor True
+setter True
+~g
+destructor True
+static False False
+of another False False False
+~g
+destructor True
+~f
+~g
+destructor True
+~f
+tests FalseTrueTrueFalse
+~local
+~f
+both TrueTrue
+~inner
+outer scope True
+~g
+destructor True
+~f
+operator TrueFalse
+~g
+destructor True
+~g
+destructor True
+~f
+extension True
+~g
+destructor True
+method True
+~g
+destructor True
+the box goes
+~f0
+~f
+~f
+~f
+~f
+~f

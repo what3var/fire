@@ -1,0 +1,8 @@
+<Window Class="Browser" namespace="App" Title="Browser" Width="480" Height="320">
+  <DockPanel>
+    <local:Toolbar Name="bar" DockPanel.Dock="Top" CanGoBack="false" Spacing="8" OnNavigate="Navigate">
+      <Button Text="Reload" OnClick="Reload"/>
+    </local:Toolbar>
+    <TextArea Name="page" ReadOnly="true"/>
+  </DockPanel>
+</Window>

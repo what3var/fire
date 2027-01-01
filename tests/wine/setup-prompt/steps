@@ -1,0 +1,13 @@
+title: the forge Command Prompt of the Setup under Windows (Wine): the shortcut, the entry of Windows Terminal, the script with a folder and a PATH full of blanks, parentheses, & and quotes; the option for PATH; gone after the removal
+needs: wine mingw
+timeout 300
+winenv WINEPREFIX=$OUT/prefix
+# (the ü in the folder)
+winenv LC_ALL=C.UTF-8
+sh mkdir -p $OUT/root/new && $MINGW -municode -o $OUT/root/start.exe start.c && cp $OUT/root/start.exe $OUT/root/new/forge.exe && cp $OUT/root/start.exe $OUT/root/new/spark.exe
+# wie automation/build.fire das Skript einpackt
+sh cd $OUT/root/new && printf MZ > Uninstall.exe && sed 's/{version}/alpha-2612/; s/$/\r/' $CASE/../../../tools/setup/forge-prompt.cmd > forge-prompt.cmd
+forge bytecode prompt.fire -o $OUT/prompt.fbc
+env ROOT=Z:$OUT/root
+wine $WINFIRE win:$OUT/prompt.fbc
+expect prompt.expected

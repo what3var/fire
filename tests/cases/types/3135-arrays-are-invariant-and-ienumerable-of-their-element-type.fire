@@ -1,0 +1,17 @@
+// TYPING 4.8 (phase 2): an array keeps the element type it was made with - a Dog[] is no Animal[]; it is an IEnumerable<Dog> and so an
+// IEnumerable<Animal>, a buffer an IEnumerable<byte>, a string an IEnumerable<char>; no conversion inside: an int[] is no IEnumerable<float>
+class Animal { public string Name = "animal" }
+class Dog : Animal {}
+class H {
+    public static int Read(IEnumerable<Animal> xs) { int n = 0; foreach (x in xs) n++; return n }
+    public static int Chars(IEnumerable<char> xs) { int n = 0; foreach (x in xs) n++; return n }
+    public static int Bytes(IEnumerable<byte> xs) { int n = 0; foreach (x in xs) n++; return n }
+}
+Dog pack[] = new Dog[2]
+print(H.Read(pack) + " " + H.Chars("abc") + " " + H.Bytes(new byte[4]))
+Animal herd[] = pack
+IEnumerable<float> floats = new int[3]
+IEnumerable<int> fromBytes = new byte[2]
+IEnumerable<string> fromText = "abc"
+//# modes: Release
+//# name: types: arrays are invariant, an array is an IEnumerable of its element type, a buffer of byte, a string of char (TYPING 4.8)

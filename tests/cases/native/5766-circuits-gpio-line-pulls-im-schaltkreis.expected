@@ -1,0 +1,14 @@
+open: 0 mV, reads False
+pull up: 3300 mV, reads True
+pull up, 90k to ground: 2200 mV, reads True
+... and 10k to ground: 550 mV, reads False
+10k up instead: 3025 mV, reads True
+only the one of the board: 2970 mV, reads True
+output low: 8 mV, reads False
+output high: 3299 mV, reads True
+open drain low: 8 mV, reads False
+open drain lets go: 2970 mV, reads True
+in turn, output: 8 mV, reads False
+in turn, input: 3025 mV, reads True
+in turn, output: 8 mV, reads False
+in turn, input: 3025 mV, reads True

@@ -1,0 +1,8 @@
+// `try x.TakeTo(o)` is a `defined bool`, like `try take x` and `try delete x`: no warning where a bool is wanted, an error where an int is
+class Part { construct() { } }
+class Box {
+    construct() { }
+    public defined bool Keep(Part p) { return try p.TakeTo(this) }
+    public defined bool Up(Part p) { defined bool b = try p.TakeGlobal(); return b }
+    public undefined Wrong(Part p) { int n = try p.TakeTo(this) }
+}

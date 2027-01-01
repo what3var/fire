@@ -1,0 +1,5 @@
+namespace App {
+    class Browser : BrowserBase {
+        public override undefined Navigate(any sender, string a1) { print("nav " + a1) }
+    }
+}

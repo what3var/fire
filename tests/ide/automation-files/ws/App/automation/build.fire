@@ -1,0 +1,18 @@
+// `mode` says what it tries with the program it is allowed to start, before it starts it
+#import "automation"
+#import "filesystem"
+
+var project = Automation.Script.Project
+var mode = IO.File.Exists("mode") ? IO.File.ReadAllText("mode").Trim() : ""
+try {
+    if (mode == "copy") { project.Copy("other/sign.sh", project.Directory + "/tools") }
+    if (mode == "delete") { project.Delete(project.Directory + "/tools/sign.sh") }
+    if (mode == "deleteFolder") { project.Delete(project.Directory + "/tools") }
+    if (mode == "build") {
+        var options = Automation.Script.Options
+        options.Output = "tools/sign.sh"
+        project.Build(options)
+    }
+    if (mode != "") { print(mode + ": done") }
+} catch (Exception e) { print(mode + ": " + e.Message) }
+Automation.Script.Run(project.Directory + "/tools/sign.sh")

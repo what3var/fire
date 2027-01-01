@@ -1,0 +1,14 @@
+0.02m
+True
+True
+False
+False
+True
+True
+False
+2E-05km
+Expected unit 's', got: cm.
+False
+True
+True
+Expected unit 's', got: (no unit).

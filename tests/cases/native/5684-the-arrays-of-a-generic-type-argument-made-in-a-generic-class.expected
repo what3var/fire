@@ -1,0 +1,8 @@
+1
+fits
+Parameter 'value' is of type T (Group<P>), not Group<int>.
+1
+fits
+An element of an array of Group<P> must be of type Group<P> (or undefined), not Group.
+fits
+fits 2

@@ -1,0 +1,12 @@
+#import "gpio"
+var a = new Gpio.Pin("sim", 1).Pwm()
+a.Value = 0.5
+Gpio.Pwm.Frequency = 777Hz
+for (var i = 0; i < 40; i++) {
+    var p = new Gpio.Pin("sim", 2 + i % 8).Pwm()
+    p.Value = i
+    if (i % 3 == 0) { p.Close() } else { p.Input() ; p.Close() }
+}
+print("open " + a.Duty + " " + a.Frequency)
+throw new Exception("the end")
+//# name: Abbruch: Gpio-SoftPWM - ein Programm endet mit einer Ausnahme, waehrend Pins laufen, die niemand geschlossen hat

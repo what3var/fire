@@ -1,0 +1,6 @@
+# a loop over the globals of the main program (LoadGlobal/StoreGlobal are ScalarAware): no Value is made of a number on the way - only print takes one
+# (the rare path of the modulo asks the generic function: the line with `Value m_` is left out)
+@static void fire_main(void)
+/print(
+/Value m_
+!\bInt(

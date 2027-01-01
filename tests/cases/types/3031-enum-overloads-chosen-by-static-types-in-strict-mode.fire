@@ -1,0 +1,23 @@
+#strict
+// In strict mode the type checker chooses an overload on enum parameters by the static types (SPEC 5.4.3): an enum value its enum's overload, an int
+// the int one - also beside default values (`F(1, 1)` is not the enum overload) - and the result type of that overload; no warning.
+enum ColorMode { Rgba, Palette }
+enum Shade { Light, Dark }
+class G {
+    public static string F(int a, int m = 0, int key = -1) { return "int " + a + " " + m + " " + key }
+    public static int F(int a, ColorMode m) { return 100 + (m!int) }
+    public static string H(ColorMode m) { return "color " + m }
+    public static int H(Shade s) { return 7 }
+}
+class P {
+    public string what
+    construct(int w) { what = "int " + w }
+    construct(ColorMode m) { what = "mode " + m }
+}
+string a = G.F(1, 1)
+int b = G.F(1, ColorMode.Palette)
+string c = G.H(ColorMode.Rgba)
+int d = G.H(Shade.Dark) + 1
+print(a + " / " + b + " / " + c + " / " + d)
+print(new P(2).what + " / " + new P(ColorMode.Rgba).what)
+//# name: types: overloads on enum parameters chosen by the static types in strict mode

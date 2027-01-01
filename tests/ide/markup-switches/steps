@@ -1,0 +1,34 @@
+title: markup switches (docs/ui/markup.md "Switches"): an attribute without a value is true, with a ! before its name false - bool properties of built-in elements, of own classes and of the root; the problems of a switch that is none (E8052, E8005, E8006); forge format keeps them; serve: the model marks them, the completion offers them
+env ROOT=$CASE/../../..
+env FIRE_DISPLAY=headless
+env FIRE_MARKUP_SOURCES=$ROOT/packages
+sh cp -r $CASE/app $OUT/app
+forge run $OUT/app/app.fireproj
+contains "a True False, b False True on"
+contains "c False True True, d True True"
+contains "e True End Fill, resizable True"
+# (a .txt: the case markup-parse wants every .fxml of the repository without a problem)
+sh cp $CASE/broken.txt $OUT/broken.fxml
+forge=1 ui $OUT/broken.fxml
+err-contains "broken.fxml(1,19) E8052 'Title' needs a value: write Title=\"...\" (only a bool property can be written without a value, as a switch)."
+err-contains "broken.fxml(2,11) E8052 'Text' is no bool property and needs a value: write Text=\"...\" (only a bool property can be written without a value, as a switch)."
+err-contains "broken.fxml(3,11) E8052 'OnClick' is an event and needs the name of a method: write OnClick=\"...\" (only a bool property can be written without a value, as a switch)."
+err-contains "broken.fxml(4,11) E8052 'Name' needs a value: write Name=\"...\" (only a bool property can be written without a value, as a switch)."
+err-contains "broken.fxml(5,12) E8005 '!Enabled' is a switch and takes no value: write !Enabled, or Enabled=\"...\"."
+err-contains "broken.fxml(6,19) E8006 'Docked' is a duplicate attribute name."
+err-contains "broken.fxml(7,11) E8040 'Button' has no attribute 'Dockd'. Did you mean 'Docked'?"
+err-contains "broken.fxml(8,11) E8007 Name cannot begin with the '!' character, hexadecimal value 0x21."
+err-contains "broken.fxml(9,19) E8005 'Docked' is an unexpected token. Expecting whitespace."
+err-contains "broken.fxml(10,11) E8052 'Width' is no bool property and needs a value: write Width=\"...\" (only a bool property can be written without a value, as a switch)."
+err-contains "broken.fxml(10,18) E8052 'Grid.Row' is no bool property and needs a value: write Grid.Row=\"...\" (only a bool property can be written without a value, as a switch)."
+# the formatter: the indentation changes, the switches stay
+sh sed 's/^ *//' $CASE/app/win.fxml > $OUT/f.fxml
+forge format $OUT/f.fxml
+sh grep -q '^    <local:Lamp Name="a" Lit !Warm/>' $OUT/f.fxml && grep -q '<CheckBox Name="c" !Enabled IsChecked Text="x" Docked></CheckBox>' $OUT/f.fxml
+# serve
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"id":2,"method":"markupModel","params":{"path":"$OUT/x.fxml","text":"<Window Class=\"D\">\n  <Button Docked !Enabled Text=\"x\"/>\n</Window>"}}' '{"id":3,"method":"markupCompletion","params":{"path":"$OUT/x.fxml","text":"<Window Class=\"D\">\n  <Button Docked Dock","offset":40}}' '{"id":4,"method":"markupCompletion","params":{"path":"$OUT/x.fxml","text":"<Window Class=\"D\">\n  <Button !Doc","offset":33}}' '{"id":5,"method":"markupCompletion","params":{"path":"$OUT/x.fxml","text":"<Window Class=\"D\">\n  <Button Doc","offset":32}}' '{"id":6,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in
+contains "{\"name\":\"Docked\",\"value\":\"true\",\"nameStart\":29,\"valueStart\":35,\"valueEnd\":35,\"switch\":true},{\"name\":\"Enabled\",\"value\":\"false\",\"nameStart\":36,\"valueStart\":44,\"valueEnd\":44,\"switch\":true},{\"name\":\"Text\",\"value\":\"x\",\"nameStart\":45,\"valueStart\":50,\"valueEnd\":53}"
+contains "{\"id\":3,\"result\":{\"replaceStart\":36,\"items\":[{\"text\":\"DockPanel.Dock"
+contains "{\"id\":4,\"result\":{\"replaceStart\":29,\"items\":[{\"text\":\"!Docked\",\"kind\":\"attribute\",\"caretBack\":0,"
+contains "{\"text\":\"Docked\",\"kind\":\"attribute\",\"caretBack\":0,"

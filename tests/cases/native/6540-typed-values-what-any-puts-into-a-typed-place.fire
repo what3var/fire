@@ -1,0 +1,90 @@
+#lax
+class A { public int v = 1; public A next; public defined int d = 4; public string s = "s" }
+class B : A { public int w = 2 }
+class C { public string v = "text"; public float w = 1.5; construct() { } }
+class St { public static defined int Early = St.Peek(); public static int Late = 7; public static string Name = "n"; public static A Obj = new A(); public static defined int Dl = 9
+    public static defined int Peek() { print("peek " + St.Late + " " + St.Dl + " " + (St.Name == "n") + " " + (St.Obj == undefined)); return 3 } }
+class U {
+    public static int Len(List<int> l) { var n = 0; foreach (x in l) { if (x == undefined) { n = n + 100 } else { n = n + x } } return n }
+    public static undefined Err(string what, undefined lambda<> f) { try { f(); print(what + " ok") } catch (Exception e) { print(what + ": " + e.Message) } }
+    public static any Any(int k) { if (k == 0) { return "zero" } if (k == 1) { return 1 } if (k == 2) { return new B() } if (k == 3) { return 2.5 } return undefined }
+    public static undefined Take(A a) { print("take " + (a == undefined ? "-" : "" + a.v)) }
+    public static T Id<T>(T x) { return x }
+    public static undefined Swap<T>(ref T a, ref T b) { T t = a; a = b; b = t }
+    public static undefined Set(ref int x) { x = 12 }
+}
+int glob = 3
+string gs = "g"
+A go = new A()
+defined int gd = 5
+print(St.Early + St.Late)
+// any into typed places
+for (var k = 0; k < 5; k = k + 1) {
+    any x = U.Any(k)
+    U.Err("int " + k, () => { int i = x; print(i + 1) })
+    U.Err("string " + k, () => { string t = x; print(t == "zero") })
+    U.Err("A " + k, () => { A a = x; print(a == undefined ? "none" : "v" + a.v) })
+    U.Err("take " + k, () => { U.Take(x) })
+    U.Err("float " + k, () => { float y = x; print(y * 2.0) })
+    U.Err("cast " + k, () => { print((x!A).v + 1) })
+    if (x is of B b) { print("B " + b.w + " " + b.v) }
+    if (x is of int n) { print("int " + (n + 1)) }
+    if (x is of string sx) { print("string " + sx.Length) }
+}
+// lists
+List<int> li = new List<int>()
+li.Add(1); li.Add(undefined); li.Add(3)
+print(U.Len(li))
+any al = li
+U.Err("add text", () => { al.Add("x") })
+U.Err("raw", () => { any anyList = new List<any>(); List<int> raw = anyList; print(raw.Count) })
+var la = new List<A>()
+la.Add(new A()); la.Add(new B())
+any ala = la
+U.Err("add C", () => { ala.Add(new C()) })
+foreach (e in la) { print(e.v + (e is of B ? 10 : 0)) }
+print(la[5] == undefined)
+U.Err("outside", () => { print(la[5].v) })
+var dd = new Dictionary<string, A>()
+dd["a"] = new B()
+print(dd["a"].v)
+U.Err("missing", () => { print(dd["zz"].v) })
+// lambdas
+int lambda<int> f = q => q * 2
+any af = f
+U.Err("lambda", () => { print(f(4) + 1) })
+int lambda<any> ga = q => q
+U.Err("lambda any", () => { print(ga("text") + 1) })
+string lambda<int> gs2 = q => "n" + q
+print(gs2(4) == "n4")
+// refs and generics
+int r1 = 1; int r2 = 2
+U.Swap(r1, r2)
+print(r1 * 10 + r2)
+A a1 = new A(); A a2 = new B()
+a1.v = 5
+U.Swap(a1, a2)
+print(a1.v + " " + a2.v)
+U.Set(r1); print(r1 + 1)
+print(U.Id("x") == "x"); print(U.Id(4) + 1); print(U.Id(new A()).v)
+// a destroyed object
+A dead = undefined
+if (true) { var tmp = new A(); dead = tmp }
+U.Err("dead", () => { print(dead.v) })
+U.Err("dead2", () => { print(dead.next == undefined) })
+U.Err("dead take", () => { U.Take(dead) })
+var both = new A(); both.next = dead
+U.Err("dead field", () => { print(both.next.v) })
+print(both.next == undefined)
+U.Err("dead elem", () => { var lst = new List<A>(); lst.Add(both); delete both; foreach (z in lst) { print("item"); print(z.v) } })
+// conditions
+int maybe = undefined
+print((maybe == 3) + " " + (maybe == undefined))
+U.Err("sum", () => { print(maybe + 1) })
+bool bb = undefined
+if (bb) { print("t") } else { print("f") }
+print((true ? 1 : 2.5) + 1)
+print((bb ? 1 : 2) == undefined)
+any five = 5
+U.Err("and", () => { var z = true && five; print(z) })
+//# name: Typed values: what comes out of `any`, a list, a lambda, a reference or a static field is what its type says, or the exception comes first

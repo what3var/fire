@@ -1,0 +1,23 @@
+// `foreach` with a `try` in its body over what the prelude module holds (a list, a dictionary, a string) and over a class of the program
+class It { defined int i = -1; public bool MoveNext() { this.i++; return this.i < 2 } public any GetCurrent() { return this.i } }
+class C { public It GetEnumerator() { return new It() } }
+class A { public defined int Area() { return 3 } }
+class B { public any lambda Area = () => 2.5 }
+class U {
+    public static List<int> Make(int n) { var l = new List<int>(); for (var i = 0; i < n; i++) l.Add(i); return l }
+    public static undefined Add(any x) { print(1 + x.Area()) }
+    public static undefined Run() {
+        any c = new C()
+        foreach (w in c) { try { print("own " + w) } finally { print("f") } }
+        foreach (w in c) { try { if (w == 0) throw new Exception("x"); print("own " + w) } catch (Exception e) { print("x"); continue } }
+        any d = new Dictionary<string, int>(); d["k"] = 1
+        foreach (w in d) { try { print("key " + w.Key) } catch (Exception e) { print(e.Message) } }
+        foreach (w in "ab") { try { print("char " + w) } catch (Exception e) { print(e.Message) } }
+        foreach (w in U.Make(3)) { try { if (w == 1) continue; print("list " + w) } catch (Exception e) { print(e.Message) } finally { print("f") } }
+        foreach (w in [4, 5]) { try { print("array " + w) } finally { print("f") } }
+    }
+}
+U.Run()
+foreach (w in U.Make(2)) { try { print("list " + w) } catch (Exception e) { print(e.Message) } }
+any xs = [new A(), new B()]
+foreach (x in xs) U.Add(x)

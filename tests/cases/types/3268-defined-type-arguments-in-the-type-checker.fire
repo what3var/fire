@@ -1,0 +1,29 @@
+#import "linq"
+List<defined int> l = new List<defined int>()
+l.Add(5)
+int u
+l.Add(u)
+defined int x = l[0]
+List<int> p = l
+List<defined int> q = new List<int>()
+IEnumerable<int> e = l
+IReadOnlyList<int> r = l
+IEnumerable<defined int> f = p
+int a[] = new int[3]
+IEnumerable<defined int> g = a
+defined int d[] = new int[3]
+IEnumerable<defined int> h = d
+foreach (v in l) { defined int z = v }
+foreach (v in p) { defined int z = v }
+Dictionary<string, defined int> m = new Dictionary<string, defined int>()
+defined int k = m["a"]
+class Dog { }
+class Box<T> { public T v; public undefined T w; public undefined T Try() { return undefined } }
+Box<defined int> b = new Box<defined int>()
+defined int c1 = b.v
+defined int c2 = b.w
+defined int c3 = b.Try()
+List<defined Dog> dg = new List<defined Dog>()
+dg.Add(undefined)
+List<List<defined int>> n = new List<List<int>>()
+//# name: defined type arguments in the type checker: two types, out T, TC022 for what goes in

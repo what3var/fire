@@ -1,9 +1,9 @@
 #import "ui"
 class Rebuilder {
     UI.StackPanel panel
-    defined int clicks = 0
+    public defined int clicks = 0
     construct(UI.StackPanel p) { this.panel = p }
-    undefined Build() {
+    public undefined Build() {
         this.panel.Clear()
         for (int i = 0; i < 2; i++) {
             var b = new UI.Button("Button " + i + " (" + this.clicks + ")", 0, 0, 180, 26)
@@ -31,5 +31,5 @@ for (int k = 0; k < 3; k++) {
     ui.Dispatch([9, 52, 22])
     ui.Draw()
 }
-print("clicks " + r.clicks + " " + panel.children.Count)
+print("clicks " + r.clicks + " " + panel.Children.Count)
 //# name: UI: ein Klick, der die Buttons seines Panels neu macht (Clear, Add) - die Wurzel vergisst das zerstoerte Element unter dem Zeiger (vorher DestroyedException beim naechsten Mausereignis)

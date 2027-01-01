@@ -1,0 +1,21 @@
+1 a lambda eats it
+  lambda one
+  ~Res one
+  after the call
+  after the block
+2 a method eats it
+  Eat two
+  ~Res two
+  after the call
+3 a lambda returns it
+  got three
+4 a lambda stores it
+  kept four
+5 not taken: it stays with the caller
+  lambda five
+  after the call
+  ~Res five
+end of Run
+  ~Res three
+  ~Res four
+end

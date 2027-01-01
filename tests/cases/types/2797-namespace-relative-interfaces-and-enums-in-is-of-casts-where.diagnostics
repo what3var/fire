@@ -1,0 +1,1 @@
+warning TC001: Cannot assign a value of type 'any' to 's' of type 'Geo.Side' without a cast - write 'v!Geo.Side' where the value certainly is one (or test it: 'if (v is of Geo.Side s)') (line 23)

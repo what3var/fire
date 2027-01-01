@@ -48,8 +48,8 @@ typedef struct FireWifibText { char* s; size_t n; } FireWifibText;
 static int fire_wifib_utf8(Value v, FireWifibText* out) {
     const Str* s = strOf(v);
     size_t n = 0;
-    uint32_t i;
-    out->s = (char*)malloc((size_t)s->length * 4 + 1);
+    FireLen i;
+    out->s = (char*)malloc(blockSize(1, s->length, 3));
     out->n = 0;
     if (out->s == NULL) return 0;
     for (i = 0; i < s->length; i++) {
@@ -80,7 +80,7 @@ static int fire_wifib_textSet(FireWifibText* t, const char* s, size_t n) {
 static int fire_wifib_textEquals(const FireWifibText* a, const char* s, size_t n) { return a->n == n && (n == 0 || memcmp(a->s, s, n) == 0); }
 /* (a byte above 127 becomes the Latin-1 character of the same number) */
 static Value fire_wifib_str8(const char* text, size_t n, OwnList* list) {
-    Str* s = allocStr((uint32_t)n, list);
+    Str* s = allocStr((FireLen)n, list);
     size_t i;
     for (i = 0; i < n; i++) strChars(s)[i] = (fire_char16)(uint8_t)text[i];
     return StrV(s);
@@ -221,7 +221,7 @@ static Value fire_wifi_Interfaces(OwnList* list) {
     hardware.count = 0;
     if (!fire_wifi_interfaces(&hardware, &st)) { fire_wifib_errorStatus(&st); return Undef(); }
     fire_wifib_ok();
-    a = allocArr((uint32_t)(1 + hardware.count), list);
+    a = allocArr((FireLen)(1 + hardware.count), list);
     arrItems(a)[0] = fire_wifib_cstr8("sim", list);
     retain(arrItems(a)[0]);
     for (i = 0; i < hardware.count; i++) { arrItems(a)[1 + i] = fire_wifib_cstr8(hardware.names[i], list); retain(arrItems(a)[1 + i]); }
@@ -348,7 +348,7 @@ static Value fire_wifi_ScanInfo(Value h, Value index, Value which) {
     const FireWifiNetwork* n = fire_wifib_scanItem(h, index);
     if (!n) return Int(-1000);
     fire_wifib_ok();
-    switch (which.i) {
+    switch ((int)which.i) {
         case 0: return Int(n->rssi);
         case 1: return Int(n->channel);
         case 2: return Int(n->auth);
@@ -457,7 +457,7 @@ static Value fire_wifi_StationText(Value h, Value which, OwnList* list) {
         ssidLength = strlen(info.ssid);
     }
     fire_wifib_ok();
-    switch (which.i) {
+    switch ((int)which.i) {
         case 0: return fire_wifib_str8(ssid, ssidLength, list);
         case 1: return fire_wifib_cstr8(info.ip, list);
         case 2: return fire_wifib_cstr8(info.mac, list);
@@ -543,7 +543,7 @@ static Value fire_wifi_ApText(Value h, Value which, OwnList* list) {
         if (!fire_wifi_apInfo(&info, &st)) { fire_wifib_errorStatus(&st); return Undef(); }
     }
     fire_wifib_ok();
-    switch (which.i) {
+    switch ((int)which.i) {
         case 0: return fire_wifib_cstr8(info.ip, list);
         case 1: return fire_wifib_cstr8(info.mac, list);
         default: fire_wifib_error(FIRE_WIFI_E_INVALID_ARGUMENT, "No such information."); return Undef();

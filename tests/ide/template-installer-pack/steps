@@ -1,0 +1,53 @@
+title: das Template Installer mit einem echten Programm: frisch gebaut ein Testmodus, der sagt, was fehlt; dann packt Publish das Programm ein, Setup installiert es in ein eigenes HOME, es läuft, wird aktualisiert und wieder entfernt
+needs: linux
+# (forge behält sein HOME mit dem Zwischenspeicher; was installiert, bekommt das eigene: H.sh)
+env H=$OUT/home
+env XDG_CONFIG_HOME=$OUT/config
+env FIRE_DISPLAY=headless
+env FORGE=$FORGE
+env F=$CASE/../automation-standard/f.sh
+sh mkdir -p $OUT/ws/Shop $OUT/home; printf 'export HOME="$H" XDG_DATA_HOME= XDG_CONFIG_HOME= XDG_CACHE_HOME=\n"$@"; echo "code $?"\n' > $OUT/H.sh
+forge new Installer $OUT/ws --name Setup --no-user
+contains "/Setup/automation/build.fire"
+forge new Uninstaller $OUT/ws --name Uninstall --no-user
+cd $OUT/ws
+# (in der VM: der native Bau eines Fensters dauert Minuten)
+sh sed -i 's/"subsystem": "gui"/"subsystem": "gui", "engine": "vm"/' Setup/Setup.fireproj Uninstall/Uninstall.fireproj; grep -c '"engine"' Setup/Setup.fireproj Uninstall/Uninstall.fireproj
+# frisch: ohne Programm baut es, startet im Testmodus und sagt, was zu tun ist
+sh sh $F 0 build Setup/Setup.fireproj
+contains "runs in test mode; publish the solution"
+sh sh $OUT/H.sh Setup/out/linux-x64/Setup --silent
+contains "there is nothing to install in this program"
+contains "code 2"
+sh echo '{ "format": 1, "name": "Shop", "projects": [ "Setup/Setup.fireproj", "Uninstall/Uninstall.fireproj" ], "settings": { "version": "1.0.0" } }' > Shop.firesln; sh $F 0 publish Shop.firesln
+contains "Setup has nothing to install and runs in test mode"
+contains "\"publish\": { \"enabled\": true }"
+sh sh $OUT/H.sh pub/Shop-1.0.0-linux-x64-setup --silent
+contains "code 2"
+# das Programm dazu: veröffentlicht, eingepackt
+sh echo 'print("shop 1")' > Shop/main.fire; mkdir Shop/data; echo old > Shop/data/old.txt; echo size=1 > Shop/settings.ini; echo '{ "format": 1, "name": "Shop", "type": "exe", "entry": "main.fire", "settings": { "engine": "vm" }, "buildActions": { "data/": "asset", "settings.ini": "asset" }, "publish": { "enabled": true } }' > Shop/Shop.fireproj; echo '{ "format": 1, "name": "Shop", "projects": [ "Setup/Setup.fireproj", "Uninstall/Uninstall.fireproj", "Shop/Shop.fireproj" ], "settings": { "version": "1.0.0" } }' > Shop.firesln; sh $F 0 publish Shop.firesln; ls pub/linux-x64
+lacks "runs in test mode"
+contains "Uninstall"
+# (das Programm allein genügt)
+sh cp pub/Shop-1.0.0-linux-x64-setup $OUT/setup1; sh $OUT/H.sh $OUT/setup1 --silent; $H/.local/share/shop/Shop; ls $H/Desktop
+contains "code 0"
+contains "shop 1"
+contains "Shop.desktop"
+# Update (die Version steht nur in der Solution)
+sh rm Shop/data/old.txt; echo new > Shop/data/new.txt; echo size=2 > Shop/settings.ini; echo 'print("shop 2")' > Shop/main.fire; sed -i 's/"version": "1.0.0"/"version": "2.0.0"/' Shop.firesln; rm -r pub; echo size=mine > $H/.local/share/shop/settings.ini; sh $F 0 publish Shop.firesln
+contains "exit 0"
+sh sh $OUT/H.sh pub/Shop-2.0.0-linux-x64-setup --silent; cd $H/.local/share/shop; ./Shop; cat settings.ini; find . -name "*.txt" | grep -v install | sort
+contains "code 0"
+contains "shop 2"
+contains "size=mine"
+contains "data/new.txt"
+lacks "old.txt"
+# ein altes Setup ersetzt die neuere Version nicht ungefragt
+sh sh $OUT/H.sh $OUT/setup1 --silent; $H/.local/share/shop/Shop
+contains "code 1"
+contains "shop 2"
+# entfernen: der Uninstaller aus dem Ordner
+sh sh $OUT/H.sh $H/.local/share/shop/Uninstall --silent --remove-settings; ls $H/.local/share/shop $H/Desktop 2>&1; true
+contains "code 0"
+contains "No such file"
+lacks "Shop.desktop"

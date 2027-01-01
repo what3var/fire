@@ -2,9 +2,9 @@
 #import "time"
 #import "linq"
 class P {
-    int v
+    public int v
     construct(int v) { this.v = v }
-    int Count {
+    public int Count {
         get {
             var s = 0
             for (var i = 0; i < 2; i++) { print("get " + i); s = s + 1 }
@@ -16,7 +16,7 @@ class P {
         return new P(this.v + o.v)
     }
     destruct() { for (var i = 0; i < 2; i++) { print("destruct " + this.v + " " + i) } }
-    static undefined Call() { print("call") }
+    public static undefined Call() { print("call") }
 }
 fire global { print("job1") }
 print("after post")

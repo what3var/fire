@@ -1,8 +1,10 @@
 word w = 5
-try { int i = w
+any wa = w
+try { int i = wa
 print(0) } catch (ArgumentException e) { print(1) }
 word v = 1
-try { v = 2.5
+any fl = 2.5
+try { v = fl
 print(0) } catch (ArgumentException e) { print(1) }
 //# modes: Release
 //# name: types 224: word w = 5

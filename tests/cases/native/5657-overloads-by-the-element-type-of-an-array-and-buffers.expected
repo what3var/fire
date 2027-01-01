@@ -1,0 +1,23 @@
+static: int[] string[] float[] int[][] byte[] Dog[] any[] any[]
+buffer: array buffer buffer array
+widths: int[8][] word[] float[32][]
+depth: string[][] int[][] int[][][]
+any: int[]
+any: string[]
+any: float[]
+any: int[][]
+any: byte[]
+any: Dog[]
+any: An array of Animal cannot be stored where an array of int is declared.
+any: An array of bool cannot be stored where an array of int is declared.
+any: any[]
+any: buffer
+any: array
+any: int[8][]
+any: word[]
+any: float[32][]
+any: string[][]
+any: int[][]
+any: int[][][]
+var: int[]
+var: float[]

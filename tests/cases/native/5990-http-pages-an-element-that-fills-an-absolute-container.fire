@@ -1,0 +1,35 @@
+#import "http.pages"
+[Page "/dock"]
+class Dock {
+    public UI.Panel View
+    construct() {
+        this.View = new UI.Panel(0, 0, 300, 200)                              // f0
+        var page = new UI.Panel(20, 10, 40, 30)                               // f1
+        page.Docked = true
+        this.View.Add(take page)
+        var wide = new UI.Panel(20, 10, 40, 30)                               // f2
+        wide.HorizontalAlign = UI.HAlign.Fill
+        wide.Margin = new UI.Thickness(5, 0, 7, 0)
+        this.View.Add(take wide)
+        var high = new UI.Panel(20, 10, 40, 30)                               // f3
+        high.VerticalAlign = UI.VAlign.Fill
+        this.View.Add(take high)
+        this.View.Add(new UI.Panel(20, 10, 40, 30))                           // f4
+    }
+}
+var server = new Http.AppServer("127.0.0.1", 0)
+server.PushTo(new Http.Sessions()).PushTo(new Http.Pages("Dock"))
+int port = server.Port
+int done = 0
+string log = ""
+fire taking port {
+    var html = new Http.Client().Get("http://127.0.0.1:" + port + "/dock").Text()
+    // (every child: the box around it with its place, and the element with its size)
+    var from = html.IndexOf("<div class=\"f-at\"")
+    var out = html.Substring(from, html.IndexOf("<div id=\"fire-dialogs\"") - from).Replace("</div></div>", "</div>\n")
+    sync global { log = out; done = 1 }
+}
+while (done < 1) { server.AcceptOne(20ms); sync globals }
+print(log)
+server.Close()
+//# name: http.pages: an element with HorizontalAlign or VerticalAlign Fill, or Docked, lies over the whole width or height of its absolute container; Left/Top and Width/Height of that axis do not count, the other axis stays absolute

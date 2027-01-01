@@ -1,0 +1,10 @@
+<Window Class="MarkupAnchorWindow" Title="Anchors" Width="300" Height="200">
+  <Canvas Name="ok" Left="220" Top="170" Width="70" Height="20" Anchor="Bottom, Right"/>
+  <Canvas Name="line" Left="10" Top="140" Width="280" Height="20" Anchor="Bottom, Left, Right"/>
+  <Canvas Name="area" Left="10" Top="10" Width="200" Height="100">
+    <Canvas Name="badge" Left="150" Top="10" Width="40" Height="20" Anchor="Top, Right"/>
+  </Canvas>
+  <Canvas Name="fill" HorizontalAlign="Fill" VerticalAlign="Fill">
+    <Canvas Name="close" Left="250" Top="10" Width="40" Height="20" Anchor="Top, Right"/>
+  </Canvas>
+</Window>

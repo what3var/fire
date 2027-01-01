@@ -11,6 +11,7 @@
     "description": "The standard library 'audio' of fire: prelude and C sources."
   },
   "native": {
+    "capability": "audio",
     "sources": [
       "native/fire_bridge_audio.h"
     ],
@@ -70,13 +71,13 @@
       },
       {
         "name": "__AudioWrite",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 4,
         "c": "fire_audio_Write"
       },
       {
         "name": "__AudioQueued",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 1,
         "c": "fire_audio_Queued"
       },
@@ -100,7 +101,7 @@
       },
       {
         "name": "__AudioWave",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 9,
         "c": "fire_audio_Wave"
       },
@@ -118,7 +119,7 @@
       },
       {
         "name": "__AudioSimInfo",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 1,
         "c": "fire_audio_SimInfo"
       },
@@ -152,13 +153,13 @@
       },
       {
         "name": "__AudioInRead",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 4,
         "c": "fire_audio_InRead"
       },
       {
         "name": "__AudioInAvailable",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 1,
         "c": "fire_audio_InAvailable"
       },
@@ -192,6 +193,9 @@
       ],
       "esp32": [
         "native/fire_audio_esp32.h"
+      ],
+      "esp8266": [
+        "native/fire_audio_none.h"
       ],
       "freertos": [
         "native/fire_audio_none.h"

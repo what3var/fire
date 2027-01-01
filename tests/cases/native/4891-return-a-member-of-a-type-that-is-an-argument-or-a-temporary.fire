@@ -1,0 +1,29 @@
+#import "reflection"
+class Circle {
+    public float radius = 2.0
+    public float Area() { return this.radius * this.radius * 3 }
+}
+class R {
+    public static Member MemberOf(Type t, string name) { return t.Find(name) }
+    public static Member Local(Circle c, string name) {
+        var t = Type.Of(c)
+        return t.Find(name)
+    }
+    public undefined Run(Circle c) {
+        var m = Type.Of(c).Find("radius")
+        print("method, temporary: " + m.Name)
+        var n = R.MemberOf(Type.Of(c), "Area")
+        print("method, argument: " + n.Name)
+    }
+}
+var c = new Circle()
+var m = Type.Of(c).Find("radius")
+print("temporary: " + m.Name + " " + m.Get(c))
+var a = R.MemberOf(Type.Of(c), "Area")
+print("argument: " + a.Name + " " + a.Call(c, []))
+var l = R.Local(c, "radius")
+print("local: " + l.Name + " " + l.Get(c))
+print("passed on: " + R.MemberOf(Type.Of(c), "radius").Name)
+new R().Run(c)
+print("end")
+//# name: return: a member of a type that is an argument of the call, a statement temporary or a local goes to the target of the call expression (Type.Of(c).Find, SPEC 2.1, 2.3; VM and native the same)

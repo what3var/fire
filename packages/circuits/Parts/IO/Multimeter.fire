@@ -1,0 +1,91 @@
+namespace Circuits {
+    /// <summary>A multimeter: A is its jack "+", B the jack "COM". `mode`: "dc" and "ac" measure a voltage (10 MOhm between the jacks), "amps" the current through
+    /// it (0.1 Ohm), "ohm" the resistance between the jacks with a current of 1 mA from at most 3 V. Reading gives what its display shows. Without an instance:
+    /// Volts, Amps and Rms measure at the ports of any part.</summary>
+    class Multimeter : TwoTerminal {
+        // the test voltage and the resistance in series with it (1 mA into a short)
+        static readonly defined float TestVolts = 3.0
+        static readonly defined float TestOhms = 3000.0
+        string mode
+
+        construct(string mode = "dc") : base("M") {
+            this.mode = ""
+            this.Mode = mode
+        }
+
+        /// <summary>What it measures: "dc", "ac", "ohm" or "amps".</summary>
+        public string Mode {
+            get { return this.mode }
+            set {
+                if (value != "dc" && value != "ac" && value != "ohm" && value != "amps") { throw new ArgumentException("A multimeter measures dc, ac, ohm or amps, not '" + value + "'.") }
+                if (value == this.mode) { return }
+                this.mode = value
+                this.Invalidate()
+            }
+        }
+
+        defined float Conductance() { return this.mode == "amps" ? 10.0 : this.mode == "ohm" ? 1.0 / Circuits.Multimeter.TestOhms : 0.0000001 }
+
+        public override bool Compile(Circuits.Solver solver) {
+            solver.Conductance(this.A, this.B, this.Conductance())
+            // the test current flows out of the jack "+"
+            if (this.mode == "ohm") { this.Index = solver.AddSource(this.B, this.A, -1, 0, Circuits.Multimeter.TestVolts / Circuits.Multimeter.TestOhms, 0.0, 0.0, 0.0) }
+            return true
+        }
+        public override defined float CurrentRaw() {
+            var i = this.VoltageRaw() * this.Conductance()
+            return this.mode == "ohm" ? i - Circuits.Multimeter.TestVolts / Circuits.Multimeter.TestOhms : i
+        }
+
+        /// <summary>What the display shows, in volts, amperes or ohms, from a scope that records the voltage between the jacks as "y": the mean value of the last tenth of a
+        /// second, for "ac" the rms value of what is not dc. Undefined: too much for it (above 1000 V, 10 A or 10 MOhm), or a voltage at the jacks while it
+        /// measures a resistance (see Live).</summary>
+        public float Reading(Circuits.Scope scope) {
+            var v = this.VoltageRaw()
+            if (scope != undefined && scope.Count > 1) {
+                var all = scope.Stats("y", "", 0.1)
+                if (this.mode == "ac") {
+                    var square = all[4] * all[4] - all[3] * all[3]
+                    // (what is left of the rounding is no voltage)
+                    v = square <= all[4] * all[4] * 0.000000001 ? 0.0 : Math.Sqrt(square)!float
+                } else {
+                    // once the voltage stands, the display has it at once
+                    var last = scope.Stats("y", "", 0.002)
+                    v = Math.Abs(last[2] - last[1]) <= Math.Abs(last[3]) * 0.000001 ? last[3] : all[3]
+                }
+            } else if (this.mode == "ac") { v = 0.0 }
+            if (this.mode == "amps") {
+                var i = v * this.Conductance()
+                return Math.Abs(i) > 10.0 ? undefined : i
+            }
+            if (this.mode != "ohm") { return Math.Abs(v) > 1000.0 ? undefined : v }
+            if (Circuits.Multimeter.Outside(v) || v >= Circuits.Multimeter.TestVolts * 0.9997) { return undefined }
+            return Math.Max(0.0, v / ((Circuits.Multimeter.TestVolts - v) / Circuits.Multimeter.TestOhms))
+        }
+
+        /// <summary>It measures a resistance, but the circuit has a voltage of its own there: the number would mean nothing.</summary>
+        public bool Live { get { return this.mode == "ohm" && Circuits.Multimeter.Outside(this.VoltageRaw()) } }
+        static bool Outside(defined float v) { return v < -0.001 || v > Circuits.Multimeter.TestVolts + 0.001 }
+
+        /// <summary>The unit of the reading: "V", "A" or "Ohm".</summary>
+        public string Unit { get { return this.mode == "amps" ? "A" : this.mode == "ohm" ? "Ohm" : "V" } }
+
+        /// <summary>The voltage between two ports (b: ground when left out).</summary>
+        public static defined float:V Volts(Port a, Port b = undefined) {
+            var v = a.Raw()
+            if (b != undefined) { v = v - b.Raw() }
+            return v * 1V
+        }
+
+        /// <summary>The current through a part.</summary>
+        public static defined float:A Amps(Part part) { return part.CurrentRaw() * 1A }
+
+        /// <summary>The root mean square of samples (an AC voltage or current from a Scope).</summary>
+        public static defined float Rms(float samples[]) {
+            if (samples.length == 0) { return 0.0 }
+            var sum = 0.0
+            for (int i = 0; i < samples.length; i++) { sum = sum + samples[i] * samples[i] }
+            return Math.Sqrt(sum / samples.length)!float
+        }
+    }
+}

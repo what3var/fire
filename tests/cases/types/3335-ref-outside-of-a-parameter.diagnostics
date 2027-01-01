@@ -1,0 +1,1 @@
+3335-ref-outside-of-a-parameter.fire(1): error E3000: 'ref' stands only in front of a parameter: of a method, a lambda or a lambda type ('undefined lambda<ref int>')

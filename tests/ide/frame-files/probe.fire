@@ -1,0 +1,51 @@
+#import "io"
+#import "filesystem"
+
+// What a frame lets a program do with files (docs/spec/SANDBOX.md "The frame"): each argument is an operation and its paths, `write=a.txt` or `move=a=b`. A line each:
+// what it was, then `ok`, `denied <category>` or `error`; `why=` before an operation prints the message of the exception, too.
+class Probe {
+    // the letters that nobody sees in an argument
+    public static string Text(string s) {
+        return s.Replace("{200C}", "\u200C").Replace("{200D}", "\u200D").Replace("{FEFF}", "\uFEFF").Replace("{FB01}", "\uFB01").Replace("{017F}", "\u017F")
+    }
+    public static string Do(string op, string a, string b) {
+        if (op == "write") { IO.File.WriteAllText(a, "script"); return "ok" }
+        if (op == "append") { IO.File.AppendAllText(a, "+"); return "ok" }
+        if (op == "update") {
+            var f = IO.File.Open(a, IO.FileMode.OpenOrCreate, IO.FileAccess.ReadWrite)
+            delete f
+            return "ok"
+        }
+        if (op == "read") { return "ok " + IO.File.ReadAllText(a).Trim() }
+        if (op == "exists") { return "ok " + IO.File.Exists(a) }
+        if (op == "time") { IO.File.GetTimes(a); return "ok" }
+        if (op == "list") { return "ok " + IO.Directory.GetFileSystemEntries(a).Count }
+        if (op == "tree") { return "ok " + IO.Directory.GetFiles(a, "*", IO.SearchOption.AllDirectories).Count }
+        if (op == "mkdir") { IO.Directory.CreateDirectory(a); return "ok" }
+        if (op == "delete") { IO.File.Delete(a); return "ok" }
+        if (op == "rmdir") { IO.Directory.Delete(a); return "ok" }
+        if (op == "rmtree") { IO.Directory.Delete(a, true); return "ok" }
+        if (op == "copy") { IO.File.Copy(a, b, true); return "ok" }
+        if (op == "move") { IO.File.Move(a, b, true); return "ok" }
+        if (op == "mvdir") { IO.Directory.Move(a, b); return "ok" }
+        if (op == "cd") { IO.Directory.SetCurrentDirectory(a); return "ok" }
+        if (op == "watch") { var w = new IO.FileWatcher(a); w.Start(); w.Stop(); delete w; return "ok" }
+        if (op == "watchraw") { string none[] = []; return "ok " + (__FSWatchOpen(a, true, 100, none) > 0) }
+        if (op == "temp") { IO.File.WriteAllText(IO.Path.Combine(IO.Path.GetTempPath(), a), "t"); return "ok" }
+        return "?"
+    }
+}
+var why = false
+foreach (given in Environment.Args) {
+    var arg = Probe.Text(given)
+    if (arg == "why") { why = true; continue }
+    var p = arg.Split("=")
+    try {
+        print(arg + ": " + Probe.Do(p[0], p.Length > 1 ? p[1] : "", p.Length > 2 ? p[2] : ""))
+    } catch (SandboxException e) {
+        print(arg + ": denied " + e.Capability + (why ? " " + e.Message : ""))
+    } catch (Exception e) {
+        print(arg + ": error")
+    }
+    why = false
+}

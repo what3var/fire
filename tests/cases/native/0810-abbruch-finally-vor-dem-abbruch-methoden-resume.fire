@@ -1,18 +1,18 @@
 class Oops : Exception {
-    string message
-    construct(string m) { this.message = m }
+    public int value
+    construct(string m) { this.Message = m }
 }
 class Node {
-    string name
-    Node child
+    public string name
+    public Node child
     construct(string n) { this.name = n; print("new " + n) }
     destruct() { print("del " + name) }
 }
 class Svc {
-    int tries
-    string log
+    public int tries
+    public string log
     construct() { this.tries = 0; this.log = "" }
-    string Run(int n) {
+    public string Run(int n) {
         var tmp = "run" + n
         try {
             this.tries = this.tries + 1
@@ -21,16 +21,17 @@ class Svc {
             this.log = this.log + tmp + ","
             return "ok " + tmp
         } catch (Oops o) {
-            this.log = this.log + "!" + o.message + ","
-            return "failed " + o.message
+            this.log = this.log + "!" + o.Message + ","
+            return "failed " + o.Message
         } finally {
             this.log = this.log + "f" + n + ","
         }
     }
-    int Parse(string text) {
-        // resume with a default value
-        var v = throw new Oops("parse " + text)
-        return v
+    public int Parse(string text) {
+        // the handler leaves a value in the exception and resumes
+        var o = new Oops("parse " + text)
+        throw o
+        return o.value
     }
 }
 var s = new Svc()
@@ -40,18 +41,20 @@ var total = 0
 try {
     total = s.Parse("a") + s.Parse("b") + 1
 } catch (Oops o) {
-    print("fix " + o.message)
-    o.resume(100)
+    print("fix " + o.Message)
+    o.value = 100
+    o.resume()
 }
 print("total " + total)
 
 // deep resume from a nested call
 class Handler2 {
-    static Fix(Oops o) { o.resume(5) }
+    public static Fix(Oops o) { o.value = 5; o.resume() }
 }
 try {
-    var q = throw new Oops("q")
-    print("q=" + q)
+    var q = new Oops("q")
+    throw q
+    print("q=" + q.value)
 } catch (Oops o) {
     Handler2.Fix(o)
 }

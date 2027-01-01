@@ -1,0 +1,25 @@
+#import "time"
+// The exception of a thread that no `catch threads` handler matches ends the program like an exception that nothing caught in the main program: it is reported, the
+// scopes and the globals are destroyed, the exit code is 1. The threads leave then (`terminate(1)`), and one that throws on its way out - in a `finally` - sends one
+// more exception: it comes after the program has failed, so no handler is called; it is reported as well (a message and the trace that ends with the line of its
+// thread), destroyed with its destructor and what it owns, and the program still ends with exit code 1. Before, the end of the program waited for it for ever.
+class Res {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("  ~Res " + this.name) }
+}
+class Boom : Exception {
+    public Res part
+    construct(string message) : base(message) { this.part = new Res("part of " + message) }
+    destruct() { print("  ~Boom " + this.Message) }
+}
+var global1 = new Res("global 1")
+catch threads(ArgumentException e) { print("not this one: " + e.Message) }
+fire { Sleep(200ms); throw new Boom("first") }
+fire { var local = new Res("sleeper local"); try { Sleep(10000ms) } finally { print("sleeper finally"); throw new Boom("second") } }
+fire { try { while (true) { } } finally { Sleep(0) } }
+print("start")
+Sleep(10000ms)
+print("never")
+var global2 = new Res("global 2")
+//# name: Abbruch: every exception of a thread that no handler takes is reported - also one that comes after the program failed (no handler is called, exit code 1)

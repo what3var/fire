@@ -1,5 +1,5 @@
 /* fire native bridge "devices" (C): the natives behind `#import "devices"` (SPEC 8.16) - the device manager, devices (serial ports, the loopback device), the
- * receive buffer of a device and the waiting functions. The fire side (Device, DeviceManagerFacade - fire source, src/fire/Standard/DevicesPrelude.cs) calls
+ * receive buffer of a device and the waiting functions. The fire side (Device, DeviceManagerFacade - packages/devices/devices.fire) calls
  * the `__DEV...` functions this file implements.
  *
  * This file is the one implementation, in C99 ("language": "c"): the native build puts it into the generated program, and the virtual machine runs it in a
@@ -11,7 +11,10 @@
  *     one has none and so no `serial` devices.
  *   - the library for the VM: the driver "host" - the devices are those of the host (the device manager of the editor with its drivers, sharing and packet
  *     trace; the callbacks `dev_*` of `fire_host`), the identifiers are the host's. The receive buffer, the handles and the matching of `WaitFor` stay in this
- *     file.
+ *     file. Without a host (no FIRE_DEVICE_HOST, native/vm/vm_devhost.c; spark itself) the driver "serial": the serial ports of this machine.
+ *   - both, without a host: the environment variables FIRE_DEVICES and FIRE_DEFAULT_DEVICE, when they are set, come before the defines (a program spark
+ *     runs natively gets spark's drivers and default device this way: "serial,loopback" and the identifier) - the same devices as through the host. Not on
+ *     a target without an environment (FIRE_DEV_NO_ENV).
  *
  * Differences between the two: a native build has no background threads - received data is collected when the program asks (HasData, Read..., the waiting
  * functions, Connect), not while it does something else (the receive buffer of the operating system or of the UART driver holds it meanwhile); the device list
@@ -102,7 +105,7 @@ static char* fire_devb_strdup(const char* s) {
 /* ---- the devices of the host (the library for the VM) ----------------------------------------------------------------------------------------------- */
 static const fire_host* fire_devb_host(void) {
     const fire_host* host = libraryHost();
-    return host && host->size >= (int32_t)sizeof(fire_host) && host->dev_count ? host : NULL;
+    return host && host->size >= (int32_t)offsetof(fire_host, sim_send) && host->dev_count ? host : NULL;
 }
 /* A text of the host (an identifier, a port name) into `out` (512 bytes); "" when there is none. */
 static void fire_devb_hostText(int32_t (*get)(int32_t, char*, int32_t), int32_t handle, char* out) {
@@ -125,6 +128,7 @@ typedef struct FireDevbDevice {
     int connected;               /* loopback, serial */
     int availability;            /* serial */
     FireDevSerialPort port;      /* serial */
+    int baud;                    /* serial: 0 = 115200 */
     FireDevbEcho* queue;         /* loopback: what comes back, and when */
     size_t queueCount, queueCap;
     int32_t handle;              /* host: the handle of the host */
@@ -172,6 +176,7 @@ static int fire_devb_testAvailability(FireDevbDevice* d) {
             FireDevSerialPort probe;
             if (d->connected) return d->availability = FIRE_DEVB_AVAILABLE;   /* a connected device holds its port: a second open would fail */
             fire_dev_serialInit(&probe);
+            fire_dev_baud = d->baud > 0 ? d->baud : 115200;
             d->availability = fire_dev_serialOpen(&probe, d->name) ? FIRE_DEVB_AVAILABLE : FIRE_DEVB_UNAVAILABLE;
             fire_dev_serialClose(&probe);
             return d->availability;
@@ -210,6 +215,7 @@ static int fire_devb_connect(FireDevbDevice* d) {
         case FIRE_DEVB_LOOPBACK: d->connected = 1; return 1;
         case FIRE_DEVB_SERIAL:
             fire_devb_disconnect(d);
+            fire_dev_baud = d->baud > 0 ? d->baud : 115200;
             if (!fire_dev_serialOpen(&d->port, d->name)) return 0;
             d->connected = 1;
             d->availability = FIRE_DEVB_AVAILABLE;
@@ -243,7 +249,14 @@ static int fire_devb_write(FireDevbDevice* d, const uint8_t* data, size_t n) {
         }
         case FIRE_DEVB_SERIAL: return d->connected && fire_dev_serialWrite(&d->port, data, n);
 #ifdef FIRE_LIBRARY
-        case FIRE_DEVB_HOST: return fire_devb_host()->dev_write(d->handle, data, (int32_t)n) != 0;
+        case FIRE_DEVB_HOST:
+            do {   /* (the host takes 32 bits at a time) */
+                size_t part = n > 0x40000000 ? 0x40000000 : n;
+                if (fire_devb_host()->dev_write(d->handle, data, (int32_t)part) == 0) return 0;
+                data += part;
+                n -= part;
+            } while (n > 0);
+            return 1;
 #endif
         default: return 0;
     }
@@ -410,10 +423,9 @@ typedef struct FireDevbDriver {
 
 static void fire_devb_loopbackNames(FireDevNames* names) { fire_dev_namesAdd(names, "echo"); }
 static FireDevbDevice* fire_devb_makeLoopback(const char* name) { return fire_devb_newDevice(FIRE_DEVB_LOOPBACK, name); }
-#ifndef FIRE_LIBRARY
 static void fire_devb_serialNames(FireDevNames* names) { fire_dev_serialNames(names); }
 static FireDevbDevice* fire_devb_makeSerial(const char* name) { return fire_devb_newDevice(FIRE_DEVB_SERIAL, name); }
-#else
+#ifdef FIRE_LIBRARY
 static void fire_devb_hostNames(FireDevNames* names) {
     const fire_host* host = fire_devb_host();
     int32_t i, n;
@@ -468,9 +480,8 @@ static void fire_devb_registerDriver(const char* id, size_t length) {
     if (length == 8 && memcmp(id, "loopback", 8) == 0) { slot.id = "loopback"; slot.names = fire_devb_loopbackNames; slot.make = fire_devb_makeLoopback; }
 #ifdef FIRE_LIBRARY
     else if (length == 4 && memcmp(id, "host", 4) == 0) { slot.id = "host"; slot.names = fire_devb_hostNames; slot.make = fire_devb_makeHost; slot.verbatim = 1; }
-#else
-    else if (length == 6 && memcmp(id, "serial", 6) == 0) { slot.id = "serial"; slot.names = fire_devb_serialNames; slot.make = fire_devb_makeSerial; }
 #endif
+    else if (length == 6 && memcmp(id, "serial", 6) == 0) { slot.id = "serial"; slot.names = fire_devb_serialNames; slot.make = fire_devb_makeSerial; }
     else return;
     if (m->driverCount < sizeof m->drivers / sizeof m->drivers[0]) m->drivers[m->driverCount++] = slot;
 }
@@ -538,12 +549,31 @@ static void fire_devb_refresh(int fast) {
     }
 }
 
-/* The drivers of FIRE_DEVICES (in this order) and the first device list. */
+/* An environment variable that is set (NULL: not set, or a target without an environment). */
+static const char* fire_devb_env(const char* name) {
+#if defined(FIRE_DEV_NO_ENV)
+    (void)name;
+    return NULL;
+#else
+    return getenv(name);
+#endif
+}
+
+/* The drivers of FIRE_DEVICES (in this order; the environment variable before the define) and the first device list. */
 static void fire_devb_init(void) {
     const char* list = FIRE_DEVICES;
-    size_t length = strlen(list), i = 0;
+    const char* env = fire_devb_env("FIRE_DEVICES");
+    size_t length, i = 0;
     if (g_devManager.ready) return;
     g_devManager.ready = 1;
+#ifdef FIRE_LIBRARY
+    /* (a program in `fire` without a host - no FIRE_DEVICE_HOST, or spark itself: the serial ports of this machine, as the program built natively has them,
+     * or the drivers of the variable FIRE_DEVICES) */
+    if (fire_devb_host() == NULL) list = env != NULL && env[0] ? env : "serial";
+#else
+    if (env != NULL && env[0]) list = env;
+#endif
+    length = strlen(list);
     while (i <= length) {
         const char* comma = strchr(list + i, ',');
         size_t next = comma ? (size_t)(comma - list) : length;
@@ -620,7 +650,7 @@ static Value fire_devb_ascii(const char* text, OwnList* list) {
 }
 /* One character per byte (Latin1): every byte value 0..255 maps to exactly one character. */
 static Value fire_devb_latin1(const FireDevbBytes* bytes, OwnList* list) {
-    Str* s = allocStr((uint32_t)bytes->n, list);
+    Str* s = allocStr((FireLen)bytes->n, list);
     fire_char16* out = strChars(s);
     size_t i;
     for (i = 0; i < bytes->n; i++) out[i] = bytes->data[i];
@@ -629,9 +659,9 @@ static Value fire_devb_latin1(const FireDevbBytes* bytes, OwnList* list) {
 /* The text as bytes (a character above 255 becomes '?'; malloc, the caller frees it): 0 when out of memory. */
 static int fire_devb_toLatin1(Value text, FireDevbBytes* out) {
     const Str* s = strOf(text);
-    uint32_t i;
-    out->n = s->length;
-    out->data = (uint8_t*)malloc(s->length ? s->length : 1);
+    size_t i;
+    out->n = (size_t)s->length;
+    out->data = (uint8_t*)malloc(s->length ? (size_t)s->length : 1);
     if (out->data == NULL) { out->n = 0; return 0; }
     for (i = 0; i < s->length; i++) out->data[i] = s->data[i] < 256 ? (uint8_t)s->data[i] : (uint8_t)'?';
     return 1;
@@ -654,13 +684,13 @@ static Value fire_devices_MgrHandleForIdentifier(Value identifier) {
     char* id;
     size_t i;
     fire_devb_init();
-    id = (char*)malloc((size_t)s->length + 1);
+    id = (char*)malloc(blockSize(1, s->length, 1));
     if (id == NULL) return Int(-1);
     for (i = 0; i < s->length; i++) id[i] = s->data[i] < 128 ? (char)s->data[i] : '?';
     id[s->length] = 0;
     for (i = 0; i < g_devManager.slotCount; i++) {
         const FireDevbSlot* slot = g_devManager.slots[i];
-        if (strlen(slot->identifier) == s->length && memcmp(slot->identifier, id, s->length) == 0) { free(id); return Int(slot->handle); }
+        if (strlen(slot->identifier) == s->length && memcmp(slot->identifier, id, (size_t)s->length) == 0) { free(id); return Int(slot->handle); }
     }
     free(id);
     return Int(-1);
@@ -677,14 +707,17 @@ static Value fire_devices_MgrIsShared(void) {
 #endif
     return Bool(false);
 }
-/* The identifier of the default device into `out` (512 bytes): the host's (the editor), in a native build FIRE_DEFAULT_DEVICE; "" when there is none. */
+/* The identifier of the default device into `out` (512 bytes): the host's (the editor); without a host the environment variable FIRE_DEFAULT_DEVICE when it
+ * is set, else (a native build) the define FIRE_DEFAULT_DEVICE; "" when there is none. */
 static void fire_devb_defaultIdentifier(char* out) {
+    const char* env = fire_devb_env("FIRE_DEFAULT_DEVICE");
 #ifdef FIRE_LIBRARY
     const fire_host* host = fire_devb_host();
     out[0] = 0;
-    if (host) { int32_t handle = host->dev_default(); if (handle >= 0) fire_devb_hostText(host->dev_identifier, handle, out); }
+    if (host) { int32_t handle = host->dev_default(); if (handle >= 0) fire_devb_hostText(host->dev_identifier, handle, out); return; }
+    if (env != NULL) snprintf(out, 512, "%s", env);
 #else
-    snprintf(out, 512, "%s", FIRE_DEFAULT_DEVICE);
+    snprintf(out, 512, "%s", env != NULL ? env : FIRE_DEFAULT_DEVICE);
 #endif
 }
 static Value fire_devices_MgrDefaultHandle(void) {
@@ -705,6 +738,21 @@ static Value fire_devices_HostDefault(OwnList* list) {
     fire_devb_defaultIdentifier(id);
     return fire_devb_ascii(id, list);
 }
+/* DeviceHost.Report: a device of one of the program's own drivers (the simulated GPIO chip, `gpio:sim`) tells the host what happened on it, for the
+ * host's device list and packet trace. `packet`: the identifier (UTF-8), a 0 byte, 1 (sent) or 0 (received), the data. It goes to the host as a write to
+ * the handle FIRE_DEVB_REPORT, which is no device (an older host answers 0: nothing happens); false without a host (a native build, `fire` alone). */
+#define FIRE_DEVB_REPORT (-2)
+static Value fire_devices_HostReport(Value packet) {
+    FireBytes b;
+    if (!bytesArg(packet, "DeviceHost.Report", &b)) return Undef();
+#ifdef FIRE_LIBRARY
+    {
+        const fire_host* host = fire_devb_host();
+        if (host) return Bool(b.length <= 0x7FFFFFFF && host->dev_write(FIRE_DEVB_REPORT, b.data, (int32_t)b.length) != 0);
+    }
+#endif
+    return Bool(false);
+}
 static Value fire_devices_Identifier(Value handle, OwnList* list) {
     FireDevbSlot* s;
     fire_devb_init();
@@ -723,6 +771,13 @@ static Value fire_devices_PortName(Value handle, OwnList* list) {
 static Value fire_devices_Availability(Value handle) { FireDevbSlot* s = fire_devb_resolve(handle); return Int(s ? fire_devb_availability(s->device) : FIRE_DEVB_UNAVAILABLE); }
 static Value fire_devices_TestAvailability(Value handle) { FireDevbSlot* s = fire_devb_resolve(handle); return Int(s ? fire_devb_testAvailability(s->device) : FIRE_DEVB_UNAVAILABLE); }
 static Value fire_devices_Connect(Value handle) { FireDevbSlot* s = fire_devb_resolve(handle); return Bool(s && fire_devb_connect(s->device)); }
+/* The baud rate of the next connect of a serial port of this machine (false: a device that has none - the loopback, a device of the host). */
+static Value fire_devices_SetBaud(Value handle, Value baud) {
+    FireDevbSlot* s = fire_devb_resolve(handle);
+    if (!s || s->device->kind != FIRE_DEVB_SERIAL || baud.i < 50 || baud.i > 4000000) return Bool(false);
+    s->device->baud = (int)baud.i;
+    return Bool(true);
+}
 static Value fire_devices_Disconnect(Value handle) { FireDevbSlot* s = fire_devb_resolve(handle); if (s) fire_devb_disconnect(s->device); return Undef(); }
 /* A line: the text and a line ending, in the encoding of the device (the prelude decides between a text and a command object). */
 static Value fire_devices_DoCommand(Value handle, Value text) {
@@ -730,7 +785,7 @@ static Value fire_devices_DoCommand(Value handle, Value text) {
     const Str* str;
     if (!s) return Bool(false);
     str = strOf(text);
-    return Bool(fire_devb_sendCommand(s->device, str->data, str->length));
+    return Bool(fire_devb_sendCommand(s->device, str->data, (size_t)str->length));
 }
 static Value fire_devices_HasData(Value handle) { FireDevbSlot* s = fire_devb_resolve(handle); return Bool(s && s->buffer.packets.count > 0); }
 static Value fire_devices_ReadString(Value handle, OwnList* list) {
@@ -747,7 +802,7 @@ static Value fire_devices_Read(Value handle, OwnList* list) {
     FireDevbBytes bytes = {NULL, 0};
     Buf* b;
     if (s) bytes = fire_devb_take(&s->buffer);
-    b = allocBuf((uint32_t)bytes.n, list);
+    b = allocBuf((FireLen)bytes.n, list);
     if (bytes.n > 0) memcpy(b->data, bytes.data, bytes.n);
     free(bytes.data);
     return BufV(b);
@@ -768,7 +823,7 @@ static Value fire_devices_Write(Value handle, Value buffer) {
     if (!bytesArg(buffer, "Device.Write", &b)) return Undef();
     s = fire_devb_resolve(handle);
     if (!s) return Bool(false);
-    return Bool(fire_devb_write(s->device, b.data, b.length));
+    return Bool(fire_devb_write(s->device, b.data, (size_t)b.length));
 }
 
 #ifndef FIRE_LIBRARY
@@ -801,7 +856,7 @@ static Value fire_devices_WaitFor(Value handle, Value buffer, Value timeout) {
     Value result;
     if (!bytesArg(buffer, "Device.WaitFor", &b)) return Undef();
     /* (a copy: the buffer of the program may change while the wait serves the other threads) */
-    if (!fire_devb_bytesOf(&pattern, b.data, b.length)) return Int(0);
+    if (!fire_devb_bytesOf(&pattern, b.data, (size_t)b.length)) return Int(0);
     result = fire_devb_waitFor(handle, pattern.data, pattern.n, timeout);
     free(pattern.data);
     return result;
@@ -816,7 +871,7 @@ static Value fire_devices_WaitStep(Value handle, Value buffer) {
     if (!bytesArg(buffer, "Device.WaitFor", &b)) return Undef();
     s = fire_devb_resolve(handle);
     if (!s) return Int(2);
-    if (fire_devb_consumeThrough(&s->buffer, b.data, b.length)) return Int(1);
+    if (fire_devb_consumeThrough(&s->buffer, b.data, (size_t)b.length)) return Int(1);
     return Int(fire_devb_connected(s->device) ? 0 : 2);
 }
 

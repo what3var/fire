@@ -15,8 +15,8 @@ for (var i = 0; i < 100; i++) { d["k" + i] = i }
 print(d.Count + " " + d["k57"])
 for (var i = 0; i < 100; i += 2) { d.Remove("k" + i) }
 print(d.Count + " " + d["k57"] + " " + d.ContainsKey("k56"))
-try { d.Add("a", 5) } catch (ArgumentException e) { print(e.message) }
-try { print(d["zz"]) } catch (ArgumentException e) { print(e.message) }
+try { d.Add("a", 5) } catch (ArgumentException e) { print(e.Message) }
+try { print(d["zz"]) } catch (ArgumentException e) { print(e.Message) }
 var u = new Dictionary<any, string>()
 u[1km] = "dist"
 print(u[1000m] + " " + u.ContainsKey(1) + " " + u.ContainsKey(1000m))

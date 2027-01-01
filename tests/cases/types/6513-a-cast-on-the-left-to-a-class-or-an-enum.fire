@@ -1,0 +1,15 @@
+enum E { A, B }
+E e = E.A
+try { e! = 1; print(e) } catch (Exception x) { print(x.Message) }
+try { e! = 5; print(e) } catch (Exception x) { print(x.Message) }
+List<int> l = new List<int>()
+any z = l
+l! = z
+try { l! = "abc" } catch (Exception x) { print(x.Message) }
+any q = [1,2]
+int a[] = [3]
+try { a! = q; print(a) } catch (Exception x) { print(x.Message) }
+try { a! = q; print(a) } catch (Exception x) { print(x.Message) }
+print(l.Count)
+//# modes: Release
+//# name: `x! = value` to an enum, a List and an array

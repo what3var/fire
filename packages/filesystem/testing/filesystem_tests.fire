@@ -68,6 +68,29 @@ class FileSystemTests {
         Testing.Assert.IsFalse(IO.File.Exists(f))
     }
 
+    [Test "The times of a file: precise modification, creation that stays"]
+    undefined Times() {
+        var f = IO.Path.Combine(this.folder, "times.txt")
+        var before = DateTime.UtcNow.Ticks
+        IO.File.WriteAllText(f, "one")
+        var t = IO.File.GetTimes(f)
+        // (within a few seconds of now: the clock of the file system and of the program may differ a little)
+        Testing.Assert.IsTrue(t.Modified.Ticks > before - 50000000 && t.Modified.Ticks < DateTime.UtcNow.Ticks + 50000000)
+        Testing.Assert.IsTrue(t.Created.Ticks <= t.Modified.Ticks + 10000000)
+        Testing.Assert.IsTrue(t.CreatedFrom == "creation" || t.CreatedFrom == "change" || t.CreatedFrom == "modification")
+        if (Environment.Platform == "windows" || Environment.Platform == "macos") { Testing.Assert.AreEqual("creation", t.CreatedFrom) }
+        Testing.Assert.AreEqual(t.Created.Ticks, IO.File.GetCreationTimeUtc(f).Ticks)
+        Testing.Assert.AreEqual(IO.File.GetLastWriteTimeUtc(f).Ticks / 10000000, t.Modified.Ticks / 10000000)
+        Sleep(1100)
+        IO.File.AppendAllText(f, "two")
+        var later = IO.File.GetTimes(f)
+        Testing.Assert.IsTrue(later.Modified.Ticks > t.Modified.Ticks)
+        if (t.CreatedFrom == "creation") { Testing.Assert.AreEqual(t.Created.Ticks, later.Created.Ticks) }
+        var none = IO.Path.Combine(this.folder, "no-such-file")
+        var e = Testing.Assert.Throws(() => { IO.File.GetTimes(none) })
+        Testing.Assert.IsTrue(e is of IO.FileNotFoundException)
+    }
+
     [Test]
     undefined Streams() {
         var f = IO.Path.Combine(this.folder, "s.bin")

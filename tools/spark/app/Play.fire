@@ -1,0 +1,387 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+
+namespace SparkApp {
+    // `spark --play <script> [file | project | solution]`: drives the window without a desktop (FIRE_DISPLAY=headless) step by step, for the end-to-end
+    // cases of tests/spark (forge-c conformance spark). One step per line (`#` a comment; the texts take \n and \t):
+    //
+    //     open <path>            a file, a project or a solution (relative to the working folder)
+    //     full-mode              the command Full Mode (SetSmallMode(false)); idle <seconds>: the window cycles without anything to do (what keeps running in the background)
+    //     drivers                the package drivers as spark loads them at its start (the driver agent is built and started); waits until it is through
+    //     wait-plan              until the plan of the solution was read
+    //     wait-check             until the background check is quiet
+    //     caret <line> <column>  the caret of the active editor (from 1); `caret end`: the end of the text
+    //     type <text>            typed into the active editor, character by character, as the keys do
+    //     undo-all               undoes every edit of the active editor
+    //     key <keys>             F5, Shift+F5, Ctrl+Shift+F5, F12, Shift+F12, Ctrl+S, Escape
+    //     input <line>           the input line of the Output panel (Enter)
+    //     wait-error <text>      until a row of the Error List has the text
+    //     wait-no-errors         until the Error List is empty
+    //     wait-output <text>     until the Output panel has the text
+    //     wait-state <state>     until the run is in that state (running, ended, failed)
+    //     wait-title <text>      until the active document has that title
+    //     wait-completion        until the completion list is open (it prints its items)
+    //     breakpoint <line>      F9 on that line of the active editor
+    //     breakpoint-if <line> <condition>, breakpoint-log <line> <message>: a conditional breakpoint, a tracepoint there
+    //     breakpoints            prints the rows of the Breakpoints panel
+    //     wait-stopped <line>    until the debugger stands at that line (the panels came)
+    //     stack | threads | scope  prints the call stack / the threads / the top of the scope
+    //     watch <expression>     adds a watch expression; wait-watch <text>: until a watch row has the text
+    //     errors | output        prints the rows of the Error List / the Output panel
+    //     extensions             prints the rows of the Extensions panel (name, kind, state, version)
+    //     wait-extension <name> <state>   until the extension is in the state (loaded, ...; failed and refused end the wait as well)
+    //     editor                 prints the active document: its title, extension:editor and the editor's position
+    //     tool <id>              a tool of the active editor's toolbar;  command <id>: a command of an extension
+    //     open-with <path> <choice>  Open With... ("spark:text", "<extension>:<editor>");  extension <name> enable|disable|rebuild
+    //     frames <n>             n frames of the whole window, each one painted again from the top (a repaint asked for, then the cycle of the window as in `idle`); prints the
+    //                            resident memory before and after - what a long run pays for a frame (it should be 0 after the first dozens)
+    //     picture <file.png>     the picture of the window
+    //
+    // Every step prints a line ("spark: ..."); a wait that does not come within 60 s prints "spark: TIMEOUT ..." and the program ends with 1.
+    class Player {
+        MainWindow window
+        bool failed = false
+
+        construct(MainWindow window) { this.window = window }
+
+        static string Unescape(string s) { return s.Replace("\\n", "\n").Replace("\\t", "\t") }
+
+        public defined int Play(string script) {
+            foreach (raw in IO.File.ReadAllText(script).Split("\n")) {
+                var line = raw.Trim()
+                if (line == "" || line.StartsWith("#")) { continue }
+                var space = line.IndexOf(" ")
+                var verb = space < 0 ? line : line.Substring(0, space)
+                var rest = space < 0 ? "" : SparkApp.Player.Unescape(line.Substring(space + 1).Trim())
+                try { this.Step(verb, rest) } catch (Exception e) {
+                    print("spark: FAILED " + line + ": " + e.Message)
+                    this.failed = true
+                }
+                if (this.failed) { return 1 }
+            }
+            return 0
+        }
+
+        undefined Settle() {
+            for (var i = 0; i < 2; i = i + 1) {
+                this.window.Cycle()
+                this.window.UIRoot.Draw()
+            }
+        }
+
+        // one frame of the whole window: everything asked to be painted again, then the cycle of the window
+        undefined Frame() {
+            var w = this.window
+            w.UIRoot.Invalidate()
+            if (w.Window != undefined) { w.Window.Cycle() } else {
+                w.Cycle()
+                w.UIRoot.Update()
+            }
+        }
+
+        undefined Wait(string what, bool lambda condition) {
+            var w = this.window
+            var end = Spark.Services.Clock.Ticks() + 60000
+            while (!condition()) {
+                if (Spark.Services.Clock.Ticks() >= end) {
+                    print("spark: TIMEOUT " + what)
+                    this.failed = true
+                    return
+                }
+                w.Cycle()
+                w.UIRoot.Draw()
+                Sleep(5)
+            }
+            print("spark: " + what)
+        }
+
+        TextEditor Editor() {
+            var d = this.window.ActiveDocument
+            if (d == undefined || !(d.Editor is of TextEditor)) { return undefined }
+            TextEditor t = d.Editor!TextEditor
+            return t
+        }
+
+        undefined Step(string verb, string rest) {
+            var w = this.window
+            var root = w.UIRoot
+            if (verb == "open") {
+                var ext = IO.Path.GetExtension(rest).ToLower()
+                if (ext == ".firesln" || ext == ".fireproj" || IO.Directory.Exists(rest)) { w.Explorer.Open(rest) } else { w.OpenPath(rest) }
+                this.Settle()
+                print("spark: opened " + IO.Path.GetFileName(rest) + (w.IsSmall ? " (small mode)" : " (full mode)"))
+            } else if (verb == "full-mode") {
+                // (the command Full Mode: what the owner does after a start without a document)
+                var began = Spark.Services.Clock.Ticks()
+                w.SetSmallMode(false)
+                this.Settle()
+                print("spark: full mode (" + (Spark.Services.Clock.Ticks() - began) + " ms)")
+            } else if (verb == "idle") {
+                // (the window runs without anything to do: the cycles show what keeps coming in the background - the trace, FIRE_SPARK_TRACE. Each step is a cycle of the window as its
+                // manager runs it - events, the interface up to date (it paints when something changed), the cycle of the workbench, the frame -, so what the trace counts is what a
+                // window on a desktop does)
+                var seconds = rest.ToInt()
+                var end = Spark.Services.Clock.Ticks() + seconds * 1000
+                while (Spark.Services.Clock.Ticks() < end) {
+                    if (w.Window != undefined) { w.Window.Cycle() } else {
+                        w.Cycle()
+                        if (root.Update()) { Spark.Services.SparkTrace.Count("frame painted") }
+                    }
+                    Sleep(5)
+                }
+                print("spark: idle " + seconds + " s")
+            } else if (verb == "frames") {
+                var count = rest.ToInt()
+                // (a few frames first: the caches that fill once - fonts, glyphs, rows - are not what is measured)
+                var warm = count / 4 > 20 ? 20 : count / 4
+                for (var f = 0; f < warm; f = f + 1) { this.Frame() }
+                var before = Process.MemoryOf(Process.CurrentId)
+                var painted = root.FramesPainted
+                for (var f = 0; f < count; f = f + 1) { this.Frame() }
+                var after = Process.MemoryOf(Process.CurrentId)
+                var kb = before < 0 || after < 0 || count <= 0 ? 0 : (after - before) / count
+                print("spark: frames " + count + " (" + (root.FramesPainted - painted) + " painted; memory " + (before < 0 ? "?" : "" + (before / 1048576)) + " MB -> " + (after < 0 ? "?" : "" + (after / 1048576)) + " MB, " + kb + " bytes a frame)")
+            } else if (verb == "drivers") {
+                // (what the window does with its first cycles: the drivers of the installed packages load in the background)
+                w.Devices.ReloadDrivers()
+                this.Wait("drivers", func () on w => { return this.Services.Devices.PackageDriverState != "loading" })
+                print("spark: drivers " + w.Services.Devices.PackageDriverState)
+            } else if (verb == "wait-plan") {
+                this.Wait("planned", func () on w => { return this.Explorer.Plans > 0 && !this.Services.Plans.IsBusy })
+                if (w.Explorer.Plan != undefined) { foreach (p in w.Explorer.Plan.Projects) { print("spark: project " + p.Name + " (" + p.Files.Count + " files)") } }
+            } else if (verb == "wait-check") {
+                this.Wait("checked", func () on w => { return this.Services.Check.Analyses > 0 && !this.Services.Check.IsBusy })
+            } else if (verb == "caret") {
+                var t = this.Editor()
+                if (rest == "end") { t.Code.SetCaret(t.Code.Text.Length) } else {
+                    var parts = rest.Split(" ")
+                    t.Code.GoTo(parts[0].ToInt() - 1, parts[1].ToInt() - 1)
+                }
+                root.SetFocus(t.Code)
+                print("spark: caret " + (t.Code.CaretLine + 1) + ":" + (t.Code.CaretColumn + 1))
+            } else if (verb == "type") {
+                var t = this.Editor()
+                root.SetFocus(t.Code)
+                for (var i = 0; i < rest.Length; i = i + 1) {
+                    var ch = rest.Substring(i, 1)
+                    if (ch == "\n") {
+                        root.Dispatch([24, 13, 0, 0, false])
+                        root.Dispatch([25, 13, 0, 0])
+                    } else { root.Dispatch([3, ch]) }
+                }
+                this.Settle()
+                print("spark: typed " + rest.Length + " characters")
+            } else if (verb == "undo-all") {
+                var t = this.Editor()
+                while (t.Code.CanUndo) { t.Code.Undo() }
+                this.Settle()
+                print("spark: undone")
+            } else if (verb == "key") {
+                this.Key(rest)
+                this.Settle()
+                print("spark: key " + rest)
+            } else if (verb == "input") {
+                w.input.Text = rest
+                w.SendInput(w)
+                print("spark: input " + rest)
+            } else if (verb == "wait-error") {
+                this.Wait("error with '" + rest + "'", func () on this => { return this.HasError(taking rest) })
+                this.PrintErrors()
+            } else if (verb == "wait-no-errors") {
+                this.Wait("no errors", func () on w => { return this.ErrorRows.Count == 0 })
+            } else if (verb == "wait-output") {
+                this.Wait("output with '" + rest + "'", func () on w => { return output.Text.IndexOf(taking rest) >= 0 })
+            } else if (verb == "wait-state") {
+                this.Wait("state " + rest, func () on w => { return this.Runner.State == (taking rest) })
+            } else if (verb == "wait-title") {
+                this.Wait("active " + rest, func () on w => { return ActiveDocument != undefined && ActiveDocument.Doc.Title == (taking rest) })
+                var t = this.Editor()
+                if (t != undefined) { print("spark: caret " + (t.Code.CaretLine + 1) + ":" + (t.Code.CaretColumn + 1)) }
+            } else if (verb == "wait-completion") {
+                var t = this.Editor()
+                this.Wait("completion", func () on t => { return this.Code.CompletionOpen() })
+                var labels = new List<string>()
+                foreach (item in t.Code.CompletionItems) { labels.Add(item.Label) }
+                print("spark: completion " + ", ".Join(labels))
+            } else if (verb == "errors") {
+                this.PrintErrors()
+            } else if (verb == "output") {
+                foreach (l in w.output.Text.Split("\n")) { print("spark: output: " + l) }
+            } else if (verb == "answer") {
+                // the text of the open question (a new name) and OK; in the dialog of Rename and Move to Namespace the name and Preview, until the plan is there
+                this.Wait("question", func () on w => { return OpenDialog is of InputDialog || OpenDialog is of RefactorDialog })
+                if (this.failed) { return }
+                if (w.OpenDialog is of RefactorDialog) {
+                    RefactorDialog ask = w.OpenDialog!RefactorDialog
+                    ask.Field.Text = rest
+                    ask.Press("preview")
+                    this.Wait("preview", func () on ask => { return Planned || Problem.Text != "" })
+                    print("spark: answered " + rest + ": " + (ask.Problem.Text != "" ? ask.Problem.Text : "" + ask.FilePaths.Count + " files"))
+                    return
+                }
+                InputDialog d = w.OpenDialog!InputDialog
+                d.Field.Text = rest
+                d.Press("ok")
+                this.Settle()
+                print("spark: answered " + rest)
+            } else if (verb == "press") {
+                // a button of the dialog that is open (or comes): yes, ok, cancel
+                this.Wait("dialog", func () on w => { return OpenDialog != undefined })
+                if (this.failed) { return }
+                var d = w.OpenDialog
+                var kind = d is of ConfirmDialog ? "ConfirmDialog" : (d is of InputDialog ? "InputDialog" : (d is of RefactorDialog ? "RefactorDialog" : "SparkDialog"))
+                d.Press(rest)
+                this.Settle()
+                print("spark: pressed " + rest + " in " + kind)
+            } else if (verb == "write") {
+                // another program writes a file: "write <path> <text>"
+                var at = rest.IndexOf(" ")
+                var file = IO.Path.GetFullPath(rest.Substring(0, at))
+                IO.File.WriteAllText(file, rest.Substring(at + 1))
+                print("spark: wrote " + IO.Path.GetFileName(file))
+            } else if (verb == "wait-text") {
+                this.Wait("text with '" + rest + "'", func () on this => { return this.Editor() != undefined && this.Editor().Code.Text.IndexOf(taking rest) >= 0 })
+            } else if (verb == "file") {
+                // a file as it is on the disk, line by line
+                foreach (l in IO.File.ReadAllText(rest).Split("\n")) { print("spark: file " + IO.Path.GetFileName(rest) + ": " + l) }
+            } else if (verb == "breakpoint") {
+                // a breakpoint on a line of the active editor (F9 there)
+                var t = this.Editor()
+                t.Code.GoTo(rest.ToInt() - 1, 0)
+                w.ToggleBreakpoint(w)
+                print("spark: breakpoints " + ",".Join(w.Debugger.BreakpointsOf(w.ActiveDocument.Doc.Path)))
+            } else if (verb == "breakpoint-if" || verb == "breakpoint-log") {
+                // a conditional breakpoint / a tracepoint on a line of the active editor: "<line> <condition or message>"
+                var space = rest.IndexOf(" ")
+                var line = rest.Substring(0, space).ToInt()
+                var text = rest.Substring(space + 1)
+                var path = w.ActiveDocument.Doc.Path
+                if (verb == "breakpoint-if") { w.Debugger.SetBreakpoint(path, line, text, 0, "eq", "", true) }
+                else { w.Debugger.SetBreakpoint(path, line, "", 0, "eq", text, true) }
+                print("spark: breakpoints " + ",".Join(w.Debugger.BreakpointsOf(path)))
+            } else if (verb == "breakpoints") {
+                // the rows of the Breakpoints panel
+                w.Debugger.RefreshBreakpoints()
+                foreach (r in w.Debugger.BreakpointRows) { print("spark: breakpoint " + r) }
+            } else if (verb == "wait-stopped") {
+                // until the debugger stands at the line (of the file it shows) and its panels came
+                var n = rest.ToInt()
+                this.Wait("stopped at " + n, func () on w => { return this.Debugger.IsPaused && this.Debugger.MarkLine == (taking n) && this.Debugger.StackRows.Count > 0 })
+                print("spark: debug line " + IO.Path.GetFileName(w.Debugger.MarkFile) + ":" + w.Debugger.MarkLine)
+            } else if (verb == "stack") {
+                foreach (r in w.Debugger.StackRows) { print("spark: frame " + r) }
+            } else if (verb == "threads") {
+                foreach (r in w.Debugger.ThreadRows) { print("spark: thread " + r) }
+            } else if (verb == "scope") {
+                this.Wait("scope", func () on w => { return scope.Nodes.Count > 0 })
+                foreach (x in w.scope.Nodes) {
+                    UI.TreeNode node = x
+                    print("spark: scope " + node.Text)
+                }
+            } else if (verb == "watch") {
+                w.watchInput.Text = rest
+                w.AddWatch(w)
+                print("spark: watch " + rest)
+            } else if (verb == "wait-watch") {
+                // until a watch row has the text
+                this.Wait("watch with '" + rest + "'", func () on w => { return SparkApp.Player.HasNode(watchTree.Nodes, (taking rest)) })
+            } else if (verb == "status") {
+                print("spark: status " + w.statusText.Text)
+            } else if (verb == "extensions") {
+                // the rows of the Extensions panel (F3): name, kind, state
+                w.FillExtensionRows()
+                foreach (x in w.ExtensionRows) { print("spark: extension " + x.Name + " " + x.Kind + " " + x.State + (x.Version != "" ? " " + x.Version : "")) }
+            } else if (verb == "wait-extension") {
+                var parts = rest.Split(" ")
+                string name = parts[0]
+                string state = parts[1]
+                this.Wait("extension " + name + " " + state, func () on w => {
+                    SparkApp.Extension x = this.Loader.Named((taking name))!SparkApp.Extension
+                    return x != undefined && (x.State == (taking state) || x.State == "failed" || x.State == "refused")
+                })
+                var x = w.Loader.Named(name)
+                if (x != undefined && x.State != state) { print("spark: extension " + name + " is " + x.State + ": " + x.Message) }
+            } else if (verb == "editor") {
+                var d = w.ActiveDocument
+                if (d == undefined) { print("spark: editor none") } else { print("spark: editor " + d.Doc.Title + " " + d.Extension + ":" + d.EditorId + " " + d.Editor.Position()) }
+            } else if (verb == "tool") {
+                // a tool of the active editor's toolbar, by its id
+                w.ToolClickedId("editor", rest)
+                this.Settle()
+                print("spark: tool " + rest)
+            } else if (verb == "command") {
+                print("spark: command " + rest + " " + w.RunExtensionCommand(rest))
+                this.Settle()
+            } else if (verb == "open-with") {
+                var space2 = rest.IndexOf(" ")
+                var choice = rest.Substring(space2 + 1, rest.Length - space2 - 1)
+                print("spark: open with " + choice + " " + w.OpenWith(rest.Substring(0, space2), choice, false))
+                this.Settle()
+            } else if (verb == "extension") {
+                // an action of the Extensions panel on an extension: "<name> enable|disable|rebuild"
+                var parts2 = rest.Split(" ")
+                w.FillExtensionRows()
+                for (var i = 0; i < w.ExtensionRows.Count; i = i + 1) {
+                    if (w.ExtensionRows[i].Name == parts2[0]) { w.extensionsGrid.SelectedIndex = i }
+                }
+                w.ExtensionAction(parts2[1])
+                this.Settle()
+                print("spark: extension " + parts2[0] + " " + parts2[1] + " -> " + w.Loader.Named(parts2[0]).State)
+            } else if (verb == "picture") {
+                this.Settle()
+                IO.File.WriteAllBytes(rest, root.Framebuffer.ToPng())
+                print("spark: picture " + IO.Path.GetFileName(rest))
+            } else {
+                print("spark: FAILED unknown step " + verb)
+                this.failed = true
+            }
+        }
+
+        // whether a row of the tree (the top level) has the text
+        public static bool HasNode(generic List nodes, string text) {
+            foreach (x in nodes) {
+                UI.TreeNode n = x!UI.TreeNode
+                if (n.Text.IndexOf(text) >= 0) { return true }
+            }
+            return false
+        }
+
+        bool HasError(string text) {
+            foreach (r in this.window.ErrorRows) {
+                if (r.Message.IndexOf(text) >= 0) { return true }
+            }
+            return false
+        }
+
+        undefined PrintErrors() {
+            foreach (r in this.window.ErrorRows) { print("spark: error: " + r.File + ":" + r.Line + ": " + r.Code + " " + r.Message) }
+        }
+
+        // a key by its name ("Ctrl+Shift+F5"), as the display sends it
+        undefined Key(string name) {
+            defined int mods = 0
+            var key = name
+            while (true) {
+                if (key.StartsWith("Ctrl+")) {
+                    mods = mods | 0x40
+                    key = key.Substring(5)
+                } else if (key.StartsWith("Shift+")) {
+                    mods = mods | 0x1
+                    key = key.Substring(6)
+                } else if (key.StartsWith("Alt+")) {
+                    mods = mods | 0x100
+                    key = key.Substring(4)
+                } else { break }
+            }
+            defined int code = 0
+            if (key.StartsWith("F") && key.Length > 1) { code = 1073741881 + key.Substring(1).ToInt() }
+            else if (key == "Escape") { code = 27 }
+            else if (key == "Enter") { code = 13 }
+            else { code = key.ToLower()[0].ToInt() }
+            var root = this.window.UIRoot
+            root.Dispatch([24, code, 0, mods, false])
+            root.Dispatch([25, code, 0, 0])
+        }
+    }
+}

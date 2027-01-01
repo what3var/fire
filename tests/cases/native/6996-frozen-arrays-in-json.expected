@@ -1,0 +1,16 @@
+{"$type":"Doc","Name":"a","Nums":[1,2,3],"Rows":[[4,5]],"Map":{"x":[1.5,2.0]}}
+3
+5
+1.5
+The elements of a frozen int[] never change - a copy that can be written is 'copy!int[] x'.
+The elements of a frozen int[] never change - a copy that can be written is 'copy!int[] x'.
+True
+{"$type":"Doc2","D":[[1,2]],"G":[[[1],[2,3]]],"S":[["a","b"]],"Ps":[[{"X":7}]]}
+2
+The elements of a frozen int[] never change - a copy that can be written is 'copy!int[] x'.
+The elements of a frozen string[] never change - a copy that can be written is 'copy!string[] x'.
+The elements of a frozen P[] never change - a copy that can be written is 'copy!P[] x'.
+3
+7
+$.D[0][1]: expected 'defined int', found null.
+$.S[0][0]: expected 'string', found 1.

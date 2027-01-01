@@ -1,0 +1,108 @@
+#import "filesystem"
+#import "json"
+
+namespace Spark.Services {
+    /// <summary>What belongs to a project, a solution or a folder, for the documents that close with it: its folders and the files it names (which may lie
+    /// elsewhere).
+    ///
+    ///     var gone = new Spark.Services.ProjectFiles()
+    ///     gone.AddProject(project)
+    ///     var stays = Spark.Services.ProjectFiles.Of("/work/Other/Other.firesln")      // read from the files, without forge
+    ///     if (Spark.Services.ProjectFiles.Goes("/work/App/main.fire", gone, stays)) { ... }</summary>
+    class ProjectFiles {
+        public List<string> Folders
+        public List<string> Files
+        // the project files that were read (Of): each once
+        List<string> seen
+
+        construct() {
+            this.Folders = new List<string>()
+            this.Files = new List<string>()
+            this.seen = new List<string>()
+        }
+
+        // One spelling of a path: full, with `/`, on Windows without regard to case.
+        static string Key(string path) {
+            var p = SolutionFolders.Clean(IO.Path.GetFullPath(path))
+            return p.Length > 1 && p.Substring(1, 1) == ":" ? p.ToLower() : p
+        }
+
+        public undefined AddFolder(string folder) {
+            if (folder != undefined && folder != "") { this.Folders.Add(ProjectFiles.Key(folder)) }
+        }
+
+        public undefined AddFile(string file) {
+            if (file != undefined && file != "") { this.Files.Add(ProjectFiles.Key(file)) }
+        }
+
+        /// A project of a plan: its folder, its sources, tests and content.
+        public undefined AddProject(PlanProject p) {
+            this.AddFolder(p.Directory)
+            this.AddFile(p.Path)
+            foreach (f in p.Files) { this.AddFile(f) }
+            foreach (f in p.TestFiles) { this.AddFile(f) }
+            foreach (f in p.ContentFiles) { this.AddFile(f) }
+        }
+
+        /// How closely a file belongs here: -1 not at all, else the length of the innermost folder that has it (0: only its list of files names it).
+        public defined int Depth(string path) {
+            var key = ProjectFiles.Key(path)
+            var best = -1
+            foreach (f in this.Folders) {
+                var start = f.EndsWith("/") ? f : f + "/"
+                if (key.StartsWith(start) && f.Length > best) { best = f.Length }
+            }
+            return best < 0 && this.Files.Contains(key) ? 0 : best
+        }
+
+        /// Whether a file goes with what is closed: it belongs to that, and not to what stays - that has it when its list names the file, or when the file
+        /// lies in one of its folders and no folder of what is closed is further in (a project in a sub-folder of another one).
+        public static bool Goes(string path, ProjectFiles closed, ProjectFiles stays) {
+            var mine = closed.Depth(path)
+            if (mine < 0) { return false }
+            return !stays.Files.Contains(ProjectFiles.Key(path)) && stays.Depth(path) < mine
+        }
+
+        /// The solution, project or folder `path` as its files on the disk say it: the folder, and for a solution its projects, for a project the files it
+        /// names and the projects it references (theirs too). Without forge: patterns are not looked up - what they find is almost always in the folder.
+        public static ProjectFiles Of(string path) {
+            var r = new ProjectFiles()
+            r.Read(IO.Path.GetFullPath(path))
+            return r
+        }
+
+        undefined Read(string path) {
+            var key = ProjectFiles.Key(path)
+            if (this.seen.Contains(key)) { return }
+            this.seen.Add(key)
+            if (IO.Directory.Exists(path)) {
+                this.AddFolder(path)
+                return
+            }
+            var dir = IO.Path.GetDirectoryName(path)
+            this.AddFolder(dir)
+            this.AddFile(path)
+            try {
+                // (a project file may have comments: JsonText reads them)
+                var t = new JsonText(IO.File.ReadAllText(path))
+                foreach (p in ProjectFiles.ListOf(t, "projects")) { if (p is of string) { this.Read(IO.Path.Combine(dir, p!string)) } }
+                foreach (f in ProjectFiles.ListOf(t, "files")) {
+                    if (f is of string && !f.Contains("*") && !f.Contains("?")) { this.AddFile(IO.Path.Combine(dir, f!string)) }
+                }
+                foreach (x in ProjectFiles.ListOf(t, "references")) {
+                    var project = J.IsObject(x) ? J.Str(x, "project", "") : ""
+                    if (project != "") { this.Read(IO.Path.Combine(dir, project)) }
+                }
+            } catch (Exception e) { }
+        }
+
+        static List<any> ListOf(JsonText t, string name) {
+            var list = new List<any>()
+            var json = t.Member(name)
+            if (json == undefined) { return list }
+            any items = Json.Parse(json)
+            foreach (x in items) { list.Add(x) }
+            return list
+        }
+    }
+}

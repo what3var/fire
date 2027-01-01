@@ -1,0 +1,64 @@
+#import "spark.api"
+#import "i18n"
+
+namespace SparkApp {
+    // (IForge is SparkApp.Forge, on spark.services: Forge.fire.)
+
+    // What spark gives its editors (Spark.IEditorHost): the workbench behind an interface.
+    class EditorHost : Spark.IEditorHost {
+        public Workbench Bench
+
+        construct(Workbench bench) { this.Bench = bench }
+
+        public undefined Post(any lambda work) { this.Bench.Post(try take work) }
+        public undefined Publish(string path, string source, List<Spark.Diagnostic> items) { this.Bench.Publish(path, source, items) }
+        public undefined Status(string text) { this.Bench.Status(text) }
+        public undefined Output(string text) { this.Bench.Output(text) }
+        public bool Open(string path, defined int line = 0, defined int column = 0) { return this.Bench.OpenPath(path, line, column) }
+        public undefined ShowProperties(any target) { this.Bench.ShowProperties(target) }
+        public Spark.ISettings Settings(string extension) { return new ExtensionSettings(this.Bench.Settings, extension) }
+        public Spark.IForge Forge { get { return this.Bench.Forge } }
+        public Spark.ILanguage LanguageFor(string path) { return this.Bench.LanguageFor(path) }
+        public undefined ToolsChanged() { this.Bench.ToolsChanged() }
+        // (1.3) spark's dialogs for an extension (ExtensionDialog)
+        public undefined Confirm(string title, string text, undefined lambda<bool> reply) { this.Bench.ShowDialog(ExtensionDialog.Confirm(this.Bench, title, text, try take reply, this.Source())) }
+        public undefined Ask(string title, string text, string buttons[], undefined lambda<int> reply) { this.Bench.ShowDialog(ExtensionDialog.Ask(this.Bench, title, text, buttons, try take reply, this.Source())) }
+        public undefined Input(string title, string prompt, string value, undefined lambda<string, bool> reply, any lambda<string> check = undefined) {
+            this.Bench.ShowDialog(ExtensionDialog.Input(this.Bench, title, prompt, value, try take reply, try take check, this.Source()))
+        }
+        public undefined Message(string title, string text) { this.Bench.ShowDialog(ExtensionDialog.Message(this.Bench, title, text, this.Source())) }
+        // (1.4)
+        public string RenameDocument(Spark.IDocument doc, string newPath) { return this.Bench.RenameDocument(doc, newPath) }
+        // (1.5)
+        public undefined ChooseFile(string title, string filter, string folder, undefined lambda<string> reply) { this.Bench.ChooseFileFor(title, filter, folder, try take reply) }
+        public undefined SuggestSave(Spark.IDocument doc, string extension, string hint) { this.Bench.SuggestSave(doc, extension, hint) }
+        // (1.6)
+        public defined int ProjectChanges { get { return this.Bench.ProjectChanges } }
+        // (1.7)
+        public bool OpenAt(string path, string location) { return this.Bench.OpenAt(path, location) }
+        // (1.8)
+        public bool ShowPanel(string id) { return this.Bench.ShowPanelNamed(id) }
+        // (1.9)
+        public bool RenameMarkupClass(Spark.IDocument doc, string oldName, string newName) { return this.Bench.MarkupPairs.RenameClass(doc, oldName, newName) }
+        // (1.11)
+        public string WriteFile(string path, string text) { return this.Bench.WriteFileFor(path, text) }
+        // (1.14)
+        public UI.Geometry Icon(string name) { return SparkApp.Icons.Named(name) }
+        public undefined OpenHandler(Spark.IDocument doc, Spark.MarkupHandler handler, undefined lambda<string> reply) { this.Bench.Handlers.Open(doc, handler, try take reply) }
+        // (1.15)
+        public undefined HandlersChanged(Spark.IDocument doc, string before, string after, Spark.MarkupHandler set) { this.Bench.Handlers.Changed(doc, before, after, set) }
+        // (1.16)
+        public bool ShowBeside(Spark.IDocument doc) { return this.Bench.ShowBeside(doc) }
+        // (1.17)
+        public Spark.IDevices Devices { get { return this.Bench.ProgramDevices } }
+        public bool IsUsedForDebugging(Spark.IDocument doc) { return this.Bench.DebugDocuments.IsUsed(doc.Path) }
+        public undefined UseForDebugging(Spark.IDocument doc) { this.Bench.DebugDocuments.Use(doc.Path) }
+        // (1.18)
+        public bool IsOpen(string path) { return path != "" && this.Bench.OpenOfPath(IO.Path.GetFullPath(path)) != undefined }
+        // whose question it is (the extension of the active editor), for the Output when its answer throws
+        string Source() {
+            var a = this.Bench.ActiveDocument
+            return a != undefined ? a.Extension : "spark"
+        }
+    }
+}

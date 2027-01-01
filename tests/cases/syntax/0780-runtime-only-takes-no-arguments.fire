@@ -1,0 +1,6 @@
+class A {
+    [RuntimeOnly "x"]
+    public undefined M() { }
+}
+//# modes: Release
+//# name: syntax: [RuntimeOnly] takes no arguments

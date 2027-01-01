@@ -1,0 +1,697 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+#import "json"
+
+namespace SparkApp {
+    // The context menu of the Solution Explorer and what its entries do. What the menu holds (the entries, their order, which are enabled) is data of
+    // spark.services (Spark.Services.ExplorerMenus, tested without a window); this class makes UI.MenuItem of it and runs the action of an entry -
+    // build, rebuild, clean, run, startup project, build options, add (new file, existing file, class, view, biscuit, Markdown, folder), the build
+    // action of files and folders, exclude folders, remove from the solution, open the folder, copy the path. A change of the project file goes through Spark.Services.FolderEditor;
+    // afterwards the plan is read again and the tree is made anew (its selection and open folders stay).
+    class ExplorerMenu {
+        Workbench bench
+        Explorer explorer
+        // "Import existing...": the file that waits for the answer to "replace it?" and where it goes
+        string importSource = ""
+
+        construct(Workbench bench, Explorer explorer) {
+            this.bench = bench
+            this.explorer = explorer
+        }
+
+        // ---- what the node is ----
+
+        // The kind of node a value names ("file:..." -> "file").
+        public static string KindOf(string v) {
+            if (v.StartsWith("file:")) { return "file" }
+            if (v.StartsWith("dir:")) { return "folder" }
+            if (v.StartsWith("project:")) { return "project" }
+            if (v.StartsWith("solution:")) { return "solution" }
+            if (v.StartsWith("sdir:")) { return "solutionFolder" }
+            if (v.StartsWith("references:")) { return "references" }
+            if (v.StartsWith("reference:") || v.StartsWith("package:")) { return "reference" }
+            return "none"
+        }
+
+        // The project that holds a path (the one whose folder is the longest start of it; undefined: none).
+        public Spark.Services.PlanProject ProjectHolding(string path) {
+            var plan = this.explorer.Plan
+            if (plan == undefined) { return undefined }
+            var full = path.Replace("\\", "/")
+            Spark.Services.PlanProject best = undefined
+            var bestLength = -1
+            foreach (p in plan.Projects) {
+                var dir = p.Directory.Replace("\\", "/")
+                while (dir.Length > 1 && dir.EndsWith("/")) { dir = dir.Substring(0, dir.Length - 1) }
+                if ((full == dir || full.StartsWith(dir + "/")) && dir.Length > bestLength) {
+                    best = p
+                    bestLength = dir.Length
+                }
+            }
+            return best
+        }
+
+        // The project a node belongs to: itself, the one that holds its path, or the project a reference is of.
+        public Spark.Services.PlanProject ProjectOfNode(string v) {
+            var kind = SparkApp.ExplorerMenu.KindOf(v)
+            var path = SparkApp.Explorer.PathOf(v)
+            var plan = this.explorer.Plan
+            if (plan == undefined) { return undefined }
+            if (kind == "project") {
+                foreach (p in plan.Projects) { if (p.Path == path) { return p } }
+                return undefined
+            }
+            if (kind == "references") {
+                foreach (p in plan.Projects) { if (p.Path == path) { return p } }
+                return undefined
+            }
+            return this.ProjectHolding(path)
+        }
+
+        // What the menu needs to know about a node and about spark now.
+        public Spark.Services.ExplorerContext ContextOf(string v, bool deep = true) {
+            var c = new Spark.Services.ExplorerContext()
+            var plan = this.explorer.Plan
+            c.Kind = SparkApp.ExplorerMenu.KindOf(v)
+            c.Path = v == "" ? "" : SparkApp.Explorer.PathOf(v)
+            c.ShowExcluded = this.explorer.ShowExcluded
+            var idle = this.bench.Services.ForgePath != undefined && !this.bench.Runner.IsBusy
+            c.CanBuild = idle
+            c.CanRun = idle
+            if (plan != undefined) {
+                c.HasSolution = plan.SolutionPath != undefined
+                c.HasProjects = plan.Projects.Count > 0
+                c.StartupName = plan.Startup != undefined ? plan.Startup : ""
+                foreach (p in plan.Projects) { c.ProjectNames.Add(p.Name) }
+            }
+            var project = this.ProjectOfNode(v)
+            if (c.Kind == "project" && project != undefined) {
+                c.IsStartup = plan.Startup == project.Name
+                c.IsLibrary = project.IsLibrary
+            }
+            if (c.Kind == "solutionFolder" && plan != undefined && plan.SolutionPath != undefined) { c.FolderListed = Spark.Services.SolutionFolders.EntryOf(plan, c.Path) != undefined }
+            if (c.Kind == "folder") {
+                var row = this.explorer.RowOf(v)
+                if (row != undefined) {
+                    c.FolderState = row.State
+                    c.FolderReason = row.Reason
+                    c.NotesFolder = row.Notes
+                    c.NotesExists = IO.Directory.Exists(c.Path)
+                }
+                if (project != undefined) {
+                    c.SyncGitignore = Spark.Services.FolderEditor.Syncs(undefined, project)
+                    var rel = Spark.Services.FolderEditor.Relative(project.Path, c.Path)
+                    if (row != undefined && row.EntryKnown) {
+                        // forge says which entry decides the folder: the plan is enough (an exclusion that a pattern or .gitignore makes is not undone here)
+                        var entry = row.Entry != undefined ? Spark.Services.ProjectFolderLists.Normalize(row.Entry) : ""
+                        c.ExcludedExactly = row.State == "excluded" && (Spark.Services.BuildActions.IgnoresItself(project, rel) || (row.Reason == "Listed" && entry == rel))
+                    } else {
+                        // (a forge that does not tell: the project file)
+                        var lists = Spark.Services.ProjectFolderLists.Read(project.Path)
+                        c.SyncGitignore = lists.SyncGitignore
+                        c.ExcludedExactly = lists.ExcludesExactly(rel) && c.FolderReason == "Listed"
+                    }
+                }
+            }
+            var holder = c.Kind == "file" || c.Kind == "folder" ? Spark.Services.BuildActions.Holding(plan, c.Path) : undefined
+            if (holder != undefined) {
+                c.Beside = holder.IsSolution
+                if (c.Kind == "file") { c.Script = holder.ScriptKind(c.Path) }
+                var state = Spark.Services.BuildActions.Of(holder, c.Path, c.Kind == "folder")
+                if (state.Action != "") {
+                    c.Action = take state
+                    // (several selected: what one of them can have; the others stay as they are)
+                    foreach (a in Spark.Services.BuildActions.Names()) {
+                        foreach (at in this.explorer.PathsFor(v)) {
+                            if (!c.Actions.Contains(a) && Spark.Services.BuildActions.CanHave(plan, at, a)) { c.Actions.Add(a) }
+                        }
+                    }
+                }
+            }
+            if (c.Kind == "folder" && this.explorer.IsBuildOutput(v)) { c.SelectionDeletable = false }
+            // several selected (the menu is about the node under the mouse; Delete, Exclude, Build Action and Copy Path take them all)
+            var picked = this.explorer.SelectedValues
+            if (v != "" && picked.Count > 1 && picked.IndexOf(v) >= 0) {
+                c.SelectionCount = picked.Count
+                c.SelectionDeletable = this.explorer.SelectionDeletable
+            }
+            if (c.Kind == "file") { c.IsProjectFile = c.Path.ToLower().EndsWith(".fireproj") || c.Path.ToLower().EndsWith(".firesln") }
+            if (deep && c.Kind == "file" && !c.IsProjectFile && SparkApp.ExplorerMenu.IsCodeFile(c.Path)) {
+                var scan = this.ScanOf(c.Path)
+                if (scan != undefined) {
+                    var item = Spark.Services.Refactor.Primary(scan, c.Path)
+                    if (item != undefined) {
+                        c.ClassFile = true
+                        c.ClassName = item.Name
+                        c.ClassNamed = Spark.Services.Refactor.NamedLike(c.Path, item.Name)
+                    } else if (scan.Ok && Spark.Services.Refactor.Types(scan).Count > 0) {
+                        // (several types and none named like the file, or #if lines: the entries are there, off)
+                        c.ClassFile = true
+                    }
+                }
+            }
+            if (deep && c.Kind == "folder" && project != undefined && c.FolderState != "excluded" && !c.NotesFolder) {
+                var ns = this.NamespaceOf(c.Path)
+                c.NamespaceFolder = true
+                c.NamespaceName = ns.Name
+                c.NamespaceWhy = ns.Why
+            }
+            return c
+        }
+
+        public static bool IsCodeFile(string path) {
+            var lower = path.ToLower()
+            return lower.EndsWith(".fire") || lower.EndsWith(".script")
+        }
+
+        // The declarations of a code file (Spark.Services.Refactor.Primary picks the one "Rename" and "Move to Namespace" are for), asked of forge serve; undefined
+        // when serve is not there or the text is not known. The text is the open document's, else the disk's.
+        public Spark.Services.Declarations ScanOf(string path) {
+            var serve = this.bench.Services.Serve
+            if (!serve.IsReady) { return undefined }
+            var text = this.bench.Renamer.TextOf(path)
+            if (text == undefined) { return undefined }
+            var scratch = IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-split"), "menu.fire")
+            return Spark.Services.ClassSplitter.ScanText(serve, text, scratch, 2000)
+        }
+
+        // The namespace the folder stands for: the project's default namespace and the folder below the project folder (`Models` in `App` -> `App.Models`) - when
+        // that is clear: a code file directly in the folder declares exactly that namespace. Else Name is "" and Why says what is missing.
+        public FolderNamespace NamespaceOf(string folder) {
+            var r = new FolderNamespace()
+            var project = this.ProjectHolding(folder)
+            if (project == undefined) {
+                r.Why = I18n.Text("spark", "explorer.ns.noProject")
+                return r
+            }
+            var rel = Spark.Services.FolderEditor.Relative(project.Path, folder)
+            if (rel == "") {
+                r.Why = I18n.Text("spark", "explorer.ns.projectFolder")
+                return r
+            }
+            var ns = Spark.Services.Refactor.NamespaceOf(project.DefaultNamespace, rel)
+            if (ns == undefined || ns == "") {
+                r.Why = I18n.Format("spark", "explorer.ns.badName", "folder", rel)
+                return r
+            }
+            var serve = this.bench.Services.Serve
+            if (!serve.IsReady) {
+                r.Why = I18n.Text("spark", "split.noServe")
+                return r
+            }
+            var scratch = IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-split"), "menu.fire")
+            var names = new List<string>()
+            foreach (f in IO.Directory.GetFiles(folder)) { if (SparkApp.ExplorerMenu.IsCodeFile(f)) { names.Add(f) } }
+            names.Sort((string a, string b) => a.CompareTo(b))
+            defined int looked = 0
+            foreach (f in names) {
+                if (looked >= 20) { break }
+                looked = looked + 1
+                var text = this.bench.Renamer.TextOf(f)
+                if (text == undefined) { continue }
+                var scan = Spark.Services.ClassSplitter.ScanText(serve, text, scratch, 2000)
+                if (!scan.Ok) { continue }
+                var at = Spark.Services.Refactor.NamespaceSegmentOffset(Spark.Services.ClassSplitter.Body(text), scan, ns)
+                if (at >= 0) {
+                    r.Name = ns
+                    r.File = f
+                    r.Offset = at
+                    return r
+                }
+            }
+            r.Why = I18n.Format("spark", "explorer.ns.notDeclared", "namespace", ns)
+            return r
+        }
+
+        // F2 (rename) and Del (delete) in the tree: only while the tree has the focus and the selected node has the entry in its menu, enabled (the same
+        // rules as the entries). true: the key was used.
+        public bool TreeKey(UI.Keys key) {
+            if (!this.bench.solutionTree.Focused) { return false }
+            var id = key == UI.Keys.F2 ? "rename" : key == UI.Keys.Delete ? "delete" : ""
+            var v = this.explorer.Selected
+            if (id == "" || v == "") { return false }
+            if (!Spark.Services.ExplorerMenus.Allows(this.ContextOf(v, false), id)) { return false }
+            this.Do(id, "", v)
+            return true
+        }
+
+        // ---- the menu ----
+
+        // The rows for a node (selected already; undefined: next to the rows) go into `holder`.
+        public undefined Fill(UI.TreeNode node, UI.MenuItem holder) {
+            string v = node == undefined ? "" : node.Value
+            var entries = Spark.Services.ExplorerMenus.For(this.ContextOf(v))
+            this.Convert(entries, holder, v)
+        }
+
+        undefined Convert(List<Spark.Services.MenuEntry> entries, UI.MenuItem holder, string value) {
+            foreach (e in entries) {
+                if (e.Separator) {
+                    holder.Add(UI.MenuItem.Separator())
+                    continue
+                }
+                // (the texts of "action:build" are explorer.menu.action.build and .tip)
+                var key = "explorer.menu." + e.Id.Replace(":", ".")
+                var text = e.Text != undefined ? e.Text : I18n.Text("spark", key)
+                if (e.Reason != "") { text = text + " (" + e.Reason + ")" }
+                string id = e.Id
+                string argument = e.Argument == undefined ? "" : e.Argument
+                string at = value
+                var item = new UI.MenuItem(text, func () on this => { this.Do((taking id), (taking argument), (taking at)) })
+                if (e.Icon != "") { item.Icon = SparkApp.Icons.Named(e.Icon) }
+                item.Shortcut = e.Shortcut
+                item.Enabled = e.Enabled
+                item.Checkable = e.Checkable
+                item.IsChecked = e.Checked
+                // (a hint of the entry, when the texts have one: explorer.menu.<id>.tip)
+                if (e.Text == undefined && I18n.Has("spark", key + ".tip")) { item.ToolTip = I18n.Text("spark", key + ".tip") }
+                holder.Add(item)
+                if (e.Items.Count > 0) { this.Convert(e.Items, item, value) }
+            }
+        }
+
+        // ---- the actions ----
+
+        // Runs the action `id` for the node `value` ("project:/p/App.fireproj"); `argument`: what the entry carries (a project's name).
+        public undefined Do(string id, string argument, string value) {
+            var plan = this.explorer.Plan
+            var project = this.ProjectOfNode(value)
+            var path = value == "" ? "" : SparkApp.Explorer.PathOf(value)
+            var runner = this.bench.Runner
+            if (id == "buildSolution") { runner.BuildSolution() }
+            else if (id == "rebuildSolution") { runner.RebuildSolution() }
+            else if (id == "cleanSolution") { runner.Clean(true) }
+            else if (id == "build" && project != undefined) { runner.BuildProject(project.Path) }
+            else if (id == "rebuild" && project != undefined) { runner.RebuildProject(project.Name, project.Path) }
+            else if (id == "clean" && project != undefined) { runner.Clean(false, project.Name) }
+            else if (id == "buildOptions" && project != undefined) { this.Properties(project, "build") }
+            else if (id == "properties" && plan != undefined && plan.SolutionPath != undefined && SparkApp.ExplorerMenu.IsOfSolution(value)) { this.SolutionProperties() }
+            else if (id == "properties") { this.Properties(project != undefined ? project : this.explorer.StartupProject, "general") }
+            else if (id == "start" && project != undefined) { runner.RunProject(project.Path, true) }
+            else if (id == "startWithout" && project != undefined) { runner.RunProject(project.Path, false) }
+            else if (id == "setStartup" && project != undefined) { this.explorer.SetStartup(project.Name) }
+            else if (id == "setStartupTo") { this.explorer.SetStartup(argument) }
+            else if (id == "newProject") { this.explorer.NewProject(false) }
+            else if (id == "existingProject") { this.AddExistingProject() }
+            else if (id == "removeFromSolution" && project != undefined) { this.RemoveFromSolution(project) }
+            else if (id == "addNewFile") { this.explorer.NewFile() }
+            else if (id == "addExisting") { this.ImportExisting() }
+            else if (id == "addClass") { this.AddFromTemplate("Code/Fire Class") }
+            else if (id == "addView") { this.AddFromTemplate("Code/FXML View") }
+            else if (id == "addWindow") { this.AddFromTemplate("Code/FXML Window") }
+            else if (id == "addBiscuit") { this.AddFromTemplate("Code/Circuit") }
+            else if (id == "addSimulation") { this.AddSimulation() }
+            else if (id == "addMarkdown") { this.AddFromTemplate("Code/Markdown") }
+            else if (id == "addFolder") { this.explorer.NewFolder() }
+            else if (id == "addReference") { this.explorer.AddReferenceSelected() }
+            else if (id.StartsWith("action:")) { this.explorer.Actions.Change(this.explorer.PathsFor(value), argument, false) }
+            else if (id == "actionLike") { this.explorer.Actions.Change(this.explorer.PathsFor(value), "", false) }
+            else if (id == "actionAlways" && Spark.Services.BuildActions.Holding(plan, path) != undefined) {
+                this.explorer.Actions.Change(this.explorer.PathsFor(value), "asset", !Spark.Services.BuildActions.Of(Spark.Services.BuildActions.Holding(plan, path), path, false).Always)
+            }
+            else if (id == "rowProperties") { this.explorer.Properties() }
+            else if (id == "exclude" || id == "removeExclusion") { this.ChangeSelectedFolders(id, value) }
+            else if (id == "showExcluded") { this.explorer.SetShowExcluded(!this.explorer.ShowExcluded) }
+            else if (id == "open") { this.explorer.Activated() }
+            else if (id == "openWith") { this.bench.AskOpenWith(path) }
+            else if (id == "debugScript") {
+                var owner = Spark.Services.BuildActions.Holding(plan, path)
+                if (owner != undefined && owner.ScriptKind(path) != "") { runner.DebugScript(path, owner.Path, owner.ScriptKind(path)) }
+            }
+            else if (id == "split") { this.bench.Splitter.AskSelected() }
+            else if (id == "rename") { this.RenameNode(value, path) }
+            else if (id == "renameClass") { this.bench.Renamer.AskForFile(path, "rename") }
+            else if (id == "moveToNamespace") { this.bench.Renamer.AskForFile(path, "move") }
+            else if (id == "renameNamespace") { this.bench.Renamer.AskNamespace(path, this.NamespaceOf(path)) }
+            else if (id == "delete") { this.explorer.Delete() }
+            else if (id == "copyPath") { this.CopyPath(path, value) }
+            else if (id == "openFolder") { this.OpenFolder(this.FolderFor(value, plan)) }
+            else if (id == "openContaining") { this.Reveal(path) }
+            else if (id == "openProjectFile" && project != undefined) { this.bench.OpenPath(project.Path) }
+            else if (id == "openSolutionFile" && plan != undefined && plan.SolutionPath != undefined) { this.bench.OpenPath(plan.SolutionPath) }
+            else if (id == "removeSolutionFolder") {
+                var why = this.RemoveSolutionFolder(path)
+                if (why != "") { this.bench.Status(why) }
+            }
+            else if (id == "refresh") { this.explorer.Refresh() }
+            else if (id == "openOverview") {
+                if (this.bench.Notes.IsSolutionFolder(path)) { this.bench.Notes.OpenOverview(undefined, true) }
+                else { this.bench.Notes.OpenOverview(this.bench.Notes.ProjectOfPath(path)) }
+            }
+            else if (id == "openTodo") {
+                if (this.bench.Notes.IsSolutionFolder(path)) { this.bench.Notes.ShowTodo(undefined, true) }
+                else { this.bench.Notes.ShowTodo(this.bench.Notes.ProjectOfPath(path)) }
+            }
+        }
+
+        // Rename on a node: a code file whose class is named like it renames the class (the dialog of the refactoring offers to rename the file with it),
+        // else the file or folder is renamed as before.
+        undefined RenameNode(string value, string path) {
+            if (SparkApp.ExplorerMenu.KindOf(value) == "file" && SparkApp.ExplorerMenu.IsCodeFile(path)) {
+                var scan = this.ScanOf(path)
+                var item = scan == undefined ? undefined : Spark.Services.Refactor.Primary(scan, path)
+                if (item != undefined && Spark.Services.Refactor.NamedLike(path, item.Name)) {
+                    if (this.bench.Renamer.AskForFile(path, "rename") == "") { return }
+                }
+            }
+            this.explorer.Rename()
+        }
+
+        // The folder that "Open Folder" shows: a folder itself, the folder of a project, of the solution, of a file.
+        string FolderFor(string value, Spark.Services.SolutionPlan plan) {
+            var path = value == "" ? "" : SparkApp.Explorer.PathOf(value)
+            var kind = SparkApp.ExplorerMenu.KindOf(value)
+            if (kind == "folder" || kind == "solutionFolder") { return path }
+            if (kind == "project" || kind == "solution" || kind == "file") { return IO.Path.GetDirectoryName(path) }
+            if (plan != undefined && plan.SolutionPath != undefined) { return IO.Path.GetDirectoryName(plan.SolutionPath) }
+            return this.explorer.Workspace == undefined ? "" : IO.Path.GetDirectoryName(this.explorer.Workspace)
+        }
+
+        // The solution row, a folder of the solution, next to the rows: what belongs to the solution, not to a project (a project may lie in the same folder).
+        static bool IsOfSolution(string value) {
+            var kind = SparkApp.ExplorerMenu.KindOf(value)
+            return kind == "solution" || kind == "solutionFolder" || value == ""
+        }
+
+        // Properties of the solution: its name, its file, its start project.
+        public undefined SolutionProperties() {
+            var plan = this.explorer.Plan
+            if (plan == undefined || plan.SolutionPath == undefined) { return }
+            this.bench.ShowDialog(new SolutionDialog(this.bench, plan))
+        }
+
+        // The settings of a project on one of their pages (the dialog of Project > Properties).
+        undefined Properties(Spark.Services.PlanProject project, string page) {
+            var plan = this.explorer.Plan
+            if (project == undefined || project.Path == undefined || plan == undefined) {
+                this.bench.Status(I18n.Text("spark", "project.needsProject"))
+                return
+            }
+            this.bench.ShowDialog(new ProjectSettingsDialog(this.bench, project.Name, project.Path, plan.SolutionPath, page))
+        }
+
+        // The folder in the file manager of the system (the tests only see what was said).
+        public undefined OpenFolder(string folder) { this.ShowInFileManager(folder, false) }
+
+        // "Open Containing Folder": the folder of the file opens with the file marked (where the system can: Windows, macOS, most Linux file managers).
+        public undefined Reveal(string file) { this.ShowInFileManager(file, true) }
+
+        undefined ShowInFileManager(string path, bool isFile) {
+            if (path == undefined || path == "") { return }
+            this.bench.Said.Add((isFile ? "reveal " : "folder ") + path)
+            if (this.bench.Answer != undefined) { return }
+            var why = SparkApp.ExplorerMenu.StartFileManager(path, isFile)
+            if (why != "") { this.bench.Status(why) }
+        }
+
+        // Starts the file manager (Spark.Services.FileManager says how, per platform): "" when it was started, else why not. The first command of the list
+        // that works counts - on Linux a file is revealed with dbus-send (FileManager1.ShowItems), else its folder opens with xdg-open.
+        public static string StartFileManager(string path, bool isFile) {
+            var why = ""
+            foreach (c in Spark.Services.FileManager.For(Environment.Platform, path, isFile)) {
+                try {
+                    if (c.Wait) {
+                        if (Process.Which(c.Program) == undefined) { continue }
+                        var r = Spark.Services.SparkTrace.Run(c.Program, c.Args, undefined, 4000)
+                        if (r.ExitCode == 0) { return "" }
+                        why = c.Program + ": " + r.ExitCode
+                    } else {
+                        Process.Start(c.Program, c.Args)
+                        return ""
+                    }
+                } catch (Exception e) { why = e.Message }
+            }
+            return why
+        }
+
+        // Copy Path: the path of the node under the mouse, of all selected nodes when it is one of them (one per line).
+        public undefined CopyPath(string path, string value = "") {
+            var text = path
+            if (value != "") { text = "\n".Join(this.explorer.PathsFor(value)) }
+            this.bench.Said.Add("copy " + text)
+            try { Clipboard.SetText(text) } catch (Exception e) { }
+            this.bench.Status(I18n.Format("spark", "explorer.pathCopied", "path", text))
+        }
+
+        // Exclude from Project, Remove Exclusion: on the folder under the mouse and, when it is one of several selected nodes, on every
+        // selected folder that the entry fits (the project file of each one changes; the plan is read once afterwards).
+        public undefined ChangeSelectedFolders(string what, string value) {
+            var values = new List<string>()
+            var picked = this.explorer.SelectedValues
+            if (picked.IndexOf(value) >= 0) { values = picked } else { values.Add(value) }
+            var applied = 0
+            foreach (v in values) {
+                string at = v
+                if (SparkApp.ExplorerMenu.KindOf(at) != "folder") { continue }
+                if (at != value && !Spark.Services.ExplorerMenus.Allows(this.ContextOf(at, false), what)) { continue }
+                var folder = SparkApp.Explorer.PathOf(at)
+                if (this.ChangeFolders(what, this.ProjectOfNode(at), folder, false) == "") { applied = applied + 1 }
+            }
+            if (applied > 0) { this.explorer.Refresh() }
+        }
+
+        // ---- folders: exclude ----
+
+        // Exclude from Project, Remove Exclusion: the project file (and .gitignore) change, the plan is read again.
+        public string ChangeFolders(string what, Spark.Services.PlanProject project, string folder, bool refresh = true) {
+            if (project == undefined) { return I18n.Text("spark", "project.needsProject") }
+            Spark.Services.FolderEdit r = undefined
+            if (what == "exclude") { r = Spark.Services.FolderEditor.Exclude(project.Path, folder, project) }
+            else { r = Spark.Services.FolderEditor.RemoveExclusion(project.Path, folder, project) }
+            if (!r.Ok) {
+                var why = I18n.Format("spark", "status.fileFailed", "reason", r.Error)
+                this.bench.Status(why)
+                return why
+            }
+            var name = IO.Path.GetFileName(folder)
+            var text = I18n.Format("spark", "explorer.folder." + what, "folder", name, "project", project.Name)
+            if (r.Gitignore != undefined) { text = text + " " + I18n.Format("spark", "explorer.folder.gitignore", "file", r.Gitignore) }
+            if (r.KeptLine != undefined) { text = text + " " + I18n.Format("spark", "explorer.folder.keptLine", "line", r.KeptLine) }
+            this.bench.Status(text)
+            if (refresh) { this.explorer.Refresh() }
+            return ""
+        }
+
+        // ---- add ----
+
+        // Add class / view / biscuit / Markdown: the name is asked (the template's own is proposed), the file comes from the template of forge
+        // (`forge new`, so what the templates fill in - the namespace of the project - is there) in the selected folder, the project's folder, and opens.
+        public undefined AddFromTemplate(string template, string where = undefined, string named = undefined) {
+            var folder = where != undefined ? where : this.explorer.TargetFolder()
+            var name = "New"
+            foreach (t in this.explorer.TemplatesOf("code")) {
+                if (t.Id == template) { name = t.DefaultName }
+            }
+            if (named != undefined) { name = named }
+            // (the title is the entry without its "...")
+            var title = I18n.Text("spark", "explorer.menu." + SparkApp.ExplorerMenu.AddIdOf(template))
+            if (title.EndsWith("...")) { title = title.Substring(0, title.Length - 3) }
+            this.bench.ShowDialog(new InputDialog(this.bench, title, I18n.Format("spark", "explorer.newFileIn", "folder", folder), name, "template:" + template, folder))
+        }
+
+        // Add simulation (docs/spec/SIM_OUTPUT.md): for a project its place is automation/<name of the project>.fsim; in a folder below it, that folder.
+        undefined AddSimulation() {
+            var folder = this.explorer.TargetFolder()
+            var project = this.ProjectHolding(folder)
+            if (project != undefined && IO.Path.GetFullPath(folder) == IO.Path.GetFullPath(project.Directory)) { folder = IO.Path.Combine(folder, "automation") }
+            this.AddFromTemplate("Code/Simulation", folder, project == undefined ? undefined : project.Name)
+        }
+
+        static string AddIdOf(string template) {
+            if (template == "Code/Fire Class") { return "addClass" }
+            if (template == "Code/FXML View") { return "addView" }
+            if (template == "Code/FXML Window") { return "addWindow" }
+            if (template == "Code/Circuit") { return "addBiscuit" }
+            if (template == "Code/Simulation") { return "addSimulation" }
+            return "addMarkdown"
+        }
+
+        // The answer of the name dialog ("template:Code/Fire Class", the folder, the name): "" when the file was made, else why not.
+        public string TemplateNamed(string purpose, string folder, string name) {
+            var template = purpose.Substring("template:".Length)
+            var project = this.ProjectHolding(folder)
+            // (the folder of the simulations comes with the first one)
+            if (template == "Code/Simulation" && !IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            var why = this.explorer.FromTemplate("code", template, folder, name, project == undefined ? undefined : project.Path, false)
+            if (why != "") { this.bench.Status(why) }
+            return why
+        }
+
+        // Import existing...: a file of the disk is copied into the folder (asking when it is there already).
+        public undefined ImportExisting(string where = undefined) {
+            var folder = where != undefined ? where : this.explorer.TargetFolder()
+            string source = this.bench.Answer is of string ? this.bench.Answer : Dialogs.OpenFileDialog.Show("*|*.*")
+            if (source == undefined || source == "") { return }
+            this.ImportFile(source, folder)
+        }
+
+        public string ImportFile(string source, string folder) {
+            var target = IO.Path.Combine(folder, IO.Path.GetFileName(source))
+            if (!IO.File.Exists(source)) { return I18n.Format("spark", "status.notFound", "file", source) }
+            if (IO.Path.GetFullPath(source) == IO.Path.GetFullPath(target)) { return "" }
+            if (IO.File.Exists(target) || IO.Directory.Exists(target)) {
+                this.importSource = source
+                this.bench.ShowDialog(new ConfirmDialog(this.bench, I18n.Text("spark", "explorer.import.title"), I18n.Format("spark", "explorer.import.exists", "file", IO.Path.GetFileName(target)), "importOverwrite", target))
+                return ""
+            }
+            return this.CopyInto(source, target)
+        }
+
+        // The answer "replace it" of the question above.
+        public undefined ImportConfirmed(string target) {
+            if (this.importSource == "") { return }
+            var source = this.importSource
+            this.importSource = ""
+            this.CopyInto(source, target)
+        }
+
+        string CopyInto(string source, string target) {
+            try {
+                IO.File.Copy(source, target, true)
+            } catch (Exception e) {
+                var why = I18n.Format("spark", "status.fileFailed", "reason", e.Message)
+                this.bench.Status(why)
+                return why
+            }
+            this.bench.Status(I18n.Format("spark", "explorer.import.done", "file", IO.Path.GetFileName(target)))
+            // (a project that lists its `files` gets the copy added to the list: NoteNewFiles reads the plan again)
+            this.explorer.NoteNewFiles(new List<string>([target]))
+            return ""
+        }
+
+        // ---- the solution file ----
+
+        // Add > Existing Project...: a .fireproj goes into the "projects" of the solution (relative to it).
+        public undefined AddExistingProject() {
+            var plan = this.explorer.Plan
+            if (plan == undefined || plan.SolutionPath == undefined) {
+                this.bench.Status(I18n.Text("spark", "explorer.noSolution"))
+                return
+            }
+            string file = this.bench.Answer is of string ? this.bench.Answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "explorer.projectFilter"))
+            if (file == undefined || file == "") { return }
+            var why = this.AddProjectToSolution(file)
+            if (why != "") { this.bench.Status(why) }
+        }
+
+        // "" when the project is in the solution now, else why not.
+        public string AddProjectToSolution(string project) {
+            var plan = this.explorer.Plan
+            if (plan == undefined || plan.SolutionPath == undefined) { return I18n.Text("spark", "explorer.noSolution") }
+            if (!project.ToLower().EndsWith(".fireproj") || !IO.File.Exists(project)) { return I18n.Format("spark", "status.notFound", "file", project) }
+            foreach (p in plan.Projects) {
+                if (IO.Path.GetFullPath(p.Path) == IO.Path.GetFullPath(project)) { return I18n.Format("spark", "explorer.projectIn", "name", p.Name) }
+            }
+            try {
+                var rel = IO.Path.GetRelativePath(IO.Path.GetDirectoryName(plan.SolutionPath), project).Replace("\\", "/")
+                var t = SparkApp.Explorer.EditJson(plan.SolutionPath)
+                if (!t.AppendTo("projects", Spark.Services.JsonWriter.Quote(rel))) { throw new Exception(plan.SolutionPath) }
+                SparkApp.Explorer.Save(plan.SolutionPath, t)
+            } catch (Exception e) {
+                return I18n.Format("spark", "status.fileFailed", "reason", e.Message)
+            }
+            this.bench.Status(I18n.Format("spark", "explorer.projectAdded", "name", IO.Path.GetFileNameWithoutExtension(project)))
+            this.explorer.Refresh()
+            return ""
+        }
+
+        // New Folder on the solution row or on a folder of the solution: the folder `name` in `parent` is made on the disk and goes into the "folders" of
+        // the solution file (relative to it) - a project made there lives in a sub-folder of it. "" when it is there now, else why not.
+        public string AddSolutionFolder(string parent, string name) {
+            var plan = this.explorer.Plan
+            if (plan == undefined || plan.SolutionPath == undefined) { return I18n.Text("spark", "explorer.noSolution") }
+            var why = Spark.Services.SolutionFolders.CheckNew(plan, parent, name)
+            if (why == "empty") { return I18n.Text("spark", "explorer.nameEmpty") }
+            if (why.StartsWith("bad:")) { return I18n.Format("spark", "explorer.nameBad", "char", why.Substring(4)) }
+            if (why == "outside") { return I18n.Text("spark", "explorer.folderOutside") }
+            if (why == "listed") { return I18n.Format("spark", "explorer.exists", "file", name.Trim()) }
+            var full = IO.Path.Combine(parent, name.Trim())
+            try {
+                IO.Directory.CreateDirectory(full)
+                var t = SparkApp.Explorer.EditJson(plan.SolutionPath)
+                if (!t.AppendTo("folders", Spark.Services.JsonWriter.Quote(Spark.Services.SolutionFolders.Relative(plan.SolutionPath, full)))) { throw new Exception(plan.SolutionPath) }
+                SparkApp.Explorer.Save(plan.SolutionPath, t)
+            } catch (Exception e) {
+                return I18n.Format("spark", "status.fileFailed", "reason", e.Message)
+            }
+            // (the new row is open, and so is the folder it lies in)
+            this.explorer.NoteOpen("sdir:" + Spark.Services.SolutionFolders.Clean(IO.Path.GetFullPath(full)))
+            this.explorer.NoteOpen("sdir:" + Spark.Services.SolutionFolders.Clean(IO.Path.GetFullPath(parent)))
+            this.bench.Status(I18n.Format("spark", "explorer.solutionFolderAdded", "name", name.Trim()))
+            this.explorer.Refresh()
+            return ""
+        }
+
+        // Remove Folder from Solution: the folder leaves the "folders" of the solution file; the folder and what is in it stay on the disk (a folder with
+        // a project in it stays a row: the project lies there).
+        public string RemoveSolutionFolder(string full) {
+            var plan = this.explorer.Plan
+            if (plan == undefined || plan.SolutionPath == undefined) { return I18n.Text("spark", "explorer.noSolution") }
+            var entry = Spark.Services.SolutionFolders.EntryOf(plan, full)
+            if (entry == undefined) { return "" }
+            try {
+                var t = SparkApp.Explorer.EditJson(plan.SolutionPath)
+                if (t.RemoveFromArray("folders", entry) == 0) { return "" }
+                SparkApp.Explorer.Save(plan.SolutionPath, t)
+            } catch (Exception e) {
+                return I18n.Format("spark", "status.fileFailed", "reason", e.Message)
+            }
+            this.bench.Status(I18n.Format("spark", "explorer.solutionFolderRemoved", "name", IO.Path.GetFileName(full)))
+            this.explorer.Refresh()
+            return ""
+        }
+
+        // The projects of the plan that are left when `project` leaves the solution: the other ones of the solution and what they reference.
+        static List<Spark.Services.PlanProject> LeftWithout(Spark.Services.SolutionPlan plan, Spark.Services.PlanProject project) {
+            var left = new List<Spark.Services.PlanProject>()
+            foreach (p in plan.Projects) { if (p.InSolution && p != project) { left.Add(p) } }
+            for (var i = 0; i < left.Count; i = i + 1) {
+                foreach (r in left[i].References) {
+                    if (r.IsPackage || r.Path == undefined) { continue }
+                    var path = IO.Path.GetFullPath(r.Path)
+                    foreach (p in plan.Projects) { if (IO.Path.GetFullPath(p.Path) == path && !left.Contains(p)) { left.Add(p) } }
+                }
+            }
+            return left
+        }
+
+        // Remove from Solution: the project leaves the "projects" of the solution; its files stay on the disk, the documents that belong to it (and to no
+        // project that is left) close - one with changes asks first; cancelled there, the project stays.
+        public string RemoveFromSolution(Spark.Services.PlanProject project) {
+            var plan = this.explorer.Plan
+            if (plan == undefined || plan.SolutionPath == undefined) { return I18n.Text("spark", "explorer.noSolution") }
+            var left = ExplorerMenu.LeftWithout(plan, project)
+            var closed = new Spark.Services.ProjectFiles()
+            var stays = new Spark.Services.ProjectFiles()
+            foreach (p in plan.Projects) { if (left.Contains(p)) { stays.AddProject(p) } else { closed.AddProject(p) } }
+            stays.AddFile(plan.SolutionPath)
+            // (a question lets the window go on: a new plan may come meanwhile - what is needed of this one is kept)
+            var solution = plan.SolutionPath + ""
+            var projectName = project.Name + ""
+            var projectPath = project.Path + ""
+            var going = this.bench.DocumentsOf(closed, stays)
+            if (!this.bench.AskToClose(going)) { return "" }
+            try {
+                var rel = IO.Path.GetRelativePath(IO.Path.GetDirectoryName(solution), projectPath).Replace("\\", "/")
+                var t = SparkApp.Explorer.EditJson(solution)
+                var n = t.RemoveFromArray("projects", rel)
+                if (n == 0) { n = t.RemoveFromArray("projects", "./" + rel) }
+                if (n == 0) { return I18n.Format("spark", "explorer.projectNotListed", "name", projectName) }
+                // (the start project that leaves takes "startup" with it: the solution starts its first program again)
+                var startup = t.Member("startup")
+                if (startup != undefined && startup.Trim().ToLower() == Spark.Services.JsonWriter.Quote(projectName).ToLower()) { t.RemoveMember("startup") }
+                SparkApp.Explorer.Save(solution, t)
+            } catch (Exception e) {
+                var why = I18n.Format("spark", "status.fileFailed", "reason", e.Message)
+                this.bench.Status(why)
+                return why
+            }
+            this.bench.CloseAsked(going, closed, stays)
+            this.bench.Status(I18n.Format("spark", "explorer.projectRemoved", "name", projectName))
+            this.explorer.Refresh()
+            return ""
+        }
+    }
+}

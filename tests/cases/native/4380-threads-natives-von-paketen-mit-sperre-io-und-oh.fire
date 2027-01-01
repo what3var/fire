@@ -4,8 +4,8 @@
 #import "hash"
 // Threads and the main program in the natives of packages with a lock (io) and without (compression, hash, time), with arguments of their own and of
 // the shared domain (a global buffer the main program changes meanwhile), reads of globals and sections in between: nothing deadlocks, nothing races.
-class G { static int rounds = 300
-  static string name = "hello" }
+class G { public static int rounds = 300
+  public static string name = "hello" }
 byte shared[] = new byte[4096]
 for (int i = 0; i < shared.length; i++) { shared[i] = 65 + i % 26 }
 var done = 0

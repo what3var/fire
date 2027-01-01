@@ -1,5 +1,5 @@
 class M {
-    static defined int Mask() {
+    public static defined int Mask() {
         var wb = Word.Bits
         return (1 << (wb - 2)) + 1
     }

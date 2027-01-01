@@ -1,0 +1,261 @@
+{
+  "title": "Simulación",
+  "editor": "Simulación",
+  "empty": "Aquí todavía no hay nada. Añade los interruptores, mandos, LED e instrumentos de tus circuitos: se ven como los reales y se pueden manejar.",
+  "mode": {
+    "operate": "Manejar",
+    "edit": "Editar"
+  },
+  "tool": {
+    "mode": "Manejar las piezas u ordenarlas (Alt+arrastrar mueve una pieza también al manejar)",
+    "add": "Añadir",
+    "add.tip": "Añadir piezas de los circuitos del proyecto",
+    "run": "Ejecutar",
+    "run.tip": "Poner en marcha o pausar los circuitos",
+    "reset": "Reiniciar",
+    "reset.tip": "Empezar los circuitos otra vez en 0 (interruptores y mandos se quedan)",
+    "fit": "Ajustar",
+    "fit.tip": "Mostrar todo (Ctrl+rueda amplía, el botón central mueve la página)",
+    "beside": "Junto al código",
+    "beside.tip": "Poner esta pestaña en un grupo propio junto al código",
+    "align.tip": "Alinear los objetos elegidos",
+    "links": "Conexiones",
+    "links.tip": "Mostrar qué pin del programa corresponde a qué entrada o salida de un circuito",
+    "halt.tip": "Qué hacen los circuitos mientras el programa está en un punto de interrupción",
+    "step": "Paso sincronizado",
+    "step.tip": "Paso sincronizado: leer una entrada espera a los circuitos; el programa va más lento",
+    "use": "Usar al depurar",
+    "use.tip": "El proyecto tiene varias simulaciones: esta se conecta al programa que se depura"
+  },
+  "align": {
+    "title": "Alinear...",
+    "left": "Bordes izquierdos",
+    "center": "Centros",
+    "right": "Bordes derechos",
+    "top": "Bordes superiores",
+    "middle": "Medios",
+    "bottom": "Bordes inferiores",
+    "across": "Repartir en horizontal",
+    "down": "Repartir en vertical"
+  },
+  "menu": {
+    "add": "Añadir...",
+    "circuit": "Mostrar en el circuito",
+    "front": "Traer al frente",
+    "back": "Enviar al fondo",
+    "remove": "Quitar de la simulación",
+    "link": "Conectar...",
+    "editLink": "Cambiar...",
+    "removeLink": "Desconectar",
+    "removeLinks": "Desconectar todos los pines del dispositivo",
+    "openCircuit": "Abrir el circuito"
+  },
+  "undo": {
+    "move": "Mover",
+    "size": "Cambiar el tamaño",
+    "align": "Alinear",
+    "add": "Añadir",
+    "remove": "Quitar",
+    "order": "Orden",
+    "look": "Aspecto",
+    "link": "Conectar",
+    "relink": "Cambiar una conexión",
+    "unlink": "Desconectar",
+    "rename": "Cambiar nombre"
+  },
+  "add": {
+    "title": "Añadir a la simulación",
+    "search": "Buscar una pieza o un circuito",
+    "cancel": "Cancelar",
+    "count": "{count} elegido(s)",
+    "unnamed": "No se ofrecen: {count} pieza(s) sin nombre. Ponles uno en el circuito.",
+    "nothing": "Este circuito no tiene piezas visibles.",
+    "noCircuits": "El proyecto aún no tiene ningún circuito. Añade un biscuit en el explorador de soluciones.",
+    "devices": "Dispositivos"
+  },
+  "prop": {
+    "caption": "Rótulo",
+    "caption.tip": "El texto bajo el objeto (vacío: el nombre del elemento)",
+    "color": "Color",
+    "color.tip": "red, yellow, green, blue, white o #RRGGBB (vacío: el de la pieza)",
+    "key": "Tecla",
+    "key.tip": "Una letra o cifra que lo maneja mientras la simulación tiene el foco",
+    "x": "X",
+    "x.tip": "El borde izquierdo, en píxeles al 100 %",
+    "y": "Y",
+    "y.tip": "El borde superior, en píxeles al 100 %",
+    "width": "Ancho",
+    "width.tip": "En píxeles al 100 %",
+    "height": "Alto",
+    "height.tip": "En píxeles al 100 %, con los textos de abajo",
+    "circuit": "Circuito",
+    "part": "Pieza",
+    "as": "Muestra",
+    "as.tip": "El estado del dispositivo o un registro de sus últimos mensajes",
+    "link.pin": "Pin",
+    "link.pin.tip": "El pin del programa: gpio:sim/17, o gpio:sim/0-3 para cuatro",
+    "link.port": "Port",
+    "link.port.tip": "La entrada o salida del circuito",
+    "link.supply": "Tensión",
+    "link.supply.tip": "La tensión del nivel alto en este puerto, por ejemplo 5V (vacío: la del dispositivo)",
+    "link.fixed": "Resistencia de la placa",
+    "link.fixed.tip": "Una resistencia pull de la placa en este pin: up 10kOhm, down 10kOhm o none",
+    "device.board": "Placa",
+    "device.board.tip": "Una placa cuyas resistencias pull se conocen",
+    "device.supply": "Alimentación",
+    "device.supply.tip": "La tensión del nivel alto en sus pines (vacío: 3.3V)",
+    "device.pull": "Resistencias internas",
+    "device.pull.tip": "Las resistencias pull del chip (vacío: 45kOhm)",
+    "badValue": "Un valor mayor que 0 con su unidad, por ejemplo 3.3V o 45kOhm.",
+    "badFixed": "Escriba up 10kOhm, down 10kOhm o none.",
+    "device.reference": "Referencia",
+    "device.reference.tip": "La tensión a la que el conversor da su número mayor (vacío: 3.3V)",
+    "device.bits": "Bits",
+    "device.bits.tip": "Cuántos bits tienen sus números: hasta 8 un registro por entrada, hasta 16 dos (vacío: 8)"
+  },
+  "category": {
+    "look": "Aspecto",
+    "place": "Posición",
+    "part": "Elemento",
+    "circuits": "Circuitos",
+    "link": "Conexión",
+    "device": "Dispositivo"
+  },
+  "props": {
+    "many": "{count} objetos",
+    "manyNote": "Muévelos juntos o alinéalos con la barra.",
+    "edit": "Elige un objeto para cambiarlo.",
+    "operate": "Cambia a Editar en la barra para ordenar los objetos."
+  },
+  "status": {
+    "objects": "{count} objetos, {zoom} %",
+    "chosen": "{chosen} de {count} objetos, {zoom} %",
+    "added": "Añadido a la simulación: {count}"
+  },
+  "circuit": {
+    "missing": "No se puede leer el circuito '{file}'.",
+    "broken": "El circuito '{file}' tiene errores: {reason}"
+  },
+  "object": {
+    "noCircuit": "La simulación no tiene ningún circuito para '{name}'.",
+    "noElement": "'{file}' no tiene ningún elemento llamado '{name}'."
+  },
+  "file": {
+    "object": "Una simulación es un objeto JSON.",
+    "newer": "El archivo es de un spark más nuevo.",
+    "list": "'{name}' no es una lista de objetos.",
+    "broken": "Este archivo no se puede mostrar como simulación y se queda como está: {reason}"
+  },
+  "halt": {
+    "stop": "Detenerse con el programa",
+    "run": "Seguir en la interrupción"
+  },
+  "table": {
+    "pin": "Dispositivo y pin",
+    "port": "Circuito y puerto",
+    "kind": "Tipo",
+    "level": "Nivel",
+    "state": "Estado",
+    "empty": "Todavía no hay nada conectado. Arrastre un pin del panel Dispositivos a esta tabla o haga clic derecho en ella."
+  },
+  "kind": {
+    "level": "Nivel",
+    "group": "Grupo",
+    "pwm": "PWM",
+    "text": "texto",
+    "picture": "imagen",
+    "analog": "Analógico",
+    "sent": "SPI salida",
+    "answer": "SPI entrada"
+  },
+  "level": {
+    "pwm": "{duty} % a {hz}"
+  },
+  "pin": {
+    "unset": "no configurado por el programa",
+    "input": "entrada",
+    "output": "salida",
+    "drain": "drenaje abierto",
+    "up": "pull-up",
+    "down": "pull-down"
+  },
+  "state": {
+    "noPort": "El circuito no tiene ninguna entrada o salida '{port}'.",
+    "noPortSuggest": "'{port}' ya no existe. '{other}' está libre: F2 cambia la conexión.",
+    "noDevice": "El dispositivo '{name}' no está.",
+    "otherDevice": "Por ahora solo se pueden conectar los dispositivos de la simulación: gpio:sim, i2c:sim y spi:sim.",
+    "waits": "conectado solo al depurar",
+    "bothDrive": "El programa controla este pin y el circuito tiene aquí una salida.",
+    "pulls": "La resistencia del programa se opone a la de la placa ({board}).",
+    "short": "Cortocircuito: pin {pin} y {port}",
+    "volts": "{volts} V en el pin: más que su alimentación",
+    "floating": "al aire: falta un pull o una resistencia (el programa lee 0)",
+    "bothListen": "El programa y el circuito solo escuchan aquí.",
+    "buttonDown": "El pulsador va a masa y el pin tiene un pull-down: siempre lee 0.",
+    "buttonUp": "El pulsador va a la alimentación y el pin tiene un pull-up: siempre lee 1.",
+    "text": "pantalla de {columns} x {rows} caracteres",
+    "picture": "pantalla de {columns} x {rows} puntos",
+    "lit": "{count} encendidos",
+    "noPump": "apagado: el programa no ha activado su bomba de carga",
+    "step": "sincronizado",
+    "stepMissed": "sin sincronizar: los circuitos eran demasiado lentos, el programa siguió sin ellos",
+    "noSupply": "no tiene alimentación",
+    "analog": "{bits} bits, hasta {volts} V",
+    "range": "Fuera de lo que mide el conversor (0 a {volts} V)",
+    "sent": "los bytes que envía el programa; 1 son {volts} V",
+    "answer": "el programa los lee en cada transferencia; 1 por encima de la mitad de {volts} V",
+    "open": "Al aire: nada fija esta entrada.",
+    "loaded": "El circuito pide más de lo que la salida puede dar."
+  },
+  "program": {
+    "none": "Conectada solo al depurar",
+    "other": "Otra simulación está conectada al programa",
+    "runs": "Conectada al programa",
+    "stands": "El programa está detenido, los circuitos también",
+    "standsRunOn": "El programa está detenido, los circuitos siguen",
+    "ended": "El programa ha terminado: su último estado",
+    "rate": "{count} cambios por segundo",
+    "merged": "agrupado: el pin cambia más rápido de lo que se puede mostrar"
+  },
+  "link": {
+    "title": "Conectar un pin",
+    "pin": "Pin del programa",
+    "port": "Entrada o salida de un circuito",
+    "supply": "Tensión del nivel alto (vacío: la del dispositivo)",
+    "ok": "Conectar",
+    "needPin": "¿Qué pin? Por ejemplo gpio:sim/17, o gpio:sim/0-3 para cuatro.",
+    "badPin": "Un pin es gpio:sim/17, varios son gpio:sim/0-3 (el chip tiene de 0 a 31). En un bus: i2c:sim/0x48/In0 (medido), i2c:sim/0x60/Out0 (generado), spi:sim/Q0-7 (enviados), spi:sim/D0-7 (leídos).",
+    "needPort": "Elija una entrada o salida.",
+    "noPorts": "Ningún circuito del proyecto tiene entradas o salidas. En el circuito, haga clic derecho en un pin y conviértalo en una.",
+    "count": "{pins} pines no encajan con {ports} entradas o salidas.",
+    "badSupply": "La tensión es un número mayor que 0, por ejemplo 5V.",
+    "drawn": "{name} está en el propio circuito: cámbialo allí."
+  },
+  "port": {
+    "input": "entrada",
+    "output": "salida",
+    "group": "juntos",
+    "missing": "no está"
+  },
+  "card": {
+    "state": "Estado",
+    "log": "Registro",
+    "missing": "Este dispositivo no está.",
+    "noPins": "Ningún programa ha configurado un pin.",
+    "noMessages": "Sin mensajes",
+    "noChannels": "Ningún circuito está conectado."
+  },
+  "quick": {
+    "led": "Conectar un LED",
+    "button": "Conectar un pulsador",
+    "ledCaption": "LED",
+    "buttonCaption": "Pulsador",
+    "input": "El pin {pin} es una entrada: un LED no mostraría nada.",
+    "output": "El programa controla el pin {pin}. Un pulsador a masa provoca ahí un cortocircuito al pulsarlo. ¿Conectarlo de todos modos?",
+    "ledDone": "LED en el pin {pin}: 220 ohmios a masa ({file})",
+    "ledLow": "LED en el pin {pin}: desde la alimentación, luce con 0 ({file})",
+    "buttonLow": "Pulsador en el pin {pin}: a masa, pulsado el programa lee 0 ({file})",
+    "buttonHigh": "Pulsador en el pin {pin}: a la alimentación, pulsado el programa lee 1 ({file})",
+    "buttonResistor": "Pulsador en el pin {pin}: a masa, con 10 kohmios a la alimentación, porque no se conoce ningún pull. En el código, Input(Gpio.Pull.Up) hace lo mismo ({file})"
+  }
+}

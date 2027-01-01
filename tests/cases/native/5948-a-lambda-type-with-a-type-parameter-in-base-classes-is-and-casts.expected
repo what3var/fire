@@ -1,0 +1,10 @@
+leaf: base of dog
+leaf2: Parameter 'b' is of type Base<(undefined lambda<Dog>)>, not Base<(undefined lambda<Cat>)>.
+mid: base of dog
+mid2: Parameter 'b' is of type Base<(undefined lambda<Dog>)>, not Base<(undefined lambda<Cat>)>.
+has: TrueFalse
+hold: hold of dog
+hold2: Parameter 'b' is of type IHold<(undefined lambda<Dog>)>, not IHold<(undefined lambda<Cat>)> (an object of class 'H').
+is: TrueFalse
+cast: Cannot convert a value of type 'List<(undefined lambda<Dog>)>' to 'List<(undefined lambda<Cat>)>'.
+par: Parameter 'l' is of type List<(undefined lambda<Cat>)>, not List<(undefined lambda<Dog>)>.

@@ -1,0 +1,49 @@
+#import "filesystem"
+// SPEC `#globaljobs`: the queue of the main program - the host callbacks too, here the handler of an IO.FileWatcher - is served at the safe points
+// (a loop's jump back, Sleep, the waits), not at a native function. Until 02.12.2026 the VM in C also served it at every call of a package's native
+// (vm_pkg.c vmPkgCall): the handler ran inside IO.Directory.Exists below, in the middle of statements without a safe point; a native build did not.
+class Seen {
+    public int n = 0
+    construct() { }
+    public undefined Count() { this.n = this.n + 1 }
+}
+// (a wait without a safe point: inside a destructor the queue is not served - its loop lets the watcher's thread ask for the turn of the program; the
+// natives it calls - DateTime.UtcNow - are no safe points either)
+class Quiet {
+    construct() { }
+    destruct() {
+        var until = DateTime.UtcNow.Ticks + 1500 * 10000
+        while (DateTime.UtcNow.Ticks < until) { }
+    }
+    public static undefined Wait() {
+        var q = new Quiet()
+    }
+}
+var dir = IO.Path.Combine(IO.Path.GetTempPath(), "fire-watchsafe-" + DateTime.UtcNow.Ticks)
+IO.Directory.CreateDirectory(dir)
+var seen = new Seen()
+var w = new IO.FileWatcher(dir, "*.txt", false)
+w.Delay = 10
+w.OnEvent = func (IO.FileSystemEvent e) on seen => { Count() }
+w.Start()
+IO.File.WriteAllText(IO.Path.Combine(dir, "a.txt"), "x")
+Quiet.Wait()
+// the watcher has asked for the program's turn by now; natives and calls are no safe points
+var before = seen.n
+var there = IO.Directory.Exists(dir) && IO.File.Exists(IO.Path.Combine(dir, "a.txt"))
+var during = seen.n
+print("after the wait: " + before + "; natives: " + there + ", the handler ran in them: " + (during != before))
+// (without threads the program asks itself)
+if (!w.Listening) { w.Poll(true) }
+// a loop's jump back is a safe point
+var limit = DateTime.UtcNow.Ticks + 3000 * 10000
+while (seen.n == 0 && DateTime.UtcNow.Ticks < limit) { }
+print("after a loop: " + seen.n)
+// so is Sleep
+IO.File.WriteAllText(IO.Path.Combine(dir, "b.txt"), "y")
+Sleep(1500)
+if (!w.Listening) { w.Poll(true) }
+print("after the sleep: " + seen.n)
+w.Stop()
+IO.Directory.Delete(dir, true)
+//# name: IO.FileWatcher: der Handler laeuft an den sicheren Punkten (Schleife, Sleep), nicht in einem Native mitten in Anweisungen

@@ -1,0 +1,1 @@
+error E3198: 'class extends List<Dog>': 'Dog' is a type - the names in '<...>' are the type parameters of 'List' as the block calls them, not type arguments (an extension for one type argument is not supported): write 'class extends List<T>', it extends every List (line 4)

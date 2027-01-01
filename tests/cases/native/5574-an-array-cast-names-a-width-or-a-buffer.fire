@@ -1,0 +1,23 @@
+// `x!int[8][]`, `x!byte[]`, `x!word[]` (TYPING 4.2): an array cast with a width or to a buffer - it checks, nothing is converted; an array of
+// another width or one without an element type does not fit (a typed copy converts it).
+int[8] a[] = [1, 2, 3]
+any x = a
+int[8] b[] = x!int[8][]
+print(b[2])
+int c[] = [1, 2]
+any y = c
+try { int[8] d[] = y!int[8][]; print("no") } catch (ArgumentException e) { print(e.Message) }
+byte buf[] = new byte[3]
+any z = buf
+byte bb[] = z!byte[]
+print(bb.length)
+try { int[16] e2[] = z!int[16][] } catch (ArgumentException e) { print(e.Message) }
+word ws[] = new word[2]
+any w = ws
+word w2[] = w!word[]
+print(w2.length)
+try { byte b3[] = y!byte[] } catch (ArgumentException e) { print(e.Message) }
+try { byte b4[] = w!byte[] } catch (ArgumentException e) { print(e.Message) }
+any plain = new any[2]
+try { int[8] p8[] = plain!int[8][] } catch (ArgumentException e) { print(e.Message) }
+//# name: an array cast names a width (x!int[8][]) or a buffer (x!byte[], x!word[]) - checked, nothing converted

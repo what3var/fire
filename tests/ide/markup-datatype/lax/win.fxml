@@ -1,0 +1,14 @@
+<Window Class="Win" namespace="App" DataType="local:Model" Title="x" Width="200" Height="200">
+  <Resources>
+    <DataTemplate Key="Row"><Label Text="{Binding Nmae}"/></DataTemplate>
+    <DataTemplate Key="Typed" DataType="local:Person"><Label Text="{Binding Naem}"/></DataTemplate>
+    <DataTemplate Key="Unused"><Label Text="{Binding Anything}"/></DataTemplate>
+  </Resources>
+  <Stack>
+    <Label Text="{Binding Titel}"/>
+    <Label Text="{Binding Best.Nmae}"/>
+    <ListBox Height="40" ItemTemplate="Row" ItemsSource="{Binding People}"/>
+    <Stack DataContext="{Binding Best}"><Label Text="{Binding Titel}"/></Stack>
+    <Label Text="{Binding Title}"/>
+  </Stack>
+</Window>

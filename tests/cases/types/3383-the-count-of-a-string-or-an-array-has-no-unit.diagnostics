@@ -1,0 +1,5 @@
+warning TC006: A value in 'unitless' does not fit the return value in 'cm' (line 4)
+warning TC006: A value in 'unitless' does not fit 'a' in 'cm' (line 8)
+warning TC006: A value in 'unitless' does not fit parameter 'w' of 'X' in 'cm' (line 9)
+warning TC006: 'cm' and 'unitless' cannot be combined with '+' (another dimension) (line 10)
+warning TC006: A value in 'unitless' does not fit 'b' in 'cm' (line 11)

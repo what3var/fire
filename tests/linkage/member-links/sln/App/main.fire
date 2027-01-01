@@ -1,0 +1,12 @@
+#import "Ed"
+var e = new Ed.Editor()
+e.Load(true)
+print("flag set: Edit " + e.Try())
+e.Load(false)
+print("flag clear: Edit " + e.Try())
+print("mode " + e.Look())
+print("size " + e.Grow())
+print("pad " + e.Pad())
+print("count " + e.Count())
+print("base " + e.Base())
+print("kind " + e.Kind())

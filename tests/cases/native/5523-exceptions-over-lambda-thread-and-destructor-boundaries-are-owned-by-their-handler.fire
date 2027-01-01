@@ -1,0 +1,86 @@
+// An exception belongs to the handler that catches it wherever it was thrown: in a lambda, in a function that a lambda calls, in a constructor, in a
+// destructor, in a fire thread (the `catch threads` handler of the main program). The scopes the exception leaves die as it passes, the handler's scope
+// when the handler is left.
+class Boom : Exception {
+    public string tag
+    construct(string tag) : base("boom " + tag) { this.tag = tag }
+    destruct() { print("  ~Boom " + this.tag) }
+}
+class Plain : Exception {
+    construct(string message) : base(message) { }
+}
+class Res {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("  ~Res " + this.name) }
+}
+class Careful {
+    destruct() {
+        try { throw new Boom("in a destructor") } catch (Boom e) { print("  the destructor caught " + e.Message) }
+        print("  the destructor goes on")
+    }
+}
+class Fragile {
+    public Res part
+    construct(bool fail) {
+        this.part = new Res("part of fragile")
+        if (fail) { throw new Boom("constructor") }
+    }
+}
+class T {
+    public static int Apply(any f, int n) {
+        var r = new Res("apply " + n)
+        return (f(n)!int) + 1
+    }
+    public static undefined Run() {
+        print("1 a lambda throws, the caller catches")
+        var thrower = func (int n) => { var t = new Res("lambda local " + n); throw new Boom("lambda " + n) }
+        try { print(T.Apply(thrower, 1)) } catch (Boom e) { print("caught " + e.Message) }
+        print("after 1")
+
+        print("2 a lambda catches its own exception and returns it")
+        var safe = func (int n) => {
+            try { throw new Boom("inside " + n) } catch (Boom e) { return e }
+        }
+        Boom got = safe(2)
+        print("got " + got.Message)
+
+        print("3 a lambda rethrows")
+        var again = func (int n) => {
+            try { throw new Boom("again " + n) } catch (Boom e) { print("lambda handler " + e.tag); throw e }
+        }
+        try { again(3) } catch (Boom e) { print("outer " + e.tag) }
+        print("after 3")
+
+        print("4 an exception in a destructor, caught there")
+        { var c = new Careful() }
+        print("after 4")
+
+        print("5 a constructor throws")
+        try { var f = new Fragile(true) } catch (Boom e) { print("caught " + e.Message) }
+        print("after 5")
+
+        print("6 a handler in a handler")
+        try {
+            throw new Boom("outer six")
+        } catch (Boom e) {
+            try { throw new Boom("inner six") } catch (Boom x) { print("inner handler " + x.tag + " while " + e.tag + " is handled") }
+            print("outer handler goes on with " + e.tag)
+        }
+        print("after 6")
+        print("end of Run")
+    }
+}
+var caught = 0
+catch threads (Plain e) {
+    print("main catches the exception of a thread: " + e.Message)
+    caught = 1
+}
+T.Run()
+fire {
+    var local = 5
+    throw new Plain("thread")
+}
+while (caught == 0) { sync globals }
+print("end")
+//# name: Exceptions over lambda, thread and destructor boundaries are owned by their handler (lambdas, constructors, destructors, handlers in handlers, catch threads)

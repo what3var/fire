@@ -1,0 +1,20 @@
+// The number of the row an INSERT made (LastInsertId) has 64 bits: SQLite, the database in memory.
+#intwidth 32
+#import "data"
+#import "data.sqlite"
+class T {
+    public static undefined Run(Data.Connection c) {
+        c.Execute("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)")
+        c.Execute("INSERT INTO t (name) VALUES (?)", ["one"])
+        print(c.LastInsertId)
+        c.Execute("INSERT INTO t (id, name) VALUES (5000000000, 'big')")
+        print(c.LastInsertId)
+        c.Execute("INSERT INTO t (name) VALUES (?)", ["next"])
+        int[64] id = c.LastInsertId
+        print(id)
+        int[64] want = 5000000001
+        print(id == want)
+    }
+}
+T.Run(new Data.Connection("sqlite::memory:"))
+//# name: #intwidth 32: the number of the row an INSERT made

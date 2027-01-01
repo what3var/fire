@@ -1,0 +1,3 @@
+error TC026: 'x' is a field of the frozen class 'P': a frozen object is written only while it is constructed (in its constructor) - a changed copy is 'copy r with { .x = ... }' (line 3)
+error TC026: 'x' is a field of the frozen class 'P': a frozen object is written only while it is constructed (in its constructor) - a changed copy is 'copy r with { .x = ... }' (line 5)
+error TC026: 'x' is a field of the frozen class 'P': a frozen object is written only while it is constructed (in its constructor) - a changed copy is 'copy r with { .x = ... }' (line 6)

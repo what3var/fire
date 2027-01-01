@@ -1,0 +1,5 @@
+// no concrete element types: the name in front of '[]' is a type parameter, not a class of the file (docs/spec/ARRAY_EXTENSIONS.md 2, 7.2)
+class Dog { }
+class extends Dog[] { public int Twice() { return this.length * 2 } }
+print([1, 2].Twice())
+//# name: types: class extends Dog[] of a class of the same file is an error

@@ -1,0 +1,7 @@
+error TC001: Cannot assign a value whose type is not known here ('any') to a condition of type 'bool' without a cast - write 'x!bool' where the value certainly is one (or test it: 'if (x is of bool b)') (line 31)
+error TC001: Cannot assign a value whose type is not known here ('any') to a condition of type 'bool' without a cast - write 'x!bool' where the value certainly is one (or test it: 'if (x is of bool b)') (line 32)
+error TC001: Cannot assign a value whose type is not known here ('any') to a condition of type 'bool' without a cast - write 'x!bool' where the value certainly is one (or test it: 'if (x is of bool b)') (line 35)
+error TC001: Cannot assign a value whose type is not known here ('any') to a condition of type 'bool' without a cast - write 'x!bool' where the value certainly is one (or test it: 'if (x is of bool b)') (line 37)
+error TC001: Cannot assign a value whose type is not known here ('any') to a condition of type 'bool' without a cast - write 'x!bool' where the value certainly is one (or test it: 'if (x is of bool b)') (line 40)
+error TC001: Cannot assign a value whose type is not known here ('any') to a condition of type 'bool' without a cast - write 'x!bool' where the value certainly is one (or test it: 'if (x is of bool b)') (line 41)
+error TC001: Cannot assign a value whose type is not known here ('any') to a condition of type 'bool' without a cast - write 'x!bool' where the value certainly is one (or test it: 'if (x is of bool b)') (line 42)

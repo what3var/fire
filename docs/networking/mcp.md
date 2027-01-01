@@ -33,16 +33,16 @@ client.Close()
 | `Mcp.Client` | |
 | --- | --- |
 | `new Mcp.Client(transport)` | the client owns the transport (closes it) |
-| `Initialize(name, version)` | the handshake; then `ServerName`, `ServerVersion`, `ProtocolVersion`, `Instructions`, `Capabilities` (JSON text) |
+| `Initialize(clientName, clientVersion)` | the handshake; then `ServerName`, `ServerVersion`, `ProtocolVersion`, `Instructions`, `Capabilities` (JSON text) |
 | `Tools()` | a list of `Mcp.Tool`: `Name`, `Title`, `Description`, `Schema` (the JSON schema of its arguments) - all pages |
 | `CallTool(name, arguments)` | an `Mcp.ToolResult`: `Text` (its text parts), `IsError`, `Content` (the parts as `JsonObject`s), `Structured` |
 | `Resources()`, `ReadResource(uri)`, `Subscribe(uri)` | `Mcp.Resource`: `Uri`, `Name`, `Description`, `MimeType` |
 | `Prompts()`, `GetPrompt(name, arguments)` | `Mcp.Prompt`: `Name`, `Description`, `Arguments` |
 | `Ping()`, `Call(method, paramsJson)`, `Notify(method, paramsJson)` | any request (its result as JSON text) or notification |
 | `Poll()`, `Notifications()`, `OnNotification` | what the server sends on its own (`notifications/tools/list_changed`, `notifications/resources/updated`, `notifications/message` ...): to the lambda `(string method, string paramsJson) => ...`, or kept for `Notifications()` (`Mcp.Notification`: `Method`, `Params`) |
-| `Timeout` | milliseconds a request may take (60000); then `notifications/cancelled` and an `Mcp.McpException` |
+| `Timeout` | how long a request may take ([a time limit](../language/20-time.md#time-limits): `2min`, a `TimeSpan` or milliseconds; 60 s, reads as milliseconds); then `notifications/cancelled` and an `Mcp.McpException` (`HttpTransport.Timeout` is the same for one HTTP request) |
 
-An error of the server is an `Mcp.McpException` with its JSON-RPC `code` (-32601 no such method, -32602 invalid parameters - also an unknown tool -,
+An error of the server is an `Mcp.McpException` with its JSON-RPC `Code` (-32601 no such method, -32602 invalid parameters - also an unknown tool -,
 -32002 no such resource, -32603 internal). A tool that fails is no exception: its result has `IsError`.
 
 ## Transports
@@ -54,7 +54,7 @@ An error of the server is an `Mcp.McpException` with its JSON-RPC `code` (-32601
 | `Mcp.DirectTransport(server)` | a server in the same program |
 | `Mcp.StdioTransport()` | stdio, the server side (`server.RunStdio()` uses it) |
 
-A transport of your own implements `Mcp.ITransport` (`Send`, `Receive(timeoutMs)`, `Open`, `Close`).
+A transport of your own implements `Mcp.ITransport` (`Send`, `Receive(timeoutMs)` with a number of milliseconds, `Open`, `Close`).
 
 ## A server
 
@@ -81,6 +81,28 @@ server.RunStdio()                                         // or: server.HttpServ
 | `RunStdio()` | serves on this program's standard input and output until the client closes it |
 | `HttpServer(host, port, path = "/mcp")` | an `Http.Server` for Streamable HTTP: POST answers as JSON (as server-sent events when notifications go with it), a session id at the start, DELETE ends it; GET is 405 (the notifications go with the answers) - `Run()` or `ServeOne()` it |
 | `OnRequest` | `(string method, string paramsJson) => any`: an answer (JSON text) to a method that is no part of MCP, undefined for "no such method" |
+| `Mcp.Result.Later(poll)` | an answer that comes later: `poll` (`() => any`) is asked again and again (by `Collect`, `HttpHost`, `DirectTransport`) until it gives the `Mcp.Result` - e.g. when a build has ended |
+| `LogJson(level, dataJson, logger)` | a `notifications/message` whose data is a JSON object (`{"event": ...}`) |
+| `Clients()`, `EndSession(id)`, `ToolNames()`, `OnActivity` | the names of the connected clients (HTTP sessions), ending one, the tools; `OnActivity`: `(string line) => undefined` for each connect and each tool call (a status bar) |
+
+### A server in a program with a window
+
+`Mcp.HttpHost` serves Streamable HTTP without a thread and without blocking: the program calls `Pump()` now and then (spark: a job of its dispatcher), and it
+accepts, reads, answers and sends what is due. One session per client (`Mcp-Session-Id`), the notifications of a session on its GET stream (server-sent
+events, with a ping now and then) or with its next answer.
+
+```fire fragment
+var host = new Mcp.HttpHost(server, "127.0.0.1", 0)   // 0: a free port; a taken one throws
+host.Token = Mcp.HttpHost.NewToken()                  // then every request needs "Authorization: Bearer <token>" (else 401)
+print(host.Url)                                       // http://127.0.0.1:40155/mcp
+while (running) { host.Pump(); Sleep(10ms) }
+host.Close()
+```
+
+It answers only for a local `Host` and refuses a request from a web page (an `Origin` that is not `localhost` / `127.0.0.1` / `[::1]`: 403); a wrong path is 404,
+an unknown session 404, GET without a session 400. `Connections`, `Served`, `Refused` count, `ReadTimeout` (10 s), `PingEvery` (15 s) - time values,
+`TimeSpan`s or milliseconds - and `MaxConnections` can be set.
+spark's MCP server ([spark-mcp.md](../tools/spark-mcp.md)) is built on it.
 
 ## With an agent
 
@@ -96,7 +118,7 @@ var agent = new AI.Agent("LFM3-1.7B-QAD-Q4_0.gguf", "You help in the editor.")
 foreach (t in client.Tools()) {
     Mcp.Tool tool = t
     string name = tool.Name
-    agent.ToolWithSchema(name, tool.Description, tool.Schema, func (JsonObject args) on client => CallTool((taking name), args).Text)
+    agent.ToolWithSchema(name, tool.Description, tool.Schema, func (JsonObject args) on client => CallTool((taking name), args).Text!string)
 }
 print(agent.Ask("Which errors does the project have?"))
 ```

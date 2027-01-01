@@ -1,0 +1,16 @@
+#import "linq"
+#import "data"
+#import "data.memory"
+class Ints : IEnumerable<int> { List<int> l = new List<int>(); construct() { this.l.Add(3); this.l.Add(8) } public IEnumerator<int> GetEnumerator() { return this.l.GetEnumerator() } }
+print(new Ints().Where(x => x > 3).First())
+var d = new Dictionary<string, int>()
+d["b"] = 2; d["a"] = 1
+print(d.Select(p => p.Key).Order().Join(","))
+var h = new HashSet<int>(); h.Add(4)
+print(h.Select(x => x + 1).First()); print("abc".Count())
+any a = new Ints()
+print(a.Select((any x) => x + 1).ToList().Count)
+class extends Data.Reader { public int Foo() { any r = this.Next(); print(r); return 1 } }
+class I { public int Foo() { return 2 } }
+a = new I()
+print(a.Foo())

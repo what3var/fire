@@ -1,0 +1,65 @@
+title: Generatoren von Packages (E8): ein Projekt mit .fsm und .rle, der Generator in einer Bibliothek der Solution (tests/ide/fsm) - Build, Cache, Fehler mit Datei und Zeile, forge generate
+env FIRE_GENERATOR_CACHE=$OUT/gcache
+sh cp -r $CASE/../fsm $OUT/fsm && cp -r $CASE/app $OUT/app
+cd $OUT/app
+# die Tabelle: die eingebauten und die der Bibliothek, die das Projekt referenziert
+forge generators app.fireproj
+contains "*.fsm                        source   Fsm.Generator of fire-fsm (project)"
+contains "*.rle                        resource Fsm.RunLength of fire-fsm (project)"
+contains "built in (Markup (FXML))"
+# der Plan kennt die Datei als Quelle mit ihrem Generator (die Muster der Generatoren gehoeren zu den Dateien eines Projekts ohne "files")
+forge plan --json app.fireproj --relative
+contains "\"lights.fsm\""
+contains "\"generator\": \"Fsm.Generator\""
+contains "\"class\": \"Fsm.Generator\""
+contains "\"projectFile\": \"../fsm/fsm.fireproj\""
+# der Build: .fsm wird zur Klasse, .rle zu den Bytes der Ressource; die Warnung des Generators mit Datei und Zeile
+forge run app.fireproj
+expect-text "Red\nGreen\nYellow\nRed, Green, Yellow\n9\naaabbcccc\n"
+err-contains "lights.fsm(6): warning GEN: three states are enough"
+sh test -d $OUT/gcache/programs && ls $OUT/app/obj/generated/*.gen
+# das zweite Mal aus dem Cache (das Programm des Generators und seine Ergebnisse)
+forge run app.fireproj
+expect-text "Red\nGreen\nYellow\nRed, Green, Yellow\n9\naaabbcccc\n"
+under 5
+# eine Aenderung der Eingabe: neu erzeugt
+sh printf 'state Up -> Down\nstate Down -> Up\n' > $OUT/app/lights.fsm
+forge run app.fireproj
+contains "Up\nDown\nUp\nUp, Down"
+# forge generate: das Ergebnis fuer die Vorschau von spark (auch eines Textes, der noch nicht gespeichert ist)
+forge generate lights.fsm
+contains "class LightsMachine {"
+contains "static string[] States() { return [\"Up\", \"Down\"] }"
+sh printf 'state A -> B\nstate B -> A\nstart B\n' > $OUT/unsaved.fsm
+forge generate lights.fsm --overlay $OUT/unsaved.fsm --json
+contains "\"generator\":\"Fsm.Generator (fire-fsm)\""
+contains "\"ok\":true"
+contains "string State = \\\"B\\\""
+forge generate data.rle --json
+contains "\"output\":\"resource\""
+contains "\"base64\":\"YWFhYmJjY2Nj\""
+forge generate data.rle -o $OUT/data.bin
+sh cat $OUT/data.bin
+expect-text "aaabbcccc"
+# Fehler der Eingabe: Diagnosen mit Datei, Zeile und Spalte; der Build scheitert mit der Zeile
+sh printf 'state Red -> Blue\nstate Green -> Red\n  bogus line\n' > $OUT/app/lights.fsm
+forge! generate lights.fsm
+err-contains "lights.fsm(3,3): error GEN: unknown line 'bogus line' (state, start, note)"
+err-contains "lights.fsm(1): error GEN: the state 'Red' goes to 'Blue', which is not a state"
+forge! run app.fireproj
+err-contains "lights.fsm: line 1: the state 'Red' goes to 'Blue', which is not a state; line 3: unknown line 'bogus line' (state, start, note) (column 3)"
+# eine GeneratorException mit Zeile und Spalte
+sh printf 'state X\n' > $OUT/app/lights.fsm
+forge! generate lights.fsm --json
+contains "\"line\":1,\"column\":1,\"severity\":\"error\",\"code\":\"GEN\",\"message\":\"a state needs '-> <next state>'\""
+# eine Datei, die kein Generator nimmt
+forge! generate main.fire
+err-contains "no generator takes 'main.fire'"
+# die eingebauten Generatoren laufen ueber denselben Befehl
+sh printf '<Window xmlns="https://fire.dev/ui" Class="W" Title="t"><Label Text="x" /></Window>\n' > $OUT/w.fxml
+forge generate $OUT/w.fxml
+contains "class WBase"
+# FIRE_GENERATORS=off: forge laeuft ohne die Generatoren der Packages
+env FIRE_GENERATORS=off
+forge generators app.fireproj
+lacks "Fsm.Generator"

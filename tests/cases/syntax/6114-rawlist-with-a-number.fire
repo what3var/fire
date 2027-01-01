@@ -1,0 +1,2 @@
+class F { [RawList 5] private int x[] }
+//# name: syntax: RawList with a number

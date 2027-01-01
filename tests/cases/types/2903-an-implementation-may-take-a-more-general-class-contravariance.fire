@@ -1,0 +1,22 @@
+// A parameter of an implementation may be more general than the interface's (contravariance, SPEC 8.5): `Take(Circle)` of an interface is
+// implemented by `Take(Shape)` when 'Circle' derives from 'Shape' - directly or through a chain of bases, or 'Shape' is an interface 'Circle'
+// implements: every Circle the interface passes is a Shape. Not when 'Circle' and the parameter only share a base ('Rock' and 'Circle' are
+// both Shapes) or the parameter is more specific (TC041, also in lax mode). The result goes the other way (covariance): a class derived
+// from the interface's result type is fine, a base of it is not.
+interface IShape { }
+class Shape : IShape { }
+class Round : Shape { }
+class Circle : Round { }
+class Rock : Shape { }
+interface ITake { undefined Take(Circle c) }
+class TakeShape : ITake { public undefined Take(Shape s) { } }
+class TakeRound : ITake { public undefined Take(Round s) { } }
+class TakeIShape : ITake { public undefined Take(IShape s) { } }
+class TakeRock : ITake { public undefined Take(Rock s) { } }
+interface IWide { undefined Take(Shape s) }
+class TakeNarrow : IWide { public undefined Take(Circle s) { } }
+interface IMake { Round Make() }
+class MakeCircle : IMake { public Circle Make() { return new Circle() } }
+class MakeShape : IMake { public Shape Make() { return new Shape() } }
+//# modes: Release
+//# name: types: an implementation may take a more general class than the interface (contravariance), not an unrelated one (TC041)

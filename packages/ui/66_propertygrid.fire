@@ -1,0 +1,870 @@
+namespace UI {
+    // The editor a row of a PropertyGrid gets: a text field (Text), a field for a number with a fraction (Number) or a whole one (Integer), a check box (Bool),
+    // a choice of values (Enum: PropertyItem.Choices), a colour (Color: 0xRRGGBB as a number or a SolidBrush, "#RRGGBB" in a text field next to a swatch),
+    // an element of the program (Custom: PropertyItem.Editor, or PropertyGrid.EditorFor for any kind), or the members of a flag enum (Flags: a check box
+    // for each of PropertyItem.Choices, see FlagsEditor).
+    enum PropertyKind { Text = 0, Number = 1, Integer = 2, Bool = 3, Enum = 4, Color = 5, Custom = 6, Flags = 7 }
+
+    // A property in a PropertyGrid: its name and category, the objects it belongs to (`targets`; several: the value of all of them - "(mixed)" while they
+    // differ, an edit sets all), the member it reads and writes (`Member`, a path "a.b" is allowed) - or `Getter`/`Setter` instead -, the kind of its editor,
+    // the choices of an Enum, ReadOnly, a description, and OnChanged (lambda<UI.PropertyItem>) after every edit.
+    class PropertyItem {
+        public string Name = ""
+        public string Category = ""
+        public string Description = ""
+        public UI.PropertyKind Kind = UI.PropertyKind.Text
+        public List<any> Targets
+        public string Member = ""
+        public any lambda Getter
+        public any lambda<any> Setter
+        // the values of an Enum (a List; SetChoices takes an array such as `UI.HAlign.Values()` as well); shown as their text
+        public any Choices
+        public bool ReadOnly = false
+        // the digits after the point a Number shows (-1: as the number has them)
+        public defined int Decimals = -1
+        // the editor of a Custom property: the element for this item (it belongs to the row); undefined: the grid's EditorFor, else a text field
+        public UI.Element lambda<UI.PropertyItem> Editor
+        public undefined lambda<UI.PropertyItem> OnChanged
+        // a value of the program
+        public any Tag
+
+        construct(string name = "", UI.PropertyKind kind = UI.PropertyKind.Text, any target = undefined, string member = "") {
+            this.Name = name
+            this.Kind = kind
+            this.Targets = new List<any>()
+            if (target != undefined) { this.Targets.Add(target) }
+            if (member == "") { member = name }
+            this.Member = member
+        }
+
+        // The value (of the first object).
+        public any GetValue() {
+            var getter = this.Getter
+            if (getter != undefined) { return getter() }
+            if (this.Targets.Count == 0) { return undefined }
+            return UI.M.PathGet(this.Targets[0], this.Member)
+        }
+
+        // Do the objects have different values?
+        public bool Mixed() {
+            if (this.Getter != undefined || this.Targets.Count < 2) { return false }
+            any first = UI.M.PathGet(this.Targets[0], this.Member)
+            for (var i = 1; i < this.Targets.Count; i = i + 1) {
+                any other = UI.M.PathGet(this.Targets[i], this.Member)
+                if (UI.PropertyItem.Text(other) != UI.PropertyItem.Text(first)) { return true }
+            }
+            return false
+        }
+
+        // Sets the value in every object (or calls Setter); OnChanged. (What the value sets off may clear the grid - the items of a selection shown
+        // anew -: then the item is gone, and nothing more is done with it.)
+        public undefined SetValue(any value) {
+            if (this.ReadOnly) { return }
+            var setter = this.Setter
+            if (setter != undefined) { setter(value) }
+            else {
+                for (var i = 0; i < this.Targets.Count; i = i + 1) {
+                    if (UI.M.PathHas(this.Targets[i], this.Member)) { UI.M.PathSet(this.Targets[i], this.Member, value) }
+                }
+            }
+            if (!(this is alive)) { return }
+            var callback = Handler.Live(this.OnChanged)
+            if (callback != undefined) { callback(this) }
+        }
+
+        public static string Text(any value) {
+            if (value == undefined) { return "" }
+            if (value is of SolidBrush) { return UI.PropertyItem.ColorText(UI.PropertyItem.RgbOf(value)) }
+            return "" + value
+        }
+
+        // The colour of a brush as 0xRRGGBB (the renderer keeps r + g*256 + b*65536).
+        public static defined int[32] RgbOf(SolidBrush brush) {
+            defined int[32] c = brush.Color
+            return ((c & 255) << 16) + (c & 0xFF00) + ((c >> 16) & 255)
+        }
+
+        // 0xRRGGBB as "#RRGGBB" (also a colour of the renderer: its alpha is dropped).
+        static string ColorText(defined int[32] rgb) {
+            var digits = "0123456789ABCDEF"
+            var text = "#"
+            // (a colour of the renderer is r + g*256 + b*65536: the text is #RRGGBB)
+            for (var shift = 20; shift >= 0; shift = shift - 4) {
+                var d = (rgb >> shift) & 15
+                text = text + digits.Substring(d, 1)
+            }
+            return text
+        }
+
+        // "#RRGGBB", "#RGB", "0x..." or a number as 0xRRGGBB (-1: not a colour).
+        static defined int[32] ParseColor(string text) {
+            var t = text.Trim()
+            if (t.StartsWith("#")) {
+                t = t.Substring(1, t.Length - 1)
+                if (t.Length == 3) { t = t.Substring(0, 1) + t.Substring(0, 1) + t.Substring(1, 1) + t.Substring(1, 1) + t.Substring(2, 1) + t.Substring(2, 1) }
+                if (t.Length != 6) { return -1 }
+                t = "0x" + t
+            }
+            any n = t.TryToInt()
+            if (n == undefined || n < 0) { return -1 }
+            return n & 0xFFFFFF
+        }
+
+        // The value as the editor shows it.
+        public string Format(any value) {
+            if (this.Mixed()) { return "(mixed)" }
+            if (this.Kind == UI.PropertyKind.Color) {
+                if (value is of SolidBrush) { return UI.PropertyItem.Text(value) }
+                if (value is of int) { return UI.PropertyItem.ColorText(value$int[32]) }
+                return ""
+            }
+            if (this.Kind == UI.PropertyKind.Number && this.Decimals >= 0 && value != undefined) {
+                defined int scale = 1
+                for (var i = 0; i < this.Decimals; i = i + 1) { scale = scale * 10 }
+                defined int n = Math.Round(Math.Abs(value * 1.0) * scale)!int
+                string sign = value < 0 && n != 0 ? "-" : ""
+                if (this.Decimals == 0) { return sign + n }
+                string frac = "" + (n % scale)
+                while (frac.Length < this.Decimals) { frac = "0" + frac }
+                return sign + (n / scale) + "." + frac
+            }
+            return UI.PropertyItem.Text(value)
+        }
+
+        // A text of the editor as a value of the kind (undefined: it is none - the edit is refused).
+        public any Parse(string text) {
+            if (this.Kind == UI.PropertyKind.Integer) { return text.Trim().TryToInt() }
+            if (this.Kind == UI.PropertyKind.Number) {
+                var f = text.Trim().TryToFloat()
+                if (f == undefined) { return undefined }
+                return f * 1.0
+            }
+            if (this.Kind == UI.PropertyKind.Color) {
+                var rgb = UI.PropertyItem.ParseColor(text)
+                if (rgb == -1) { return undefined }
+                // a brush stays a brush (of this colour), a number a number
+                if (this.GetValue() is of SolidBrush) { return new SolidBrush(UI.Theme.FromRgb(rgb)) }
+                return rgb
+            }
+            return text
+        }
+
+        // The choices of an Enum from an array (`UI.HAlign.Values()`) or a List: kept as a List of the item's own.
+        public undefined SetChoices(any choices) {
+            // (the new list is made first - `choices` may be the old list -, then it takes the place of the old one, which goes: a new list in the field with `=` would keep the
+            // old one until the item goes)
+            var next = new List<any>()
+            if (choices != undefined) {
+                if (choices is generic List) { for (var i = 0; i < choices.Count; i = i + 1) { next.Add(choices[i]) } }
+                else { for (var i = 0; i < choices.length; i = i + 1) { next.Add(choices[i]) } }
+            }
+            replace this.Choices = take next
+        }
+
+        // Flags: is `flag` set in `value`? Values of a flag enum by their bits; texts (the rows of a designer) by the names, separated by commas or |.
+        public static bool HasFlag(any value, any flag) {
+            if (value == undefined || flag == undefined) { return false }
+            if (flag is of string) {
+                var names = ("" + value).Replace("|", ",").Split(",")
+                for (var i = 0; i < names.length; i = i + 1) {
+                    if (names[i].Trim().ToLower() == flag.ToLower()) { return true }
+                }
+                return false
+            }
+            if (value is of string) { return false }
+            return (value & flag) == flag
+        }
+
+        // Flags: is the choice the value without any flag (None)? (a text never is: a designer leaves it out)
+        public static bool IsNoFlag(any choice) {
+            if (choice == undefined || choice is of string) { return false }
+            return choice == (choice # choice)
+        }
+
+        // Flags: the value of the choices `set` (those of the flag enum combined with |; texts: their names joined with ", ", "" for none). `choices` gives the
+        // empty value of the enum when nothing is set.
+        public static any CombineFlags(generic List set, generic List choices) {
+            any none = undefined
+            for (var i = 0; i < choices.Count; i = i + 1) {
+                if (!(choices[i] is of string)) { none = choices[i] # choices[i] }
+            }
+            if (none == undefined) {
+                var text = ""
+                for (var i = 0; i < set.Count; i = i + 1) { text = text + (i > 0 ? ", " : "") + set[i] }
+                return text
+            }
+            any value = none
+            for (var i = 0; i < set.Count; i = i + 1) { value = value | set[i] }
+            return value
+        }
+
+        // The choices as a List.
+        public List<any> ChoiceList() {
+            var list = new List<any>()
+            any c = this.Choices
+            if (c == undefined) { return list }
+            if (c is generic List) {
+                for (var i = 0; i < c.Count; i = i + 1) { list.Add(c[i]) }
+                return list
+            }
+            for (var i = 0; i < c.length; i = i + 1) { list.Add(c[i]) }
+            return list
+        }
+    }
+
+    // An enum a PropertyGrid shows by itself (PropertyGrid.AddEnumType): its name, its values, a flag enum or not.
+    class EnumType {
+        public string Name = ""
+        public List<any> Values
+        public bool Flags = false
+
+        construct(string name, any values, bool flags) {
+            this.Name = name
+            this.Flags = flags
+            this.Values = new List<any>()
+            for (var i = 0; i < values.length; i = i + 1) { this.Values.Add(values[i]) }
+        }
+    }
+
+    // The editor of a Flags row of a PropertyGrid: side by side a check box for every choice of the item that is not None; the value is what is checked
+    // (PropertyItem.CombineFlags: the members combined with |, or, for choices that are texts, their names joined with ", ").
+    class FlagsEditor : StackPanel {
+        public UI.PropertyItem Item
+        List<UI.CheckBox> boxes
+        generic List flags
+
+        construct(UI.PropertyItem item) : base(0, 0, -1, -1, true, 6, 0) {
+            this.Item = item
+            this.Filled = false
+            this.boxes = new List<UI.CheckBox>()
+            this.flags = new List<any>()
+            var choices = item.ChoiceList()
+            for (var i = 0; i < choices.Count; i = i + 1) {
+                if (UI.PropertyItem.IsNoFlag(choices[i])) { continue }
+                var box = new UI.CheckBox(UI.PropertyItem.Text(choices[i]))
+                box.VerticalAlign = UI.VAlign.Center
+                this.boxes.Add(box)
+                this.flags.Add(choices[i])
+                this.Add(box)
+            }
+        }
+
+        public override string StyleKey() { return "FlagsEditor" }
+
+        // The check box of a choice (by its text; undefined: none).
+        public UI.CheckBox BoxOf(string name) {
+            for (var i = 0; i < this.boxes.Count; i = i + 1) {
+                if (this.boxes[i].Text.ToLower() == name.ToLower()) { return this.boxes[i] }
+            }
+            return undefined
+        }
+
+        // The boxes show `value` (all empty while the objects differ).
+        public undefined Show(any value, bool mixed) {
+            for (var i = 0; i < this.boxes.Count; i = i + 1) {
+                var box = this.boxes[i]
+                bool checked = !mixed && UI.PropertyItem.HasFlag(value, this.flags[i])
+                if (box.IsChecked != checked) { box.IsChecked = checked }
+                box.TakeChanged()
+            }
+        }
+
+        // Has a box been clicked since the last question?
+        public bool TakeChanged() {
+            var changed = false
+            for (var i = 0; i < this.boxes.Count; i = i + 1) {
+                if (this.boxes[i].TakeChanged()) { changed = true }
+            }
+            return changed
+        }
+
+        // What is checked as the value of the item.
+        public any Value() {
+            var set = new List<any>()
+            for (var i = 0; i < this.boxes.Count; i = i + 1) {
+                if (this.boxes[i].IsChecked) { set.Add(this.flags[i]) }
+            }
+            return UI.PropertyItem.CombineFlags(set, this.Item.ChoiceList())
+        }
+    }
+
+    // The heading of a category in a PropertyGrid: a click folds its rows away and back.
+    class PropertyCategoryRow : Element {
+        string Text
+        public UI.PropertyGrid Grid
+
+        construct(string text) : base(0, 0, -1, -1) { this.Text = text }
+
+        public override string StyleKey() { return "PropertyCategoryRow" }
+
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+            this.Cw = this.TextWidth(root, this.Text) + 24
+            this.Ch = this.TextHeight(root) + 6
+        }
+
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var theme = root.Theme
+            root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.Back)
+            var cx = ax + 9
+            var cy = ay + this.ActualHeight / 2
+            if (this.Grid != undefined && this.Grid.IsCollapsed(this.Text)) { root.Renderer.FillTriangle(cx - 2, cy - 4, cx - 2, cy + 4, cx + 3, cy, theme.Text) }
+            else { root.Renderer.FillTriangle(cx - 4, cy - 2, cx + 4, cy - 2, cx, cy + 3, theme.Text) }
+            this.DrawString(root, ax + 18, ay + 3, this.Text, theme.Text)
+        }
+
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+            if (button == 1 && this.Grid != undefined) { this.Grid.Toggle(this.Text) }
+        }
+    }
+
+    // A row of a PropertyGrid: the name on the left (grid.NameWidth; the line between the columns can be dragged), the editor on the right. The row keeps
+    // the editor and the value in step: a value changed elsewhere shows at the next layout, an edit goes to the item (a text field: with Enter or when it
+    // loses the focus; a wrong number goes back to the value).
+    class PropertyRow : Element {
+        public UI.PropertyItem Item
+        UI.PropertyGrid grid
+        public UI.Element Editor
+        bool editing = false
+        bool resizing = false
+
+        construct(UI.PropertyItem item, UI.PropertyGrid grid) : base(0, 0, -1, -1) {
+            this.Item = item
+            this.grid = grid
+            this.ToolTip = item.Description
+            this.BuildEditor()
+        }
+
+        public override string StyleKey() { return "PropertyRow" }
+
+        undefined BuildEditor() {
+            var item = this.Item
+            UI.Element e = undefined
+            var custom = item.Editor
+            if (custom != undefined) { e = custom(item) }
+            if (e == undefined) {
+                var hook = this.grid.EditorFor
+                if (hook != undefined) { e = hook(item) }
+            }
+            if (e == undefined) {
+                if (item.Kind == UI.PropertyKind.Bool) { e = new UI.CheckBox("") }
+                else if (item.Kind == UI.PropertyKind.Flags) { e = new UI.FlagsEditor(item) }
+                else if (item.Kind == UI.PropertyKind.Enum) {
+                    var combo = new UI.ComboBox(0, 0, -1, -1)
+                    var choices = item.ChoiceList()
+                    for (var i = 0; i < choices.Count; i = i + 1) { combo.Add(UI.PropertyItem.Text(choices[i])) }
+                    e = combo
+                } else {
+                    var box = new UI.TextBox("", 0, 0, -1, -1)
+                    box.ReadOnly = item.ReadOnly
+                    e = box
+                }
+            }
+            if (item.ReadOnly && !(e is of UI.TextBox)) { e.Enabled = false }
+            e.TakeTo(this)
+            e.Parent = this
+            this.Editor = e
+            this.Sync(true)
+        }
+
+        // The editor shows the value (not while the user edits a text).
+        undefined Sync(bool force = false) {
+            any e = this.Editor
+            var item = this.Item
+            any value = item.GetValue()
+            if (e is of UI.TextBox) {
+                if (this.editing && !force) { return }
+                var shown = item.Format(value)
+                if (e.Text != shown) { e.SetText(shown) }
+            } else if (e is of UI.CheckBox) {
+                bool checked = value == true && !item.Mixed()
+                if (e.IsChecked != checked) { e.IsChecked = checked }
+                e.TakeChanged()
+            } else if (e is of UI.FlagsEditor) {
+                e.Show(value, item.Mixed())
+            } else if (e is of UI.ComboBox) {
+                var choices = item.ChoiceList()
+                var index = -1
+                if (!item.Mixed()) {
+                    for (var i = 0; i < choices.Count; i = i + 1) {
+                        if (UI.PropertyItem.Text(choices[i]) == UI.PropertyItem.Text(value)) { index = i }
+                    }
+                }
+                if (e.SelectedIndex != index) { e.Select(index) }
+                e.TakeChanged()
+            }
+        }
+
+        // A text field: its text as the value (a wrong one: the value comes back).
+        undefined Commit() {
+            any e = this.Editor
+            this.editing = false
+            if (!(e is of UI.TextBox) || this.Item.ReadOnly) { return }
+            if (e.Text == this.Item.Format(this.Item.GetValue())) { return }
+            if (this.Item.Kind == UI.PropertyKind.Custom && this.Item.Editor == undefined) {
+                this.Item.SetValue(e.Text)
+            } else {
+                any value = this.Item.Parse(e.Text)
+                if (value != undefined) { this.Item.SetValue(value) }
+            }
+            // (the edit cleared the grid: this row goes at the next layout)
+            if (!(this.Item is alive)) { return }
+            this.Sync(true)
+            this.grid.Changed(this.Item)
+        }
+
+        public override undefined Poll(Root root) {
+            base.Poll(root)
+            // (the grid was cleared - by the edit of a row before: the rows go at the next layout)
+            if (!(this.Item is alive)) { return }
+            any e = this.Editor
+            e.Poll(root)
+            if (e is of UI.TextBox) {
+                // (typed since the last layout - also when the focus has gone already)
+                if (e.TakeChanged() || e.Focused) { this.editing = true }
+                if (e.TakeEntered()) { this.Commit() }
+                else if (!e.Focused && this.editing) { this.Commit() }
+                if (!(this.Item is alive)) { return }
+            } else if (e is of UI.CheckBox) {
+                if (e.TakeChanged()) {
+                    this.Item.SetValue(e.IsChecked)
+                    if (!(this.Item is alive)) { return }
+                    this.grid.Changed(this.Item)
+                }
+            } else if (e is of UI.FlagsEditor) {
+                if (e.TakeChanged()) {
+                    this.Item.SetValue(e.Value())
+                    if (!(this.Item is alive)) { return }
+                    this.grid.Changed(this.Item)
+                }
+            } else if (e is of UI.ComboBox) {
+                if (e.TakeChanged() && e.SelectedIndex >= 0) {
+                    var choices = this.Item.ChoiceList()
+                    if (e.SelectedIndex < choices.Count) {
+                        this.Item.SetValue(choices[e.SelectedIndex])
+                        if (!(this.Item is alive)) { return }
+                        this.grid.Changed(this.Item)
+                    }
+                }
+            }
+            this.Sync()
+        }
+
+        defined int NameWidth() { return UI.M.Clamp(this.grid.NameWidth, 30, UI.M.Max(30, this.ActualWidth - 30)) }
+
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+            this.Editor.Measure(root, -1, -1)
+            this.Cw = this.grid.NameWidth + this.Editor.Dw
+            this.Ch = UI.M.Max(this.TextHeight(root) + 8, this.Editor.Dh + 2)
+        }
+
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
+            var nw = this.NameWidth()
+            var e = this.Editor
+            if (e is of UI.CheckBox) {
+                e.Arrange(root, nw + 4, (h - e.Dh) / 2, e.Dw, e.Dh)
+                return
+            }
+            // (the editor fills the value column; one with a height of its own sits in the middle)
+            var eh = h - 2
+            if (e.Height >= 0 || !e.FillsHeight()) { eh = UI.M.Min(h - 2, e.Dh) }
+            e.Arrange(root, nw + 1, 1 + (h - 2 - eh) / 2, UI.M.Max(0, w - nw - 2), eh)
+        }
+
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
+            this.Ax = ax
+            this.Ay = ay
+            // (its item is gone - the grid was cleared while it polled: the row goes at the grid's next poll)
+            if (!(this.Item is alive)) { return }
+            var theme = root.Theme
+            var nw = this.NameWidth()
+            if (root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)) {
+                var r = root.Renderer
+                r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.InputBack)
+                var color = theme.Text
+                if (this.Item.ReadOnly) { color = theme.TextDisabled }
+                root.PushClip(ax, ay, nw - 2, this.ActualHeight)
+                this.DrawString(root, ax + 18, ay + (this.ActualHeight - this.TextHeight(root)) / 2, this.Item.Name, color)
+                root.PopClip()
+                r.DrawLine(ax + nw, ay, ax + nw, ay + this.ActualHeight - 1, theme.Border)
+                r.DrawLine(ax, ay + this.ActualHeight - 1, ax + this.ActualWidth - 1, ay + this.ActualHeight - 1, theme.Border)
+                if (this.Item.Kind == UI.PropertyKind.Color) {
+                    // a swatch of the colour at the right end of the name column
+                    any value = this.Item.GetValue()
+                    defined int[32] rgb = -1
+                    if (value is of SolidBrush) { rgb = UI.PropertyItem.RgbOf(value) }
+                    else if (value is of int) { rgb = value & 0xFFFFFF }   // (an opaque colour of 32 bits is a negative number)
+                    if (rgb != -1 && !this.Item.Mixed()) {
+                        var s = this.ActualHeight - 8
+                        r.FillRect(ax + nw - s - 4, ay + 4, s, s, new SolidBrush(UI.Theme.FromRgb(rgb)))
+                        r.DrawRect(ax + nw - s - 4, ay + 4, s, s, theme.Border)
+                    }
+                }
+            }
+            if (this.Editor.Visible) { root.DrawChild(this.Editor, ax + this.Editor.Rx, ay + this.Editor.Ry) }
+        }
+
+        bool OverDivider(defined int px) { return UI.M.Abs(px - (this.Ax + this.NameWidth())) <= 2 }
+
+        public override UI.Element HitTest(defined int px, defined int py) {
+            if (!this.Visible || !this.Contains(px, py)) { return undefined }
+            if (this.OverDivider(px)) { return this }
+            var hit = this.Editor.HitTest(px, py)
+            if (hit != undefined) { return hit }
+            return this
+        }
+
+        public override undefined Collect(List<Element> list) {
+            if (this.Visible && this.Enabled) { this.Editor.Collect(list) }
+        }
+
+        public override UI.Element FindName(string name) {
+            if (this.Name == name) { return this }
+            return this.Editor.FindName(name)
+        }
+
+        public override UI.Cursor CursorAt(Root root, defined int px, defined int py) {
+            if (this.resizing || this.OverDivider(px)) { return UI.Cursor.SizeWE }
+            return this.Cursor
+        }
+
+        public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
+            if (button != 1) { return }
+            if (this.OverDivider(px)) {
+                this.resizing = true
+                return
+            }
+            // a click on the name puts the focus into the editor
+            var list = new List<UI.Element>()
+            this.Editor.Collect(list)
+            if (list.Count > 0) { root.SetFocus(list[0]) }
+        }
+
+        public override undefined MouseMove(Root root, defined int px, defined int py) {
+            if (this.resizing) { this.grid.SetNameWidth(px - this.Ax) }
+        }
+
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) { this.resizing = false }
+
+        public override bool KeepsMouseDrag() { return this.resizing }
+    }
+
+    // A list of the properties of one object or of several (`SetObject`, `SetObjects`: their public fields and properties of the kinds int, float, bool and
+    // string, with [Category "..."], [Description "..."] and [Browsable false] read from the attributes) or of items the program adds (`Add`, `AddText`,
+    // `AddNumber`, ...): grouped by category (a click on a heading folds it; `Categorized` false: one list sorted by name), a column of names whose width the
+    // user drags (`NameWidth`), an editor per row (PropertyKind). Hooks: OnChanged (lambda<UI.PropertyItem>) after every edit, EditorFor (lambda
+    // <UI.PropertyItem> -> UI.Element) for an editor of the program for any row (undefined: the built-in one).
+    [Markup]
+    class PropertyGrid : Element {
+        [NoMarkup]
+        public List<PropertyItem> Items
+        List<string> collapsed
+        UI.ScrollViewer scroll
+        UI.StackPanel rows
+        public defined int NameWidth = 120
+        public bool Categorized = true
+        [Names "item"]
+        public undefined lambda<UI.PropertyItem> OnChanged
+        [NoMarkup]
+        public UI.Element lambda<UI.PropertyItem> EditorFor
+        bool stale = true
+        any selectedObject
+
+        // The object whose properties are shown (SetObject); the markup binds it: `SelectedObject="{Binding ...}"`.
+        public any SelectedObject {
+            get { return this.selectedObject }
+            set {
+                this.selectedObject = value
+                this.SetObject(value)
+            }
+        }
+
+        construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
+            this.Items = new List<PropertyItem>()
+            this.collapsed = new List<string>()
+            this.scroll = new UI.ScrollViewer()
+            this.scroll.TakeTo(this)
+            this.scroll.Parent = this
+            this.rows = new UI.StackPanel()
+            this.scroll.SetContent(this.rows)
+        }
+
+        public override string StyleKey() { return "PropertyGrid" }
+
+        // ---- the items ----
+
+        // Adds an item; it belongs to the grid.
+        public UI.PropertyItem Add(UI.PropertyItem item) {
+            item.TakeTo(this)
+            this.Items.Add(item)
+            this.stale = true
+            this.Invalidate()
+            return item
+        }
+
+        UI.PropertyItem AddItem(string category, string name, UI.PropertyKind kind, any target, string member = "") {
+            var item = new UI.PropertyItem(name, kind, target, member)
+            item.Category = category
+            return this.Add(item)
+        }
+
+        public UI.PropertyItem AddText(string category, string name, any target, string member = "") { return this.AddItem(category, name, UI.PropertyKind.Text, target, member) }
+        public UI.PropertyItem AddNumber(string category, string name, any target, string member = "") { return this.AddItem(category, name, UI.PropertyKind.Number, target, member) }
+        public UI.PropertyItem AddInteger(string category, string name, any target, string member = "") { return this.AddItem(category, name, UI.PropertyKind.Integer, target, member) }
+        public UI.PropertyItem AddBool(string category, string name, any target, string member = "") { return this.AddItem(category, name, UI.PropertyKind.Bool, target, member) }
+        public UI.PropertyItem AddColor(string category, string name, any target, string member = "") { return this.AddItem(category, name, UI.PropertyKind.Color, target, member) }
+
+        public UI.PropertyItem AddEnum(string category, string name, any target, any choices, string member = "") {
+            var item = this.AddItem(category, name, UI.PropertyKind.Enum, target, member)
+            item.SetChoices(choices)
+            return item
+        }
+
+        // A flag enum: a check box for each of `choices` that is not None (`UI.Anchor.Values()`; texts - the names - for a value that is a text: "Top, Left").
+        public UI.PropertyItem AddFlags(string category, string name, any target, any choices, string member = "") {
+            var item = this.AddItem(category, name, UI.PropertyKind.Flags, target, member)
+            item.SetChoices(choices)
+            return item
+        }
+
+        // A row with an editor of the program: `editor` makes it for the item (the row keeps it).
+        public UI.PropertyItem AddCustom(string category, string name, any target, UI.Element lambda<UI.PropertyItem> editor, string member = "") {
+            var item = this.AddItem(category, name, UI.PropertyKind.Custom, target, member)
+            item.Editor = try take editor
+            return item
+        }
+
+        public undefined Clear() {
+            for (var i = 0; i < this.Items.Count; i = i + 1) {
+                var item = this.Items[i]
+                if (item is from this) { delete item }   // (an item that belongs to somebody else stays alive)
+            }
+            this.Items.Clear()
+            this.stale = true
+            this.Invalidate()
+        }
+
+        // The item of this name (undefined: none).
+        public UI.PropertyItem Find(string name) {
+            for (var i = 0; i < this.Items.Count; i = i + 1) {
+                if (this.Items[i].Name == name) { return this.Items[i] }
+            }
+            return undefined
+        }
+
+        // The properties of an object (see the class).
+        public undefined SetObject(any target) {
+            var list = new List<any>()
+            if (target != undefined) { list.Add(target) }
+            this.SetObjects(list)
+        }
+
+        // The properties the objects have in common (by the first); an edit sets them in all.
+        public undefined SetObjects(generic List targets) {
+            this.Clear()
+            if (targets.Count == 0) { return }
+            var type = Type.Of(targets[0])
+            for (var i = 0; i < type.All.Count; i = i + 1) {
+                Member m = type.All[i]!Member
+                if (!(m.Kind == "field" || m.Kind == "property") || m.IsStatic || !m.CanRead || m.Access != "public") { continue }
+                any browsable = m.FindAttribute("Browsable")
+                if (browsable != undefined && browsable.ArgCount() > 0 && browsable.Args[0] == false) { continue }
+                var kind = UI.PropertyGrid.KindOf(m.TypeName)
+                var known = UI.PropertyGrid.EnumType(m.TypeName)
+                if (known != undefined) { kind = known.Flags ? UI.PropertyKind.Flags!int : UI.PropertyKind.Enum!int }
+                if (kind < 0) { continue }
+                var common = true
+                for (var k = 1; k < targets.Count; k = k + 1) {
+                    if (!Reflect.Has(targets[k], m.Name)) { common = false }
+                }
+                if (!common) { continue }
+                var item = new UI.PropertyItem(m.Name, kind!UI.PropertyKind)
+                for (var k = 0; k < targets.Count; k = k + 1) { item.Targets.Add(targets[k]) }
+                any category = m.FindAttribute("Category")
+                if (category != undefined && category.ArgCount() > 0) { item.Category = "" + category.Args[0] } else { item.Category = UI.Texts.Get("propertygrid.misc") }
+                any description = m.FindAttribute("Description")
+                if (description != undefined && description.ArgCount() > 0) { item.Description = "" + description.Args[0] }
+                item.ReadOnly = !m.CanWrite || m.IsReadonly
+                if (known != undefined) { item.SetChoices(known.Values) }
+                this.Add(item)
+            }
+        }
+
+        // The editor for a type of a member (-1: none).
+        static defined int KindOf(string typeName) {
+            var t = typeName
+            if (t.StartsWith("defined ")) { t = t.Substring(8, t.Length - 8) }
+            if (t == "int") { return UI.PropertyKind.Integer!int }
+            if (t == "float") { return UI.PropertyKind.Number!int }
+            if (t == "bool") { return UI.PropertyKind.Bool!int }
+            if (t == "string") { return UI.PropertyKind.Text!int }
+            if (t == "Brush" || t == "SolidBrush") { return UI.PropertyKind.Color!int }
+            return -1
+        }
+
+        // ---- the enums SetObjects shows ----
+        // An enum is a choice (a flag enum: check boxes) where the grid knows its values: those of ui (HAlign, VAlign, Dock, Anchor, Orientation, Cursor,
+        // SelectionMode) and the ones a program adds with AddEnumType("App.Mode", App.Mode.Values()) - by the name Member.TypeName gives (the qualified one).
+        static List<UI.EnumType> enumTypes
+
+        public static undefined AddEnumType(string typeName, any values, bool flags = false) {
+            UI.PropertyGrid.KnownEnums()
+            var known = new UI.EnumType(typeName, values, flags)
+            UI.PropertyGrid.enumTypes.Add(take known)
+        }
+
+        static undefined KnownEnums() {
+            if (UI.PropertyGrid.enumTypes != undefined) { return }
+            UI.PropertyGrid.enumTypes = new List<UI.EnumType>(Owns.Values)
+            UI.PropertyGrid.enumTypes.Add(new UI.EnumType("UI.HAlign", [UI.HAlign.Start, UI.HAlign.Center, UI.HAlign.End, UI.HAlign.Fill, UI.HAlign.Auto], false))
+            UI.PropertyGrid.enumTypes.Add(new UI.EnumType("UI.VAlign", [UI.VAlign.Start, UI.VAlign.Center, UI.VAlign.End, UI.VAlign.Fill, UI.VAlign.Auto], false))
+            UI.PropertyGrid.enumTypes.Add(new UI.EnumType("UI.Dock", UI.Dock.Values(), false))
+            UI.PropertyGrid.enumTypes.Add(new UI.EnumType("UI.Anchor", UI.Anchor.Values(), true))
+            UI.PropertyGrid.enumTypes.Add(new UI.EnumType("UI.Cursor", UI.Cursor.Values(), false))
+            UI.PropertyGrid.enumTypes.Add(new UI.EnumType("UI.SelectionMode", UI.SelectionMode.Values(), false))
+        }
+
+        // The enum of that type name (undefined: the grid does not know it).
+        public static UI.EnumType EnumType(string typeName) {
+            UI.PropertyGrid.KnownEnums()
+            var t = typeName
+            if (t.StartsWith("defined ")) { t = t.Substring(8, t.Length - 8) }
+            for (var i = 0; i < UI.PropertyGrid.enumTypes.Count; i = i + 1) {
+                if (UI.PropertyGrid.enumTypes[i].Name == t) { return UI.PropertyGrid.enumTypes[i] }
+            }
+            return undefined
+        }
+
+        // ---- categories ----
+
+        public bool IsCollapsed(string category) { return this.collapsed.IndexOf(category) >= 0 }
+
+        // Folds the rows of a category away or back.
+        public undefined Toggle(string category) {
+            var index = this.collapsed.IndexOf(category)
+            if (index >= 0) { this.collapsed.RemoveAt(index) } else { this.collapsed.Add(category) }
+            var hidden = this.IsCollapsed(category)
+            for (var i = 0; i < this.rows.Children.Count; i = i + 1) {
+                var row = this.rows.Children[i]
+                if (row is of UI.PropertyRow && row.Item.Category == category) { row.Visible = !hidden }
+                else if (row is of UI.PropertyCategoryRow) { row.Invalidate() }
+            }
+            this.Invalidate()
+        }
+
+        // The categories in the order of their first item.
+        public List<string> Categories() {
+            var list = new List<string>()
+            for (var i = 0; i < this.Items.Count; i = i + 1) {
+                string c = this.Items[i].Category
+                if (list.IndexOf(c) < 0) { list.Add(c) }
+            }
+            return list
+        }
+
+        public undefined SetNameWidth(defined int width) {
+            this.NameWidth = UI.M.Clamp(width, 30, UI.M.Max(30, this.ActualWidth - 40))
+            this.Invalidate()
+        }
+
+        // An edit went through: the grid's hook, and every row shows its value anew (one property can change others).
+        public undefined Changed(UI.PropertyItem item) {
+            var callback = Handler.Live(this.OnChanged)
+            if (callback != undefined) { callback(item) }
+            this.Invalidate()
+        }
+
+        // The rows anew from the items (at the next layout after a change of the items).
+        undefined Rebuild() {
+            this.stale = false
+            if (this.Host != undefined) {
+                var root = this.Host
+                if (root.Holds(root.FocusedElement, this.rows)) { root.SetFocus(undefined) }
+            }
+            this.rows.Clear()
+            if (this.Categorized) {
+                var categories = this.Categories()
+                for (var c = 0; c < categories.Count; c = c + 1) {
+                    string name = categories[c]
+                    var head = new UI.PropertyCategoryRow(name)
+                    head.Grid = this
+                    this.rows.Add(head)
+                    for (var i = 0; i < this.Items.Count; i = i + 1) {
+                        if (this.Items[i].Category != name) { continue }
+                        var row = new UI.PropertyRow(this.Items[i], this)
+                        row.Visible = !this.IsCollapsed(name)
+                        this.rows.Add(row)
+                    }
+                }
+                return
+            }
+            var sorted = new List<any>()
+            for (var i = 0; i < this.Items.Count; i = i + 1) { sorted.Add(this.Items[i]) }
+            for (var i = 1; i < sorted.Count; i = i + 1) {
+                var k = i
+                while (k > 0 && UI.M.CompareText(sorted[k - 1].Name, sorted[k].Name) > 0) {
+                    any a = sorted[k - 1]
+                    sorted[k - 1] = sorted[k]
+                    sorted[k] = a
+                    k = k - 1
+                }
+            }
+            for (var i = 0; i < sorted.Count; i = i + 1) { this.rows.Add(new UI.PropertyRow(sorted[i], this)) }
+        }
+
+        // The row of an item (undefined: none, or not built yet).
+        public UI.PropertyRow RowOf(UI.PropertyItem item) {
+            for (var i = 0; i < this.rows.Children.Count; i = i + 1) {
+                var row = this.rows.Children[i]
+                if (row is of UI.PropertyRow && row.Item == item) { return row }
+            }
+            return undefined
+        }
+
+        // ---- layout ----
+
+        public override undefined Poll(Root root) {
+            if (this.stale) { this.Rebuild() }
+            base.Poll(root)
+            this.scroll.Poll(root)
+        }
+
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+            this.scroll.Measure(root, aw, ah)
+            this.Cw = UI.M.Max(this.scroll.Dw, this.NameWidth + 80)
+            this.Ch = this.scroll.Dh
+        }
+
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
+            this.scroll.Measure(root, w, h)
+            this.scroll.Arrange(root, 0, 0, w, h)
+        }
+
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
+            this.Ax = ax
+            this.Ay = ay
+            if (root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)) {
+                var back = this.Background
+                if (back == undefined) { back = root.Theme.InputBack }
+                root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, back)
+            }
+            root.DrawChild(this.scroll, ax + this.scroll.Rx, ay + this.scroll.Ry)
+        }
+
+        public override UI.Element HitTest(defined int px, defined int py) {
+            if (!this.Visible || !this.Contains(px, py)) { return undefined }
+            var hit = this.scroll.HitTest(px, py)
+            if (hit != undefined) { return hit }
+            return this
+        }
+
+        public override undefined Collect(List<Element> list) {
+            if (this.Visible && this.Enabled) { this.scroll.Collect(list) }
+        }
+
+        public override UI.Element FindName(string name) {
+            if (this.Name == name) { return this }
+            return this.scroll.FindName(name)
+        }
+    }
+}

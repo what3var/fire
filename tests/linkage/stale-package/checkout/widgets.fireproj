@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "name": "fire-widgets",
+  "type": "library",
+  "import": "Widgets",
+  "standard": true,
+  "settings": {
+    "version": "1.0.0",
+    "description": "A standard package of a test distribution (tests/linkage/stale-package): the checkout one, with ReadOnly."
+  }
+}

@@ -1,0 +1,4 @@
+Fatal error: Segmentation fault (SIGSEGV) at address 0x10
+   at Crash.Now (4925-crash-a-segmentation-fault-ends-with-exit-code-70-and-the-trace.fire:7)
+   at Crash.Via (4925-crash-a-segmentation-fault-ends-with-exit-code-70-and-the-trace.fire:10)
+   at <main> (4925-crash-a-segmentation-fault-ends-with-exit-code-70-and-the-trace.fire:12)

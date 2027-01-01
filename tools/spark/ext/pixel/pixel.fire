@@ -1,0 +1,396 @@
+#import "spark.api"
+#import "ui"
+#import "graphics"
+#import "i18n"
+#import "filesystem"
+
+// spark.pixel (ROADMAP_IDE F3): a picture pixel by pixel (without a selection).
+// The picture is a SparkPixel.PixelCanvas (canvas.fire): with a palette or in truecolor, as its file has it - a picture with a palette stays one. It
+// is written in the format of its file, PNG or BMP (a .gif is read and written as PNG bytes: Save As gives it a .png name). The canvas shows the
+// picture zoomed over a checkerboard; a stroke, a palette entry, a new size and the change of the kind are steps of the editor's own undo.
+namespace SparkPixel {
+    class Extension : Spark.IExtension {
+        construct() { }
+        public static string Manifest() { return new Resource("spark.pixel.fireproj").Text() }
+
+        // The texts (built in: embedded, added when spark starts - the titles of the description need them before the extension is loaded).
+        public static undefined AddTexts() {
+            I18n.Add("spark.pixel", "en", new Resource("i18n/spark.pixel.en.json").Text())
+            I18n.Add("spark.pixel", "de", new Resource("i18n/spark.pixel.de.json").Text())
+            I18n.Add("spark.pixel", "fr", new Resource("i18n/spark.pixel.fr.json").Text())
+            I18n.Add("spark.pixel", "es", new Resource("i18n/spark.pixel.es.json").Text())
+            I18n.Add("spark.pixel", "pl", new Resource("i18n/spark.pixel.pl.json").Text())
+            I18n.Add("spark.pixel", "ru", new Resource("i18n/spark.pixel.ru.json").Text())
+        }
+
+        public undefined Register(Spark.IRegistry registry) {
+            registry.Editor("pixel", new SparkPixel.Factory())
+        }
+    }
+
+    class Factory : Spark.IEditorFactory {
+        construct() { }
+        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkPixel.PixelEditor(doc, host) }
+    }
+
+    // The canvas of the editor: painted again when the theme changes between light and dark (its picture is its own).
+    class ThemedCanvas : UI.DrawingCanvas {
+        bool dark = false
+        construct() : base(0, 0, -1, -1) { }
+        public override undefined Poll(UI.Root root) {
+            var now = root.Dark ?? false
+            if (now != this.dark) {
+                this.dark = now
+                this.Invalidate()
+            }
+            base.Poll(root)
+        }
+
+        // The ground round the picture: half way from the ground of the theme to its lines, so that a white picture has an edge too.
+        public static Brush Ground(UI.Theme theme) {
+            return new SolidBrush(UI.Theme.Mix(UI.Theme.RgbOf(UI.Theme.ColorOf(theme.Back, 0)), UI.Theme.RgbOf(theme.Border.Color ?? 0), 0.47))
+        }
+    }
+
+    // A stroke: the pixels before and after.
+    class PixelEditor : Spark.EditorBase {
+        public UI.DrawingCanvas Canvas
+        // the picture and its undo
+        public SparkPixel.PixelCanvas Model
+        // what the canvas shows: the picture as RGBA bytes (R, G, B, A in memory)
+        Framebuffer shown = undefined
+        public defined int Zoom = 8
+        public bool Grid = true
+        // 0 pencil, 1 eraser, 2 fill, 3 picker, 4 line, 5 rectangle, 6 filled rectangle
+        public defined int Tool = 0
+        // the colour: 0xRRGGBB (opaque)
+        public defined int[32] Color = 0x000000
+        public string Problem = ""
+        bool drawing = false
+        // where the stroke began (picture pixels): the rubber band of a line or a rectangle
+        defined int startX = 0
+        defined int startY = 0
+
+        public static List<int[32]> Palette() {
+            return new List<int[32]>([0x000000, 0xFFFFFF, 0x7F7F7F, 0xC3C3C3, 0x880015, 0xED1C24, 0xFF7F27, 0xFFF200, 0x22B14C, 0xB5E61D, 0x00A2E8, 0x99D9EA, 0x3F48CC, 0x7092BE, 0xA349A4, 0xC8BFE7])
+        }
+
+        static List<int> Zooms() { return new List<int>([1, 2, 4, 8, 16, 32]) }
+        static string T(string key) { return I18n.Text("spark.pixel", key) }
+
+        construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
+            if (host != undefined) {
+                var s = host.Settings("spark.pixel")
+                this.Grid = s.Bool("pixel.grid", true)
+                var z = s.Text("pixel.zoom", "8").TryToInt()
+                if (z != undefined) { this.Zoom = z }
+            }
+            this.Load(doc.Bytes())
+            this.Canvas = new SparkPixel.ThemedCanvas()
+            this.Canvas.OnPaint = func (UI.DrawingCanvas c) on this => { this.Paint(c) }
+            this.Canvas.OnMouseDown = func (int x, int y, int button) on this => { this.Down(x, y, button) }
+            this.Canvas.OnMouseMove = func (int x, int y) on this => { this.Move(x, y) }
+            this.Canvas.OnMouseUp = func (int x, int y, int button) on this => { this.Up() }
+            this.tools = new Spark.Toolbar()
+            var toolNames = new List<string>()
+            foreach (k in ["pencil", "eraser", "fill", "picker", "line", "rectangle", "filled"]) { toolNames.Add(SparkPixel.PixelEditor.T("tool." + k)) }
+            this.tools.AddSelector("pixel.tool", SparkPixel.PixelEditor.T("tool.tool"), toolNames, 0, func (int i) on this => { this.Tool = i })
+            var names = new List<string>()
+            foreach (c in SparkPixel.PixelEditor.Palette()) { names.Add(SparkPixel.PixelEditor.Hex(c ?? 0)) }
+            this.tools.AddSelector("pixel.color", SparkPixel.PixelEditor.T("tool.color"), names, 0, func (int i) on this => { this.Color = SparkPixel.PixelEditor.Palette()[i] ?? 0 })
+            this.tools.AddSelector("pixel.zoom", SparkPixel.PixelEditor.T("tool.zoom"), "1×|2×|4×|8×|16×|32×", UI.M.Max(0, SparkPixel.PixelEditor.Zooms().IndexOf(this.Zoom)), func (int i) on this => { this.SetZoom(SparkPixel.PixelEditor.Zooms()[i] ?? 1) })
+            var g = this.tools.AddCommand("pixel.grid", SparkPixel.PixelEditor.T("tool.grid"), "Grid", SparkPixel.PixelEditor.T("tool.grid.tip"), func () on this => { this.ToggleGrid() })
+            g.Checkable = true
+            g.IsChecked = this.Grid
+            this.tools.AddCommand("pixel.size", SparkPixel.PixelEditor.T("tool.size"), "Size", SparkPixel.PixelEditor.T("tool.size.tip"), func () on this => { this.AskSize() })
+            var k = this.tools.AddCommand("pixel.kind", SparkPixel.PixelEditor.T("tool.palette"), "Palette", SparkPixel.PixelEditor.T("tool.palette.tip"), func () on this => { this.ToggleKind() })
+            k.Checkable = true
+            k.IsChecked = this.Model.IsIndexed
+        }
+
+        public static string Hex(defined int[32] c) {
+            var digits = "0123456789ABCDEF"
+            var out = ""
+            for (var i = 5; i >= 0; i = i - 1) {
+                var d = (c >> (i * 4)) & 15
+                out = out + digits.Substring(d, 1)
+            }
+            return "#" + out
+        }
+
+        // The picture of the bytes of the document (an empty one or one that cannot be read: 32 × 32, transparent - the problem is said).
+        undefined Load(byte data[]) {
+            SparkPixel.PixelCanvas model = undefined
+            this.Problem = ""
+            if (data != undefined && data.length > 0) {
+                try { model = SparkPixel.PixelCanvas.FromImage(SparkPixel.ImageCodec.Decode(data)) } catch (Exception e) { this.Problem = e.Message }
+            }
+            if (model == undefined) { model = SparkPixel.PixelCanvas.Create(32, 32, false) }
+            replace this.Model = take model
+        }
+
+        public defined int Width { get { return this.Model.Width } }
+        public defined int Height { get { return this.Model.Height } }
+        // Whether the picture has a palette (else truecolor).
+        public bool IsIndexed { get { return this.Model.IsIndexed } }
+
+        public override UI.Element View() { return this.Canvas }
+
+        undefined SetZoom(defined int z) {
+            this.Zoom = z
+            this.Canvas.Invalidate()
+        }
+
+        undefined ToggleGrid() {
+            this.Grid = this.tools.Find("pixel.grid").IsChecked
+            this.Canvas.Invalidate()
+        }
+
+        // ---- the pixels ----
+
+        // The colour of a pixel: 0xAARRGGBB (alpha 0: transparent).
+        public defined int[32] Pixel(defined int x, defined int y) { return this.Model.ColorAt(x, y) }
+
+        // What a colour 0xAARRGGBB is in the picture: itself in truecolor; with a palette the transparent entry (alpha below 128) or the nearest entry.
+        public defined int[32] ValueOf(defined int[32] argb) {
+            if (!this.Model.IsIndexed) { return argb }
+            if (((argb >> 24) & 255) < 128) { return this.Model.TransparentIndex >= 0 ? this.Model.TransparentIndex$int[32] : 0 }
+            return SparkPixel.PixelCanvas.Nearest(this.Model.Palette, argb)$int[32]
+        }
+
+        // `argb`: 0xAARRGGBB (alpha 0: transparent).
+        public undefined SetPixel(defined int x, defined int y, defined int[32] argb) { this.Model.Set(x, y, this.ValueOf(argb)) }
+
+        // A flood fill of the area of the colour at (x, y).
+        public undefined Fill(defined int x, defined int y, defined int[32] argb) { this.Model.Fill(x, y, this.ValueOf(argb)) }
+
+        // A tool at a point of the canvas (in its pixels).
+        public undefined Apply(defined int cx, defined int cy) {
+            var x = cx / this.Zoom
+            var y = cy / this.Zoom
+            if (this.Tool >= 4) {
+                // the rubber band: the stroke is taken back and drawn anew from where it began to here
+                this.Model.RestoreStroke()
+                defined int[32] value = this.ValueOf(0xFF000000 | this.Color)
+                if (this.Tool == 4) { this.Model.Line(this.startX, this.startY, x, y, value) }
+                else { this.Model.Rectangle(this.startX, this.startY, x, y, value, this.Tool == 6) }
+                this.Canvas.Invalidate()
+                return
+            }
+            if (!this.Model.Inside(x, y)) { return }
+            if (this.Tool == 0) { this.SetPixel(x, y, 0xFF000000 | this.Color) }
+            else if (this.Tool == 1) { this.SetPixel(x, y, 0) }
+            else if (this.Tool == 2) { this.Fill(x, y, 0xFF000000 | this.Color) }
+            else {
+                this.Color = this.Pixel(x, y) & 0xFFFFFF
+                this.Host.Status(SparkPixel.PixelEditor.Hex(this.Color))
+            }
+            this.Canvas.Invalidate()
+        }
+
+        undefined Begin(defined int cx, defined int cy) {
+            this.Model.BeginEdit()
+            this.startX = cx / this.Zoom
+            this.startY = cy / this.Zoom
+        }
+
+        undefined Down(defined int x, defined int y, defined int button) {
+            if (this.Document.ReadOnly) { return }
+            this.Begin(x, y)
+            this.drawing = true
+            this.Apply(x, y)
+        }
+
+        undefined Move(defined int x, defined int y) {
+            if (this.drawing && (this.Tool <= 1 || this.Tool >= 4)) { this.Apply(x, y) }
+        }
+
+        undefined Up() {
+            if (!this.drawing) { return }
+            this.drawing = false
+            this.EndStroke()
+        }
+
+        // A stroke ends: one step of the undo (when it changed something).
+        public undefined EndStroke() {
+            defined int before = this.Model.UndoCount
+            this.Model.EndEdit()
+            if (this.Model.UndoCount != before) { this.Document.MarkChanged() }
+        }
+
+        // A stroke done in one call (the tests, a command): the tool at the canvas point, then the step.
+        public undefined Click(defined int cx, defined int cy) {
+            this.Begin(cx, cy)
+            this.Apply(cx, cy)
+            this.EndStroke()
+        }
+
+        // A stroke from one canvas point to another in one call (a line, a rectangle; the pencil draws at both).
+        public undefined Drag(defined int fromX, defined int fromY, defined int toX, defined int toY) {
+            this.Begin(fromX, fromY)
+            this.Apply(fromX, fromY)
+            this.Apply(toX, toY)
+            this.EndStroke()
+        }
+
+        // ---- the size and the kind ----
+
+        // A new size (what is at the top left stays). "" when it was done, else why not.
+        public string ResizeTo(defined int width, defined int height) {
+            try { this.Model.Resize(width, height) } catch (Exception e) { return e.Message }
+            this.Changed()
+            return ""
+        }
+
+        // "64 x 48", "64x48", "64×48" or "64 48" as a size: "" when it is one, else what is wrong with it.
+        public static string CheckSize(string text) {
+            var parts = text.ToLower().Replace("×", "x").Replace(" ", "x").Split("x")
+            var numbers = new List<int>()
+            foreach (part in parts) {
+                if (part == "") { continue }
+                var n = part.TryToInt()
+                if (n == undefined) { return SparkPixel.PixelEditor.T("size.bad") }
+                numbers.Add(n)
+            }
+            if (numbers.Count != 2 || numbers[0] < 1 || numbers[1] < 1 || numbers[0] > SparkPixel.PixelImage.MaxSize() || numbers[1] > SparkPixel.PixelImage.MaxSize()) { return SparkPixel.PixelEditor.T("size.bad") }
+            return ""
+        }
+
+        // The size typed into the question ("64 x 48") becomes the size of the picture.
+        public string ResizeToText(string text) {
+            var why = SparkPixel.PixelEditor.CheckSize(text)
+            if (why != "") { return why }
+            var numbers = new List<int>()
+            foreach (part in text.ToLower().Replace("×", "x").Replace(" ", "x").Split("x")) { if (part != "") { numbers.Add(part.ToInt()) } }
+            return this.ResizeTo(numbers[0] ?? 0, numbers[1] ?? 0)
+        }
+
+        undefined AskSize() {
+            if (this.Document.ReadOnly) { return }
+            this.Host.Input(SparkPixel.PixelEditor.T("size.title"), SparkPixel.PixelEditor.T("size.prompt"), "" + this.Width + " x " + this.Height,
+                func (string text, bool ok) on this => { if (ok) { this.ResizeToText(text) } }, func (string text) => { return SparkPixel.PixelEditor.CheckSize(text) })
+        }
+
+        // Palette colours or truecolor: the picture is changed into the other kind.
+        public undefined SetIndexed(bool indexed) {
+            if (indexed == this.Model.IsIndexed) { return }
+            if (indexed) { this.Model.ConvertToIndexed() } else { this.Model.ConvertToTruecolor() }
+            this.Changed()
+        }
+
+        undefined ToggleKind() {
+            if (this.Document.ReadOnly) {
+                this.tools.Find("pixel.kind").IsChecked = this.Model.IsIndexed
+                return
+            }
+            this.SetIndexed(this.tools.Find("pixel.kind").IsChecked)
+        }
+
+        // An entry of the palette set anew (0xRRGGBB): every pixel of that entry changes its colour.
+        public undefined SetPaletteColor(defined int index, defined int[32] rgb) {
+            this.Model.SetPaletteColor(index, 0xFF000000 | rgb)
+            this.Changed()
+        }
+
+        // the picture changed by a command (not a stroke): the document knows it, the tool bar shows the kind
+        undefined Changed() {
+            this.Document.MarkChanged()
+            var kind = this.tools.Find("pixel.kind")
+            if (kind != undefined) { kind.IsChecked = this.Model.IsIndexed }
+            this.Canvas.Invalidate()
+        }
+
+        // ---- the canvas ----
+
+        // The picture as a framebuffer (made anew when the size changed).
+        Framebuffer Shown() {
+            defined int w = this.Model.Width
+            defined int h = this.Model.Height
+            if (this.shown == undefined || this.shown.Width() != w || this.shown.Height() != h) { replace this.shown = new Framebuffer(w, h) }
+            var bytes = new byte[w * h * 4]
+            defined int o = 0
+            for (var y = 0; y < h; y = y + 1) {
+                for (var x = 0; x < w; x = x + 1) {
+                    defined int[32] c = this.Model.ColorAt(x, y)
+                    bytes[o] = (c >> 16) & 255
+                    bytes[o + 1] = (c >> 8) & 255
+                    bytes[o + 2] = c & 255
+                    bytes[o + 3] = (c >> 24) & 255
+                    o = o + 4
+                }
+            }
+            this.shown.WriteBytes(bytes)
+            return this.shown
+        }
+
+        undefined Paint(UI.DrawingCanvas c) {
+            var r = c.Renderer
+            var w = c.Framebuffer.Width()
+            var h = c.Framebuffer.Height()
+            var root = c.Host
+            if (root == undefined) { return }
+            r.FillRect(0, 0, w, h, SparkPixel.ThemedCanvas.Ground(root.Theme))
+            var z = this.Zoom
+            // the checkerboard under transparent pixels
+            var cell = UI.M.Max(4, z)
+            for (var y = 0; y < this.Height * z; y = y + cell) {
+                for (var x = 0; x < this.Width * z; x = x + cell) {
+                    var light = ((x / cell) + (y / cell)) % 2 == 0
+                    r.FillRect(x, y, UI.M.Min(cell, this.Width * z - x), UI.M.Min(cell, this.Height * z - y), new SolidBrush(UI.Theme.FromRgb(light ? 0xCCCCCC : 0x999999)))
+                }
+            }
+            r.BlitScaled(this.Shown(), 0, 0, this.Width, this.Height, 0, 0, this.Width * z, this.Height * z, 2)
+            if (this.Grid && z >= 4) {
+                // (over the pixels and the checkerboard, which are the same in every theme: so is its colour)
+                var pen = new Pen(UI.Theme.FromRgb(0x5A5060), 1)
+                for (var x = 0; x <= this.Width; x = x + 1) { r.DrawLine(x * z, 0, x * z, this.Height * z, pen) }
+                for (var y = 0; y <= this.Height; y = y + 1) { r.DrawLine(0, y * z, this.Width * z, y * z, pen) }
+            }
+        }
+
+        // ---- spark ----
+
+        // The format the picture is written in: the one of its file (PNG or BMP), else PNG.
+        public string Format() {
+            var f = SparkPixel.ImageCodec.FormatOf(this.Document.Path != "" ? this.Document.Path : this.Document.Title)
+            return f == undefined ? "PNG" : f
+        }
+
+        public override bool Save(Spark.IDocument doc) {
+            if (this.Problem != "") {
+                this.Host.Status(this.Problem)
+                return false
+            }
+            doc.SetBytes(SparkPixel.ImageCodec.Encode(this.Model.ToImage(), this.Format()))
+            this.Model.MarkSaved()
+            return true
+        }
+
+        public override undefined Reload(Spark.IDocument doc) {
+            this.Load(doc.Bytes())
+            var kind = this.tools.Find("pixel.kind")
+            if (kind != undefined) { kind.IsChecked = this.Model.IsIndexed }
+            this.Canvas.Invalidate()
+        }
+
+        public override bool OwnUndo { get { return true } }
+        public override bool CanUndo { get { return this.Model.CanUndo } }
+        public override bool CanRedo { get { return this.Model.CanRedo } }
+
+        public override undefined Undo() {
+            if (!this.Model.CanUndo) { return }
+            this.Model.Undo()
+            this.Changed()
+        }
+
+        public override undefined Redo() {
+            if (!this.Model.CanRedo) { return }
+            this.Model.Redo()
+            this.Changed()
+        }
+
+        public override string Position() {
+            return I18n.Format("spark.pixel", "status", "width", this.Width, "height", this.Height, "zoom", this.Zoom) + ", " + SparkPixel.PixelEditor.T(this.Model.IsIndexed ? "kind.palette" : "kind.truecolor")
+        }
+    }
+}

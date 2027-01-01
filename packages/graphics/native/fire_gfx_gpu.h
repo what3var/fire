@@ -28,8 +28,8 @@ static fire_gfx_int fire_gfx_gpuShape(FireGfxFramebuffer* fb, fire_gfx_int cl, f
 static const char* fire_gfx_gpuError(void) { return "There is no GPU backend in this build."; }
 static fire_gfx_int fire_gfx_gpuWanted(void) { return 0; }
 static fire_gfx_int fire_gfx_gpuText(FireGfxFramebuffer* fb, const fire_gfx_int* clip, fire_gfx_int copy, FireGfxTextFont* font, fire_gfx_int small, fire_gfx_int cellW, fire_gfx_int cellH, fire_gfx_int size, fire_gfx_int x, fire_gfx_int y,
-                            const uint16_t* text, uint32_t n, uint32_t fg, fire_gfx_int hasBg, uint32_t bg) {
-    (void)fb; (void)clip; (void)copy; (void)font; (void)small; (void)cellW; (void)cellH; (void)size; (void)x; (void)y; (void)text; (void)n; (void)fg; (void)hasBg; (void)bg;
+                            const uint16_t* text, uint32_t n, uint32_t fg, fire_gfx_int hasBg, uint32_t bg, fire_gfx_int flags, fire_gfx_int contrast) {
+    (void)fb; (void)clip; (void)copy; (void)font; (void)small; (void)cellW; (void)cellH; (void)size; (void)x; (void)y; (void)text; (void)n; (void)fg; (void)hasBg; (void)bg; (void)flags; (void)contrast;
     return 0;
 }
 static fire_gfx_int fire_gfx_gpuBlit(FireGfxFramebuffer* dst, const FireGfxFramebuffer* src, fire_gfx_int sx, fire_gfx_int sy, fire_gfx_int sw, fire_gfx_int sh, fire_gfx_int dx, fire_gfx_int dy, fire_gfx_int dw, fire_gfx_int dh, fire_gfx_int mode, fire_gfx_int blend,
@@ -1619,19 +1619,57 @@ static fire_gfx_int fire_gfx_gpuGlyph(FireGfxGpuTwin* t, const fire_gfx_int* cli
 /* ---- text ---- */
 
 /* (what the glyphs of a TrueType text go to the GPU with) */
-typedef struct FireGfxGpuText { FireGfxGpuTwin* t; const fire_gfx_int* clip; uint64_t font; fire_gfx_int x, base; uint32_t rgba; fire_gfx_int copy, ok; } FireGfxGpuText;
-static void fire_gfx_gpuTtfGlyph(void* ctx, const FireGfxGlyph* g, fire_gfx_int penX) {
+typedef struct FireGfxGpuText { FireGfxGpuTwin* t; const fire_gfx_int* clip; uint32_t rgba; fire_gfx_int copy, ok; const uint8_t* preblend; uint64_t preKey; } FireGfxGpuText;
+static void fire_gfx_gpuTtfGlyph(void* ctx, FireGfxTextFont* font, const FireGfxGlyph* g, fire_gfx_int x, fire_gfx_int y) {
     FireGfxGpuText* d = (FireGfxGpuText*)ctx;
-    if (!d->ok || !g->hasImage || g->m.minWidth <= 0 || g->m.minHeight <= 0) return;
-    if (!fire_gfx_gpuGlyph(d->t, d->clip, fire_gfx_gpuHash(d->font ^ (uint64_t)g->key * 0x9E3779B97F4A7C15ULL), d->x + penX + g->m.xOffset, d->base + g->m.yOffset,
-                           g->m.minWidth, g->m.minHeight, g->image, NULL, d->rgba, d->copy)) d->ok = 0;
+    uint8_t local[1024];
+    uint8_t* coverage = (uint8_t*)g->image;
+    fire_gfx_size count = (fire_gfx_size)g->w * g->h, i;
+    if (!d->ok || g->w <= 0 || g->h <= 0) return;
+    if (d->preblend != NULL) {
+        /* (the GPU blends in sRGB: the coverage corrected for the colour, see fire_gfx_preblendTable) */
+        coverage = count <= sizeof local ? local : (uint8_t*)fire_gfx_malloc(count);
+        if (coverage == NULL) { d->ok = 0; return; }
+        for (i = 0; i < count; i++) coverage[i] = d->preblend[g->image[i]];
+    }
+    if (!fire_gfx_gpuGlyph(d->t, d->clip, fire_gfx_gpuHash(((uint64_t)(uintptr_t)font * 31u + d->preKey) ^ g->key * 0x9E3779B97F4A7C15ULL), x, y, g->w, g->h, coverage, NULL, d->rgba, d->copy)) d->ok = 0;
+    if (coverage != g->image && coverage != local) fire_gfx_free(coverage);
+}
+
+/* A glyph of a built-in bitmap font in a cell that is not its own size (as fire_gfx_fontDrawBitmap draws it). */
+static fire_gfx_int fire_gfx_gpuBitmapGlyph(FireGfxGpuTwin* t, const fire_gfx_int* clip, FireGfxTextFont* font, const FireGfxFontCell* cell, uint32_t c, fire_gfx_int x, fire_gfx_int y, uint32_t rgba, fire_gfx_int copy) {
+    uint8_t local[1024];
+    const FireGfxBitmapFace* face = cell->face;
+    fire_gfx_int w = cell->width, h = cell->height;
+    fire_gfx_size count = (fire_gfx_size)w * h;
+    uint8_t* coverage = count <= sizeof local ? local : (uint8_t*)fire_gfx_malloc(count);
+    uint8_t* to = coverage;
+    fire_gfx_int row, times, ok;
+    uint16_t rows[FIRE_GFX_MAX_ROWS];
+    FireGfxBitmapFit own;
+    const FireGfxBitmapFit* fit;
+    if (coverage == NULL) return 0;
+    memset(coverage, 0, count);
+    fit = fire_gfx_fontFit(font, face, c, w, &own);
+    fire_gfx_fontRows(cell, c, rows);
+    for (row = 0; row < face->rows; row++)
+        for (times = fire_gfx_fontRowCopies(cell, row); times > 0; times--, to += w) {
+            fire_gfx_int a = 0, b = 0, x0, x1;
+            while (fire_gfx_bitmapRun(rows[row], face->columns, &a, &b)) {
+                fire_gfx_bitmapSpan(fit, a, b, &x0, &x1);
+                for (; x0 < x1; x0++) to[x0] = 255;
+            }
+        }
+    ok = fire_gfx_gpuGlyph(t, clip, fire_gfx_gpuHash((uint64_t)cell->rows * 0x9E3779B97F4A7C15ULL ^ ((uint64_t)(4 + (face - g_fireGfxFaces)) << 60) ^ ((uint64_t)(uint32_t)w << 46) ^ ((uint64_t)(uint32_t)h << 32) ^ c), x, y, w, h, coverage, NULL, rgba, copy);
+    if (coverage != local) fire_gfx_free(coverage);
+    return ok;
 }
 
 /* Text on the GPU, as fire_gfx_drawTextIn and fire_gfx_rendererDrawText draw it: `font` NULL - the bitmap font of the renderer in its cells -, a built-in bitmap font or
  * TrueType at `size`; the colours already resolved (blended unless `copy`), `hasBg`: the cells / the line below in `bg`. 0: the GPU cannot (the caller draws it in software;
  * nothing was drawn when it says so before the first glyph - a glyph that does not fit in the atlas at all leaves the rest to the software as well). */
 static fire_gfx_int fire_gfx_gpuText(FireGfxFramebuffer* fb, const fire_gfx_int* clipIn, fire_gfx_int copy, FireGfxTextFont* font, fire_gfx_int small, fire_gfx_int cellW, fire_gfx_int cellH, fire_gfx_int size, fire_gfx_int x, fire_gfx_int y,
-                            const uint16_t* text, uint32_t n, uint32_t fg, fire_gfx_int hasBg, uint32_t bg) {
+                            const uint16_t* text, uint32_t n, uint32_t fg, fire_gfx_int hasBg, uint32_t bg, fire_gfx_int flags, fire_gfx_int contrast) {
     FireGfxGpuTwin* t = (FireGfxGpuTwin*)fb->gpu;
     fire_gfx_int clip[4], fgVisible;
     uint32_t i;
@@ -1642,13 +1680,18 @@ static fire_gfx_int fire_gfx_gpuText(FireGfxFramebuffer* fb, const fire_gfx_int*
     if (!fgVisible && !hasBg) return 1;
     if (font == NULL || font->bitmap) {
         /* a bitmap font: per character its cell (the background) and its bits */
-        fire_gfx_int sm = font == NULL ? small : font->smallBitmap;
-        fire_gfx_int cw = font == NULL ? cellW : fire_gfx_fontCellWidth(font), ch = font == NULL ? cellH : fire_gfx_fontCellHeight(font);
+        FireGfxFontCell cell;
+        const FireGfxBitmapFace* face;
+        fire_gfx_int cw, ch, own;
+        if (font != NULL) fire_gfx_fontCell(font, size, &cell);
+        else { cell.face = &g_fireGfxFaces[small ? FIRE_GFX_FACE_8X8 : FIRE_GFX_FACE_8X14]; cell.width = cellW; cell.height = cellH; cell.rows = 0; }
+        face = cell.face; cw = cell.width; ch = cell.height;
+        own = font == NULL || (cw == 8 && ch == face->rows);   /* (its own size: the bits as they are) */
         for (i = 0; i < n; i++) {
-            uint32_t c = text[i] < 256 ? text[i] : '?';
-            const uint8_t* rows = sm ? g_fireGfxGlyphs8x8[c] : g_fireGfxGlyphs8x14[c];
+            uint32_t c = fire_gfx_character(text[i]);
             if (hasBg && !fire_gfx_gpuShape(fb, clip[0], clip[1], clip[2], clip[3], x, y, cw, ch, 0, 0, bg, copy)) return 0;
-            if (fgVisible && !fire_gfx_gpuGlyph(t, clip, ((uint64_t)(sm ? 1 : 2) << 32) | c, x, y, cw, ch, NULL, rows, fg, copy)) return 0;
+            if (fgVisible && own && !fire_gfx_gpuGlyph(t, clip, ((uint64_t)(1 + (face - g_fireGfxFaces)) << 32) | c, x, y, cw, ch, NULL, face->glyphs + c * (uint32_t)face->rows, fg, copy)) return 0;
+            if (fgVisible && !own && !fire_gfx_gpuBitmapGlyph(t, clip, font, &cell, c, x, y, fg, copy)) return 0;
             x += cw;
         }
         return 1;
@@ -1656,10 +1699,12 @@ static fire_gfx_int fire_gfx_gpuText(FireGfxFramebuffer* fb, const fire_gfx_int*
     {
         FireGfxGpuText d;
         size = fire_gfx_clampFontSize(size);
-        if (hasBg && !fire_gfx_gpuShape(fb, clip[0], clip[1], clip[2], clip[3], x, y, fire_gfx_fontMeasure(font, text, n, size), fire_gfx_fontLineHeight(font, size), 0, 0, bg, copy)) return 0;
+        flags &= ~(FIRE_GFX_TEXT_LCD | FIRE_GFX_TEXT_BGR);   /* (the atlas holds one coverage per pixel: grey on the GPU) */
+        if (hasBg && !fire_gfx_gpuShape(fb, clip[0], clip[1], clip[2], clip[3], x, y, fire_gfx_fontMeasureWith(font, text, n, size, flags), fire_gfx_fontLineHeight(font, size), 0, 0, bg, copy)) return 0;
         if (!fgVisible) return 1;
-        d.t = t; d.clip = clip; d.font = (uint64_t)(uintptr_t)font * 31u + (uint64_t)size; d.x = x; d.base = y + fire_gfx_fontBaseline(font, size); d.rgba = fg; d.copy = copy; d.ok = 1;
-        fire_gfx_fontLayout(font, text, n, size, fire_gfx_gpuTtfGlyph, &d);
+        d.t = t; d.clip = clip; d.rgba = fg; d.copy = copy; d.ok = 1; d.preblend = NULL; d.preKey = 0;
+        if ((flags & FIRE_GFX_TEXT_GAMMA) && !copy) { d.preblend = fire_gfx_preblendTable(fg & 0xFFFFFFu, contrast, size); d.preKey = (uint64_t)(fire_gfx_darknessStep(fg & 0xFFFFFFu) + 1) << 8 | (uint64_t)contrast << 16; }
+        fire_gfx_fontVisit(font, text, n, size, flags, x, y, fire_gfx_gpuTtfGlyph, &d);
         return d.ok;
     }
 }

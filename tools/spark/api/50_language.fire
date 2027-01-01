@@ -1,0 +1,90 @@
+#import "ui.code"
+
+namespace Spark {
+    // A language for the code editor of spark (UI.Code.CodeEditor): the colours come at once from its lexer (line by line, on the UI thread - never
+    // wait for a process there), everything else asynchronously - the language asks its server (fire: forge serve) and answers through the lambda,
+    // on the UI thread (host.Post). A request may be answered late or never (the editor drops answers for an old version of the text).
+    interface ILanguage {
+        // "fire", "c", "markdown" ...
+        string Id { get; }
+        // a new lexer for one editor (it keeps no state between lines but the number it gives back)
+        UI.Code.ILexer Lexer()
+        // the editor opened / changed / closed the document (the language keeps the server's copy in step; `text` is the whole text)
+        undefined Opened(Spark.IDocument doc, string text)
+        undefined Changed(Spark.IDocument doc, string text)
+        undefined Closed(Spark.IDocument doc)
+        // completion at `offset` (UTF-16 units, as serve counts): reply(List<UI.Code.CompletionItem> items, int start)
+        undefined Complete(Spark.IDocument doc, defined int offset, undefined lambda<List<UI.Code.CompletionItem>, int> reply)
+        // hover text at `offset`: reply(string text) ("" none)
+        undefined Hover(Spark.IDocument doc, defined int offset, undefined lambda<string> reply)
+        // signature of the call at `offset`: reply(string label, List<string> parameters, int active, string documentation) (label "" none)
+        undefined Signature(Spark.IDocument doc, defined int offset, undefined lambda<string, generic List, int, string> reply)
+        // where the name at `offset` is declared: reply(Spark.Location place) (undefined none); its references: reply(List<Spark.Location>)
+        undefined Definition(Spark.IDocument doc, defined int offset, undefined lambda<Spark.Location> reply)
+        undefined References(Spark.IDocument doc, defined int offset, undefined lambda<generic List> reply)
+        // the folding regions: reply(int[] starts, int[] ends) (lines from 0); the regions #if leaves out, the same way
+        undefined Folding(Spark.IDocument doc, undefined lambda<any, any> reply)
+        undefined Inactive(Spark.IDocument doc, undefined lambda<any, any> reply)
+        // the outline: reply(List<Spark.Symbol>)
+        undefined Symbols(Spark.IDocument doc, undefined lambda<generic List> reply)
+        // the diagnostics of the document come through the host (IEditorHost.Publish) whenever the server says them
+    }
+
+    // (since 1.19) What a language may answer besides: all the overloads of a method, among which the boxes of the editor switch (CodeEditor.ShowHovers, ShowSignatures).
+    // A language without it answers Hover and Signature with one text each.
+    interface ILanguageOverloads {
+        // hover at `offset`: reply(List<UI.Code.SignatureItem> items, int selected) (one item for anything else than a method with overloads; empty: none)
+        undefined Hovers(Spark.IDocument doc, defined int offset, undefined lambda<List<UI.Code.SignatureItem>, int> reply)
+        // the call at `offset`: reply(List<UI.Code.SignatureItem> items, int selected, int active) - the overload that fits, the parameter being typed
+        undefined Signatures(Spark.IDocument doc, defined int offset, undefined lambda<List<UI.Code.SignatureItem>, int, int> reply)
+    }
+
+    // A symbol of the outline (a class, a method, a field), with its children.
+    class Symbol {
+        public string Name = ""
+        // "class", "interface", "enum", "method", "field", "property", "namespace"
+        public string Kind = ""
+        public defined int Line = 1
+        public defined int EndLine = 1
+        public List<Spark.Symbol> Children
+
+        construct(string name = "", string kind = "", defined int line = 1) {
+            this.Name = name
+            this.Kind = kind
+            this.Line = line
+            this.EndLine = line
+            this.Children = new List<Spark.Symbol>(Owns.Values)
+        }
+    }
+
+    // A language with colours only (a lexer of ui.code and nothing else): every request is answered with nothing.
+    class LexerLanguage : Spark.ILanguage {
+        string id
+        string lexerName
+
+        // `lexer`: "fire" (UI.Code.FireLexer) or anything else (UI.Code.PlainLexer)
+        construct(string id, string lexer) {
+            this.id = id
+            this.lexerName = lexer
+        }
+
+        public string Id { get { return this.id } }
+
+        public UI.Code.ILexer Lexer() {
+            if (this.lexerName == "fire") { return new UI.Code.FireLexer() }
+            return new UI.Code.PlainLexer()
+        }
+
+        public undefined Opened(Spark.IDocument doc, string text) { }
+        public undefined Changed(Spark.IDocument doc, string text) { }
+        public undefined Closed(Spark.IDocument doc) { }
+        public undefined Complete(Spark.IDocument doc, defined int offset, undefined lambda<List<UI.Code.CompletionItem>, int> reply) { reply(new List<UI.Code.CompletionItem>(), -1) }
+        public undefined Hover(Spark.IDocument doc, defined int offset, undefined lambda<string> reply) { reply("") }
+        public undefined Signature(Spark.IDocument doc, defined int offset, undefined lambda<string, generic List, int, string> reply) { reply("", new List<string>(), 0, "") }
+        public undefined Definition(Spark.IDocument doc, defined int offset, undefined lambda<Spark.Location> reply) { reply(undefined) }
+        public undefined References(Spark.IDocument doc, defined int offset, undefined lambda<generic List> reply) { reply(new List<Spark.Location>()) }
+        public undefined Folding(Spark.IDocument doc, undefined lambda<any, any> reply) { reply(new int[0], new int[0]) }
+        public undefined Inactive(Spark.IDocument doc, undefined lambda<any, any> reply) { reply(new int[0], new int[0]) }
+        public undefined Symbols(Spark.IDocument doc, undefined lambda<generic List> reply) { reply(new List<Spark.Symbol>()) }
+    }
+}

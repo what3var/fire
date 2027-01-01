@@ -1,0 +1,38 @@
+#import "ui"
+#import "i18n"
+
+namespace UI.Docking {
+    // The texts of ui.docking (docs/i18n/README.md): the domain "ui.docking" of I18n, its resources in i18n/ui.docking.<culture>.json (embedded).
+    class Texts {
+        // (added when the program starts: a program that imports the package has the texts of "ui.docking", also for {I18n ui.docking:...} in the markup)
+        static bool added = UI.Docking.Texts.Register()
+
+        static bool Register() {
+            I18n.Add("ui.docking", "en", new Resource("i18n/ui.docking.en.json").Text())
+            I18n.Add("ui.docking", "de", new Resource("i18n/ui.docking.de.json").Text())
+            I18n.Add("ui.docking", "fr", new Resource("i18n/ui.docking.fr.json").Text())
+            I18n.Add("ui.docking", "es", new Resource("i18n/ui.docking.es.json").Text())
+            I18n.Add("ui.docking", "pl", new Resource("i18n/ui.docking.pl.json").Text())
+            I18n.Add("ui.docking", "ru", new Resource("i18n/ui.docking.ru.json").Text())
+            return true
+        }
+
+        public static undefined Ensure() {
+            if (UI.Docking.Texts.added) { return }
+            UI.Docking.Texts.added = UI.Docking.Texts.Register()
+        }
+
+        public static string Get(string key) {
+            UI.Docking.Texts.Ensure()
+            return I18n.Text("ui.docking", key)
+        }
+
+        // A row of a menu whose header follows the culture (I18n.Bind).
+        public static UI.MenuItem Row(string key, undefined lambda onClick) {
+            UI.Docking.Texts.Ensure()
+            var row = new UI.MenuItem("", try take onClick)
+            I18n.Bind(row, "Header", "ui.docking", key)
+            return row
+        }
+    }
+}

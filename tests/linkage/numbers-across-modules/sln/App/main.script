@@ -1,0 +1,73 @@
+#nowarn TC014, TC074
+#import "Base"
+class Own : Base.Table {
+    private string keys = "mine"
+    public override defined int Twice(defined int v) { return v * 20 }
+    public string Keys() { return this.keys }
+    public undefined Swap() { this.Change(this.open) }
+    private undefined Change(ref defined int what[]) { what[0] = 7; what[1] = 8 }
+}
+class Loud : List<int> { public override undefined Add(int v) { base.Add(v * 100) } }
+class Run {
+    public static undefined Numbers() {
+        defined int sum = 0
+        for (int i = 0; i < 5; i++) { sum = Base.N.Add(sum, i) + Base.N.Clamp(i, 1, 3) }
+        print(sum + " " + Base.N.Half(3.0) + " " + Base.N.Half(3) + " " + Base.N.Even(4) + " " + Base.N.Even(5))
+        print(Base.N.Mask(0x1234$word) + " " + Base.N.Metres(150.0cm) + " " + Base.N.Metres(2m) + " " + Base.N.Len(1m) + " " + Base.N.Small(200))
+        print(Base.N.Maybe(3) + " " + Base.N.Maybe(undefined) + " " + Base.N.Clamp(0) + " " + Base.N.Clamp(12) + " " + Base.N.Clamp(12, hi: 20))
+        print(Base.N.Text(4, "n") + " " + Base.N.Same("x", 1) + " " + Base.N.Same(2, 1))
+        print(Base.N.Tries(2) + " " + Base.N.Tries(3))
+        try { print(Base.N.Fails(3)) } catch (e) { print(e.Message) }
+        any wrong = "text"
+        any big = 300
+        any none = undefined
+        try { print(Base.N.Add(wrong!int, 1)) } catch (e) { print(e.Message) }
+        try { print(Base.N.Small(big!byte)) } catch (e) { print(e.Message) }
+        try { print(Base.N.Add(none!int, 1)) } catch (e) { print(e.Message) }
+    }
+    public static undefined Lists() {
+        var ints = new List<int>()
+        var all = new List<any>()
+        var reals = new List<float>()
+        List<int> loud = new Loud()
+        for (int i = 0; i < 20; i++) { ints.Add(i); all.Add(i); reals.Add(i / 2.0); loud.Add(i) }
+        all.Add(true); all.Add("s"); ints.Add(undefined); ints.Insert(0, 5)
+        defined float sum = 0.0
+        for (int i = 0; i < 20; i++) { sum = sum + reals[i] + ints[i] + loud[i] }
+        print(sum + " " + ints.Count + " " + all.Count + " " + all[20] + all[21] + " " + ints[21] + " " + loud[3])
+        try { print(ints[22]) } catch (e) { print(e.Message) }
+        try { print(ints[-1]) } catch (e) { print(e.Message) }
+        delete ints
+        try { ints.Add(1) } catch (DestroyedException e) { print("destroyed") }
+    }
+    public static undefined Tables() {
+        var t = new Base.Table()
+        var own = new Own()
+        t.Put(3, 30); t.Put(4, undefined); own.Put(5, 50); own.Put(6, 60)
+        print(t.Show() + " " + t.Find(4) + " " + t.Find(9) + " " + t.Count + " " + t.Twice(4))
+        own.Swap()
+        print(own.Show() + " " + own.Find(6) + " " + own.Count + " " + own.Twice(4) + " " + own.Keys())
+    }
+}
+class Odd : Base.Meter {
+    public override defined int Step(defined int v) { if (v == 5) { throw new Exception("five") } return v * 2 }
+    public override int Loose(int v) { return v == undefined ? undefined : v + 10 }
+}
+class Mine : Base.IGauge { public defined int Read(defined int at) { return 1 } public float Level(float x) { return undefined } }
+Run.Numbers()
+Run.Lists()
+Run.Tables()
+var shared = new List<any>()
+shared.Add(1)
+var done = new Channel<string>()
+fire {
+    shared.Add(2)
+    done.Send("" + shared.Count + shared[1] + Base.N.Add(3, 4))
+}
+print(done.Receive())
+Base.Meter m = new Base.Meter()
+Base.Meter o = new Odd()
+print(m.Run(10) + " " + m.Show() + " " + o.Run(5) + " " + o.Show())
+try { print(o.Run(9)) } catch (e) { print(e.Message) }
+print(m.Step(4) + " " + o.Step(4) + " " + o.Rate(0.5, 4) + " " + m.Loose(8))
+print(Base.Panel.All(new Base.Gauge(), 10) + " | " + Base.Panel.All(new Mine(), 10))

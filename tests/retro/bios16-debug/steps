@@ -1,0 +1,7 @@
+title: bios16 unter dem Debugger ueber COM1 (ohne DOS: die Vektortabelle direkt, die Konsole des Programms liegt schon auf COM1; von der Diskette in QEMU gebootet, -serial tcp: zum Debugger-Client)
+needs: watcom qemu-system-i386 python3
+timeout 1800
+forge build -t bios16 prog.fire -m DEBUG --debug-info -o $OUT/PROG.EXE
+timeout 300
+sh python3 $CASE/../tools/dbgclient.py --port 47613 --break 5 --steps 1 --eval "a + b" --eval name --input World --timeout 100 -- sh $CASE/../tools/qemu-bios-serial.sh $OUT/PROG.img 47613
+expect prog.expected

@@ -1,0 +1,201 @@
+// The host's side of the display, without a window: a display file by itself, and a small fire program started with FIRE_DISPLAY_SHM (by `forge run`)
+// whose picture is read, which gets a click and says so on its output. `forge test packages/ui.host/ui.host.fireproj` (also with --engine native).
+#import "testing"
+
+class HostTests {
+    string folder = ""
+
+    [PrepareTesting]
+    undefined Start() {
+        this.folder = IO.Path.Combine(IO.Path.GetTempPath(), "fire-ui-host-tests")
+        if (IO.Directory.Exists(this.folder)) { IO.Directory.Delete(this.folder, true) }
+        IO.Directory.CreateDirectory(this.folder)
+    }
+
+    [CleanTesting]
+    undefined Stop() { IO.Directory.Delete(this.folder, true) }
+
+    // The file: its header, the ring (full after `slots` events nobody takes), and it goes with Close.
+    [Test]
+    undefined DisplayFile() {
+        var d = UI.Host.DisplayFile.Create(this.folder, 4, 64 * 64 * 4)
+        var path = d.Path
+        Testing.Assert.IsTrue(IO.File.Exists(path), path)
+        var head = IO.File.ReadAllBytes(path)
+        Testing.Assert.AreEqual("FIRESHM1", head.Slice(0, 8).ToString())
+        Testing.Assert.AreEqual(4096 + 4 * 128 + 64 * 64 * 4, head.length)
+        Testing.Assert.AreEqual(0, d.ProgramPid)
+        Testing.Assert.IsTrue(d.MouseDown(1, 10, 20))
+        Testing.Assert.IsTrue(d.MouseUp(1, 10, 20))
+        Testing.Assert.IsTrue(d.Text("hi"))
+        Testing.Assert.IsTrue(d.Key(UI.Keys.Enter, UI.KeyMods.None, true))
+        Testing.Assert.IsFalse(d.Key(UI.Keys.Enter, UI.KeyMods.None, false))
+        var fb = new Framebuffer(1, 1)
+        Testing.Assert.IsFalse(d.TakeFrame(fb))
+        d.Close()
+        Testing.Assert.IsFalse(IO.File.Exists(path))
+    }
+
+    // The colour at (x, y) as 0xRRGGBB.
+    static defined int Pixel(Framebuffer fb, defined int x, defined int y) {
+        var o = (y * fb.Width() + x) * 4
+        return (fb.ReadByte(o) << 16) | (fb.ReadByte(o + 1) << 8) | fb.ReadByte(o + 2)
+    }
+
+    // (`scaled`: the program takes the scale it is given - FIRE_SCALE from the view)
+    static string ChildSource(bool scaled = false) {
+        return "#import \"ui\"\n" +
+            "var fb = new Framebuffer(200, 120)\n" +
+            "var win = new Window(fb, \"child\")\n" +
+            "var ui = new UI.Root(fb, win, " + (scaled ? "true" : "false") + ")\n" +
+            "ui.Dark = false\n" +
+            "ui.Theme.Font = \"\"\n" +
+            "ui.Theme.Glass = false\n" +
+            "ui.Theme.Transparency = false\n" +
+            "var c = new UI.Canvas()\n" +
+            "var b = new UI.Button(\"Click me\", 20, 20, 120, 40)\n" +
+            "c.Add(b)\n" +
+            "ui.Add(c)\n" +
+            "b.OnClick = func () => { print(\"clicked\") }\n" +
+            "print(\"ready\")\n" +
+            "ui.Run()\n" +
+            "print(\"bye\")\n"
+    }
+
+    // A program in its own process: its picture arrives, a click on its button reaches it, closing its window ends it.
+    [Test]
+    undefined Child() {
+        var source = IO.Path.Combine(this.folder, "child.fire")
+        IO.File.WriteAllText(source, HostTests.ChildSource())
+        var fb = new Framebuffer(200, 120)
+        var ui = new UI.Root(fb, systemScale: false)
+        var view = new UI.Host.HostView(0, 0, 200, 120)
+        view.Program = source
+        ui.Add(view)
+        var ended = new List<int>()
+        view.OnExited = func (int code) on ended => { Add(code) }
+        ui.Update()
+        Testing.Assert.IsTrue(view.IsRunning, "not running: " + view.LastError + " (natively: FIRE_FORGE names the forge that runs the program)")
+        Testing.Assert.IsTrue(view.WaitForFrame(1min), "no picture: " + ", ".Join(view.Messages))
+        ui.Update()
+        Testing.Assert.AreEqual(200, view.Picture.Width())
+        Testing.Assert.AreEqual(120, view.Picture.Height())
+        Testing.Assert.IsTrue(view.Display.ProgramPid > 0)
+        // the button is drawn: the middle of it differs from the corner of the window
+        Testing.Assert.IsTrue(HostTests.Pixel(view.Picture, 80, 40) != HostTests.Pixel(view.Picture, 2, 2), "no button in the picture")
+        // and the root shows the picture
+        Testing.Assert.AreEqual(HostTests.Pixel(view.Picture, 80, 40), HostTests.Pixel(fb, 80, 40))
+        // a click on the button
+        var before = view.Display.Frames
+        ui.Dispatch([9, 80, 40])
+        ui.Dispatch([8, 1, 80, 40])
+        ui.Dispatch([11, 1, 80, 40])
+        var end = DateTime.UtcNow.Ticks / 10000 + 20000
+        while (!view.Messages.Contains("clicked") && DateTime.UtcNow.Ticks / 10000 < end) {
+            ui.Update()
+            Sleep(10)
+        }
+        Testing.Assert.IsTrue(view.Messages.Contains("clicked"), "no click: " + ", ".Join(view.Messages))
+        Testing.Assert.IsTrue(view.Display.EventsTaken >= 3)
+        Testing.Assert.IsTrue(view.WaitForFrame(5000, before) || view.Display.Frames > before)
+        // stop: the window closes, the program ends by itself
+        view.Stop(10s)
+        Testing.Assert.IsFalse(view.IsRunning)
+        Testing.Assert.AreEqual(0, view.ExitCode)
+        Testing.Assert.IsTrue(view.Messages.Contains("bye"), ", ".Join(view.Messages))
+        Testing.Assert.AreEqual(1, ended.Count)
+    }
+
+    // A root at 150 %: the program draws at that scale (FIRE_SCALE) - its picture has the pixels of the screen and is shown one to one, its logical size is
+    // the view's; a click at a pixel of the screen reaches the button there (the view gives the program the mouse in its pixels).
+    [Test]
+    undefined Scaled() {
+        var source = IO.Path.Combine(this.folder, "scaled.fire")
+        IO.File.WriteAllText(source, HostTests.ChildSource(true))
+        var fb = new Framebuffer(300, 180)
+        var ui = new UI.Root(fb, systemScale: false)
+        ui.SetScale(1.5, false)
+        Testing.Assert.AreEqual(200, ui.Width)
+        var view = new UI.Host.HostView(0, 0, 200, 120)
+        view.Program = source
+        ui.Add(view)
+        ui.Update()
+        Testing.Assert.IsTrue(view.IsRunning, "not running: " + view.LastError)
+        Testing.Assert.IsTrue(view.Scale == 1.5, "scale " + view.Scale)
+        Testing.Assert.IsTrue(view.WaitForFrame(60000), "no picture: " + ", ".Join(view.Messages))
+        var end = DateTime.UtcNow.Ticks / 10000 + 20000
+        while (view.Picture.Width() != 300 && DateTime.UtcNow.Ticks / 10000 < end) {
+            view.WaitForFrame(new TimeSpan(0, 0, 1))
+        }
+        ui.Update()
+        Testing.Assert.AreEqual(300, view.Picture.Width())
+        Testing.Assert.AreEqual(180, view.Picture.Height())
+        Testing.Assert.AreEqual(200, view.PictureWidth)
+        Testing.Assert.AreEqual(120, view.PictureHeight)
+        Testing.Assert.AreEqual(30, view.ToProgram(20))
+        Testing.Assert.AreEqual(2, view.ToProgram(1))
+        Testing.Assert.AreEqual(20, view.ToView(30))
+        // the button (logical 20, 20, 120 x 40) is at 30, 30 .. 210, 90 of the picture - and of the root's framebuffer, one to one
+        Testing.Assert.IsTrue(HostTests.Pixel(view.Picture, 150, 60) != HostTests.Pixel(view.Picture, 2, 2), "no button in the picture")
+        Testing.Assert.AreEqual(HostTests.Pixel(view.Picture, 150, 60), HostTests.Pixel(fb, 150, 60))
+        Testing.Assert.AreEqual(HostTests.Pixel(view.Picture, 200, 85), HostTests.Pixel(fb, 200, 85))
+        Testing.Assert.AreEqual(HostTests.Pixel(view.Picture, 250, 150), HostTests.Pixel(fb, 250, 150))
+        // a click right of the button (240 of the screen: logical 160) misses it - given as logical pixels, the program would take 160 for 106, on the button
+        var frames = view.Display.EventsTaken
+        ui.Dispatch([9, 240, 60])
+        ui.Dispatch([8, 1, 240, 60])
+        ui.Dispatch([11, 1, 240, 60])
+        end = DateTime.UtcNow.Ticks / 10000 + 20000
+        while (view.Display.EventsTaken < frames + 3 && DateTime.UtcNow.Ticks / 10000 < end) {
+            ui.Update()
+            Sleep(10)
+        }
+        for (var i = 0; i < 30; i++) {
+            ui.Update()
+            Sleep(10)
+        }
+        Testing.Assert.IsFalse(view.Messages.Contains("clicked"), ", ".Join(view.Messages))
+        // one near its right end (205: logical 136) hits it
+        ui.Dispatch([9, 205, 60])
+        ui.Dispatch([8, 1, 205, 60])
+        ui.Dispatch([11, 1, 205, 60])
+        end = DateTime.UtcNow.Ticks / 10000 + 20000
+        while (!view.Messages.Contains("clicked") && DateTime.UtcNow.Ticks / 10000 < end) {
+            ui.Update()
+            Sleep(10)
+        }
+        Testing.Assert.IsTrue(view.Messages.Contains("clicked"), "no click: " + ", ".Join(view.Messages))
+        view.Stop(10000)
+        Testing.Assert.AreEqual(0, view.ExitCode)
+    }
+
+    // What docs/ui/host.md names for the program (WorkingDirectory, Start, Pump, HasExited, HasPicture, Restart): a program that draws once and ends
+    // (the design view of spark) - started by hand in its folder, its last picture stays after its end.
+    [Test]
+    undefined DrawsOnceAndEnds() {
+        var source = IO.Path.Combine(this.folder, "once.fire")
+        IO.File.WriteAllText(source, "#import \"ui\"\n#import \"filesystem\"\nvar fb = new Framebuffer(80, 50)\nvar win = new Window(fb, \"once\")\nvar r = new Renderer(fb)\nr.FillRect(0, 0, 80, 50, new SolidBrush(0xFF2060A0))\nwin.PresentArea(0, 0, 80, 50)\nprint(IO.File.Exists(\"once.fire\"))\nwin.Cycle()\n")
+        var view = new UI.Host.HostView(0, 0, 80, 50)
+        view.AutoStart = false
+        view.Program = "once.fire"
+        view.WorkingDirectory = this.folder
+        Testing.Assert.IsFalse(view.HasExited)
+        view.Start()
+        var end = DateTime.UtcNow.Ticks / 10000 + 60000
+        while (!view.HasExited && DateTime.UtcNow.Ticks / 10000 < end) {
+            view.Pump()
+            Sleep(10)
+        }
+        Testing.Assert.IsTrue(view.HasExited, "it did not end: " + ", ".Join(view.Messages))
+        Testing.Assert.AreEqual(0, view.ExitCode, ", ".Join(view.Messages))
+        Testing.Assert.IsTrue(view.Messages.Contains("True"), "not in its folder: " + ", ".Join(view.Messages))
+        Testing.Assert.IsTrue(view.HasPicture)
+        Testing.Assert.AreEqual(80, view.Picture.Width())
+        // (Pixel reads the bytes in memory order: B, G, R)
+        Testing.Assert.AreEqual(0xA06020, HostTests.Pixel(view.Picture, 10, 10))
+        view.Restart()
+        Testing.Assert.IsTrue(view.IsRunning)
+        view.Stop(10000)
+        Testing.Assert.IsFalse(view.IsRunning)
+    }
+}

@@ -1,0 +1,22 @@
+// DECISIONS Nachtrag 21.12.2026 (5), TYPING 5.1: a value of type 'any' goes into a lambda declaration only with a cast, as into a class - a variable,
+// a parameter (also 'lambda<T>' of a generic class), a field, an assignment, a return: TC001/TC002/TC003, a warning in lax mode, with the cast to write.
+// 'x!lambda<int>' and 'x is of lambda<int> l' keep the whole lambda type; the run time checks the cast as a declaration does.
+class Box<T> {
+    public any lambda<T> f
+    construct(any lambda<T> g) { this.f = g }
+}
+class Tools {
+    public static any lambda<int> Pick(any x) { return x }
+}
+any raw = (int x) => x * 2
+any lambda<int> a = raw
+var b = new Box<int>(raw)
+b.f = raw
+print(a(1) + b.f(2) + Tools.Pick(raw)(3))
+any lambda<int> c = raw!lambda<int>
+print(c(4))
+if (raw is of lambda<int> l) { print(l(5)) }
+print(raw is of lambda<string>)
+try { any d = raw!(any lambda<string>); print("no") } catch (ArgumentException e) { print(e.Message) }
+//# modes: Release
+//# name: types: a lambda from any into a lambda declaration wants a cast, as an object does (DECISIONS 21.12.2026 (5))

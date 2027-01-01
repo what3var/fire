@@ -1,0 +1,15 @@
+title: forge serve - `new Resource("path")` in the analysis as in a build: the path becomes the number of the resource (it was TC002 "Cannot assign a value of type 'string' to parameter 'id' of 'new Resource' of type 'int'" on every such line, strict an error), relative to the folder of its file (a script in a subfolder), and a path that names no file is the error the build reports (E2006, the line in its text); the file is not read
+sh mkdir -p $OUT/r/res $OUT/r/sub/deep && printf 'data' > $OUT/r/res/data.txt && printf '{ "format": 1, "name": "r", "type": "exe", "entry": "main.fire", "settings": { "typeChecking": "strict" } }\n' > $OUT/r/r.fireproj && printf 'print(new Resource("res/data.txt").Text())\nprint(Thing.Text())\n' > $OUT/r/main.fire && printf 'class Thing {\n    public static string Text() { return new Resource("../../res/data.txt").Text() }\n}\n' > $OUT/r/sub/deep/thing.fire
+# the build is clean
+sh $FORGE build --check $OUT/r/r.fireproj
+lacks "TC002"
+lacks "error"
+# 2: a path that names no file (line 2); 3: the document as the file has it; 4: the whole project
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":60000}}' '{"method":"project","params":{"key":"k","files":["$OUT/r/main.fire","$OUT/r/sub/deep/thing.fire"],"typeChecking":"strict","projectFile":"$OUT/r/r.fireproj"}}' '{"method":"open","params":{"path":"$OUT/r/main.fire","version":1,"text":"print(new Resource(\"res/data.txt\").Text())\nprint(new Resource(\"res/nope.txt\").Text())\n","project":"k"}}' '{"id":2,"method":"diagnose","params":{"path":"$OUT/r/main.fire"}}' '{"method":"open","params":{"path":"$OUT/r/main.fire","version":2,"text":"print(new Resource(\"res/data.txt\").Text())\nprint(Thing.Text())\n","project":"k"}}' '{"id":3,"method":"diagnose","params":{"path":"$OUT/r/main.fire"}}' '{"id":4,"method":"checkProject","params":{"key":"k"}}' '{"id":90,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+contains "{\"id\":2,\"result\":{\"version\":1,\"items\":[{\"line\":1,\"column\":0,\"severity\":\"error\",\"code\":\"E2006\",\"message\":\"Resource file not found: 'res/nope.txt' ('$OUT/r/res/nope.txt', line 2).\",\"file\":null}]}}"
+contains "{\"id\":3,\"result\":{\"version\":2,\"items\":[]}}"
+contains "{\"path\":\"$OUT/r/main.fire\",\"version\":2,\"items\":[]},{\"path\":\"$OUT/r/sub/deep/thing.fire\",\"items\":[]}"
+lacks "TC002"
+sh test ! -s $OUT/serve.err

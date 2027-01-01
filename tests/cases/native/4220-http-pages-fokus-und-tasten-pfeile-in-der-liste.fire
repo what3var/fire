@@ -1,13 +1,13 @@
 #import "http.pages"
 [Page "/keys"]
 class KeysPage {
-    UI.Panel view
+    public UI.Panel View
     UI.TextBox name
     UI.ListBox list
     UI.Label said
-    Http.Browser browser
+    public Http.Browser browser
     construct() {
-        this.view = new UI.Panel(0, 0, 400, 400)
+        this.View = new UI.Panel(0, 0, 400, 400)
         var stack = new UI.StackPanel(0, 0, -1, -1)
         var tb = new UI.TextBox("", 0, 0, 120, -1)
         tb.OnEnter = func () on this => { this.said.Text = "enter " + this.name.Text }
@@ -26,12 +26,12 @@ class KeysPage {
         var l = new UI.Label("none")
         this.said = l
         stack.Add(take l)
-        this.view.Add(take stack)
+        this.View.Add(take stack)
     }
     undefined Edit() {
         this.browser.Focus(this.name)
-        this.browser.OnKey(func (int key, int mod) on this => {
-            if (UI.Keys.Shortcut(mod) && key == 115) {
+        this.browser.OnKey(func (UI.Keys key, UI.KeyMods mod) on this => {
+            if (UI.Keyboard.Shortcut(mod) && key == UI.Keys.S) {
                 this.said.Text = "saved"
                 return true
             }
@@ -40,7 +40,7 @@ class KeysPage {
     }
 }
 var server = new Http.AppServer("127.0.0.1", 0)
-server.Settings.showErrors = true
+server.Settings.ShowErrors = true
 server.PushTo(new Http.Sessions()).PushTo(new Http.Pages("Keys"))
 int port = server.Port
 int done = 0
@@ -52,7 +52,7 @@ fire taking port {
     string cookie = r.Header("Set-Cookie").Substring(0, 45)
     int at = html.IndexOf("data-circuit=\"") + 14
     string circuit = html.Substring(at, 32)
-    var out = "page " + r.status + "\n"
+    var out = "page " + r.Status + "\n"
     var h = new Http.Headers()
     h.Set("Cookie", cookie)
     var ws = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/_fire/ws?c=" + circuit, 5000, h)

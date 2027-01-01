@@ -1,0 +1,39 @@
+typed n: Field 'n' is an int, not String.
+typed small: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+typed s: stored
+typed xs: An array of int is declared here, not String.
+typed q: Field 'q' is of type Q, not Z.
+n: Field 'n' is an int, not String.
+small: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+s: stored
+ds: Field 'ds' is a string and never undefined.
+xs: An array of int is declared here, not String.
+ys: An array of int is declared here, not String.
+q: Field 'q' is of type Q, not Z.
+dq: Field 'dq' is of type Q and never undefined.
+qs: An array of Q is declared here, not String.
+c: Field 'c' is of type Col, not String.
+shape: Field 'shape' is of type IShape, not Q.
+list: Field 'list' is of type List, not Q.
+f: Field 'f' is of type (int lambda<int>), not Int.
+len: Expected unit 'm', got: s.
+buf: A byte buffer is declared here, not String.
+free: stored
+xs2: An element of an array of int must be an int (or undefined), not Float.
+xs3: stored
+q3: stored
+local n: The variable the pointer leads to is an int, not String.
+local xs: An array of int is declared here, not String.
+local ys: An array of int is declared here, not String.
+local q: The variable the pointer leads to is of type Q, not Z.
+local s: stored
+local l: The variable the pointer leads to is of type List, not Q.
+local dq: The variable the pointer leads to is of type Q and never undefined.
+local c: The variable the pointer leads to is of type Col, not String.
+local f: The variable the pointer leads to is of type (int lambda<int>), not Int.
+global xs: An array of int is declared here, not String.
+global q: The variable the pointer leads to is of type Q, not Z.
+box: Field 'item' is of type T (int), not String.
+box items: An array is declared here, not String.
+box list: Field 'list' is of type List, not String.
+box local: The variable the pointer leads to is of type T (int), not String.

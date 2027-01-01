@@ -1,0 +1,23 @@
+title: foreach by an index over classes with [RawList] of another module - a List, a class of a library in the program, a class of the program in the library, with a plugin all of them; a class with a GetEnumerator or an operator[] of its own goes its way (static, shared, plugin)
+# (the class says "enumerator" when it is asked for one: what is printed is the way taken)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared $OUT/kit && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+env FIRE_TEST_PLUGIN=
+forge bytecode All.firesln -p FHost -o $OUT/app.fbc
+vm $OUT/app.fbc
+expect $CASE/app.expected
+forge build All.firesln -p FHost --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $CASE/app.expected
+forge build All.firesln -p FHost --engine native --toolchain gcc --linkage shared -o $OUT/shared/app
+run $OUT/shared/app
+expect $CASE/app.expected
+forge build All.firesln -p FKit --engine native --toolchain gcc --host $OUT/shared/app -o $OUT/kit/kit
+env FIRE_TEST_PLUGIN=$OUT/kit/kit.fireplugin
+vm $OUT/app.fbc
+expect $CASE/plugin.expected
+env FIRE_TEST_PLUGIN=$OUT/kit/kit.so
+run $OUT/shared/app
+expect $CASE/plugin.expected

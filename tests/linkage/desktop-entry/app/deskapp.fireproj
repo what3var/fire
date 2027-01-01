@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "deskapp",
+  "type": "exe",
+  "entry": "main.fire",
+  // a program with a window for Linux: forge writes deskapp.desktop, the icon as PNGs (from the .ico: 8 bit, 24 bit and a PNG image) and the MIME types
+  "desktopEntry": { "categories": [ "Development", "IDE" ] },
+  "fileTypes": [
+    { "extensions": [ ".fdesk", "fdesk2" ], "mimeType": "application/x-fire-deskapp", "name": "Desk <App> & document", "subClassOf": "text/plain", "icon": "type.png" },
+    { "extension": ".txt", "mimeType": "text/plain", "openWithOnly": true }
+  ],
+  "settings": { "subsystem": "gui", "icon": "deskapp.ico", "name": "Desk App", "description": "A program\twith a window" }
+}

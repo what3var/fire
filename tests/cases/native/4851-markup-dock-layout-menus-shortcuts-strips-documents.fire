@@ -1,0 +1,37 @@
+#include "markup/Shell4851.fxml"
+// The main window of an IDE in markup: a menu bar with short keys, tool strips at two edges, tool windows docked, tabbed by Group, floating and hidden,
+// documents in two groups, a status bar; the handlers of menu rows, strip buttons, OnClose of a tool window and OnClosing/OnClosed of the documents.
+class Main : Shell4851Base {
+    public override undefined Save(any sender) { print("save") }
+    public override undefined Reopen(any sender) { print("reopen") }
+    public override undefined Start(any sender) { print("run") }
+    public override undefined OpenFile(any sender) { print("open") }
+    public override undefined OutputClosed(any sender) { print("output closed") }
+    public override bool Closing(any sender, UI.TabItem tab) {
+        print("closing " + tab.Header)
+        return !tab.IsDirty
+    }
+    public override undefined Closed(any sender, UI.TabItem tab) { print("closed " + tab.Header) }
+}
+var w = new Main()
+var root = w.UIRoot
+root.Theme.Font = ""
+root.Draw()
+var dm = w.dock
+print("strips top " + dm.TopStrips.Strips.Count + " left " + dm.LeftStrips.Strips.Count + " status " + (dm.StatusBar != undefined))
+print("left panes " + dm.LeftPanes.Count + " tabs " + w.explorer.Pane().Windows.Count + " output " + w.output.Side + " sizes " + dm.LeftSize + " " + dm.BottomSize)
+print("notes floating " + w.notes.IsFloating + " props hidden " + w.props.IsHidden)
+print("quick " + w.quick.IsChecked + " tip " + w.open.ToolTip + " busy " + w.busy.Value + "/" + w.busy.Maximum + " status " + w.status.Text)
+var docs = w.docs
+print("documents " + docs.Count + " groups " + docs.GroupCount + " active " + docs.ActiveDocument.Header + " tooltip " + docs.Find("/p/main.fire").ToolTip)
+root.Dispatch([24, 115, 22, 0x40, false])
+root.Dispatch([24, 116, 23, 0x41, false])
+root.Dispatch([24, 1073741886, 62, 0, false])
+w.open.Click()
+print("close util: " + docs.Close(docs.Find("/p/util.fire")))
+print("close main: " + docs.Close(docs.Find("/p/main.fire")))
+root.Draw()
+print("documents " + docs.Count + " groups " + docs.GroupCount)
+w.output.Close()
+print("output hidden " + w.output.IsHidden)
+//# name: Markup: Hauptfenster einer IDE - Menüs mit Kurztasten, ToolStrips, ToolWindows (Group, Floating, Hidden), Documents in Gruppen, StatusBar

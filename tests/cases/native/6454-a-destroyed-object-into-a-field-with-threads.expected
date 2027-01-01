@@ -1,0 +1,9 @@
+field: Access to a destroyed object.
+static: Access to a destroyed object.
+other: Access to a destroyed object.
+new ok
+field: Access to a destroyed object.
+static: Access to a destroyed object.
+other: Access to a destroyed object.
+new ok
+end

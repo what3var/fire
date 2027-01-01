@@ -1,0 +1,5 @@
+// Included by app.rc: not compiled on its own (IDS_CHECK is its).
+STRINGTABLE
+BEGIN
+    IDS_CHECK "FireResourceCheck"
+END

@@ -1,0 +1,755 @@
+namespace UI {
+    /// <summary>What a UI.CircuitFace shows: how one kind of part looks and how it is operated. The base of the classes below; positions are units of the drawing (logical
+    /// pixels at the zoom 1), measured from the upper left corner of the thing.</summary>
+    class FacePart {
+        public UI.CircuitFace Face
+        // the size of the thing, without the texts below it
+        public defined int Width = 80
+        public defined int Height = 80
+        // its size can be chosen (an oscilloscope); then at least this much
+        public bool CanSize = false
+        public defined int MinWidth = 40
+        public defined int MinHeight = 40
+        // who holds it: 0 nobody, -1 the mouse (or the first finger), -2 the keyboard, else a further finger (number + 1)
+        public defined int Holder = 0
+
+        construct(UI.CircuitFace face, defined int width, defined int height) {
+            this.Face = face
+            this.Width = width
+            this.Height = height
+        }
+
+        /// <summary>The element of the schematic (undefined: it is gone).</summary>
+        public Circuits.Element Element { get { return this.Face.Element } }
+
+        /// <summary>Can a hand move it?</summary>
+        public bool Operable() { return true }
+        /// <summary>Does it hold only as long as the finger or the key does (a push button)?</summary>
+        public bool Momentary() { return false }
+
+        /// <summary>Reads what the circuit does; true if the picture is another one now. `slow`: also the numbers of instruments, five times a second.</summary>
+        public bool Sample(bool slow) { return false }
+        /// <summary>Draws it in the box (0, 0, w, h).</summary>
+        public undefined Draw(UI.FaceInk ink, defined float w, defined float h) { }
+        /// <summary>What it does now in words, for the tooltip: "on, 9.1 mA".</summary>
+        public string State() { return "" }
+
+        // ---- the hand: `who` as Holder; true: it was for this part ----
+        public undefined Down(Root root, defined int who, defined float x, defined float y) { }
+        public undefined Move(Root root, defined int who, defined float x, defined float y) { }
+        public undefined Up(Root root, defined int who) { }
+        /// <summary>The wheel at (x, y): `steps` above 0 is up.</summary>
+        public bool Wheel(Root root, defined int steps, defined float x, defined float y) { return false }
+        public bool Key(Root root, UI.Keys key, UI.KeyMods mod) { return false }
+        public undefined KeyUp(Root root, UI.Keys key) { }
+        /// <summary>The key that is its own (CircuitFace.Key).</summary>
+        public undefined OwnKey(Root root, bool down) { }
+
+        // ---- for the parts ----
+        public string Word(string key) { return UI.CircuitTexts.Get("face." + key) }
+        /// <summary>The current through its part, for the tooltip.</summary>
+        public string CurrentText() {
+            var e = this.Element
+            if (e == undefined || e.Part == undefined) { return "" }
+            return UI.CircuitView.Show(Math.Abs(e.Part.CurrentRaw())!float, "A")
+        }
+        protected static defined int IndexOf(string all[], string one) {
+            for (var i = 0; i < all.length; i = i + 1) { if (all[i] == one) { return i } }
+            return -1
+        }
+        // up, right: one on; down, left: one back; 0: another key
+        public static defined int Step(UI.Keys key) {
+            if (key == UI.Keys.Up || key == UI.Keys.Right) { return 1 }
+            if (key == UI.Keys.Down || key == UI.Keys.Left) { return -1 }
+            return 0
+        }
+    }
+
+    // A toggle switch on its plate: I above, 0 below.
+    class ToggleFace : FacePart {
+        defined bool isOn = false
+        construct(UI.CircuitFace face) : base(face, 60, 112) { }
+
+        public override bool Sample(bool slow) {
+            var now = this.Element.Flag("closed") ?? false
+            if (now == this.isOn) { return false }
+            this.isOn = now
+            return true
+        }
+        public override string State() { return this.Word(this.isOn ? "on" : "off") + ", " + this.CurrentText() }
+
+        undefined Set(bool isOn) { this.Face.Operate(isOn ? "true" : "false") }
+        public override undefined Down(Root root, defined int who, defined float x, defined float y) { this.Set(!this.Element.Flag("closed")) }
+        public override bool Wheel(Root root, defined int steps, defined float x, defined float y) {
+            this.Set(steps > 0)
+            return true
+        }
+        public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key == UI.Keys.Space) {
+                if (!root.KeyRepeated) { this.Set(!this.Element.Flag("closed")) }
+                return true
+            }
+            var step = UI.FacePart.Step(key)
+            if (step != 0) { this.Set(step > 0) }
+            return step != 0
+        }
+        public override undefined OwnKey(Root root, bool down) {
+            if (down) { this.Set(!this.Element.Flag("closed")) }
+        }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            var cx = w / 2
+            var cy = h / 2
+            ink.Body(cx - 24, 2, 48, h - 4, 6, 0xD9D5DE, 0x9A95A2, 0x6A6572)
+            ink.Text(cx, 12, "I", 0x2E2A33, 11, 2)
+            ink.Text(cx, h - 12, "0", 0x2E2A33, 11, 2)
+            // the nut and the hole
+            defined float nut[] = new float[12]
+            for (var i = 0; i < 6; i = i + 1) {
+                nut[2 * i] = UI.FaceInk.Px(cx, 30.0 + 60 * i, 17)
+                nut[2 * i + 1] = UI.FaceInk.Py(cy, 30.0 + 60 * i, 17)
+            }
+            ink.Polygon(nut, 0xB6B1BD)
+            ink.Path(nut, 0x6A6572, 1, true)
+            ink.Dome(cx, cy, 11, 0x7C7784, 0xD9D5DE)
+            ink.Circle(cx, cy, 7, 0x1D1A20)
+            // the lever
+            var up = this.isOn ? -1.0 : 1.0
+            ink.Polygon([cx - 4.0, cy, cx + 4.0, cy, cx + 6.0, cy + up * 26, cx - 6.0, cy + up * 26], 0xC9C4CF)
+            ink.Polygon([cx - 1.0, cy, cx + 2.0, cy, cx + 3.0, cy + up * 26, cx - 2.0, cy + up * 26], 0xF7F5F9)
+            ink.Dome(cx, cy + up * 27, 8, 0x8D8894, 0xFFFFFF)
+        }
+    }
+
+    // A push button of 12 mm with a round cap. It is pressed as long as somebody holds it: the mouse, a finger, Space, its own key; Shift+click keeps it down until the
+    // next press.
+    class PushFace : FacePart {
+        defined bool down = false
+        defined bool latched = false
+        // how many hold it
+        List<int> holders
+
+        construct(UI.CircuitFace face) : base(face, 64, 64) { this.holders = new List<int>() }
+
+        public override bool Momentary() { return true }
+        public override bool Sample(bool slow) {
+            var now = this.Element.Flag("closed") ?? false
+            if (now == this.down) { return false }
+            this.down = now
+            return true
+        }
+        public override string State() { return this.Word(this.latched ? "latched" : this.down ? "pressed" : "released") + ", " + this.CurrentText() }
+
+        undefined Apply() { this.Face.Operate(this.latched || this.holders.Count > 0 ? "true" : "false") }
+        undefined Hold(defined int who) {
+            if (this.holders.IndexOf(who) < 0) { this.holders.Add(who) }
+            this.Apply()
+        }
+        undefined LetGo(defined int who) {
+            var i = this.holders.IndexOf(who)
+            if (i < 0) { return }
+            this.holders.RemoveAt(i)
+            this.Apply()
+        }
+
+        public override undefined Down(Root root, defined int who, defined float x, defined float y) {
+            this.latched = (!this.latched && UI.Keyboard.Shift(root.Modifiers)) ?? false
+            this.Hold(who)
+        }
+        public override undefined Up(Root root, defined int who) { this.LetGo(who) }
+        public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key != UI.Keys.Space && key != UI.Keys.Enter) { return false }
+            if (!root.KeyRepeated) {
+                this.latched = (!this.latched && UI.Keyboard.Shift(mod)) ?? false
+                this.Hold(-2)
+            }
+            return true
+        }
+        public override undefined KeyUp(Root root, UI.Keys key) {
+            if (key == UI.Keys.Space || key == UI.Keys.Enter) { this.LetGo(-2) }
+        }
+        public override undefined OwnKey(Root root, bool down) {
+            if (down) {
+                this.latched = false
+                this.Hold(-3)
+            } else { this.LetGo(-3) }
+        }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            defined int[32] tone = this.Face.ToneOf(0xD23C3C)
+            var cx = w / 2
+            var cy = h / 2
+            ink.Body(cx - 27, cy - 27, 54, 54, 5, 0x3A363F, 0x211E25, 0x57505F)
+            for (var i = 0; i < 4; i = i + 1) { ink.Circle(cx - 21 + 42 * (i % 2), cy - 21 + 42 * (i / 2), 3, 0xA8A3AE) }
+            ink.Circle(cx, cy, 21, 0x141216)
+            if (this.down) {
+                ink.Dome(cx, cy, 17, UI.FaceInk.Mix(tone, 0x000000, 0.45), UI.FaceInk.Mix(tone, 0x000000, 0.12))
+                // (a ring besides the darker cap: the colour alone is no sign; a latched one is held by a double ring)
+                ink.CircleLine(cx, cy, 21, 0xFF479A, 2)
+                if (this.latched) { ink.CircleLine(cx, cy, 11, 0xFF479A, 2) }
+            } else {
+                ink.Circle(cx + 2, cy + 3, 18, 0x000000, 90)
+                ink.Dome(cx, cy, 18, UI.FaceInk.Mix(tone, 0x000000, 0.25), UI.FaceInk.Mix(tone, 0xFFFFFF, 0.28))
+            }
+        }
+    }
+
+    // A rotary selector (Switch2): a knob with a pointer, a number at every position; the middle position of a center-off switch is "0".
+    class SelectorFace : FacePart {
+        defined int at = -1
+        defined int count = 2
+        construct(UI.CircuitFace face) : base(face, 112, 104) { }
+
+        Circuits.Switch2 Switch() {
+            var e = this.Element
+            return e == undefined || e.Part == undefined ? undefined : e.Part!Circuits.Switch2
+        }
+        // the places from left to right: with a middle position it stands between the two throws
+        defined int PositionAt(defined int place) {
+            var s = this.Switch()
+            if (s != undefined && this.Element.Flag("centerOff") && this.count == 3) { return place == 0 ? 0 : place == 1 ? 2 : 1 }
+            return place
+        }
+        defined int PlaceOf(defined int position) {
+            for (var i = 0; i < this.count; i = i + 1) {
+                if (this.PositionAt(i) == position) { return i }
+            }
+            return 0
+        }
+        string Label(defined int place) {
+            var p = this.PositionAt(place)
+            if (this.count == 3 && this.Element.Flag("centerOff") && p == 2) { return "0" }
+            return "" + (p + 1)
+        }
+        defined float Angle(defined int place) {
+            var spread = UI.M.Min(270, 60 * (this.count - 1))
+            return -spread / 2.0 + spread * 1.0 * place / UI.M.Max(1, this.count - 1)
+        }
+
+        public override bool Sample(bool slow) {
+            var s = this.Switch()
+            if (s == undefined || (s.Position == this.at && s.Positions == this.count)) { return false }
+            this.at = s.Position
+            this.count = s.Positions
+            return true
+        }
+        public override string State() { return this.Word("position").Replace("{n}", this.Label(this.PlaceOf(this.at))) + ", " + this.CurrentText() }
+
+        undefined Turn(defined int places) {
+            this.Sample(false)
+            var to = UI.M.Clamp(this.PlaceOf(this.at) + places, 0, this.count - 1)
+            this.Face.Operate("" + this.PositionAt(to))
+        }
+        // a click beside the knob takes the nearest position, one on the knob the next one (after the last the first)
+        public override undefined Down(Root root, defined int who, defined float x, defined float y) {
+            this.Sample(false)
+            var cx = this.Width / 2.0
+            var cy = this.Height / 2.0 + 4
+            var dx = x - cx
+            var dy = y - cy
+            if (Math.Sqrt(dx * dx + dy * dy) < 20.0) {
+                this.Face.Operate("" + this.PositionAt((this.PlaceOf(this.at) + 1) % this.count))
+                return
+            }
+            var angle = Math.Atan2(dx, -dy) * 180.0 / Math.PI
+            var best = 0
+            for (var i = 1; i < this.count; i = i + 1) {
+                if (Math.Abs(this.Angle(i) - angle) < Math.Abs(this.Angle(best) - angle)) { best = i }
+            }
+            this.Face.Operate("" + this.PositionAt(best))
+        }
+        public override bool Wheel(Root root, defined int steps, defined float x, defined float y) {
+            this.Turn(steps > 0 ? 1 : -1)
+            return true
+        }
+        public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
+            var step = UI.FacePart.Step(key)
+            if (step != 0) { this.Turn(step) }
+            else if (key == UI.Keys.Home) { this.Turn(-100) }
+            else if (key == UI.Keys.End) { this.Turn(100) }
+            else if (key == UI.Keys.Space) { this.OwnKey(root, true) }
+            else { return false }
+            return true
+        }
+        public override undefined OwnKey(Root root, bool down) {
+            if (!down) { return }
+            this.Sample(false)
+            this.Face.Operate("" + this.PositionAt((this.PlaceOf(this.at) + 1) % this.count))
+        }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            var cx = w / 2
+            var cy = h / 2 + 4
+            var place = this.PlaceOf(this.at)
+            for (var i = 0; i < this.count; i = i + 1) {
+                var a = this.Angle(i)
+                ink.Ray(cx, cy, a, 31, 36, i == place ? 0xFF479A : ink.DimColor, 2)
+                ink.Text(UI.FaceInk.Px(cx, a, 45), UI.FaceInk.Py(cy, a, 45), this.Label(i), i == place ? ink.TextColor : ink.DimColor, 10, 2)
+            }
+            var angle = this.Angle(place)
+            ink.Circle(cx + 2, cy + 3, 27, 0x000000, 60)
+            ink.Dome(cx, cy, 27, 0x17151A, 0x4B4552)
+            // the grip across the knob
+            defined float grip[] = new float[8]
+            for (var i = 0; i < 4; i = i + 1) {
+                var a = angle + [14.0, 166.0, 194.0, 346.0][i]
+                grip[2 * i] = UI.FaceInk.Px(cx, a, 25)
+                grip[2 * i + 1] = UI.FaceInk.Py(cy, a, 25)
+            }
+            ink.Polygon(grip, 0x6A6572)
+            ink.Path(grip, 0x100E12, 1, true)
+            ink.Ray(cx, cy, angle, 9, 23, 0xFFFFFF, 3)
+        }
+    }
+
+    // A logic input: a slide switch between 0 and 1.
+    class SlideFace : FacePart {
+        defined bool isOn = false
+        construct(UI.CircuitFace face) : base(face, 84, 46) { }
+
+        public override bool Sample(bool slow) {
+            var now = this.Element.Flag("high") ?? false
+            if (now == this.isOn) { return false }
+            this.isOn = now
+            return true
+        }
+        public override string State() { return this.Word(this.isOn ? "high" : "low") + ", " + UI.CircuitView.Show(this.Element.PinVoltage(0), "V") }
+
+        undefined Set(bool isOn) { this.Face.Operate(isOn ? "true" : "false") }
+        public override undefined Down(Root root, defined int who, defined float x, defined float y) { this.Set(!this.Element.Flag("high")) }
+        public override bool Wheel(Root root, defined int steps, defined float x, defined float y) {
+            this.Set(steps > 0)
+            return true
+        }
+        public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key == UI.Keys.Space) {
+                if (!root.KeyRepeated) { this.Set(!this.Element.Flag("high")) }
+                return true
+            }
+            if (key == UI.Keys.D0 || key == UI.Keys.D1) {
+                this.Set(key == UI.Keys.D1)
+                return true
+            }
+            var step = UI.FacePart.Step(key)
+            if (step != 0) { this.Set(step > 0) }
+            return step != 0
+        }
+        public override undefined OwnKey(Root root, bool down) {
+            if (down) { this.Set(!this.Element.Flag("high")) }
+        }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            ink.Body(2, 3, w - 4, h - 6, 5, 0x3A363F, 0x211E25, 0x57505F)
+            ink.Text(12, h / 2, "0", this.isOn ? 0xA094A8 : 0xFFFFFF, 11, 2)
+            ink.Text(w - 12, h / 2, "1", this.isOn ? 0xFFFFFF : 0xA094A8, 11, 2)
+            // the slot, with the accent where the switch stood, and the slider with its ribs
+            ink.Round(22, h / 2 - 9, w - 44, 18, 4, 0x0C0B0D)
+            if (this.isOn) { ink.Round(24, h / 2 - 7, w - 66, 14, 3, 0xB70052) }
+            defined float x = this.isOn ? w - 44.0 : 22.0
+            ink.Body(x, h / 2 - 11, 22, 22, 4, 0xF2EFF5, 0xA8A3AE, 0x4A4652)
+            for (var i = 0; i < 3; i = i + 1) { ink.Rect(x + 6 + 4 * i, h / 2 - 6, 1.4, 12, 0x6A6572) }
+        }
+    }
+
+    // A logic output: a small pilot light with its bezel, and the level as a number.
+    class PilotFace : FacePart {
+        defined bool isOn = false
+        construct(UI.CircuitFace face) : base(face, 48, 48) { }
+        public override bool Operable() { return false }
+
+        public override bool Sample(bool slow) {
+            var threshold = Circuits.Symbols.Number(this.Element.Get("threshold")) ?? 2.5
+            var now = this.Element.PinVoltage(0) > threshold
+            if (now == this.isOn) { return false }
+            this.isOn = now
+            return true
+        }
+        public override string State() { return this.Word(this.isOn ? "high" : "low") + ", " + UI.CircuitView.Show(this.Element.PinVoltage(0), "V") }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            defined int[32] tone = this.Face.ToneOf(0x3BE06A)
+            var cx = w / 2
+            var cy = h / 2
+            if (this.isOn) { ink.Glow(cx, cy, 14, 23, tone, 0.6) }
+            ink.Dome(cx, cy, 17, 0x6A6572, 0xE4E2EA)
+            defined int[32] glass = this.isOn ? tone : UI.FaceInk.Mix(tone, 0x1A1418, 0.75)
+            ink.Dome(cx, cy, 12, UI.FaceInk.Mix(glass, 0x000000, 0.2), this.isOn ? UI.FaceInk.Mix(glass, 0xFFFFFF, 0.55) : UI.FaceInk.Mix(glass, 0xFFFFFF, 0.12))
+            ink.Text(cx, cy, this.isOn ? "1" : "0", this.isOn ? 0x10240F : 0xC9C4CF, 11, 2)
+        }
+    }
+
+    // A potentiometer with a knob and a scale from 0 to 10. Dragging turns it: around the knob like a real one, from its middle up and down; Shift is ten times finer.
+    class PotFace : FacePart {
+        // where the knob stands; `sent`: what the circuit has got of that (at most thirty times a second while it is turned)
+        defined float at = 0.5
+        defined float sent = 0.5
+        defined float ohms = 0.0
+        // the drag: around the knob or up and down, and the last place of the pointer
+        defined bool around = false
+        defined float lastX = 0.0
+        defined float lastY = 0.0
+
+        construct(UI.CircuitFace face) : base(face, 130, 130) { }
+
+        Circuits.Potentiometer Pot() {
+            var e = this.Element
+            return e == undefined || e.Part == undefined ? undefined : e.Part!Circuits.Potentiometer
+        }
+        public override bool Sample(bool slow) {
+            var pot = this.Pot()
+            if (pot == undefined) { return false }
+            if (this.sent != this.at) {
+                this.sent = this.at
+                this.Face.Operate("" + this.at)
+                return true
+            }
+            var ohms = pot.Resistance / 1Ohm * Circuits.Potentiometer.Share(pot.Position, pot.Taper)
+            if (pot.Position == this.at && ohms == this.ohms) { return false }
+            this.at = pot.Position
+            this.sent = this.at
+            this.ohms = ohms!float
+            return true
+        }
+        string Value() {
+            var pot = this.Pot()
+            if (pot == undefined) { return "" }
+            return UI.CircuitView.Show((pot.Resistance / 1Ohm * Circuits.Potentiometer.Share(this.at, pot.Taper))!float, "Ω")
+        }
+        public override string State() { return this.Value() + ", " + Math.Round(this.at * 100)!int + " %" }
+
+        undefined Turn(defined float to) {
+            var p = Math.Round(Math.Min(1.0, Math.Max(0.0, to)) * 10000.0)!float / 10000.0
+            if (p == this.at) { return }
+            this.at = p
+            this.Face.Invalidate()
+        }
+
+        public override undefined Down(Root root, defined int who, defined float x, defined float y) {
+            if (this.Holder != 0) { return }
+            if (who == -1 && root.ClickCount == 2) {
+                this.Face.AskValue(this.Value())
+                return
+            }
+            this.Holder = who
+            var dx = x - this.Width / 2.0
+            var dy = y - 56.0
+            this.around = Math.Sqrt(dx * dx + dy * dy) > 16.0
+            this.lastX = x
+            this.lastY = y
+        }
+        public override undefined Move(Root root, defined int who, defined float x, defined float y) {
+            if (who != this.Holder) { return }
+            var cx = this.Width / 2.0
+            var cy = 56.0
+            var fine = UI.Keyboard.Shift(root.Modifiers) ? 0.1 : 1.0
+            var change = 0.0
+            if (this.around) {
+                var turned = (Math.Atan2(x - cx, cy - y) - Math.Atan2(this.lastX - cx, cy - this.lastY)) * 180.0 / Math.PI
+                if (turned > 180.0) { turned = turned - 360.0 }
+                if (turned < -180.0) { turned = turned + 360.0 }
+                change = (turned / 270.0)!float
+            } else { change = (this.lastY - y) / 150.0 }
+            this.lastX = x
+            this.lastY = y
+            this.Turn(this.at + change * fine)
+        }
+        public override undefined Up(Root root, defined int who) {
+            if (who == this.Holder) { this.Holder = 0 }
+        }
+        public override bool Wheel(Root root, defined int steps, defined float x, defined float y) {
+            this.Turn(this.at + steps * (UI.Keyboard.Shift(root.Modifiers) ? 0.002 : 0.02))
+            return true
+        }
+        public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
+            var step = UI.FacePart.Step(key)
+            if (step != 0) { this.Turn(this.at + step * (UI.Keyboard.Shift(mod) ? 0.001 : 0.01)) }
+            else if (key == UI.Keys.PageUp) { this.Turn(this.at + 0.1) }
+            else if (key == UI.Keys.PageDown) { this.Turn(this.at - 0.1) }
+            else if (key == UI.Keys.Home) { this.Turn(0.0) }
+            else if (key == UI.Keys.End) { this.Turn(1.0) }
+            else if (key == UI.Keys.Enter) { this.Face.AskValue(this.Value()) }
+            else { return false }
+            return true
+        }
+
+        /// A value somebody typed: "30 %", or the resistance from A to the wiper ("4.7k"). False: it is neither.
+        public bool Typed(string text) {
+            var t = text.Trim().Replace("Ω", "").Replace("Ohm", "").Replace(",", ".")
+            var percent = t.EndsWith("%")
+            if (percent) { t = t.Substring(0, t.Length - 1).Trim() }
+            var v = Circuits.Symbols.Number(t.Replace(" ", ""))
+            var pot = this.Pot()
+            if (v == undefined || pot == undefined) { return false }
+            defined float want = v
+            if (percent) {
+                this.Turn(want / 100.0)
+                return true
+            }
+            // the position with that share of the resistance (the taper only grows: halving finds it)
+            want = (want / (pot.Resistance / 1Ohm))!float
+            var low = 0.0
+            var high = 1.0
+            for (var i = 0; i < 30; i = i + 1) {
+                var middle = (low + high) / 2
+                if (Circuits.Potentiometer.Share(middle, pot.Taper) < want) { low = middle } else { high = middle }
+            }
+            this.Turn((low + high) / 2)
+            return true
+        }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            defined int[32] line = ink.Dark ? 0xC9BED0 : 0x4C4453
+            var cx = w / 2
+            var cy = 56.0
+            for (var i = 0; i <= 20; i = i + 1) {
+                var a = -135.0 + 13.5 * i
+                ink.Ray(cx, cy, a, 39, i % 2 == 0 ? 45.0 : 42.0, i <= this.at * 20 + 0.001 ? 0xFF479A : line, i % 2 == 0 ? 2.0 : 1.0)
+                if (i % 4 == 0) { ink.Text(UI.FaceInk.Px(cx, a, 53), UI.FaceInk.Py(cy, a, 52), "" + (i / 2), line, 9, 2) }
+            }
+            ink.Circle(cx + 2, cy + 4, 34, 0x000000, 60)
+            ink.Circle(cx, cy, 34, 0x17151A)
+            var turn = -135.0 + 270.0 * this.at
+            for (var i = 0; i < 24; i = i + 1) { ink.Ray(cx, cy, turn + 15.0 * i, 30, 33.5, 0x4B4552, 2) }
+            ink.Dome(cx, cy, 28, 0x26232A, 0x5A5562)
+            ink.CircleLine(cx, cy, 28, 0x100E12)
+            ink.Ray(cx, cy, turn, 10, 30, 0xFFFFFF, 3)
+            ink.Text(cx, h - 12, this.Value(), ink.TextColor, 11, 2)
+        }
+    }
+
+    // An LED of 5 mm, seen from the side: as bright as the eye sees it (Led.Glow). Above twice its rated current a warning sign.
+    class LedFace : FacePart {
+        // the brightness in 64 steps
+        defined int level = 0
+        defined bool overload = false
+        construct(UI.CircuitFace face) : base(face, 66, 82) { }
+        public override bool Operable() { return false }
+
+        public override bool Sample(bool slow) {
+            var level = 0
+            var over = false
+            var e = this.Element
+            if (e.Part != undefined) {
+                Circuits.Led led = e.Part!Circuits.Led
+                // (a circuit that stands shows the moment: what the eye would still see of the time before says nothing - but for one that is dimmed with PWM)
+                var glow = (this.Face.Steady ?? false) && !led.Flickers ? led.Brightness : led.Glow
+                level = Math.Round(glow * 64.0)!int
+                if (level == 0 && glow > 0.002) { level = 1 }
+                over = led.Load > 2.0
+            }
+            if (level == this.level && over == this.overload) { return false }
+            this.level = level
+            this.overload = over
+            return true
+        }
+        public override string State() {
+            var text = this.Word(this.level > 0 ? "on" : "off") + ", "
+            if (this.Element.Part != undefined) {
+                Circuits.Led led = this.Element.Part!Circuits.Led
+                text = text + UI.CircuitView.Show(Math.Max(0.0, (this.Face.Steady ?? false) && !led.Flickers ? led.CurrentRaw() : led.MeanCurrent())!float, "A")
+            }
+            return this.overload ? text + " - " + this.Word("blown") : text
+        }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            defined int[32] tone = this.Face.ToneOf(UI.FaceInk.Parse(this.Element.Get("color"), 0xFF3B30))
+            // (the eye sees little light better than much: a tenth of the current looks a third as bright)
+            var level = Math.Sqrt(this.level / 64.0)!float
+            var cx = w / 2
+            ink.Rect(cx - 8, h - 20, 3, 14, ink.MetalColor)
+            ink.Rect(cx + 5, h - 20, 3, 20, ink.MetalColor)
+            var top = h - 62
+            if (level > 0.0) { ink.Glow(cx, top + 16, 12, 33, tone, level) }
+            var dark = UI.FaceInk.Mix(tone, 0x1A1418, 0.62)
+            var body = UI.FaceInk.Mix(dark, tone, level)
+            // the dome, the flange
+            ink.Circle(cx, top + 14, 14, body)
+            ink.Rect(cx - 14, top + 14, 29, 22, body)
+            ink.Round(cx - 17, top + 34, 35, 8, 2, UI.FaceInk.Mix(body, 0x000000, 0.18))
+            if (level > 0.0) {
+                ink.Ellipse(cx, top + 17, 9, 11, UI.FaceInk.Mix(tone, 0xFFFFFF, 0.45), Math.Round(220 * level)!int)
+                ink.Ellipse(cx, top + 17, 5, 7, 0xFFFFFF, Math.Round(200 * level)!int)
+            }
+            // the light of the room on the plastic
+            ink.Round(cx - 10, top + 8, 4, 22, 2, 0xFFFFFF, 70)
+            if (this.overload) { UI.LedFace.Warning(ink, w - 9, 9) }
+        }
+
+        /// A small warning triangle around (x, y).
+        public static undefined Warning(UI.FaceInk ink, defined float x, defined float y) {
+            ink.Polygon([x, y - 9, x + 9, y + 7, x - 9, y + 7], 0xF9CB5C)
+            ink.Path([x, y - 9, x + 9, y + 7, x - 9, y + 7], 0x4A3A08, 1, true)
+            ink.Text(x, y + 1, "!", 0x2E2404, 11, 2)
+        }
+    }
+
+    // A bulb with its filament: it warms up and cools down as the part does.
+    class LampFace : FacePart {
+        defined int level = 0
+        construct(UI.CircuitFace face) : base(face, 96, 102) { }
+        public override bool Operable() { return false }
+
+        public override bool Sample(bool slow) {
+            var level = 0
+            var e = this.Element
+            if (e.Part != undefined) {
+                Circuits.Lamp lamp = e.Part!Circuits.Lamp
+                level = Math.Round(lamp.Brightness * 64.0)!int
+            }
+            if (level == this.level) { return false }
+            this.level = level
+            return true
+        }
+        public override string State() {
+            var text = this.Word(this.level > 0 ? "on" : "off")
+            if (this.Element.Part == undefined) { return text }
+            Circuits.Lamp lamp = this.Element.Part!Circuits.Lamp
+            return text + ", " + this.CurrentText() + ", " + Math.Round(lamp.Temperature)!int + " K"
+        }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            var level = this.level / 64.0
+            var cx = w / 2
+            var cy = 45.0
+            if (this.level > 0) { ink.Glow(cx, cy, 22, 45, 0xFFC04A, level) }
+            defined int[32] glass = UI.FaceInk.Mix(ink.Dark ? 0x4A4652 : 0xE4E2EA, 0xFFD56A, level)
+            ink.Polygon([cx - 20, cy + 12, cx + 20, cy + 12, cx + 11, cy + 34, cx - 11, cy + 34], glass)
+            ink.Circle(cx, cy, 24, glass)
+            if (!ink.Dark && this.level == 0) { ink.CircleLine(cx, cy, 24, 0xB9B4BE) }
+            if (this.level > 0) { ink.Circle(cx, cy, 15, 0xFFF3C4, Math.Round(210 * level)!int) }
+            // the filament and its holders: grey, red, then white
+            defined int[32] wire = level > 0.3 ? 0xC9761A : UI.FaceInk.Mix(0x8A8590, 0xE0501A, level * 3.3)
+            ink.Path([cx - 5, cy + 34, cx - 9, cy + 2, cx - 5, cy - 5, cx - 2, cy + 2, cx + 2, cy - 5, cx + 5, cy + 2, cx + 9, cy - 3, cx + 5, cy + 34], wire)
+            ink.Ellipse(cx - 10, cy - 11, 5, 7, 0xFFFFFF, 110)
+            ink.Body(cx - 12, cy + 33, 25, 17, 3, 0xD5D0DA, 0x85808C, 0x5F5A66)
+            for (var i = 0; i < 3; i = i + 1) { ink.Path([cx - 11, cy + 37 + 4 * i, cx + 11, cy + 35 + 4 * i], 0x6A6572) }
+            ink.Round(cx - 6, cy + 50, 13, 5, 2, 0x2E2A33)
+        }
+    }
+
+    // One to eight digits of seven segments in one housing (CircuitFace.Show names them from left to right: "A1,A2,A3").
+    class DigitsFace : FacePart {
+        List<int> lit
+        // of a display made of LEDs: how bright each segment is, in 32 steps (8 per digit, a first)
+        int glow[] = new int[64]
+        construct(UI.CircuitFace face) : base(face, 60, 82) {
+            this.lit = new List<int>()
+            this.Fit()
+        }
+        public override bool Operable() { return false }
+
+        // the housing is as wide as its digits
+        undefined Fit() {
+            var n = UI.M.Clamp(this.Face.Elements().Count, 1, 8)
+            this.Width = 24 + 40 * n
+        }
+        public override bool Sample(bool slow) {
+            var all = this.Face.Elements()
+            var changed = all.Count != this.lit.Count
+            if (changed) {
+                this.lit.Clear()
+                foreach (e in all) { this.lit.Add(-1) }
+                this.Fit()
+            }
+            for (var d = 0; d < all.Count; d = d + 1) {
+                var mask = 0
+                var e = all[d]
+                if (e.Part != undefined && e.Part is of Circuits.LedDisplay) {
+                    Circuits.LedDisplay display = e.Part!Circuits.LedDisplay
+                    for (var i = 0; i < display.Segments && d < 8; i = i + 1) {
+                        var led = display.Segment(i)
+                        var now = (this.Face.Steady ?? false) && !led.Flickers ? led.Brightness : led.Glow
+                        var level = Math.Round(now * 32.0)!int
+                        if (level == 0 && now > 0.002) { level = 1 }
+                        // (a segment that is lit for a moment only, as those of the digit beside it can be, is no part of the digit)
+                        if (now > 0.05) { mask = mask | (1 << i) }
+                        if (level != this.glow[8 * d + i]) {
+                            this.glow[8 * d + i] = level
+                            changed = true
+                        }
+                    }
+                } else if (e.Part != undefined && e.Type == "SevenSegment") {
+                    Circuits.SevenSegment part = e.Part!Circuits.SevenSegment
+                    var n = e.Flag("point") ? 8 : 7
+                    for (var i = 0; i < n; i = i + 1) {
+                        if (part.Lit(i)) { mask = mask | (1 << i) }
+                    }
+                }
+                if (mask != this.lit[d]) {
+                    this.lit[d] = mask
+                    changed = true
+                }
+            }
+            return changed
+        }
+        public override string State() {
+            var text = ""
+            foreach (mask in this.lit) {
+                var c = " "
+                for (var i = 0; i < 11; i = i + 1) {
+                    var digit = "0123456789-".Substring(i, 1)
+                    if (UI.FaceInk.Segments(digit) == (mask & 127)) { c = digit }
+                }
+                text = text + (c == " " && (mask & 127) != 0 ? "?" : c) + ((mask & 128) != 0 ? "." : "")
+            }
+            return "\"" + text + "\""
+        }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            var leds = Circuits.Symbols.HasLeds(this.Element) ?? false
+            defined int[32] tone = this.Face.ToneOf(leds ? UI.FaceInk.Parse(this.Element.Get("color"), 0xFF4438) : 0xFF4438)
+            ink.Body(0, 2, w, h - 4, 5, 0x2C282F, 0x161418, 0x57505F)
+            var dh = 48.0
+            var y = (h - dh) / 2
+            for (var d = 0; d < this.lit.Count && d < 8; d = d + 1) {
+                var x = 14.0 + 40 * d
+                var mask = this.lit[d] ?? 0
+                ink.Round(x - 4, y - 7, 38, dh + 14, 6, tone, 14)
+                var e = this.Face.Elements()[d]
+                if (Circuits.Symbols.HasLeds(e)) {
+                    // the segments of the same brightness together (the eye sees little light better than much, as at a single LED)
+                    defined int[32] dark = UI.FaceInk.Mix(0x2C282F, tone, 0.09)
+                    ink.Digit(x, y, 22, dh, 5, 0, tone, dark)
+                    var done = 0
+                    for (var i = 0; i < 7; i = i + 1) {
+                        var level = this.glow[8 * d + i] ?? 0
+                        if (level == 0 || (done & (1 << i)) != 0) { continue }
+                        var same = 0
+                        for (var k = i; k < 7; k = k + 1) { if (this.glow[8 * d + k] == level) { same = same | (1 << k) } }
+                        done = done | same
+                        ink.Digit(x, y, 22, dh, 5, same, UI.FaceInk.Mix(dark, tone, Math.Sqrt(level / 32.0)!float), -1)
+                    }
+                    if (e.Flag("point")) { ink.Circle(x + 29, y + dh, 3, UI.FaceInk.Mix(dark, tone, Math.Sqrt((this.glow[8 * d + 7] ?? 0) / 32.0)!float)) }
+                    continue
+                }
+                ink.Digit(x, y, 22, dh, 5, mask, tone, 0x3A2A2E)
+                if (e.Flag("point")) { ink.Circle(x + 29, y + dh, 3, (mask & 128) != 0 ? tone : 0x3A2A2E) }
+            }
+        }
+    }
+
+    // A probe: its measured value on a small display.
+    class ReadoutFace : FacePart {
+        string text = ""
+        construct(UI.CircuitFace face) : base(face, 118, 48) { }
+        public override bool Operable() { return false }
+
+        public override bool Sample(bool slow) {
+            if (!slow && this.text != "") { return false }
+            var now = UI.CircuitView.ProbeText(this.Element)
+            if (now == this.text) { return false }
+            this.text = now
+            return true
+        }
+        public override string State() { return this.text }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            ink.Body(0, 2, w, h - 4, 6, 0x3C3842, 0x26232A, 0x57505F)
+            ink.Body(7, 8, w - 14, h - 16, 3, 0xC5CDB4, 0xA9B398, 0x141216)
+            // (the longest text - "-123.4mV p-p" - in a smaller size)
+            var size = 17.0
+            while (size > 8.0 && ink.TextWidth(this.text, size) > w - 24) { size = size - 1.0 }
+            ink.Text(w - 13, h / 2, this.text, 0x1F241A, size, 1)
+        }
+    }
+}

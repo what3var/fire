@@ -1,0 +1,18 @@
+{
+  "message.caption": "Komunikat",
+  "button.ok": "OK",
+  "button.cancel": "Anuluj",
+  "button.yes": "Tak",
+  "button.no": "Nie",
+  "button.close": "Zamknij",
+  "button.apply": "Zastosuj",
+  "menu.undo": "Cofnij",
+  "menu.redo": "Ponów",
+  "menu.cut": "Wytnij",
+  "menu.copy": "Kopiuj",
+  "menu.paste": "Wklej",
+  "menu.delete": "Usuń",
+  "menu.selectAll": "Zaznacz wszystko",
+  "menu.copyAll": "Kopiuj wszystko",
+  "propertygrid.misc": "Inne"
+}

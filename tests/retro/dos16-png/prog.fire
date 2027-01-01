@@ -1,6 +1,6 @@
 #import "graphics"
 class T {
-    static int Sum(Framebuffer fb) {
+    public static int Sum(Framebuffer fb) {
         var data = fb.ReadBytes()
         var s = 0
         for (var i = 0; i < data.length; i++) { s = (s * 31 + data[i]) & 16777215 }

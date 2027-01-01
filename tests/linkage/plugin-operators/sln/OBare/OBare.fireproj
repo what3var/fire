@@ -1,0 +1,1 @@
+{ "name": "OBare", "references": [ { "project": "../OApi/OApi.fireproj" } ], "settings": { "linkage": "shared" } }

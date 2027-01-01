@@ -1,0 +1,8 @@
+namespace App {
+    [Markup] class A : ABase { }
+    [Markup] class B : BBase { }
+    [Markup] class C : CBase { }
+}
+namespace App {
+    class Plain : PlainBase { }
+}

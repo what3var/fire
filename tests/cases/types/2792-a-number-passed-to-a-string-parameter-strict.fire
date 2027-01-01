@@ -1,6 +1,6 @@
 #strict
 class Names {
-    static string Of(string key) { return "<" + key + ">" }
+    public static string Of(string key) { return "<" + key + ">" }
 }
 enum Color { Red, Blue }
 string s = 5

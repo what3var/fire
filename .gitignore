@@ -179,13 +179,15 @@ DocProject/Help/html
 # Click-Once directory
 publish/
 
+# forge publish (docs/tools/projects.md "Publish")
+[Pp]ub/
+
 # Publish Web Output
 *.[Pp]ublish.xml
 *.azurePubxml
 # Note: Comment the next line if you want to checkin your web deploy settings,
 # but database connection strings (with potential passwords) will be unencrypted
 *.pubxml
-!src/fire.Editor/Properties/PublishProfiles/FolderProfile.pubxml
 *.publishproj
 
 # Microsoft Azure Web App publish settings. Comment the next line if you want to
@@ -203,6 +205,8 @@ PublishScripts/
 !**/[Pp]ackages/build/
 # the standard libraries of fire (packages/ at the root) are sources, not NuGet packages
 !/packages/*
+# the pages about packages (docs/packages/) are documentation
+!/docs/packages/*
 # Uncomment if necessary however generally it will be regenerated when needed
 #!**/[Pp]ackages/repositories.config
 # NuGet v3's project.json files produces more ignorable files
@@ -365,3 +369,6 @@ MigrationBackup/
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 .claude/worktrees/
+
+# pictures a failed picture test writes next to its reference
+*.actual.png

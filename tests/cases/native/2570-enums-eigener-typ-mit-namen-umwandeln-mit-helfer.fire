@@ -35,6 +35,6 @@ print(t & Test.a)
 print(t # Test.a)
 print(~Test.a)
 print(Test.a | 8)
-class Box { Color color = Color.Green; Color Get() { return this.color } }
+class Box { public Color color = Color.Green; public Color Get() { return this.color } }
 print(new Box().Get())
 //# name: Enums: eigener Typ mit Namen, Umwandeln mit !, Helfer, Flag-Enums

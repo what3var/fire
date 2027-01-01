@@ -1,7 +1,7 @@
-/* native/forge/dict.c - .NET's Dictionary<K,V> and HashSet<T> as the C# code of the compiler uses them (L3: the order of the output hangs on the order
- * of enumeration): entries in the order they were added; a removed entry is a hole that the next Add fills (the last one removed first) - exactly what
- * System.Collections.Generic does, so that an enumeration after Remove/Add gives the same order. Keys: texts (fc8, compared with strcmp), pointers
- * (ReferenceEqualityComparer), or a key with an equality of its own (a record's value equality). Memory from the arena of the context. */
+/* native/forge/dict.c - a dictionary and a set with a defined order of enumeration (the order of the compiler's output hangs on it):
+ * entries in the order they were added; a removed entry is a hole that the next Add fills (the last one removed first), so an enumeration after
+ * Remove/Add always gives the same order. Keys: texts (fc8, compared with strcmp), pointers (by identity),
+ * or a key with an equality of its own (value equality). Memory from the arena of the context. */
 
 typedef enum FcKeyKind { FC_KEY_STR, FC_KEY_PTR, FC_KEY_CUSTOM } FcKeyKind;
 typedef struct FcDictEntry { const void* key; void* value; uint32_t hash; int next; } FcDictEntry;   /* next: < -1 free (-3 - next on the free list) */
@@ -28,7 +28,10 @@ static int fcDictCount(const FcDict* d) { return d->used - d->freeCount; }
 
 static uint32_t fcDictHashOf(const FcDict* d, const void* key) {
     uint32_t h;
-    if (d->kind == FC_KEY_STR) h = fbHash((const char*)key, strlen((const char*)key));
+    if (d->kind == FC_KEY_STR) {   /* (fbHash, without a walk for the length first) */
+        const uint8_t* p = (const uint8_t*)key;
+        for (h = 2166136261u; *p; p++) { h ^= *p; h *= 16777619u; }
+    }
     else if (d->kind == FC_KEY_PTR) { uintptr_t p = (uintptr_t)key; h = (uint32_t)(p ^ (p >> 17) ^ (p >> 33)) * 2654435761u; }
     else h = d->hash(key);
     return h ? h : 1;
@@ -51,7 +54,7 @@ static int fcDictFind(const FcDict* d, const void* key, uint32_t h) {
 static void fcDictReindex(FcDict* d, int cap) {
     int i;
     uint32_t mask = (uint32_t)cap - 1;
-    d->index = (int32_t*)fcAlloc(d->ctx, sizeof(int32_t) * (size_t)cap);
+    d->index = (int32_t*)fcAllocBeside(d->ctx, d, sizeof(int32_t) * (size_t)cap);   /* (a dictionary of the context's arena grows there, also while the scratch is on) */
     memset(d->index, 0xff, sizeof(int32_t) * (size_t)cap);
     d->indexCap = cap;
     d->indexFill = 0;
@@ -67,6 +70,8 @@ static void** fcDictRef(const FcDict* d, const void* key) {
     int at = fcDictFind(d, key, fcDictHashOf(d, key));
     return at < 0 ? NULL : &d->entries[d->index[at]].value;
 }
+/* (the same key asked of several dictionaries of texts: hashed once, fcDictHashOf) */
+static bool fcDictHasHashed(const FcDict* d, const void* key, uint32_t h) { return fcDictFind(d, key, h) >= 0; }
 static bool fcDictHas(const FcDict* d, const void* key) { return key && fcDictFind(d, key, fcDictHashOf(d, key)) >= 0; }
 static void* fcDictGet(const FcDict* d, const void* key) { void** v = key ? fcDictRef(d, key) : NULL; return v ? *v : NULL; }
 /* TryGetValue */
@@ -76,7 +81,13 @@ static bool fcDictTry(const FcDict* d, const void* key, void** value) { void** v
 static bool fcDictPut(FcDict* d, const void* key, void* value) {
     uint32_t h = fcDictHashOf(d, key), mask, k;
     int at = fcDictFind(d, key, h), slot;
+    if (fcScratchPoison()) fcScratchEscape(d->ctx, d, value, "a value of a dictionary");
     if (at >= 0) { d->entries[d->index[at]].value = value; return false; }
+    /* (a new text key of a dictionary of the context's arena, made in the scratch: a copy beside the dictionary) */
+    if (d->ctx->scratch && d->kind == FC_KEY_STR && fcScratchHas(d->ctx->scratch, key) && !fcScratchHas(d->ctx->scratch, d)) key = fcStrBeside(d->ctx, d, (const char*)key);
+    /* (so too a key made in a region, of a dictionary outside it) */
+    else if ((d->ctx->region || d->ctx->regionPaused) && d->kind == FC_KEY_STR && fcRegionHas(d->ctx, key) && !fcRegionHas(d->ctx, d)) key = fbStrDup(&d->ctx->arena, (const char*)key, strlen((const char*)key));
+    if (fcScratchPoison() && d->kind != FC_KEY_STR) fcScratchEscape(d->ctx, d, key, "a key of a dictionary");
     if (d->freeCount > 0) {
         slot = d->freeList;
         d->freeList = -3 - d->entries[slot].next;
@@ -84,7 +95,7 @@ static bool fcDictPut(FcDict* d, const void* key, void* value) {
     } else {
         if (d->used == d->cap) {
             int ncap = d->cap ? d->cap * 2 : 4;
-            FcDictEntry* n = (FcDictEntry*)fcAlloc(d->ctx, sizeof(FcDictEntry) * (size_t)ncap);
+            FcDictEntry* n = (FcDictEntry*)fcAllocBeside(d->ctx, d, sizeof(FcDictEntry) * (size_t)ncap);
             if (d->used) memcpy(n, d->entries, sizeof(FcDictEntry) * (size_t)d->used);
             d->entries = n;
             d->cap = ncap;

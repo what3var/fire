@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "name": "VApp",
+  "settings": { "version": "2.0", "versionAutoIncrement": "patch", "engine": "vm" },
+  "publish": { "enabled": true, "engine": "vm", "targets": ["out"] }
+}

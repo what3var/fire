@@ -1,0 +1,30 @@
+#lax
+bool b = true
+var x = b ? 1m : 2s
+float y = b ? 1m : 2s
+any z = b ? 1m : 2s
+float:m w = b ? 1.0m : 2.0s
+float v : any = b ? 1m : 2s
+float:any v2 = b ? 1m : 2s
+print(b ? 1m : 2)
+print($"{(b ? 1m : 2s)}" + (b ? 1m : 2s))
+print((b ? 1m : 2s) == 1m)
+float:any m v3 = b ? 1m : 2s
+var ok = b ? 1m : 2km
+int:m um = undefined
+var q = um ?? 0
+print(um ?? 0)
+var arr = [b ? 1m : 2s]
+class A { public static float F(float v) { return v } public static any G(any v) { return b2 ? 1m : 2s } static bool b2 = true
+  public static float H() { return A.b2 ? 1m : 2s } 
+  public float:m fld = 1m }
+print(A.F(b ? 1m : 2s))
+print(A.G(b ? 1m : 2s))
+var a = new A()
+a.fld = b ? 1m : (b ? 1cm : 2s)
+var l = new List<any>()
+l.Add(b ? 1m : 2s)
+var l2 = new List<float>()
+l2.Add(b ? 1m : 2s)
+var c = (b ? 1m : 2s):m
+//# name: two units that nothing converts into each other in ?: and ?? are an error (TC006), also in lax mode, unless the target takes any unit (any, float : any, an argument for any, a text, a cast)

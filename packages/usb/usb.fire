@@ -4,14 +4,13 @@
 // USB devices (docs/devices/usb.md): the list of devices, control transfers, bulk and interrupt transfers, and a pair of bulk endpoints as an IO.Stream. Through libusb-1.0 on Linux and
 // macOS, WinUSB on Windows; the simulated device "sim" (a loopback) is there everywhere.
 namespace Usb {
-    // The codes of UsbException.code (the same numbers as in the bridge).
+    // The codes of UsbException.Code (the same numbers as in the bridge).
     class UsbException : Exception {
-        string message
-        defined int code
+        public defined int Code
 
         construct(string message, defined int code = 7) {
             this.message = message
-            this.code = code
+            this.Code = code
         }
     }
 
@@ -51,7 +50,7 @@ namespace Usb {
     }
 
     class Errors {
-        static undefined Throw() {
+        public static undefined Throw() {
             var code = __UsbLastError()
             var message = __UsbLastErrorMessage()
             if (code == 3) { throw new NotFoundException(message) }
@@ -64,7 +63,7 @@ namespace Usb {
             throw new UsbException(message, code)
         }
 
-        static defined int Check(defined int result) {
+        public static defined int Check(defined int result) {
             if (result < 0) { Usb.Errors.Throw() }
             return result
         }
@@ -75,66 +74,49 @@ namespace Usb {
 
     // The request types of control transfers (bmRequestType): direction, kind and recipient.
     class Request {
-        static defined int StandardIn { get { return 0x80 } }
-        static defined int StandardOut { get { return 0x00 } }
-        static defined int ClassIn { get { return 0xA1 } }
-        static defined int ClassOut { get { return 0x21 } }
-        static defined int VendorIn { get { return 0xC0 } }
-        static defined int VendorOut { get { return 0x40 } }
+        public static defined int StandardIn { get { return 0x80 } }
+        public static defined int StandardOut { get { return 0x00 } }
+        public static defined int ClassIn { get { return 0xA1 } }
+        public static defined int ClassOut { get { return 0x21 } }
+        public static defined int VendorIn { get { return 0xC0 } }
+        public static defined int VendorOut { get { return 0x40 } }
     }
 
     // Time limits in milliseconds: a number, a time value (2s) or a TimeSpan; undefined: no limit (-1).
     class Clock {
-        static defined int Millis(any limit) {
-            if (limit == undefined) { return -1 }
-            var span = TimeSpan.Of(limit)
-            var ms = span.Ticks / 10000
-            if (ms < 0) { return 0 }
-            return ms
-        }
-
-        static defined int Now() { return DateTime.UtcNow.Ticks / 10000 }
+        public static defined int[64] Now() { return DateTime.UtcNow.Ticks / 10000 }
     }
 
     // A device in the list of the machine.
     class DeviceInfo {
-        string id
-        defined int vendorId
-        defined int productId
-        defined int deviceClass
-        string manufacturer
-        string product
-        string serialNumber
-        defined int bus
-        defined int address
+        // What Usb.Device takes to open it ("001:004" with libusb, the device path with WinUSB, "sim").
+        public string Id
+        public defined int VendorId
+        public defined int ProductId
+        public defined int DeviceClass
+        // (the texts need access to the device: without it they are empty)
+        public string Manufacturer
+        public string Product
+        public string SerialNumber
+        public defined int Bus
+        public defined int Address
 
         construct(string line) {
-            any f = line.Split("|")
-            this.id = f[0]
-            this.vendorId = f[1].ToInt()
-            this.productId = f[2].ToInt()
-            this.deviceClass = f[3].ToInt()
-            this.manufacturer = f[4]
-            this.product = f[5]
-            this.serialNumber = f[6]
-            this.bus = f[7].ToInt()
-            this.address = f[8].ToInt()
+            var f = line.Split("|")
+            this.Id = f[0]
+            this.VendorId = f[1].ToInt()
+            this.ProductId = f[2].ToInt()
+            this.DeviceClass = f[3].ToInt()
+            this.Manufacturer = f[4]
+            this.Product = f[5]
+            this.SerialNumber = f[6]
+            this.Bus = f[7].ToInt()
+            this.Address = f[8].ToInt()
         }
 
-        // What Usb.Device takes to open it ("001:004" with libusb, the device path with WinUSB, "sim").
-        string Id { get { return this.id } }
-        defined int VendorId { get { return this.vendorId } }
-        defined int ProductId { get { return this.productId } }
-        defined int DeviceClass { get { return this.deviceClass } }
-        // (the texts need access to the device: without it they are empty)
-        string Manufacturer { get { return this.manufacturer } }
-        string Product { get { return this.product } }
-        string SerialNumber { get { return this.serialNumber } }
-        defined int Bus { get { return this.bus } }
-        defined int Address { get { return this.address } }
 
-        string ToString() {
-            return Usb.Format.Hex(this.vendorId) + ":" + Usb.Format.Hex(this.productId) + " " + this.manufacturer + " " + this.product + " (" + this.id + ")"
+        public string ToString() {
+            return Usb.Format.Hex(this.VendorId) + ":" + Usb.Format.Hex(this.ProductId) + " " + this.Manufacturer + " " + this.Product + " (" + this.Id + ")"
         }
     }
 
@@ -148,7 +130,7 @@ namespace Usb {
         defined int interfaceClass
 
         construct(string line) {
-            any f = line.Split("|")
+            var f = line.Split("|")
             this.interfaceNumber = f[0].ToInt()
             this.alternate = f[1].ToInt()
             this.address = f[2].ToInt()
@@ -157,17 +139,17 @@ namespace Usb {
             this.interfaceClass = f[5].ToInt()
         }
 
-        defined int Interface { get { return this.interfaceNumber } }
-        defined int AlternateSetting { get { return this.alternate } }
+        public defined int Interface { get { return this.interfaceNumber } }
+        public defined int AlternateSetting { get { return this.alternate } }
         // The address: the number and, in bit 7, the direction (0x81 is endpoint 1 IN).
-        defined int Address { get { return this.address } }
-        bool IsIn { get { return (this.address & 0x80) != 0 }  }
+        public defined int Address { get { return this.address } }
+        public bool IsIn { get { return (this.address & 0x80) != 0 } }
         // A value of Usb.TransferType (as a number: 2 bulk, 3 interrupt).
-        defined int Type { get { return this.type } }
-        defined int MaxPacketSize { get { return this.maxPacketSize } }
-        defined int InterfaceClass { get { return this.interfaceClass } }
+        public defined int Type { get { return this.type } }
+        public defined int MaxPacketSize { get { return this.maxPacketSize } }
+        public defined int InterfaceClass { get { return this.interfaceClass } }
 
-        string ToString() {
+        public string ToString() {
             var kinds = ["control", "isochronous", "bulk", "interrupt"]
             var dir = "out"
             if (this.IsIn) { dir = "in" }
@@ -178,20 +160,20 @@ namespace Usb {
     // The USB devices of this machine.
     class Bus {
         // true if libusb (Linux, macOS) or WinUSB (Windows) is there (the device "sim" is always there).
-        static bool Available() { return __UsbSupported() == 1 }
+        public static bool Available() { return __UsbSupported() == 1 }
 
         // The devices: "sim" first, then those of the machine.
-        static List Devices() {
+        public static List<Usb.DeviceInfo> Devices() {
             var all = __UsbDevices()
             if (all == undefined) { Usb.Errors.Throw() }
-            var list = new List()
+            var list = new List<Usb.DeviceInfo>()
             for (var i = 0; i < all.length; i++) { list.Add(new Usb.DeviceInfo(all[i])) }
             return list
         }
 
         // The devices with this vendor and product id (and serial number, unless it is empty).
-        static List Find(defined int vendorId, defined int productId, string serialNumber = "") {
-            var found = new List()
+        public static List<Usb.DeviceInfo> Find(defined int vendorId, defined int productId, string serialNumber = "") {
+            var found = new List<Usb.DeviceInfo>()
             var all = Usb.Bus.Devices()   // (a variable: the devices must outlive the loop - return hands the ones in `found` on, SPEC 2.1)
             foreach (d in all) {
                 if (d.VendorId == vendorId && d.ProductId == productId && (serialNumber == "" || d.SerialNumber == serialNumber)) { found.Add(d) }
@@ -202,7 +184,7 @@ namespace Usb {
 
     class Format {
         // A number as hex digits (4 by default).
-        static string Hex(defined int value, defined int count = 4) {
+        public static string Hex(defined int value, defined int count = 4) {
             var digits = "0123456789abcdef"
             var text = ""
             for (int i = count - 1; i >= 0; i--) { text = text + digits.CharAt((value >> (i * 4)) & 15) }
@@ -215,13 +197,13 @@ namespace Usb {
         defined int handle
         bool closed
         string id
-        List claimed
+        List<any> claimed
 
         // new Usb.Device("sim"), new Usb.Device("001:004") or new Usb.Device(0x1209, 0x0001) (and a serial number): opens the device.
         construct(any device, defined int productId = -1, string serialNumber = "") {
             this.handle = -1
             this.closed = false
-            this.claimed = new List()
+            this.claimed = new List<any>()
             if (device is of string) { this.id = device }
             else {
                 var found = Usb.Bus.Find(device, productId, serialNumber)
@@ -233,51 +215,51 @@ namespace Usb {
 
         destruct() { try { this.Close() } catch (UsbException e) { } }
 
-        string Id { get { return this.id } }
-        bool IsClosed { get { return this.closed } }
+        public string Id { get { return this.id } }
+        public bool IsClosed { get { return this.closed } }
 
         undefined CheckOpen() {
             if (this.closed) { throw new UsbException("The USB device is closed.", 2) }
         }
 
         // The endpoints of all interfaces and alternate settings.
-        List Endpoints() {
+        public List<Usb.Endpoint> Endpoints() {
             this.CheckOpen()
             var all = __UsbEndpoints(this.handle)
             if (all == undefined) { Usb.Errors.Throw() }
-            var list = new List()
+            var list = new List<Usb.Endpoint>()
             for (var i = 0; i < all.length; i++) { list.Add(new Usb.Endpoint(all[i])) }
             return list
         }
 
         // Takes an interface for this program (before its endpoints are used; on Linux a kernel driver that has it is detached meanwhile).
-        undefined ClaimInterface(defined int number = 0) {
+        public undefined ClaimInterface(defined int number = 0) {
             this.CheckOpen()
             if (!__UsbInterface(this.handle, 0, number, 0)) { Usb.Errors.Throw() }
             if (this.claimed.IndexOf(number) < 0) { this.claimed.Add(number) }
         }
 
-        undefined ReleaseInterface(defined int number = 0) {
+        public undefined ReleaseInterface(defined int number = 0) {
             this.CheckOpen()
             if (!__UsbInterface(this.handle, 1, number, 0)) { Usb.Errors.Throw() }
             this.claimed.Remove(number)
         }
 
-        undefined SetAlternateSetting(defined int interfaceNumber, defined int alternate) {
+        public undefined SetAlternateSetting(defined int interfaceNumber, defined int alternate) {
             this.CheckOpen()
             if (!__UsbInterface(this.handle, 2, interfaceNumber, alternate)) { Usb.Errors.Throw() }
         }
 
         // A control transfer on endpoint 0 with its data stage in data[offset .. offset + length) - read into it or written from it, as bit 7 of requestType says (see Usb.Request).
         // Returns the bytes moved.
-        defined int Control(defined int requestType, defined int request, defined int value, defined int index, byte data[], defined int offset = 0, defined int length = -1, any timeout = 1000) {
+        public defined int Control(defined int requestType, defined int request, defined int value, defined int index, byte data[], defined int offset = 0, defined int length = -1, any timeout = 1000) {
             this.CheckOpen()
             if (length < 0) { length = data.length - offset }
-            return Usb.Errors.Check(__UsbControl(this.handle, requestType, request, value, index, data, offset, length, Usb.Clock.Millis(timeout)))
+            return Usb.Errors.Check(__UsbControl(this.handle, requestType, request, value, index, data, offset, length, TimeSpan.LimitOf(timeout)))
         }
 
         // A control transfer that reads up to `length` bytes: what the device sent.
-        byte[] ControlIn(defined int requestType, defined int request, defined int value, defined int index, defined int length, any timeout = 1000) {
+        public byte[] ControlIn(defined int requestType, defined int request, defined int value, defined int index, defined int length, any timeout = 1000) {
             var data = new byte[length]
             var n = this.Control(requestType | 0x80, request, value, index, data, 0, length, timeout)
             if (n == length) { return data }
@@ -287,7 +269,7 @@ namespace Usb {
         }
 
         // A control transfer that sends `data` (or none): the bytes sent.
-        defined int ControlOut(defined int requestType, defined int request, defined int value, defined int index, byte data[] = undefined, any timeout = 1000) {
+        public defined int ControlOut(defined int requestType, defined int request, defined int value, defined int index, byte data[] = undefined, any timeout = 1000) {
             if (data == undefined) { data = new byte[0] }
             return this.Control(requestType & 0x7F, request, value, index, data, 0, data.length, timeout)
         }
@@ -296,12 +278,12 @@ namespace Usb {
         // the first packet; writing goes on until everything is sent.
         defined int Move(defined int type, defined int endpoint, byte buffer[], defined int offset, defined int count, any timeout) {
             this.CheckOpen()
-            var limit = Usb.Clock.Millis(timeout)
+            var limit = TimeSpan.LimitOf(timeout)
             var start = Usb.Clock.Now()
             var done = 0
             var reading = (endpoint & 0x80) != 0
             while (true) {
-                var slice = 20
+                int[64] slice = 20
                 if (limit >= 0) {
                     var left = limit - (Usb.Clock.Now() - start)
                     if (left <= 0) { throw new Usb.TimeoutException("The USB transfer on endpoint 0x" + Usb.Format.Hex(endpoint, 2) + " did not finish in time.") }
@@ -319,19 +301,19 @@ namespace Usb {
         }
 
         // Reads from a bulk IN endpoint (0x81, ...): up to `count` bytes, what came in the first packet(s) - ask for whole packets (a multiple of MaxPacketSize). Waits up to `timeout`.
-        defined int BulkRead(defined int endpoint, byte buffer[], defined int offset, defined int count, any timeout = undefined) { return this.Move(2, endpoint | 0x80, buffer, offset, count, timeout) }
+        public defined int BulkRead(defined int endpoint, byte buffer[], defined int offset, defined int count, any timeout = undefined) { return this.Move(2, endpoint | 0x80, buffer, offset, count, timeout) }
 
         // Writes to a bulk OUT endpoint (0x01, ...): all of buffer[offset .. offset + count).
-        defined int BulkWrite(defined int endpoint, byte buffer[], defined int offset = 0, defined int count = -1, any timeout = undefined) {
+        public defined int BulkWrite(defined int endpoint, byte buffer[], defined int offset = 0, defined int count = -1, any timeout = undefined) {
             if (count < 0) { count = buffer.length - offset }
             return this.Move(2, endpoint & 0x7F, buffer, offset, count, timeout)
         }
 
-        defined int InterruptRead(defined int endpoint, byte buffer[], defined int offset, defined int count, any timeout = undefined) { return this.Move(3, endpoint | 0x80, buffer, offset, count, timeout) }
+        public defined int InterruptRead(defined int endpoint, byte buffer[], defined int offset, defined int count, any timeout = undefined) { return this.Move(3, endpoint | 0x80, buffer, offset, count, timeout) }
 
         // The same as new buffers: what came, up to `count` bytes.
-        byte[] BulkRead(defined int endpoint, defined int count = 512, any timeout = undefined) { return this.ReadNew(2, endpoint, count, timeout) }
-        byte[] InterruptRead(defined int endpoint, defined int count = 64, any timeout = undefined) { return this.ReadNew(3, endpoint, count, timeout) }
+        public byte[] BulkRead(defined int endpoint, defined int count = 512, any timeout = undefined) { return this.ReadNew(2, endpoint, count, timeout) }
+        public byte[] InterruptRead(defined int endpoint, defined int count = 64, any timeout = undefined) { return this.ReadNew(3, endpoint, count, timeout) }
 
         byte[] ReadNew(defined int type, defined int endpoint, defined int count, any timeout) {
             var data = new byte[count]
@@ -342,19 +324,19 @@ namespace Usb {
             return shorter
         }
 
-        defined int InterruptWrite(defined int endpoint, byte buffer[], defined int offset = 0, defined int count = -1, any timeout = undefined) {
+        public defined int InterruptWrite(defined int endpoint, byte buffer[], defined int offset = 0, defined int count = -1, any timeout = undefined) {
             if (count < 0) { count = buffer.length - offset }
             return this.Move(3, endpoint & 0x7F, buffer, offset, count, timeout)
         }
 
         // A stalled endpoint goes on.
-        undefined ClearHalt(defined int endpoint) {
+        public undefined ClearHalt(defined int endpoint) {
             this.CheckOpen()
             if (!__UsbClearHalt(this.handle, endpoint)) { Usb.Errors.Throw() }
         }
 
         // The bulk endpoints of an interface as a stream: claims the interface, writes go to its bulk OUT endpoint, reads come from its bulk IN endpoint.
-        Usb.UsbStream OpenStream(defined int interfaceNumber = 0) {
+        public Usb.UsbStream OpenStream(defined int interfaceNumber = 0) {
             var outEp = -1
             var inEp = -1
             var packet = 64
@@ -374,11 +356,11 @@ namespace Usb {
         }
 
         // Two given bulk endpoints as a stream (-1: none in that direction); the interface must be claimed.
-        Usb.UsbStream EndpointStream(defined int outEndpoint, defined int inEndpoint, defined int maxPacketSize = 512) {
+        public Usb.UsbStream EndpointStream(defined int outEndpoint, defined int inEndpoint, defined int maxPacketSize = 512) {
             return new Usb.UsbStream(this, outEndpoint, inEndpoint, maxPacketSize)
         }
 
-        undefined Close() {
+        public undefined Close() {
             if (this.closed) { return }
             foreach (n in this.claimed) { __UsbInterface(this.handle, 1, n, 0) }
             this.claimed.Clear()
@@ -415,26 +397,26 @@ namespace Usb {
             this.writeLimit = undefined
         }
 
-        override bool CanRead { get { return !this.closed && this.inEndpoint >= 0 } }
-        override bool CanWrite { get { return !this.closed && this.outEndpoint >= 0 } }
+        public override bool CanRead { get { return !this.closed && this.inEndpoint >= 0 } }
+        public override bool CanWrite { get { return !this.closed && this.outEndpoint >= 0 } }
 
-        any ReadTimeout {
+        public any ReadTimeout {
             get { return this.readLimit }
             set { this.readLimit = value }
         }
 
-        any WriteTimeout {
+        public any WriteTimeout {
             get { return this.writeLimit }
             set { this.writeLimit = value }
         }
 
-        defined int OutEndpoint { get { return this.outEndpoint } }
-        defined int InEndpoint { get { return this.inEndpoint } }
+        public defined int OutEndpoint { get { return this.outEndpoint } }
+        public defined int InEndpoint { get { return this.inEndpoint } }
 
         // How many bytes have come and wait to be read.
-        int Available { get { return this.pendingCount } }
+        public int Available { get { return this.pendingCount } }
 
-        override defined int Read(byte buffer[], defined int offset, int count) {
+        public override defined int Read(byte buffer[], defined int offset, int count) {
             if (this.closed) { throw new IO.StreamClosedException("The USB stream is closed.") }
             if (this.inEndpoint < 0) { throw new IO.IOException("This USB stream has no IN endpoint.", 8) }
             if (count <= 0) { return 0 }
@@ -442,7 +424,7 @@ namespace Usb {
                 this.pendingAt = 0
                 this.pendingCount = this.device.BulkRead(this.inEndpoint, this.pending, 0, this.pending.length, this.readLimit)
             }
-            var n = count
+            defined int n = trust count   // (an undefined count has thrown at `count <= 0`)
             if (n > this.pendingCount) { n = this.pendingCount }
             for (int i = 0; i < n; i++) { buffer[offset + i] = this.pending[this.pendingAt + i] }
             this.pendingAt = this.pendingAt + n
@@ -450,19 +432,19 @@ namespace Usb {
             return n
         }
 
-        override defined int Write(byte buffer[], defined int offset, defined int count) {
+        public override defined int Write(byte buffer[], defined int offset, defined int count) {
             if (this.closed) { throw new IO.StreamClosedException("The USB stream is closed.") }
             if (this.outEndpoint < 0) { throw new IO.IOException("This USB stream has no OUT endpoint.", 8) }
             return this.device.BulkWrite(this.outEndpoint, buffer, offset, count, this.writeLimit)
         }
 
         // Writes text (UTF-8).
-        undefined WriteText(string text) {
-            any bytes = text.ToBytes()
+        public undefined WriteText(string text) {
+            var bytes = text.ToBytes()
             this.Write(bytes, 0, bytes.length)
         }
 
-        override undefined Close() { this.closed = true }
+        public override undefined Close() { this.closed = true }
     }
 
     /// <summary>A USB device as one device of the device framework (`usb:sim`, `usb:001:004`): Connect opens it and takes the first interface with bulk endpoints
@@ -480,22 +462,22 @@ namespace Usb {
         }
 
         /// <summary>What the bus says about the device (vendor and product id, the texts).</summary>
-        Usb.DeviceInfo Info { get { return this.info } }
+        public Usb.DeviceInfo Info { get { return this.info } }
 
         /// <summary>The opened device while connected (undefined otherwise): for control and interrupt transfers of your own.</summary>
-        Usb.Device Opened { get { return this.device } }
+        public Usb.Device Opened { get { return this.device } }
 
-        override string Description() {
+        public override string Description() {
             var text = Usb.Format.Hex(this.info.VendorId) + ":" + Usb.Format.Hex(this.info.ProductId)
-            any names = (this.info.Manufacturer + " " + this.info.Product).Trim()
+            var names = (this.info.Manufacturer + " " + this.info.Product).Trim()
             if (names != "") { text = text + " " + names }
             if (this.info.Id == "sim") { text = "simulated USB device (echo)" }
             return text
         }
 
-        override bool Connected() { return this.device != undefined }
+        public override bool Connected() { return this.device != undefined }
 
-        override bool Connect() {
+        public override bool Connect() {
             if (this.device != undefined) { return true }
             try {
                 var d = new Usb.Device(this.info.Id)
@@ -519,7 +501,7 @@ namespace Usb {
             return true
         }
 
-        override undefined Disconnect() {
+        public override undefined Disconnect() {
             var s = this.stream
             this.stream = undefined
             if (s != undefined) {
@@ -535,7 +517,7 @@ namespace Usb {
         }
 
         /// <summary>What came on the bulk IN endpoint (waits about a millisecond; an empty buffer when nothing came).</summary>
-        override any Read() {
+        public override any Read() {
             if (this.stream == undefined || !this.stream.CanRead) { return new byte[0] }
             var buffer = new byte[512]
             var n = 0
@@ -547,10 +529,10 @@ namespace Usb {
         }
 
         /// <summary>Sends a byte buffer (or a text, one byte per character) to the bulk OUT endpoint.</summary>
-        override bool Write(any data) {
+        public override bool Write(any data) {
             if (this.stream == undefined || !this.stream.CanWrite) { return false }
             byte bytes[] = undefined
-            if (data is of string) { bytes = data.ToBytes() } else { bytes = data }
+            if (data is of string) { bytes = data.ToBytes() } else { bytes = data!byte[] }
             this.stream.Write(bytes, 0, bytes.length)
             DeviceManager.Host.Trace(this, true, bytes)
             return true
@@ -560,9 +542,9 @@ namespace Usb {
     // The simulated device "sim" from the outside (for tests).
     class Sim {
         // 0 bytes written to it, 1 bytes read from it, 2 control transfers, 3 bytes still queued, 4 interface 0 claimed (1/0).
-        static defined int Info(defined int which) { return __UsbSimInfo(which) }
+        public static defined int Info(defined int which) { return __UsbSimInfo(which) }
         // Forgets everything.
-        static undefined Clear() { __UsbSimClear() }
+        public static undefined Clear() { __UsbSimClear() }
     }
 }
 
@@ -571,12 +553,12 @@ namespace Usb {
 class UsbDriver : Driver {
     construct() : base("usb") { }
 
-    override undefined Refresh(bool fastScan = true) {
-        List found = undefined
+    public override undefined Refresh(bool fastScan = true) {
+        generic List found = undefined
         try { found = Usb.Bus.Devices() } catch (Usb.UsbException e) { return }
         foreach (info in found) {
             if (this.Find(info.Id) == undefined) {
-                var made = new Usb.DeviceInfo(info.id + "|" + info.vendorId + "|" + info.productId + "|" + info.deviceClass + "|" + info.manufacturer + "|" + info.product + "|" + info.serialNumber + "|" + info.bus + "|" + info.address)
+                var made = new Usb.DeviceInfo(info.Id + "|" + info.VendorId + "|" + info.ProductId + "|" + info.DeviceClass + "|" + info.Manufacturer + "|" + info.Product + "|" + info.SerialNumber + "|" + info.Bus + "|" + info.Address)
                 this.Add(new Usb.Port(this, made))
             }
         }

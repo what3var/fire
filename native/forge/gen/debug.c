@@ -1,4 +1,4 @@
-/* native/forge/gen/debug.c - src/fire.Native/CppGenerator.Debug.cs (commit 808e9788): debug builds (mode `debug`, docs/spec/NATIVE_BACKEND.md
+/* native/forge/gen/debug.c - debug builds (mode `debug`, docs/spec/NATIVE_BACKEND.md
  * "Debug-Builds", docs/spec/NATIVE_DEBUG_PROTOCOL.md) - every fire function gets a frame on a shadow stack (fire_debug.h), pushed by its wrapper, and
  * the code updates its position where a line begins (`FIRE_DBG_L(source, line, scope state)`) and at every jump target. The scope state is a static
  * table per function: the levels of the scope chain with the names of their variables and their slots in the frame's array of variable addresses.
@@ -36,7 +36,7 @@ static FgFuncDebug* DebugBegin(FgGen* g, FgFunc* f, FgCode code, FgFlow** entry)
     int i;
     d->names = fcDictNew(g->c, FC_KEY_STR); d->levels = fcListNew(g->c); d->levelIndex = fcDictNew(g->c, FC_KEY_STR);
     d->dvNames = fcListNew(g->c); d->dvIndex = fcDictNew(g->c, FC_KEY_STR);
-    fcDictPut(g->funcDebug, f, d);
+    /* (the information lives in the scratch of the chunk: nothing reads it again) */
     for (i = 0; i < code.n; i++) {
         FgFlow* st = entry[i];
         int id, declared;
@@ -88,7 +88,7 @@ static int DebugLevelOf(FgGen* g, FgFunc* f, FgFuncDebug* d, FgFlow* st, FcDict*
     return parent;
 }
 
-/* the source of a line (CppGenerator.Modules.cs DbgSrc: a library's own sources by its table, gen/modules.c) */
+/* the source of a line (a library's own sources by its table, gen/modules.c) */
 #define DbgSrc DbgSrcOf
 
 /* Before instruction `i` (pass 2): the position where a line begins (or a jump lands), else the scope state where it changed. */
@@ -196,6 +196,7 @@ static const char* DebugFunctionName(FgGen* g, FgFunc* f) {
     if (f->kind == FK_FireBody) return "<fire>";
     if (f->kind == FK_Lambda) return "<lambda>";
     if (!g->protoNames) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         g->protoNames = fcDictNew(g->c, FC_KEY_PTR);
         FC_DICT_EACH(g->program->program->classes, e) {
             FcRtClass* rc = (FcRtClass*)e->value;
@@ -208,6 +209,7 @@ static const char* DebugFunctionName(FgGen* g, FgFunc* f) {
             for (k = 0; k < ctors->count; k++) if (!fcDictHas(g->protoNames, ctors->items[k])) fcDictPut(g->protoNames, ctors->items[k], (void*)fcFmt(g->c, "%s.construct", rc->name));
             if (rc->destructor && !fcDictHas(g->protoNames, rc->destructor)) fcDictPut(g->protoNames, rc->destructor, (void*)fcFmt(g->c, "%s.destruct", rc->name));
         }
+        fgPermOut(g);
     }
     if (f->proto && (known = (const char*)fcDictGet(g->protoNames, f->proto)) != NULL) return known;
     return f->chunk->ownerClass ? fcFmt(g->c, "%s.<%s>", f->chunk->ownerClass->name, fgKindLower(f->kind)) : fcFmt(g->c, "<%s>", fgKindLower(f->kind));
@@ -230,6 +232,7 @@ static bool IsHiddenFunc(FgGen* g, FgFunc* f) {
     if (f->kind == FK_Dtor) return true;
     if (!f->proto) return false;
     if (!g->hiddenProtos) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         FcDict* seen = fcDictNew(g->c, FC_KEY_PTR);
         g->hiddenProtos = fcDictNew(g->c, FC_KEY_PTR);
         fgHiddenVisitChunk(g, seen, g->program->program->topLevel);
@@ -254,11 +257,12 @@ static bool IsHiddenFunc(FgGen* g, FgFunc* f) {
             if (cv->to->proto) fcSetAdd(g->hiddenProtos, cv->to->proto);
             if (cv->from->proto) fcSetAdd(g->hiddenProtos, cv->from->proto);
         }
+        fgPermOut(g);
     }
     return fcDictHas(g->hiddenProtos, f->proto);
 }
 
-/* (CppGenerator.Packed.cs) The FirePlace of the field `index` of `rc` (the debugger). */
+/* The FirePlace of the field `index` of `rc` (the debugger). */
 static const char* PlaceOf(FgGen* g, const FcRtClass* rc, int index) {
     int slot, half, t, unit;
     FieldPlace(g, rc, index, &slot, &half);
@@ -281,7 +285,7 @@ static const char* DebugProgramTables(FgGen* g) {
     FcList* files = g->program->sourceFiles;
     FcList* hashes = g->program->sourceHashes;
     int nfiles = files ? files->count : 0, nhashes = hashes ? hashes->count : 0;
-    int nsources = nfiles > nhashes ? nfiles : nhashes, nglobals = 0, i, k, n;
+    int nsources = nfiles > nhashes ? nfiles : nhashes, nglobals = 0, nstatics = 0, nstripped = 0, i, k, n;
     int* globals;
     FcList* setters;
     FcList* lines;
@@ -333,10 +337,26 @@ static const char* DebugProgramTables(FgGen* g) {
         for (i = 0; i < g->classList->count; i++) {
             FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
             int count = FG_NAMES(c->rc)->count;
-            fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%s, %d, %s, %s}", CString(g, c->rc->name), count, count > 0 ? fcFmt(g->c, "kDbgFields%d", c->id) : "NULL",
-                count > 0 && placed[i] ? fcFmt(g->c, "kDbgPlaces%d", c->id) : "NULL"));
+            /* (its chain, then the interfaces of its chain: `is of` of `evaluate`) */
+            FcList* chain = fcListNew(g->c);
+            FcList* seen = fcListNew(g->c);
+            const FcRtClass* b;
+            for (b = c->rc; b; b = b->base) fcListAdd(g->c, chain, (void*)CString(g, b->name));
+            for (b = c->rc; b; b = b->base) {
+                int q;
+                for (q = 0; b->interfaces && q < b->interfaces->count; q++) {
+                    const char* name = (const char*)b->interfaces->items[q];
+                    if (fcListHasStr(seen, name)) continue;
+                    fcListAdd(g->c, seen, (void*)name);
+                    fcListAdd(g->c, chain, (void*)CString(g, name));
+                }
+            }
+            fcListAdd(g->c, chain, (void*)"NULL");
+            fcBufFmt(&sb, "static const char* const kDbgIsa%d[] = {%s};\n", c->id, fgJoin(g->c, chain, ", "));
+            fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%s, %d, %s, %s, kDbgIsa%d}", CString(g, c->rc->name), count, count > 0 ? fcFmt(g->c, "kDbgFields%d", c->id) : "NULL",
+                count > 0 && placed[i] ? fcFmt(g->c, "kDbgPlaces%d", c->id) : "NULL", c->id));
         }
-        fcBufFmt(&sb, "static const DbgClass kDbgClasses[] = {%s};\n", rows->count ? fgJoin(g->c, rows, ", ") : "{\"\", 0, NULL, NULL}");
+        fcBufFmt(&sb, "static const DbgClass kDbgClasses[] = {%s};\n", rows->count ? fgJoin(g->c, rows, ", ") : "{\"\", 0, NULL, NULL, NULL}");
     }
     fcBufStr(&sb, "const DbgClass* fire_dbgClass(uint32_t cls) {\n");
     if (g->classList->count > 0) {
@@ -381,7 +401,46 @@ static const char* DebugProgramTables(FgGen* g) {
     lines = fgKeys(g->c, g->dbgLines);
     if (lines->count > 1) qsort(lines->items, (size_t)lines->count, sizeof(void*), fgCmpDbgLine);
     if (lines->count > 0) fcBufFmt(&sb, "static const int32_t kDbgLines[] = {%s};\n", fgJoin(g->c, lines, ","));
-    fcBufFmt(&sb, "static const DbgProgram kDbgProgram = {%s, %d, %d, %s, %d, %d, %d, %s, %s, %d};\n", nsources > 0 ? "kDbgSources" : "NULL", nsources, g->program->firstUserSource,
-        nglobals > 0 ? "kDbgGlobals" : "NULL", nglobals, entrySrc, entryLine, CString(g, g->target->name), lines->count > 0 ? "kDbgLines" : "NULL", lines->count);
+    {
+        /* the static fields ("Class.field" and its variable): the names of `evaluate` */
+        FcList* byIndex = fgByValue(g, g->staticFields);
+        FcList* items = fcListNew(g->c);
+        for (i = 0; i < byIndex->count; i++) {
+            FcDictEntry* e = (FcDictEntry*)byIndex->items[i];
+            FcList* parts = fgSplit(g->c, (const char*)e->key, '\x01');
+            const char* cls = (const char*)parts->items[0];
+            const char* field = (const char*)parts->items[1];
+            fcListAdd(g->c, items, (void*)fcFmt(g->c, "{%s, &%s}", CString(g, fcFmt(g->c, "%s.%s", cls, field)), StaticFieldVar(g, cls, field)));
+        }
+        nstatics = items->count;
+        if (nstatics > 0) fcBufFmt(&sb, "static const DbgGlobal kDbgStatics[] = {%s};\n", fgJoin(g->c, items, ", "));
+    }
+    {
+        /* what stripping left out - the classes the program never reaches ("Class") and static fields ("Class.field"): `evaluate` says "... is not in the
+         * program (stripped) - build with --keep-all" instead of "unknown name" */
+        FcList* names = fcListNew(g->c);
+        FcList* texts = fcListNew(g->c);
+        if (g->strip != 0) {
+            FcList* reached = ReachedClasses(g);
+            FcDict* there = fcDictNew(g->c, FC_KEY_PTR);
+            for (i = 0; i < reached->count; i++) fcSetAdd(there, reached->items[i]);
+            FC_DICT_EACH(g->program->program->classes, e) {
+                FcRtClass* rc = (FcRtClass*)e->value;
+                if (Modular && !IsOwnClass(g, rc)) continue;   /* (a library keeps the static fields of its classes) */
+                if (!fcDictHas(there, rc)) { fcListAdd(g->c, names, (void*)rc->name); continue; }
+                for (k = 0; k < rc->staticFieldNames->count; k++) {
+                    const char* field = (const char*)rc->staticFieldNames->items[k];
+                    if (!fcDictHas(g->staticFields, fcFmt(g->c, "%s\x01%s", rc->name, field))) fcListAdd(g->c, names, (void*)fcFmt(g->c, "%s.%s", rc->name, field));
+                }
+            }
+            if (names->count > 1) qsort(names->items, (size_t)names->count, sizeof(void*), fgCmpOrdinal);
+        }
+        for (i = 0; i < names->count; i++) fcListAdd(g->c, texts, (void*)CString(g, (const char*)names->items[i]));
+        if (texts->count > 0) fcBufFmt(&sb, "static const char* const kDbgStripped[] = {%s};\n", fgJoin(g->c, texts, ", "));
+        nstripped = texts->count;
+    }
+    fcBufFmt(&sb, "static const DbgProgram kDbgProgram = {%s, %d, %d, %s, %d, %d, %d, %s, %s, %d, %s, %d, %s, %d};\n", nsources > 0 ? "kDbgSources" : "NULL", nsources, g->program->firstUserSource,
+        nglobals > 0 ? "kDbgGlobals" : "NULL", nglobals, entrySrc, entryLine, CString(g, g->target->name), lines->count > 0 ? "kDbgLines" : "NULL", lines->count,
+        nstatics > 0 ? "kDbgStatics" : "NULL", nstatics, nstripped > 0 ? "kDbgStripped" : "NULL", nstripped);
     return fcBufDone(g->c, &sb);
 }

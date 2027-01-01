@@ -1,0 +1,29 @@
+// SPEC 2.2 "What belongs to the caller" in a fire block (a thread) and in the methods of an actor
+class P { public string n; construct(string n) { this.n = n } destruct() { print("~" + this.n) } }
+class W {
+    public P f = new P("field")
+    public undefined Work() {
+        var p = new P("local")
+        print("method " + (try delete p) + (try delete p) + (try delete this.f))
+    }
+}
+actor Act {
+    public P f
+    construct() { this.f = new P("actor") }
+    public bool Drop() { return try delete this.f }
+    public bool Mine(P p) { return try delete p }
+}
+var g = new P("global")
+var act = new Act()
+fire with act {
+    var p = new P("block")
+    P q = p
+    print("block " + (try delete q) + (try delete g))
+    var w = new W()
+    w.Work()
+    P s = new P("sent")
+    print("actor " + await act.Drop())
+    print("actor " + await act.Mine(s) + " " + (s is alive))
+}
+for (var i = 0; i < 2; i++) process act
+//# name: Ownership: the caller in a fire block and in an actor

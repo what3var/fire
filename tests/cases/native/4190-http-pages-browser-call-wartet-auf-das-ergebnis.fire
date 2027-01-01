@@ -1,11 +1,11 @@
 #import "http.pages"
 [Page "/ask"]
 class AskPage {
-    UI.Panel view
+    public UI.Panel View
     UI.Label result
-    Http.Browser browser
+    public Http.Browser browser
     construct() {
-        this.view = new UI.Panel(0, 0, 300, 200)
+        this.View = new UI.Panel(0, 0, 300, 200)
         var stack = new UI.StackPanel(0, 0, -1, -1)
         var r = new UI.Label("no result")
         this.result = r
@@ -16,7 +16,7 @@ class AskPage {
         var later = new UI.Button("Later")
         later.OnClick = func () on this => { this.browser.Call("add", [1, 1], func (any v) on this => { this.result.Text = "callback " + v }) }
         stack.Add(take later)
-        this.view.Add(take stack)
+        this.View.Add(take stack)
     }
     undefined Ask() {
         this.result.Text = "asking"
@@ -26,7 +26,7 @@ class AskPage {
     }
 }
 var server = new Http.AppServer("127.0.0.1", 0)
-server.Settings.showErrors = true
+server.Settings.ShowErrors = true
 server.PushTo(new Http.Sessions()).PushTo(new Http.Pages("Ask"))
 int port = server.Port
 int done = 0
@@ -38,7 +38,7 @@ fire taking port {
     var cookie = r.Header("Set-Cookie").Substring(0, 45)
     var at = html.IndexOf("data-circuit=\"") + 14
     var circuit = html.Substring(at, 32)
-    var out = "page " + r.status + "\n"
+    var out = "page " + r.Status + "\n"
     var h = new Http.Headers()
     h.Set("Cookie", cookie)
     var ws = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/_fire/ws?c=" + circuit, 5000, h)

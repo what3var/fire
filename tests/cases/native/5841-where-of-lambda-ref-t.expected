@@ -1,0 +1,5 @@
+ok
+num
+a: The lambda takes 'ref Dog' as parameter 1, its declaration 'ref any' - a 'ref' parameter has the same type on both sides.
+b: The lambda takes 'ref string' as parameter 1, its declaration 'ref any' - a 'ref' parameter has the same type on both sides.
+c: The lambda takes 'ref Dog' as parameter 1, its declaration 'ref any' - a 'ref' parameter has the same type on both sides.

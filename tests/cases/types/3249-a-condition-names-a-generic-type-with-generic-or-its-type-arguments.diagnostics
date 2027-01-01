@@ -1,0 +1,8 @@
+error TC045: 'is of IEnumerable': 'IEnumerable' is a generic interface - a condition is written 'is of generic IEnumerable' for one with whatever type arguments, or 'is of IEnumerable<int>' for one with these (line 3)
+error TC045: 'is of List': 'List' is a generic class - a condition is written 'is of generic List' for one with whatever type arguments, or 'is of List<int>' for one with these (line 4)
+error TC045: 'is of Dictionary': 'Dictionary' is a generic class - a condition is written 'is of generic Dictionary' for one with whatever type arguments, or 'is of Dictionary<int, int>' for one with these (line 5)
+error TC046: 'generic Animal': 'Animal' is not a generic class - it has no type arguments to leave open, write 'Animal' (line 7)
+error TC045: 'List' is a generic class - it is named with its type arguments: write 'List<int>' (with the type for 'T'), or 'generic List' for one with whatever type arguments (line 8)
+error E4013: Type argument 'int[]' for type parameter 'T' of 'D' does not satisfy any of the 'where' conditions (is of generic List) (line 10)
+error E4013: Type argument 'int' for type parameter 'T' of 'D' does not satisfy any of the 'where' conditions (is of generic List) (line 11)
+error TC045: 'is of List': 'List' is a generic class - a condition is written 'is of generic List' for one with whatever type arguments, or 'is of List<int>' for one with these (line 6)

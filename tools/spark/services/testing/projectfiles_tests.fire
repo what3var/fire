@@ -1,0 +1,52 @@
+// What belongs to a project or solution (41_projectfiles.fire): which documents close with it.
+#import "testing"
+#import "filesystem"
+
+class ProjectFilesTests {
+    static undefined Write(string dir, string name, string text) {
+        var path = IO.Path.Combine(dir, name)
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(path))
+        IO.File.WriteAllText(path, text)
+    }
+
+    [Test "a file goes with what is closed when it lies in its folder or is in its list, and what stays has it neither in its list nor in a folder at least as far in"]
+    undefined Goes() {
+        var closed = new Spark.Services.ProjectFiles()
+        closed.AddFolder("/w/App")
+        closed.AddFile("/shared/util.fire")
+        var stays = new Spark.Services.ProjectFiles()
+        Testing.Assert.IsTrue(Spark.Services.ProjectFiles.Goes("/w/App/main.fire", closed, stays))
+        Testing.Assert.IsTrue(Spark.Services.ProjectFiles.Goes("/shared/util.fire", closed, stays), "of its list")
+        Testing.Assert.IsFalse(Spark.Services.ProjectFiles.Goes("/shared/other.fire", closed, stays))
+        Testing.Assert.IsFalse(Spark.Services.ProjectFiles.Goes("/w/App2/main.fire", closed, stays), "a name that only starts like it")
+        // a project in a sub-folder that stays, and the other way round: a closed one in a sub-folder of one that stays
+        stays.AddFolder("/w/App/Inner")
+        stays.AddFolder("/w")
+        Testing.Assert.IsFalse(Spark.Services.ProjectFiles.Goes("/w/App/Inner/x.fire", closed, stays))
+        Testing.Assert.IsTrue(Spark.Services.ProjectFiles.Goes("/w/App/main.fire", closed, stays))
+        stays.AddFile("/w/App/main.fire")
+        Testing.Assert.IsFalse(Spark.Services.ProjectFiles.Goes("/w/App/main.fire", closed, stays), "in the list of what stays")
+        stays.AddFolder("/shared")
+        Testing.Assert.IsFalse(Spark.Services.ProjectFiles.Goes("/shared/util.fire", closed, stays))
+    }
+
+    [Test "what a solution has, read from its files: its folder, its projects and the ones they reference (once each), files outside the folder that a list names; a folder; a file that cannot be read"]
+    undefined FromTheDisk() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-projectfiles")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        ProjectFilesTests.Write(dir, "S/S.firesln", "// two\n{ \"projects\": [ \"../App/App.fireproj\" ] }\n")
+        ProjectFilesTests.Write(dir, "App/App.fireproj", "{ \"files\": [ \"../shared/a.fire\", \"../gen/*.fire\" ], \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" }, { \"package\": \"x\" } ] }\n")
+        ProjectFilesTests.Write(dir, "Lib/Lib.fireproj", "{ \"references\": [ { \"project\": \"../App/App.fireproj\" } ] }\n")
+        var f = Spark.Services.ProjectFiles.Of(IO.Path.Combine(dir, "S/S.firesln"))
+        Testing.Assert.AreEqual(3, f.Folders.Count, ",".Join(f.Folders))
+        Testing.Assert.IsTrue(f.Depth(IO.Path.Combine(dir, "App/main.fire")) > 0)
+        Testing.Assert.IsTrue(f.Depth(IO.Path.Combine(dir, "Lib/lib.fire")) > 0)
+        Testing.Assert.IsTrue(f.Depth(IO.Path.Combine(dir, "S/notes/todo.md")) > 0)
+        Testing.Assert.AreEqual(0, f.Depth(IO.Path.Combine(dir, "shared/a.fire")))
+        Testing.Assert.AreEqual(-1, f.Depth(IO.Path.Combine(dir, "shared/b.fire")))
+        var one = Spark.Services.ProjectFiles.Of(IO.Path.Combine(dir, "Lib"))
+        Testing.Assert.AreEqual(1, one.Folders.Count)
+        Testing.Assert.AreEqual(1, Spark.Services.ProjectFiles.Of(IO.Path.Combine(dir, "S/gone.firesln")).Folders.Count)
+        IO.Directory.Delete(dir, true)
+    }
+}

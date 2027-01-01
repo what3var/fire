@@ -1,0 +1,15 @@
+#intwidth 32
+string piece = "a".PadLeft(1048576, 'a')
+string wide = "b".PadLeft(2048, 'b')
+// (1048576 times 2048 characters: 2^31 - one more than a string can hold where a length has 32 bits; nothing that large is made - the parts of the Join are empty, its separator is long)
+try { print(piece.Replace("a", wide).Length) } catch (OutOfMemoryException e) { print("Replace: " + e.Message) }
+var parts = new string[2049]
+for (int i = 0; i < parts.length; i++) { parts[i] = "" }
+try { print(piece.Join(parts).Length) } catch (OutOfMemoryException e) { print("Join: " + e.Message) }
+try { print(piece.Replace("a", wide).Length) } catch (Exception e) { print("as an Exception: " + e.Message) }
+int[64] n = 3000000000
+try { var a = new int[n]; print(a.length) } catch (OutOfMemoryException e) { print("int[]: " + e.Message) }
+try { var a = new byte[n]; print(a.length) } catch (OutOfMemoryException e) { print("byte[]: " + e.Message) }
+try { var a = new int[2][n]; print(a.length) } catch (OutOfMemoryException e) { print("int[][]: " + e.Message) }
+print("after: " + piece.Replace("a", "bb").Length)
+//# name: with an int of 32 bits a string of more than 2147483647 characters (Replace, Join) and an array of more elements is the catchable OutOfMemoryException (docs/language/14-exceptions.md; VM and native the same)

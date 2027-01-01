@@ -1,7 +1,7 @@
-class Exception { string message; construct(string message = "") { this.message = message } }
+class Exception { public string message; construct(string message = "") { this.message = message } }
 class T {
     static Deep(int n) { var a = n * 2; if (n == 0) { throw new Exception("bottom") } var r = T.Deep(n - 1); return r + a }
-    static Run() {
+    public static Run() {
         var total = 0
         for (var i = 0; i < 4; i = i + 1) {
             var local = i + 100

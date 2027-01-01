@@ -35,6 +35,7 @@ enum { FIRE_DC_RGBA = 28, FIRE_DC_BGRA = 87, FIRE_DC_ALPHA_PREMULTIPLIED = 1, FI
 #define FIRE_DC_DESC_LUID 296   /* (where DXGI_ADAPTER_DESC keeps AdapterLuid; the structure is 304 bytes) */
 
 static const FireDcGuid FIRE_IID_IDXGIDevice = { 0x54ec77fa, 0x1377, 0x44e6, { 0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c } };
+static const FireDcGuid FIRE_IID_IDXGIDevice2 = { 0x05008617, 0xfbfd, 0x4051, { 0xa7, 0x90, 0x14, 0x48, 0x84, 0xb4, 0xf6, 0xa9 } };
 static const FireDcGuid FIRE_IID_IDXGIFactory2 = { 0x50c83a1c, 0xe072, 0x4c48, { 0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0 } };
 static const FireDcGuid FIRE_IID_ID3D11Texture2D = { 0x6f15aaf2, 0xd208, 0x4e89, { 0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c } };
 static const FireDcGuid FIRE_IID_IDXGIResource = { 0x035f3ab4, 0x482e, 0x4e50, { 0xb4, 0x1f, 0x8a, 0x7f, 0x8b, 0xd8, 0x96, 0x0b } };
@@ -48,7 +49,7 @@ enum {
     FIRE_DC_QI = 0,
     FIRE_DC_DEV_CREATE_TEXTURE2D = 5, FIRE_DC_DEV_CREATE_QUERY = 24,
     FIRE_DC_CTX_END = 28, FIRE_DC_CTX_GET_DATA = 29, FIRE_DC_CTX_COPY_RESOURCE = 47, FIRE_DC_CTX_UPDATE_SUBRESOURCE = 48, FIRE_DC_CTX_FLUSH = 111,
-    FIRE_DC_DXGIDEV_GET_ADAPTER = 7, FIRE_DC_OBJ_GET_PARENT = 6, FIRE_DC_ADAPTER_GET_DESC = 8, FIRE_DC_RES_GET_SHARED_HANDLE = 8,
+    FIRE_DC_DXGIDEV_GET_ADAPTER = 7, FIRE_DC_DXGIDEV2_ENQUEUE_EVENT = 16, FIRE_DC_OBJ_GET_PARENT = 6, FIRE_DC_ADAPTER_GET_DESC = 8, FIRE_DC_RES_GET_SHARED_HANDLE = 8,
     FIRE_DC_CHAIN_PRESENT = 8, FIRE_DC_CHAIN_GET_BUFFER = 9, FIRE_DC_CHAIN_RESIZE_BUFFERS = 13, FIRE_DC_FACTORY2_FOR_COMPOSITION = 24,
     FIRE_DC_COMP_COMMIT = 3, FIRE_DC_COMP_TARGET_FOR_HWND = 6, FIRE_DC_COMP_CREATE_VISUAL = 7, FIRE_DC_TARGET_SET_ROOT = 3,
     FIRE_DC_VISUAL_SET_TRANSFORM_MATRIX = 8, FIRE_DC_VISUAL_SET_INTERPOLATION = 11, FIRE_DC_VISUAL_SET_CONTENT = 15
@@ -64,7 +65,9 @@ typedef struct FireDcomp {
     void* context;     /* ID3D11DeviceContext */
     void* dxgiDevice;  /* IDXGIDevice */
     void* factory;     /* IDXGIFactory2 */
-    void* query;       /* ID3D11Query (an event: the copies of a frame are done) */
+    void* query;       /* ID3D11Query (an event: the copies of a frame are done) - where the two below are missing */
+    void* dxgiDevice2; /* IDXGIDevice2: sets `copied` when the GPU has done what was handed to it */
+    HANDLE copied;     /* an event of the system (NULL: none) */
     uint32_t luidLow; int32_t luidHigh;
     CRITICAL_SECTION lock;
 } FireDcomp;
@@ -110,6 +113,8 @@ static int fire_dcomp_available(void) {
             FIRE_DC_RELEASE(probe);
             qd.query = 0; qd.miscFlags = 0;   /* D3D11_QUERY_EVENT */
             if (FIRE_DC_METHOD(c->device, FIRE_DC_DEV_CREATE_QUERY, HRESULT (STDMETHODCALLTYPE*)(void*, const FireDcQueryDesc*, void**))(c->device, &qd, &c->query) != S_OK) c->query = NULL;
+            if (FIRE_DC_METHOD(c->dxgiDevice, FIRE_DC_QI, HRESULT (STDMETHODCALLTYPE*)(void*, const FireDcGuid*, void**))(c->dxgiDevice, &FIRE_IID_IDXGIDevice2, &c->dxgiDevice2) != S_OK) c->dxgiDevice2 = NULL;
+            if (c->dxgiDevice2 != NULL) c->copied = CreateEventW(NULL, FALSE, FALSE, NULL);
             InitializeCriticalSection(&c->lock);
             c->ok = 1;
         }
@@ -135,6 +140,7 @@ typedef struct FireDcompWindow {
     int contentW, contentH, contentFormat, full;   /* `full`: the picture is not the last frame (made anew, or a presenter drew into it): the next pixels go in whole */
     int viewW, viewH, viewMadeW, viewMadeH;   /* the size of the window, and the one the visual's transform was made for */
     int premultiplied, vsync;
+    int failures;               /* frames in a row that could not be shown (not a lost device: that is `lost` at once) */
     uint32_t* row; int rowCap;  /* a row premultiplied */
 } FireDcompWindow;
 
@@ -221,7 +227,15 @@ static int fire_dcomp_ensure(FireDcompWindow* d, int width, int height) {
         d->viewMadeW = d->viewMadeH = -1;   /* (committed below) */
     } else if (d->chainW != width || d->chainH != height) {
         hr = FIRE_DC_METHOD(d->chain, FIRE_DC_CHAIN_RESIZE_BUFFERS, HRESULT (STDMETHODCALLTYPE*)(void*, UINT, UINT, UINT, int, UINT))(d->chain, 0, (UINT)width, (UINT)height, 0, 0);
-        if (hr != S_OK) return fire_dcomp_failed(d, hr);
+        if (hr != S_OK) {
+            /* (a swap chain that will not take the new size - DXGI_ERROR_INVALID_CALL while a reference to its buffers is held - was kept as it was and every later frame
+             * of that size failed the same way: the window stood at the last picture it had, for good. A new swap chain at the new size is made instead; a lost device
+             * is still the end of DirectComposition for the process) */
+            fire_dcomp_failed(d, hr);
+            if (d->lost || c->broken) return 0;
+            FIRE_DC_RELEASE(d->chain);
+            return fire_dcomp_ensure(d, width, height);
+        }
         d->chainW = width; d->chainH = height;
         d->viewMadeW = d->viewMadeH = -1;
     }
@@ -259,6 +273,24 @@ static int fire_dcomp_ensure(FireDcompWindow* d, int width, int height) {
     return 1;
 }
 
+/* Until the GPU has done what was handed to it: the thread sleeps on an event that the GPU's queue sets (IDXGIDevice2.EnqueueSetEvent, there since Windows 8 as
+ * DirectComposition is). Where that fails: a query, looked at a few times at once and then once a tick of the system. Two seconds at most (a GPU that hangs). */
+static void fire_dcomp_waitCopied(FireDcomp* c) {
+    if (c->dxgiDevice2 != NULL && c->copied != NULL
+        && FIRE_DC_METHOD(c->dxgiDevice2, FIRE_DC_DXGIDEV2_ENQUEUE_EVENT, HRESULT (STDMETHODCALLTYPE*)(void*, HANDLE))(c->dxgiDevice2, c->copied) == S_OK) {
+        if (WaitForSingleObject(c->copied, 2000) != WAIT_OBJECT_0) FIRE_DC_RELEASE(c->dxgiDevice2);   /* (it may still come: never take it for the next one) */
+        return;
+    }
+    if (c->query != NULL) {
+        DWORD start = GetTickCount();
+        int looks = 0;
+        FIRE_DC_METHOD(c->context, FIRE_DC_CTX_END, void (STDMETHODCALLTYPE*)(void*, void*))(c->context, c->query);
+        FIRE_DC_METHOD(c->context, FIRE_DC_CTX_FLUSH, void (STDMETHODCALLTYPE*)(void*))(c->context);
+        while (FIRE_DC_METHOD(c->context, FIRE_DC_CTX_GET_DATA, HRESULT (STDMETHODCALLTYPE*)(void*, void*, void*, UINT, UINT))(c->context, c->query, NULL, 0, 0) == S_FALSE
+               && GetTickCount() - start < 2000) Sleep(looks++ < 100 ? 0 : 1);
+    }
+}
+
 /* The picture into the back buffer, presented (with VSync: at the screen's beat); `wait`: until the GPU is done with the copy (a presenter draws into the picture
  * next). The lock is held. */
 static int fire_dcomp_show(FireDcompWindow* d, int wait) {
@@ -271,14 +303,17 @@ static int fire_dcomp_show(FireDcompWindow* d, int wait) {
     FIRE_DC_RELEASE(back);
     hr = FIRE_DC_METHOD(d->chain, FIRE_DC_CHAIN_PRESENT, HRESULT (STDMETHODCALLTYPE*)(void*, UINT, UINT))(d->chain, d->vsync ? 1u : 0u, 0u);
     if (hr != S_OK && hr != (HRESULT)0x087A0001L /* DXGI_STATUS_OCCLUDED */) return fire_dcomp_failed(d, hr);
-    if (wait && c->query != NULL) {
-        int spins = 0;
-        FIRE_DC_METHOD(c->context, FIRE_DC_CTX_END, void (STDMETHODCALLTYPE*)(void*, void*))(c->context, c->query);
-        FIRE_DC_METHOD(c->context, FIRE_DC_CTX_FLUSH, void (STDMETHODCALLTYPE*)(void*))(c->context);
-        while (FIRE_DC_METHOD(c->context, FIRE_DC_CTX_GET_DATA, HRESULT (STDMETHODCALLTYPE*)(void*, void*, void*, UINT, UINT))(c->context, c->query, NULL, 0, 0) == S_FALSE && spins++ < 200000)
-            Sleep(0);
-    }
+    if (wait) fire_dcomp_waitCopied(c);
     return 1;
+}
+
+/* Does the window show the last frame, and is it one of width x height (nothing to make anew, no picture that has to go in whole)? */
+static int fire_dcomp_holds(FireDcompWindow* d, int width, int height) {
+    int alpha = d->premultiplied ? FIRE_DC_ALPHA_PREMULTIPLIED : FIRE_DC_ALPHA_IGNORE;
+    int format = d->premultiplied && !d->bridged ? FIRE_DC_BGRA : FIRE_DC_RGBA;
+    return d->on && !d->lost && !g_fireDcomp.broken && !d->full && d->failures == 0 && d->chain != NULL && d->content != NULL && d->alpha == alpha && d->format == format
+        && d->chainW == width && d->chainH == height && d->contentW == width && d->contentH == height && d->contentFormat == format
+        && d->viewMadeW == d->viewW && d->viewMadeH == d->viewH;
 }
 
 /* Shows pixels (R,G,B,A per word, width x height; only the area ax, ay, aw, ah changed since the last frame) - premultiplied when the window shows what lies behind
@@ -322,6 +357,10 @@ static int fire_dcomp_presentPixels(FireDcompWindow* d, const uint32_t* rgba, in
         }
         ok = fire_dcomp_show(d, 0);
     }
+    /* (frames that cannot be shown, again and again - a swap chain or a picture that cannot be made, a Present that fails: the window goes back to GDI, which shows them,
+     * as it does for a lost device; before, it kept the last picture and showed nothing more) */
+    if (ok) d->failures = 0;
+    else if (!d->lost && ++d->failures >= 3) d->lost = 1;
     LeaveCriticalSection(&c->lock);
     return ok;
 }

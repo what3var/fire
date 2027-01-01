@@ -72,6 +72,15 @@ static inline int64_t fire_plat_nowMs(void) {
     return (int64_t)(count.QuadPart / (frequency.QuadPart / 1000));
 }
 
+/* the same clock in microseconds */
+#define FIRE_PLAT_FINE_CLOCK 1
+static inline int64_t fire_plat_nowMicros(void) {
+    LARGE_INTEGER count, frequency;
+    QueryPerformanceCounter(&count);
+    QueryPerformanceFrequency(&frequency);
+    return (int64_t)(count.QuadPart / frequency.QuadPart * 1000000 + count.QuadPart % frequency.QuadPart * 1000000 / frequency.QuadPart);
+}
+
 static inline int64_t fire_plat_unixMicros(void) {
     FILETIME ft;
     ULARGE_INTEGER t;
@@ -129,7 +138,7 @@ static inline void fire_thread_join(fire_thread* t) { WaitForSingleObject(t->h, 
 static inline void fire_thread_detach(fire_thread* t) { CloseHandle(t->h); free(t); }
 /* the cores of the machine (the workers of the scheduler of tasks) */
 static inline int fire_plat_cores(void) { SYSTEM_INFO si; GetSystemInfo(&si); return si.dwNumberOfProcessors > 0 ? (int)si.dwNumberOfProcessors : 1; }
-#if defined(FIRE_THREADS) && (!defined(__TINYC__) || defined(FIRE_TLS_EMULATED))   /* (TinyCC: only with the slots above) */
+#if defined(FIRE_THREADS) && (!defined(__TINYC__) || defined(FIRE_TLS_EMULATED) || defined(FIRE_VM))   /* (TinyCC: only with the slots above - or in the VM, where one thread uses them) */
 #include "fire_coro.h"   /* the coroutines of the tasks (fire_rt.h: FIRE_TASKS) */
 #define FIRE_PLAT_CORO 1
 #endif
@@ -272,7 +281,7 @@ static inline int fire_plat_getenv(const char* name, char* out, size_t cap) {
 static inline void fire_plat_setenv(const char* name, const char* value) {
     wchar_t* wname = fire_plat_toWide(name);
     wchar_t* wvalue = value != NULL ? fire_plat_toWide(value) : NULL;
-    if (wname != NULL) SetEnvironmentVariableW(wname, wvalue);
+    if (wname != NULL && (value == NULL || wvalue != NULL)) SetEnvironmentVariableW(wname, wvalue);   /* (out of memory for the value: unchanged, never removed) */
     free(wvalue);
     free(wname);
 }
@@ -321,5 +330,6 @@ static inline void* fire_plat_dlsym(void* library, const char* name) {
 }
 /* why the last fire_plat_dlopen failed: not known (a plugin's DLL finds what it needs of the program when it is registered, fire_link) */
 static inline const char* fire_plat_dlerror(void) { return NULL; }
+static inline void fire_plat_dlclose(void* library) { if (library) FreeLibrary((HMODULE)library); }
 
 #endif

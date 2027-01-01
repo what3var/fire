@@ -1,0 +1,8 @@
+<!-- DataType in the lax mode (the default): a path that names no member of the declared class is a warning while translating; nothing is thrown, the binding shows nothing. -->
+<Window Class="DataTypeLax4864" DataType="local:Model" Title="Lax" Width="200" Height="100">
+  <Stack>
+    <Label Name="ok" Text="{Binding Name}"/>
+    <Label Name="typo" Text="{Binding Nmae}"/>
+    <Label Name="deep" Text="{Binding Inner.Nmae}"/>
+  </Stack>
+</Window>

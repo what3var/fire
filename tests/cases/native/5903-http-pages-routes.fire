@@ -1,0 +1,95 @@
+#import "http.pages"
+[Page "/user/{id}"]
+class UserPage : Http.IPage {
+    public UI.Label View = new UI.Label("")
+    public undefined Opened(Http.Browser browser) {
+        this.View.Text = "user " + browser.Route("id") + " tab " + browser.Query("tab", "none") + " path " + browser.Path
+        browser.Title = "<" + browser.Route("id") + ">"
+    }
+}
+[Page "/user/me"]
+class MePage { public UI.Label View = new UI.Label("me") }
+[Page "/docs/{*rest}"]
+class DocsPage : Http.IPage {
+    public UI.Label View = new UI.Label("")
+    public undefined Opened(Http.Browser browser) { this.View.Text = "docs " + browser.Route("rest") }
+}
+[Page]
+class Index {
+    public UI.Button View = new UI.Button("start")            // f0
+    public Http.Browser browser
+    construct() { this.View.OnClick = func () on this => { this.browser.Title = "Leaving"; this.browser.Navigate("/user/7") } }
+}
+namespace Shop {
+    [Page]
+    class Cart {
+        public UI.Button View = new UI.Button("cart")
+        public Http.Browser browser
+        construct() { this.View.OnClick = func () on this => { this.browser.Navigate("javascript:alert(1)") } }
+    }
+    [Page]
+    class Index { public UI.Label View = new UI.Label("shop") }
+}
+// (one browser: the page over HTTP, its events over the WebSocket)
+class Talk {
+    public Http.WebSocket Ws
+    public string Html
+    public string Circuit
+    public string Cookie
+    int port
+    construct(int port, string path) {
+        this.port = port
+        var r = new Http.Client().Get("http://127.0.0.1:" + port + path)
+        this.Html = "" + r.Status + r.Text()
+        this.Cookie = ("" + r.Header("Set-Cookie")).Split(";")[0]
+        this.Circuit = this.Html.Substring(this.Html.IndexOf("data-circuit=\"") + 14, 32)
+        this.Connect(this.Cookie)
+    }
+    public undefined Connect(string cookie) {
+        var h = new Http.Headers()
+        h.Set("Cookie", cookie)
+        this.Ws = Http.WebSocket.Connect("ws://127.0.0.1:" + this.port + "/_fire/ws?c=" + this.Circuit, 5000, h)
+    }
+    // sends the event ' for " and gives back the answer (undefined after `wait` ms: none)
+    public string Ask(string event, defined int wait = 5000) {
+        this.Ws.Send(event.Replace("'", "\""))
+        return this.Ws.ReceiveText(wait)
+    }
+    // the part of the page from the id on, `length` characters
+    public string At(string id, int length) {
+        var at = this.Html.IndexOf("id=\"" + id + "\"")
+        return at < 0 ? "none" : this.Html.Substring(at, Math.Min(length, this.Html.Length - at))!string
+    }
+}
+var server = new Http.AppServer("127.0.0.1", 0)
+server.Settings.ShowErrors = true
+var pages = new Http.Pages("T")
+pages.OnError(func (Http.PageError e) => { })
+server.PushTo(new Http.Sessions()).PushTo(take pages)
+int port = server.Port
+int done = 0
+string log = ""
+fire taking port {
+    var out = ""
+    var paths = ["/user/7?tab=a%20b", "/user/a%2Fb", "/user/me", "/user/", "/docs/a/b", "/", "/index.fxml", "/shop", "/shop/", "/shop/cart", "/shop/cart.fxml", "/shop/cartx"]
+    for (var i = 0; i < paths.length; i++) {
+        var r = new Http.Client().Get("http://127.0.0.1:" + port + paths[i])
+        string html = r.Text()
+        if (r.Status != 200) { out = out + paths[i] + " " + r.Status + "\n"; continue }
+        int at = html.IndexOf("id=\"f0\"")
+        int end = html.IndexOf("</", at)
+        int title = html.IndexOf("<title>") + 7
+        out = out + paths[i] + " " + r.Status + " " + html.Substring(html.LastIndexOf(">", end) + 1, end - html.LastIndexOf(">", end) - 1) + " [" + html.Substring(title, html.IndexOf("</title>") - title) + "]" + "\n"
+    }
+    var t = new Talk(port, "/")
+    out = out + "go " + t.Ask("{'e': 0, 'k': 'click'}") + "\n"
+    t.Ws.Close()
+    t = new Talk(port, "/shop/cart")
+    t.Ask("{'e': 0, 'k': 'click'}")
+    out = out + "no script as an address " + t.Ws.CloseCode + "\n"
+    sync global { log = out; done = 1 }
+}
+while (done < 1) { server.AcceptOne(20ms); sync globals }
+print(log)
+server.Close()
+//# name: Http.Pages: Pfade mit Teilen ([Page "/user/{id}"]), [Page] nach dem Namen der Klasse, Route, Query, Titel, Navigate

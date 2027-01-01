@@ -1,0 +1,1 @@
+{ "format": 1, "name": "Shop", "projects": [ "Setup/Setup.fireproj", "App/App.fireproj", "Unins/Unins.fireproj" ], "settings": { "version": "1.4.0" }, "buildActions": { "LICENSE": "asset" } }

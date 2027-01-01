@@ -1,0 +1,14 @@
+// TYPING 2, phase 4: a `class` parameter takes an object, an array and a buffer - also when an overload is chosen, statically and at run time
+class H {
+    public static string Ov(class c) { return "class" }
+    public static string Ov(int n) { return "int" }
+    public static string Ov2(class c) { return "class" }
+    public static string Ov2(any a) { return "any" }
+}
+byte b[] = new byte[2]
+int a[] = [1, 2]
+any x = a
+any y = b
+print(H.Ov(b) + " " + H.Ov(a) + " " + H.Ov(3) + " " + H.Ov(x) + " " + H.Ov(y))
+print(H.Ov2(a) + " " + H.Ov2(x) + " " + H.Ov2("s"))
+//# name: a class parameter takes an array and a buffer in overloading (TYPING 2, phase 4)

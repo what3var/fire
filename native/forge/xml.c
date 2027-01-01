@@ -1,9 +1,9 @@
-/* native/forge/xml.c - what the markup generators use of System.Xml (XDocument.Load/Parse with LoadOptions.SetLineInfo, XElement.ToString with
- * SaveOptions.DisableFormatting): src/fire.UI.Markup/MarkupParser.cs and FalstadImport.cs (commit 7a594769) read their XML with it. Not a port of
- * .NET's reader (that is not C# of this repository) but its behaviour for what a markup file holds: elements, attributes with namespaces,
+/* native/forge/xml.c - XML for the markup files (markupparse.c) and the circuits of the newer simulator (falstadimport.c). It reads
+ * what a markup file holds: elements, attributes with namespaces,
  * text, CDATA, comments, processing instructions, a doctype (skipped), the five entities and character references; newlines normalized
- * (\r\n and \r to \n), attribute values normalized (\t \n to a space), text that is only white space dropped (no PreserveWhitespace); the line
- * and position of an element (its name) and an attribute; XmlException as a message with " Line n, position m." and its line. */
+ * (\r\n and \r to \n), attribute values normalized (\t \n to a space), text that is only white space dropped; the line
+ * and position of an element (its name) and an attribute; an error as a message with " Line n, position m." and its line. An element can be written
+ * back as text without added white space. */
 
 typedef enum FcXKind { FCX_ELEMENT, FCX_TEXT, FCX_CDATA, FCX_COMMENT, FCX_PI } FcXKind;
 
@@ -14,6 +14,7 @@ typedef struct FcXAttr {
     const char* ns;       /* the namespace URI ("" none) */
     const char* value;
     bool nsDecl;          /* xmlns / xmlns:p (XAttribute.IsNamespaceDeclaration) */
+    bool bare;            /* (markup only, set by markupparse.c) a switch: `Name` (value "true") or `!Name` ("false"), written without a value */
     int line, pos;
 } FcXAttr;
 
@@ -359,12 +360,14 @@ static FcXNode* fcxElement(FcXReader* r) {
     /* the namespaces of the element and its attributes */
     fcxSplitName(c, e->name, &e->prefix, &e->local);
     e->ns = fcxLookupNs(r, e->prefix);
+    if (!e->ns && c->oneFile) e->ns = e->prefix;
     if (!e->ns) fcxFailAt(r, e->line, e->pos, fcFmt(c, "'%s' is an undeclared prefix.", e->prefix));
     for (k = 0; k < e->attrs->count; k++) {
         FcXAttr* a = (FcXAttr*)e->attrs->items[k];
         if (strcmp(a->name, "xmlns") == 0) { a->ns = FCX_XMLNS_NS; continue; }   /* (XNamespace.Xmlns of "xmlns" itself: its name is in no namespace) */
         if (!a->prefix[0]) { a->ns = ""; continue; }
         a->ns = fcxLookupNs(r, a->prefix);
+        if (!a->ns && c->oneFile) a->ns = a->prefix;
         if (!a->ns) fcxFailAt(r, a->line, a->pos, fcFmt(c, "'%s' is an undeclared prefix.", a->prefix));
         for (m = 0; m < k; m++) {
             FcXAttr* b = (FcXAttr*)e->attrs->items[m];
@@ -557,12 +560,6 @@ static FcXNode* fcXmlParse(FcCtx* c, const uint16_t* s, int n, FcXmlError* error
     return root;
 }
 
-/* XContainer.Elements(): the child elements */
-static FC_LATER int fcxElementCount(const FcXNode* e) {
-    int k, n = 0;
-    for (k = 0; k < e->nodes->count; k++) if (((FcXNode*)e->nodes->items[k])->kind == FCX_ELEMENT) n++;
-    return n;
-}
 /* XElement.Attribute(name) of an attribute in no namespace; NULL without one */
 static const char* fcxAttr(const FcXNode* e, const char* name) {
     int k;

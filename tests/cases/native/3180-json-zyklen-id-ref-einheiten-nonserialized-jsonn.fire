@@ -1,19 +1,19 @@
 #import "json"
 class Point {
-    float x : cm
-    float y : cm
+    public float x : cm
+    public float y : cm
     construct(float x : cm, float y : cm) { this.x = x; this.y = y }
 }
 class Person {
-    string name
-    int age
-    Person friend
-    List<Point> path
+    public string name
+    public int age
+    public Person friend
+    public List<Point> path
     [NonSerialized]
-    int secret
+    public int secret
     [JsonName "nick"]
-    string nickname
-    any extra
+    public string nickname
+    public any extra
     construct() { }
 }
 var a = new Person()
@@ -39,5 +39,5 @@ print(c.extra[1] + " " + c.extra[3] + " " + c.extra[6])
 var tree = Json.Parse("{\"a\": [1, {\"b\": null}], \"c\": \"d\"}")
 print(tree.Get("c") + " " + tree.Get("a")[0] + " " + tree.Get("a")[1].Has("b"))
 print(Json.Serialize(tree))
-try { Json.Parse("{\"a\": }") } catch (JsonException e) { print(e.message) }
+try { Json.Parse("{\"a\": }") } catch (JsonException e) { print(e.Message) }
 //# name: Json: Zyklen ($id/$ref), Einheiten, NonSerialized/JsonName, List, any-Werte, eingerueckt, Lesen, Parse, Fehler

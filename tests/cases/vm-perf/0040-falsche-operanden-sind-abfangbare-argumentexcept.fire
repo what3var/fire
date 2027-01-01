@@ -1,5 +1,5 @@
 class Probe {
-    static undefined Try(string what, any lambda f) {
+    public static undefined Try(string what, any lambda f) {
         try { print(what + " " + f()) } catch (ArgumentException e) { print(what + " caught") }
     }
 }

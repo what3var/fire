@@ -1,0 +1,47 @@
+title: forge serve - the defaults of the designer's Properties panel (docs/ui/markup.md "Defaults for the designer"): markupModel with `defaults` gives a script that, after its picture, makes a fresh instance of each element class it runs (not those it was given, not a placeholder, not [RuntimeOnly]) and prints its values as markup text; markupAttributes names the element those lines are of
+env FIRE_DISPLAY=headless
+env FIRE_MARKUP_SOURCES=$CASE/../../../packages
+sh cp -r $CASE/app $OUT/app
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"method":"project","params":{"key":"k1","files":[{"path":"$OUT/app/items.fire"},{"path":"$OUT/app/Shell.fxml"},{"path":"$OUT/app/main.fire"}]}}' '{"id":2,"method":"markupModel","params":{"path":"$OUT/app/Shell.fxml","key":"k1","preview":true,"real":true,"skip":{"App.Leaky":"threw in the sandbox"},"defaults":["Label"]}}' '{"id":3,"method":"markupModel","params":{"path":"$OUT/app/Shell.fxml","key":"k1","preview":true,"real":true,"skip":{"App.Leaky":"threw in the sandbox"}}}' '{"id":4,"method":"markupModel","params":{"path":"$OUT/app/Shell.fxml","key":"k1","preview":true,"defaults":[]}}' '{"id":5,"method":"markupAttributes","params":{"path":"$OUT/app/Shell.fxml","key":"k1","tag":"local:Boxy"}}' '{"id":6,"method":"markupAttributes","params":{"tag":"Canvas"}}' '{"id":7,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+# the element of the `@default` lines: the tag of a class of ui, the qualified name of a class of the project
+contains "{\"id\":5,\"result\":{\"known\":true,\"attributes\":["
+contains "],\"element\":\"App.Boxy\"}}"
+contains "{\"name\":\"Level\",\"kind\":\"integer\",\"detail\":\"int\",\"category\":\"\",\"default\":\"4\"}"
+contains "],\"element\":\"Canvas\"}}"
+sh test ! -s $OUT/serve.err
+sh grep '^{"id":2,' $OUT/serve.out | sed 's/.*"preview":"//; s/","previewLines".*//' | sed 's/\\u000A/\n/g; s/\\"/"/g; s/\\\\/\\/g' > $OUT/real.fire
+# the defaults come after the picture, once per element; not those the host has (Label), not the placeholders (Leaky failed, Later is [RuntimeOnly])
+sh grep -q '^class FxDefaults {' $OUT/real.fire
+sh grep -q '^    any fxD[0-9]* = new App.Boxy()' $OUT/real.fire
+sh grep -q '^    any fxD[0-9]* = new UI.Canvas()' $OUT/real.fire
+sh test "$(grep -c 'any fxD[0-9]* = new UI.Canvas()' $OUT/real.fire)" = 1
+sh ! grep -q 'any fxD[0-9]* = new UI.Label' $OUT/real.fire
+sh ! grep -q 'any fxD[0-9]* = new App.Leaky' $OUT/real.fire
+sh ! grep -q 'any fxD[0-9]* = new App.Later' $OUT/real.fire
+# without `defaults` the script is what it was
+sh ! grep '^{"id":3,' $OUT/serve.out | grep -q 'FxDefaults'
+# the plain preview reads the classes of ui (the classes of the project are placeholders there)
+sh grep '^{"id":4,' $OUT/serve.out | grep -q 'new UI.Canvas()\\u000A    FxDefaults'
+sh ! grep '^{"id":4,' $OUT/serve.out | grep -q 'any fxD[0-9]* = new App'
+# run under the policy of the design view: the values of the fresh instances as markup text - what the constructor set (Canvas: Filled false; Boxy: Size 5, not
+# the initializer's 1, Level 2 - its [Default 4] is only for a class that cannot be made), enums by name, flags with commas, colours as #RRGGBB
+env FIRE_SANDBOX=design
+cd $OUT/app
+forge run $OUT/real.fire
+contains "@default Canvas|Filled|false\n"
+contains "@default Canvas|Anchor|Top, Left\n"
+contains "@default Canvas|ZIndex|0\n"
+contains "@defaults Canvas\n"
+contains "@default App.Boxy|Size|5\n"
+contains "@default App.Boxy|Level|2\n"
+contains "@default App.Boxy|Side|Bottom\n"
+contains "@default App.Boxy|Width|40\n"
+contains "@default App.Boxy|Background|#123456\n"
+contains "@default App.Boxy|Visible|true\n"
+contains "@default Stack|Orientation|Vertical\n"
+contains "@defaults App.Boxy\n"
+lacks "@default Label|"
+lacks "App.Leaky"
+sh test ! -e $OUT/app/sandbox-leak.txt

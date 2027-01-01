@@ -1,0 +1,6 @@
+enum E { A, B }
+E e = E.A
+e$++
+b ! = 3
+//# modes: Release
+//# name: `$` goes to numbers only; `b ! = 3`

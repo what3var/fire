@@ -4,10 +4,10 @@ namespace Geo {
     interface IShape : INamed { float Area() }
     interface IPrintable { string Text() }
     class Circle : IShape {
-        string Name { get { return "c" } }
-        float Area() { return 1.0 }
+        public string Name { get { return "c" } }
+        public float Area() { return 1.0 }
     }
-    class Ring : Circle, IPrintable { string Text() { return "r" } }
+    class Ring : Circle, IPrintable { public string Text() { return "r" } }
 }
 class Plain { }
 var t = Type.Of(new Geo.Ring())

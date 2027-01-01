@@ -1,0 +1,43 @@
+// The static type of `catch expr` (SPEC 7.7): the one of expr, but it may be undefined; the operand gets the target's type; what is proven or assigned in it does not hold behind it.
+class Bad : Exception { construct(string m) : base(m) { } }
+class Dog { public string Name() { return "dog" } }
+class Cat { }
+class T {
+    public static defined int Get(int n) { if (n < 0) { throw new Bad("n") } return n }
+    public static defined float Rate(int n) { return Get(n) / 4.0 }
+    public static Dog Make(int n) { Get(n); return new Dog() }
+    public static undefined Save(int n) { Get(n) }
+    public static any Any(int n) { return Get(n) }
+    public static undefined Checks(int n) {
+        int z = 1
+        if (z != undefined) { z = catch Get(n) }
+        defined int q = z ?? 0
+        any d = new Dog()
+        catch (d = 3)
+        if (d is of Dog) { catch (d = Get(n)); print(d is of Dog) }
+        var len = 3cm
+        catch (len = 5cm)
+        print(len)
+        print(q)
+    }
+}
+defined int port = catch T.Get(-1) ?? 8080
+defined float rate = catch T.Rate(2) ?? 1.0
+print(port)
+print(rate)
+defined int warned = catch T.Get(4)
+print(warned)
+Dog dog = catch T.Make(1)
+print(dog.Name())
+print((catch T.Make(-1)) == undefined)
+var nothing = catch T.Save(1)
+print(nothing)
+catch T.Save(-1)
+int[8] small = catch T.Get(5)!int[8]
+int[8] fromAny = catch T.Any(5)!
+int lambda<int> f = catch x => x + 1
+print(small + fromAny + f(1))
+float whole = catch 4
+print(whole / 8)
+T.Checks(-1)
+T.Checks(2)

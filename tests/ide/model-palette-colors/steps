@@ -1,0 +1,9 @@
+title: forge model of a .fblocks and a .fmesh with a palette of their own: each part keeps its colour from the palette (gcc -O2 made every colour of a palette 0 - black models in scene3d and spark's previews); "# 0A0B0" is TryParse's hex number with white space before it
+sh mkdir -p $OUT/m && printf '{"fblocks": 1, "size": [3, 1, 1], "palette": ["#FF8040", "#00ff00", "# 0A0B0"], "blocks": [[0, 0, 0, 0], [1, 0, 0, 1], [2, 0, 0, 2]]}\n' > $OUT/m/p.fblocks && printf '{"fmesh": 1, "palette": ["#123456"], "vertices": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "faces": [[0, 0, 0, 1, 2]]}\n' > $OUT/m/p.fmesh
+forge model $OUT/m/p.fblocks -o $OUT/m/p.f3d
+forge model $OUT/m/p.fmesh -o $OUT/m/q.f3d
+sh od -An -v -tx1 $OUT/m/p.f3d | tr -d ' \n' && echo && od -An -v -tx1 $OUT/m/q.f3d | tr -d ' \n'
+contains "ff8040ff"
+contains "00ff00ff"
+contains "00a0b0ff"
+contains "123456ff"

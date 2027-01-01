@@ -1,0 +1,15 @@
+var level = undefined
+class Keeper {
+    public List<int> kept = new List<int>()
+}
+class Maker : Keeper {
+    public static List<int> Make() { return Maker.Inner() }
+    public static List<int> Inner() {
+        var l = new List<int>()
+        l.Add(7)
+        return l
+    }
+    public List<int> Fresh() { return this.kept }
+    public undefined Raise() { level = 3 }
+    public undefined Wrong() { int n = "in the other file" }
+}

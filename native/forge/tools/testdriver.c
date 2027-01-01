@@ -1,5 +1,5 @@
-/* native/forge/tools/testdriver.c - the driver of `forge test` (Phase D 4, commit b833e71b): src/fire.Compiler/TestDriver.cs (Generate, EmitCase, Escape, Quote),
- * TestFilter.cs and the linker's part (Linker.CompileAndLink with `TestDriver` set: the statements at the top level of the program's files are left out, the
+/* native/forge/tools/testdriver.c - the driver of `forge test`: which tests run (`--filter`), and the source that runs them (when a program is
+ * linked with it, the statements at the top level of the program's files are left out, the
  * driver is the last source, "<tests>"). The driver is fire source: every class with a `[Test]` method gets one object; `[PrepareTesting]` once, for every test
  * (and every set of `[Parameters]`) `[PrepareTest]`, the test and `[CleanTest]`, at the end `[CleanTesting]`; it reports with lines that start with
  * TD_MARKER (tools/testrunner.c reads them). */
@@ -20,7 +20,7 @@ static TdFilter* tdFilterParse(FcCtx* c, const char* text) {
         const char *a, *b;
         while (*end && *end != ',' && *end != ';') end++;
         a = p; b = end;
-        /* (string.Trim: white space of .NET) */
+        /* (without the white space around it) */
         while (a < b && (*a == ' ' || (*a >= 0x09 && *a <= 0x0D))) a++;
         while (b > a && (b[-1] == ' ' || (b[-1] >= 0x09 && b[-1] <= 0x0D))) b--;
         if (b > a) fcListAdd(c, f->patterns, (void*)fcStrN(c, a, (size_t)(b - a)));
@@ -91,10 +91,12 @@ typedef const char* (*TdFileOf)(FcCtx* c, void* state, int source);
 
 static const char* tdCall(FcCtx* c, const FcClassDecl* cls, const FcMethodDecl* m, const char* args) { return fcFmt(c, "%s.%s(%s)", m->isStatic ? cls->name : "o", m->name, args); }
 
+/* (the line `S` names the test, then where it is - its file as fileOf gives it, its line: additive fields after the description, ROADMAP_IDE F1) */
 static void tdEmitCase(FcCtx* c, FcBuf* sb, const char* indent, const FcClassDecl* cls, const FcMethodDecl* test, const char* nameExpr, const char* description,
-                       FcList* prepare, const char* call, FcList* clean) {
+                       FcList* prepare, const char* call, FcList* clean, const char* file) {
     int i;
-    fcBufFmt(sb, "%s__Tests.Say(\"S|%s|%s|\" + (%s).Replace(\"|\", \"/\") + \"|%s\")\n", indent, tdEscape(c, cls->name), tdEscape(c, test->name), nameExpr, tdEscape(c, description));
+    fcBufFmt(sb, "%s__Tests.Say(\"S|%s|%s|\" + (%s).Replace(\"|\", \"/\") + \"|%s|%s|%d\")\n", indent, tdEscape(c, cls->name), tdEscape(c, test->name), nameExpr,
+             tdEscape(c, fgReplace(c, description, "|", "/")), tdEscape(c, fgReplace(c, file, "|", "/")), test->h.line);
     fcBufFmt(sb, "%stry {\n", indent);
     for (i = 0; i < prepare->count; i++) fcBufFmt(sb, "%s    %s\n", indent, tdCall(c, cls, (const FcMethodDecl*)prepare->items[i], ""));
     fcBufFmt(sb, "%s    %s\n", indent, call);
@@ -111,18 +113,18 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
     int classIndex = 0, si, i, k;
     *testCount = 0;
     fcBufStr(&sb, "class __Tests {\n");
-    fcBufStr(&sb, "    static undefined Say(string text) { print(\"" TD_MARKER "\" + text.Replace(\"\\r\", \"\").Replace(\"\\n\", \"\\\\n\")) }\n");
-    fcBufStr(&sb, "    static string Describe(any e) {\n");
-    fcBufStr(&sb, "        if (e is of Exception) { if (e.message == undefined) { return \"\" } return \"\" + e.message }\n");
+    fcBufStr(&sb, "    public static undefined Say(string text) { print(\"" TD_MARKER "\" + text.Replace(\"\\r\", \"\").Replace(\"\\n\", \"\\\\n\")) }\n");
+    fcBufStr(&sb, "    public static string Describe(any e) {\n");
+    fcBufStr(&sb, "        if (e is of Exception) { if (e.Message == undefined) { return \"\" } return \"\" + e.Message }\n");
     fcBufStr(&sb, "        return \"\" + e\n");
     fcBufStr(&sb, "    }\n");
     /* (the stack trace behind the message, docs/spec/STACKTRACE.md) */
-    fcBufStr(&sb, "    static string Trace(any e) {\n");
-    fcBufStr(&sb, "        string t = __EnvCall(9, e)\n");
+    fcBufStr(&sb, "    public static string Trace(any e) {\n");
+    fcBufStr(&sb, "        string t = \"\" + __EnvCall(9, e)\n");
     fcBufStr(&sb, "        if (t == \"\") { return \"\" }\n");
     fcBufStr(&sb, "        return \"\\n\" + t\n");
     fcBufStr(&sb, "    }\n");
-    fcBufStr(&sb, "    static undefined Failed(any e) {\n");
+    fcBufStr(&sb, "    public static undefined Failed(any e) {\n");
     fcBufStr(&sb, "        if (e is of Assertion) { __Tests.Say(\"F|\" + __Tests.Describe(e) + __Tests.Trace(e)) } else { __Tests.Say(\"E|\" + __Tests.Describe(e) + __Tests.Trace(e)) }\n");
     fcBufStr(&sb, "    }\n");
     for (si = 0; si < program->count; si++) {
@@ -175,10 +177,10 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
         }
         run = fcFmt(c, "Class%d", classIndex++);
         fcListAdd(c, runs, (void*)run);
-        fcBufFmt(&sb, "    static undefined %s() {\n", run);
+        fcBufFmt(&sb, "    public static undefined %s() {\n", run);
         fcBufFmt(&sb, "        try { __Tests.%sBody(new %s()) } catch (e) { __Tests.Say(\"X|%s|construct|\" + __Tests.Describe(e)) }\n", run, cls->name, tdEscape(c, cls->name));
         fcBufStr(&sb, "    }\n");
-        fcBufFmt(&sb, "    static undefined %sBody(%s o) {\n", run, cls->name);
+        fcBufFmt(&sb, "    public static undefined %sBody(%s o) {\n", run, cls->name);
         for (i = 0; i < methods->count; i++) {
             const FcMethodDecl* m = (const FcMethodDecl*)methods->items[i];
             if (tdHas(m, "PrepareTesting") && tdParamCount(m) == 0)
@@ -201,7 +203,7 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
                     continue;
                 }
                 (*testCount)++;
-                tdEmitCase(c, &sb, "        ", cls, test, tdQuote(c, title), description, prepare, tdCall(c, cls, test, ""), clean);
+                tdEmitCase(c, &sb, "        ", cls, test, tdQuote(c, title), description, prepare, tdCall(c, cls, test, ""), clean, file);
                 continue;
             }
             for (q = 0; q < sets->count; q++) {
@@ -233,7 +235,7 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
                     }
                 }
                 name = fcFmt(c, "%s + %s + \")\"", tdQuote(c, fcFmt(c, "%s(", title)), shown.p);
-                tdEmitCase(c, &sb, indent.p, cls, test, name, description, prepare, tdCall(c, cls, test, values.p), clean);
+                tdEmitCase(c, &sb, indent.p, cls, test, name, description, prepare, tdCall(c, cls, test, values.p), clean, file);
                 for (j = 0; j < depth; j++) { indent.len -= 4; indent.p[indent.len] = 0; fcBufFmt(&sb, "%s}\n", indent.p); }
                 fcBufFree(&indent); fcBufFree(&values); fcBufFree(&shown);
             }
@@ -252,8 +254,8 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
     return fcBufDone(c, &sb);
 }
 
-/* the linker's part (Linker.CompileAndLink with TestDriver set; called after ParseMultiple of every way the C linker goes): the statements at the top level of
- * the program's files are left out (IsDeclaration), the driver is parsed as the last source "<tests>" (Parser.ParseSource) */
+/* the linker's part (called after the parser on every way the linker goes): the statements at the top level of
+ * the program's files are left out, the driver is parsed as the last source "<tests>" */
 bool fcTestDriverApply(FcCtx* c, FcList* program, FcList* processed, int firstUserSource) {
     FcList* kept;
     const char* text;
@@ -284,6 +286,7 @@ bool fcTestDriverApply(FcCtx* c, FcList* program, FcList* processed, int firstUs
     driver->name = "<tests>";
     fcU16Free(&u);
     fcListAdd(c, processed, driver);
+    if (c->lineSources) c->lineSourceCount = processed->count;   /* (the included files are sources after this one: preprocessor.c fcLineOrigin) */
     tokens = fcTokenize(c, driver->source, driver->length);
     FindNamespaces(c, &tokens, &c->declaredNamespaces);
     stmts = ParseProgram(ForSource(c, tokens, driver, processed->count - 1));

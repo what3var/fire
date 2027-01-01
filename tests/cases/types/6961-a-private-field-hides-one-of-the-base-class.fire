@@ -1,0 +1,18 @@
+class A {
+    int n = 1
+    public int open = 1
+    protected int half = 1
+    protected int less = 1
+    private int inner = 1
+    public int Get() { return this.n + this.inner }
+}
+class B : A {
+    string n = "n"
+    int open = 2
+    public int half = 2
+    private int less = 2
+    public int inner = 2
+    public string Mine() { return this.n }
+}
+print(new B().Mine())
+//# name: A private field of the name of a private field of a base class is allowed, with the warning TC074; a field that is the same one cannot be less accessible, nor hide a private one as a public one (TC041)

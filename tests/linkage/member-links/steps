@@ -1,0 +1,97 @@
+title: Pruefung ueber Modulgrenzen (E6003): eine Bibliothek benutzt ein Mitglied einer Klasse eines anderen Moduls (Feld lesen/schreiben, Property, Methode, Zahl der Argumente, Konstruktor), das diese Fassung des Moduls nicht hat - der Bau endet mit Datei:Zeile, in VM und nativ (source, static, shared); ein Mitglied einer Basisklasse eines dritten Moduls zaehlt; `any` und Reflect sind Laufzeit
+# (typechecker1.c LinkMiss, linker.c fcCheckLinks, docs/tools/errors.md "The link check"; die Quellen der Bibliotheken werden mitgeprueft, ihre Fehler aber nicht gemeldet - Reporting ab firstUserSource)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/ok-source $OUT/ok-static $OUT/ok-shared $OUT/any-static $OUT/any-shared && cp -r $CASE/sln $OUT/ok
+cd $OUT/ok
+# alles da (auch Id, Kind() und Max aus der Basisklasse Core.Shape, einem dritten Modul): kein Fehler
+forge bytecode All.firesln -p App -o $OUT/ok.fbc
+vm $OUT/ok.fbc
+expect $CASE/ok.expected
+forge build All.firesln -p App --engine native --toolchain gcc -o $OUT/ok-source/app
+run $OUT/ok-source/app
+expect $CASE/ok.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/ok-static/app
+run $OUT/ok-static/app
+expect $CASE/ok.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage shared -o $OUT/ok-shared/app
+run $OUT/ok-shared/app
+expect $CASE/ok.expected
+cd
+# ein Feld, das Widgets nicht (mehr) hat: Ed schreibt es - VM, nativ source, static und shared
+sh cp -r $CASE/sln $OUT/flag
+sh sed -i 's/Flag/FlagX/g' $OUT/flag/Widgets/w.fire
+cd $OUT/flag
+forge! bytecode All.firesln -p App -o $OUT/flag.fbc
+err-contains "Ed/ed.fire(7): error E6003: 'Ed' assigns the field or property 'Flag' of 'Widgets.View' (module Widgets), which this version of Widgets does not have - "
+err-contains "'Ed' and the library project 'Widgets' do not fit each other"
+sh ! test -e $OUT/flag.fbc
+forge! build All.firesln -p App --engine native --toolchain gcc -o $OUT/flag-source
+err-contains "Ed/ed.fire(7): error E6003: 'Ed' assigns the field or property 'Flag' of 'Widgets.View'"
+forge! build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/flag-static
+err-contains "Ed/ed.fire(7): error E6003: 'Ed' assigns the field or property 'Flag' of 'Widgets.View'"
+forge! build All.firesln -p App --engine native --toolchain gcc --linkage shared -o $OUT/flag-shared
+err-contains "Ed/ed.fire(7): error E6003: 'Ed' assigns the field or property 'Flag' of 'Widgets.View'"
+sh ! test -e $OUT/flag-source && ! test -e $OUT/flag-static && ! test -e $OUT/flag-shared
+cd
+# gelesen, eine Property (Zugriff auf ein Feld des Lesers, ein Setter), eine Methode, die Zahl der Argumente, ein Konstruktor
+sh cp -r $CASE/sln $OUT/read
+sh sed -i 's/Mode/ModeX/' $OUT/read/Widgets/w.fire
+cd $OUT/read
+forge! bytecode All.firesln -p App -o $OUT/read.fbc
+err-contains "Ed/ed.fire(8): error E6003: 'Ed' uses the field or property 'Mode' of 'Widgets.View' (module Widgets), which this version of Widgets does not have - "
+cd
+sh cp -r $CASE/sln $OUT/prop
+sh sed -i 's/public int Size/public int SizeX/' $OUT/prop/Widgets/w.fire
+cd $OUT/prop
+forge! bytecode All.firesln -p App -o $OUT/prop.fbc
+err-contains "Ed/ed.fire(9): error E6003: 'Ed' assigns the field or property 'Size' of 'Widgets.View' (module Widgets), which this version of Widgets does not have - "
+cd
+sh cp -r $CASE/sln $OUT/method
+sh sed -i 's/public string Pad(/public string Padx(/' $OUT/method/Widgets/w.fire
+cd $OUT/method
+forge! bytecode All.firesln -p App -o $OUT/method.fbc
+err-contains "Ed/ed.fire(10): error E6003: 'Ed' calls the method 'Pad' of 'Widgets.View' (module Widgets), which this version of Widgets does not have - "
+cd
+sh cp -r $CASE/sln $OUT/arity
+sh sed -i 's/Pad(int w, int h = 1)/Pad(int w, int h, int d)/' $OUT/arity/Widgets/w.fire
+cd $OUT/arity
+forge! bytecode All.firesln -p App -o $OUT/arity.fbc
+err-contains "Ed/ed.fire(10): error E6003: 'Ed' calls the method 'Pad' of 'Widgets.View' (module Widgets) with 1 argument(s), but this version of Widgets takes 3 - "
+cd
+sh cp -r $CASE/sln $OUT/ctor
+sh sed -i '/construct(int n)/d' $OUT/ctor/Widgets/w.fire
+cd $OUT/ctor
+forge! bytecode All.firesln -p App -o $OUT/ctor.fbc
+err-contains "Ed/ed.fire(6): error E6003: 'Ed' creates 'Widgets.View' (module Widgets) with 1 argument(s), but this version of Widgets takes 0 - "
+cd
+# was Core.Shape (die Basisklasse in einem dritten Modul) nicht mehr hat, fehlt der Klasse Widgets.View: Feld Id, Methode Kind() - eine Meldung je Mitglied
+sh cp -r $CASE/sln $OUT/base
+sh sed -i 's/public int Id = 7//; s/public string Kind()/public string KindX()/' $OUT/base/Core/core.fire
+cd $OUT/base
+forge! bytecode All.firesln -p App -o $OUT/base.fbc
+err-contains "Ed/ed.fire(12): error E6003: 'Ed' uses the field or property 'Id' of 'Widgets.View' (module Widgets), which this version of Widgets does not have - "
+err-contains "Ed/ed.fire(13): error E6003: 'Ed' calls the method 'Kind' of 'Widgets.View' (module Widgets), which this version of Widgets does not have - "
+cd
+# ein statisches Mitglied, das fehlt, meldet schon der Resolver (E4056)
+sh cp -r $CASE/sln $OUT/static
+sh sed -i 's/public static int Max = 9//' $OUT/static/Core/core.fire
+cd $OUT/static
+forge! bytecode All.firesln -p App -o $OUT/static.fbc
+err-contains "E4056: Class 'Core.Shape' has no static member 'Max'"
+cd
+# `any` und Reflect auf dasselbe fehlende Feld: der Bau geht durch, die Laufzeit meldet wie bisher (VM und nativ gleich)
+sh cp -r $CASE/sln $OUT/any
+sh sed -i 's/Flag/FlagX/g; s/Mode/ModeX/g' $OUT/any/Widgets/w.fire
+sh cp $CASE/ed-any.fire $OUT/any/Ed/ed.fire
+cd $OUT/any
+forge bytecode All.firesln -p App -o $OUT/any.fbc
+vm $OUT/any.fbc
+expect $CASE/any.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/any-static/app
+run $OUT/any-static/app
+expect $CASE/any.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage shared -o $OUT/any-shared/app
+run $OUT/any-shared/app
+expect $CASE/any.expected
+cd

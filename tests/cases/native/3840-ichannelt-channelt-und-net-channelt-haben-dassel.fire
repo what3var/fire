@@ -1,11 +1,11 @@
 #import "net.channel"
 class Use {
-    static int Sum(IChannel<int> ch) {
+    public static int Sum(IChannel<int> ch) {
         int s = 0
         foreach (x in ch) { s = s + x }
         return s
     }
-    static undefined Fill(IChannel<int> ch, int n) {
+    public static undefined Fill(IChannel<int> ch, int n) {
         for (int i = 1; i <= n; i++) { ch.Send(i) }
         ch.Close()
     }
@@ -22,7 +22,7 @@ fire taking port {
 if (true) {
     var net = listener.Accept()
     IChannel<int> any1 = net
-    print("net " + Use.Sum(net) + " " + (net is of IChannel) + " " + any1.IsClosed)
+    print("net " + Use.Sum(net) + " " + (net is generic IChannel) + " " + any1.IsClosed)
     net.Close()
 }
 listener.Close()

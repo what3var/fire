@@ -8,13 +8,13 @@ package `fire-time` is small and works the same in the VM and natively - on a bo
 #import "time"
 
 var start = DateTime.Now
-Sleep(20ms)
-TimeSpan took = DateTime.Now - start       // a DateTime minus a DateTime is a TimeSpan
-print(took.TotalMilliseconds >= 20)        // True
+Sleep(50ms)
+var took = DateTime.Now - start            // a DateTime minus a DateTime is a TimeSpan
+print(took.TotalMilliseconds > 40)         // True
 ```
 
-`-` and `+` of a `DateTime` give a `TimeSpan` or a `DateTime` depending on the other side, so the type checker does not know the result: declare it
-(`TimeSpan took`, `DateTime deadline`) - a `var` there is `any` with the warning `TC019`.
+A `DateTime` minus a `DateTime` is a `TimeSpan`, a `DateTime` minus or plus a `TimeSpan` is a `DateTime`. The type checker knows the result, so `var` is enough. A time value is no `TimeSpan`:
+`DateTime.Now - start > 1s` is the error `TC002` - write `(DateTime.Now - start).TotalSeconds > 1` or `DateTime.Now - start > TimeSpan.Of(1s)`.
 
 ## Waiting: `Sleep`
 
@@ -62,9 +62,11 @@ print(new TimeSpan(2, 3, 4, 5, 600))       // 2.03:04:05.6000000 (d, h, m, s, ms
 | `new TimeSpan(ticks)`, `(h, m, s)`, `(d, h, m, s)`, `(d, h, m, s, ms)` | constructors |
 | `TimeSpan.Zero()`, `FromTicks(t)`, `FromMilliseconds(x)`, `FromSeconds(x)`, `FromMinutes(x)`, `FromHours(x)`, `FromDays(x)` | factories (`x` may have a fraction) |
 | `TimeSpan.Of(v)` | from a value with a time unit (`1.5s`, `250ms`), a plain number (milliseconds) or a `TimeSpan` |
+| `TimeSpan.LengthOf(v)` | the same for a [length](#time-limits) a function takes: `undefined`, a text and a value with another unit are errors |
+| `TimeSpan.LimitOf(v, negative = 0)` | a [time limit](#time-limits) in whole milliseconds (`int[64]`), -1 for `undefined` |
 | `Ticks`, `Days`, `Hours`, `Minutes`, `Seconds`, `Milliseconds` | the parts (`Hours` is 0..23, `Minutes` 0..59, ...) |
 | `TotalDays`, `TotalHours`, `TotalMinutes`, `TotalSeconds`, `TotalMilliseconds` | the whole duration as a `float` |
-| `Add`, `Subtract`, `Multiply(f)`, `Divide(f)`, `Negate()`, `Abs()`, `CompareTo`, `Equals` | arithmetic as methods |
+| `Add`, `Subtract`, `Multiply(f)`, `Divide(f)`, `Negate()`, `Abs()`, `CompareTo`, `Equals` | arithmetic as methods (equal spans are the same key of a `Dictionary` or `HashSet`) |
 | `+`, `-`, `*`, `/`, `<`, `>`, `<=`, `>=`, `==`, `!=` | the same as operators |
 | `ToString()` | `[-][d.]hh:mm:ss[.fffffff]` |
 
@@ -104,7 +106,7 @@ print(DateTime.DaysInMonth(2026, 2))             // 28
 | `Subtract(x)`, `-` | minus a `TimeSpan`: a `DateTime`; minus a `DateTime`: a `TimeSpan` |
 | `+` | plus a `TimeSpan`: a later `DateTime`; plus a text: concatenation |
 | `ToUtc()`, `ToLocal()`, `ToUnixSeconds()` | conversions |
-| `<`, `>`, `<=`, `>=`, `==`, `!=`, `CompareTo`, `Equals` | comparison (by ticks) |
+| `<`, `>`, `<=`, `>=`, `==`, `!=`, `CompareTo`, `Equals` | comparison (by ticks; equal times are the same key of a `Dictionary` or `HashSet`) |
 | `ToString()`, `ToString(format)` | `yyyy-MM-dd HH:mm:ss`, or a .NET format (`"dd.MM.yyyy"`, `"HH:mm"`, `"o"`) |
 
 Names of days and months are English.
@@ -119,7 +121,7 @@ Names of days and months are English.
 var start = DateTime.Now
 var sum = 0
 for (var i = 0; i < 100000; i++) { sum += i }
-TimeSpan took = DateTime.Now - start
+var took = DateTime.Now - start
 print(sum)                                   // 4999950000
 print(took.TotalMilliseconds < 10000)        // True
 ```
@@ -129,7 +131,7 @@ For a timeout, compare against a point in time:
 ```fire
 #import "time"
 
-DateTime deadline = DateTime.Now + TimeSpan.FromMilliseconds(50)
+var deadline = DateTime.Now + TimeSpan.FromMilliseconds(50)
 var rounds = 0
 while (DateTime.Now < deadline) {
     rounds++
@@ -137,6 +139,31 @@ while (DateTime.Now < deadline) {
 }
 print(rounds > 0)                            // True
 ```
+
+## Time limits
+
+Every time limit of the packages - a wait, a timeout, how often something is looked at - is given in one of three ways: a time value (`20s`, `200ms`), a `TimeSpan`, or a plain
+number of milliseconds. `undefined` is no limit; a negative time counts as 0. Another unit (`5m` is five metres) is a `UnitMismatchException`, a text an
+`ArgumentException`. Where a call says so, the plain number -1 is no limit either (`output.Drain(-1)`), and a few plain numbers are seconds
+(`Http.Files.CacheFor`). A property with a limit (`client.Timeout`) reads as a number of milliseconds.
+
+`TimeSpan.LimitOf` does the same for a function of your own:
+
+```fire
+#import "time"
+
+class Job {
+    public static undefined Wait(any limit = undefined) { print(TimeSpan.LimitOf(limit)) }
+}
+
+Job.Wait(2s)                                 // 2000
+Job.Wait(250)                                // 250
+Job.Wait(new TimeSpan(0, 1, 0))              // 60000
+Job.Wait()                                   // -1
+```
+
+A length - how long a tone sounds (`output.Beep(440, 0.5s)`), how long is recorded (`mic.Record(2s)`) - is given in the same three ways, but it is no limit: `undefined` is an
+`ArgumentException`, and a negative length stays negative. `TimeSpan.LengthOf(v)` gives it as a `TimeSpan`.
 
 ## Time units
 

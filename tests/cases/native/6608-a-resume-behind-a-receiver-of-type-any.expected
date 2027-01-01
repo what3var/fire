@@ -1,0 +1,27 @@
+Field access on a value of type Undefined which is not an object.
+Field access on a value of type Undefined which is not an object.
+Field access on a value of type Undefined which is not an object.
+Field access on a value of type Undefined which is not an object.
+Field access on a value of type Undefined which is not an object.
+Field access on a value of type Undefined which is not an object.
+'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+'GetU' (1 argument(s)) is not a known built-in method on a value of type Undefined.
+'Str' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+  'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+1 True
+  Field access on a value of type Undefined which is not an object.
+  Field assignment on a value of type Undefined which is not an object.
+  'Get' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+  Field access on a value of type Undefined which is not an object.
+  'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+  'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+  'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+1 False
+1
+5
+a
+2 4
+3 5
+4 a

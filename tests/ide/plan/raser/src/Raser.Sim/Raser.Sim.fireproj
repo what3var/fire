@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "name": "Raser.Sim",
+  "type": "library",
+  "import": "raser.sim",
+  "references": [
+    { "project": "../Raser.Core/Raser.Core.fireproj" },
+    { "project": "../Raser.World/Raser.World.fireproj" }
+  ],
+  "settings": { "version": "0.2.0", "typeChecking": "strict" }
+}

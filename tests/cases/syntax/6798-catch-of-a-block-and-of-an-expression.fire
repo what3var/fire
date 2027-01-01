@@ -1,0 +1,36 @@
+// Where `catch` is the handler of a block and where it stands in front of an expression (SPEC 7.3, 7.4, 7.7): the `{` behind the closing parenthesis decides.
+class Bad : Exception { construct(string m) : base(m) { } }
+class T { public static int F(int n) { if (n < 0) { throw new Bad("n") } return n } public static undefined Save() { } public static any Any() { return 1 } }
+class M {
+    public static undefined Implicit(int n) {
+        print("rest of the block is handled")
+        catch (Bad e) { print("bad " + e.Message) }
+        catch (e)
+        { print("other") }
+        finally { print("finally") }
+        print(T.F(n))
+        catch print(T.F(-1))
+        print(catch (T.F(n) + 1) ?? 0)
+    }
+    public static undefined Paren(int n) {
+        catch (T.F(n))
+        catch (T.F(n)).ToString()
+        catch (print(T.F(n)));
+        { print("a block of its own") }
+    }
+    public static undefined Tried(int n) {
+        try { print(T.F(n)) } catch (Bad e) { print("handler") }
+        catch print(T.F(n))
+        try { print(T.F(n)) }
+        catch (e) { print("handler 2") }
+        finally { print("finally 2") }
+        catch (print(T.F(n)))
+        print("last")
+    }
+}
+M.Implicit(1)
+M.Implicit(-1)
+M.Paren(2)
+M.Paren(-1)
+M.Tried(3)
+M.Tried(-1)

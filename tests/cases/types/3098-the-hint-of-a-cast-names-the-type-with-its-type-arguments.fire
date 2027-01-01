@@ -1,0 +1,11 @@
+// The hint for a value of type any where a generic type is declared names the whole type for the cast - 'x!List<int>' checks the type arguments too
+// (DECISIONS Nachtrag 19.12.2026 (3), "Ja, setz das bitte um."); the test ('is of') names the class. The cast has that type for the checker.
+class H { public static int Count(List<int> l) { return l.Count } }
+any raw = new List<int>()
+any rawMap = new Dictionary<string, List<int>>()
+List<int> a = raw
+Dictionary<string, List<int>> m = rawMap
+print(H.Count(raw) + " " + m.Count)
+var c = raw!List<int>
+print(c.Count + " " + H.Count(c))
+//# name: types: the hint of TC001/TC002 names the cast with the type arguments ('x!List<int>'); the cast has that type

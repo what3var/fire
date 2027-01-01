@@ -1,0 +1,8 @@
+interface ITry<T> { T Try(); undefined T Opt(); T Get() }
+class A<T> : ITry<T> { public undefined T Try() { return undefined }
+ public undefined T Opt() { return undefined }
+ public T Get() { return undefined } }
+ITry<defined int> i = new A<defined int>()
+defined int x = i.Opt()
+defined int y = i.Try()
+//# name: an implementation whose result may be undefined where the interface's T is not (TC041)

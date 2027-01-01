@@ -1,0 +1,49 @@
+namespace Circuits {
+    // the sound devices of AudioInput and AudioOutput: opened when the circuit is compiled (once; a failure is kept in DeviceError, the circuit runs without sound)
+    class Devices {
+        public static undefined Close(Circuits.Part p) {
+            if (p is of Circuits.AudioInput) {
+                Circuits.AudioInput a = p!Circuits.AudioInput
+                if (a.Stream != undefined) { delete a.Stream }
+                a.Stream = undefined
+                a.DeviceError = ""
+            } else if (p is of Circuits.AudioOutput) {
+                Circuits.AudioOutput o = p!Circuits.AudioOutput
+                if (o.Stream != undefined) { delete o.Stream }
+                o.Stream = undefined
+                o.DeviceError = ""
+            }
+            var owner = p.Owner
+            if (owner != undefined) { owner.Invalidate() }
+        }
+
+        // adds the taps and feeds of the parts with a device to the plan
+        public static undefined Attach(Circuits.Solver s, List<Part> leaves) {
+            foreach (p in leaves) {
+                if (p is of Circuits.AudioInput) {
+                    Circuits.AudioInput a = p!Circuits.AudioInput
+                    if (a.Device == "" || a.Muted || a.Index < 0) { continue }
+                    if (a.Stream == undefined && a.DeviceError == "") {
+                        var st = new Circuits.SignalStream(a.Rate, 0)
+                        try {
+                            st.RecordFrom(a.Device, a.AmplitudeRaw)
+                            a.Stream = take st
+                        } catch (Exception e) { a.DeviceError = e.Message }
+                    }
+                    if (a.Stream != undefined) { s.AddFeed(a.Stream.Handle, a.Index) }
+                } else if (p is of Circuits.AudioOutput) {
+                    Circuits.AudioOutput o = p!Circuits.AudioOutput
+                    if (o.Device == "" || o.Muted) { continue }
+                    if (o.Stream == undefined && o.DeviceError == "") {
+                        var st = new Circuits.SignalStream(o.Rate, 0)
+                        try {
+                            st.PlayTo(o.Device, o.FullScaleRaw)
+                            o.Stream = take st
+                        } catch (Exception e) { o.DeviceError = e.Message }
+                    }
+                    if (o.Stream != undefined) { s.AddTap(o.Stream.Handle, o.A.Root().Node, o.B.Root().Node) }
+                }
+            }
+        }
+    }
+}

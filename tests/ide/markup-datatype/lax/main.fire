@@ -1,0 +1,9 @@
+namespace App {
+    class Person { public string Name = "ann" }
+    class Model {
+        public string Title = "t"
+        public Person Best
+        public List<Person> People = new List<Person>()
+    }
+}
+print("never")

@@ -1,0 +1,8 @@
+warning TC022: 'i' may be undefined, but 'x2' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust i' if it certainly is (line 4)
+warning TC001: Cannot assign a value of type 'any' to a condition of type 'bool' without a cast - write 'a!bool' where the value certainly is one (or test it: 'if (a is of bool b)') (line 7)
+warning TC001: Cannot assign a value whose type is not known here ('any') to a condition of type 'bool' without a cast - write 'x!bool' where the value certainly is one (or test it: 'if (x is of bool b)') (line 30)
+error TC022: The condition of '?:' may be undefined, then the result is undefined too - but 'x1' is 'defined int': say what an undefined condition means, '(b ?? false) ? ... : ...' (line 3)
+error TC022: The condition of '?:' may be undefined, then the result is undefined too - but 'x6' is 'defined int': say what an undefined condition means, '(A.S() ?? false) ? ... : ...' (line 8)
+error TC022: The condition of '?:' may be undefined, then the result is undefined too - but 'x7' is 'defined int': say what an undefined condition means, '(x.up ?? false) ? ... : ...' (line 9)
+error TC022: The condition of '?:' may be undefined, then the result is undefined too - but 'xc' is 'defined int': say what an undefined condition means, '(x ?? false) ? ... : ...' (line 14)
+error TC022: The condition of '?:' may be undefined, then the result is undefined too - but 'xh' is 'defined int': say what an undefined condition means, '(x ?? false) ? ... : ...' (line 19)

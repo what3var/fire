@@ -1,0 +1,5 @@
+error E4013: 'Total' is a method 'where T is of float' - the type argument 'T' for 'T' does not satisfy it (line 4)
+error TC002: 'Total' is a method 'where T is of float', and 'T' is 'any' here - cast the elements, 'x!float', or declare their type (line 7)
+error TC002: 'Name' is a method 'where T is of string', and 'T' is 'any' here - cast the elements, 'x!string', or declare their type (line 9)
+error TC002: 'Name' is a method 'where T is of string', and 'T' is 'any' here - cast the elements, 'x!string', or declare their type (line 10)
+error TC002: 'Total' is a method 'where T is of float', and 'T' is 'any' here - cast the elements, 'x!float', or declare their type (line 12)

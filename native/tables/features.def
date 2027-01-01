@@ -1,0 +1,118 @@
+/* The feature levels of fire (docs/spec/BYTECODE.md "Formatversion und Feature-Stufe"; DECISIONS.md, Nachtrag 20.12.2026). A program file says the highest level
+ * its program uses (forge writes it); a VM refuses a file whose level is higher than its own (the level of the last line below), and the native runtime a module
+ * or plugin of a newer level. Read by forge (bytecode.c, programfile.c, programread.c, the generator), the VM (vm_load.c) and through the generated head the
+ * native runtime (FIRE_FEATURE_LEVEL, fire_rt.h). This file is the source: edit it by hand.
+ *
+ * Adding something an older VM or runtime could not run - a new opcode, flag bit or section of the program file, runtime call id, native: one line
+ * FIRE_FEATURE(Name, <the last level + 1>, "what it is") at the end, then tag its use:
+ *   - an opcode: its line in opcodes.def names the feature (the fourth column; a name that is not here does not compile);
+ *   - a flag bit of the program file: a line FIRE_FEATURE_FLAG(bit, name, feature) below (a bit without a line is refused by every reader as unknown);
+ *   - a method id of a runtime call (`__MathCall(id, ...)`, `__EnvCall`, ...): FIRE_FEATURE_CALL(native, id, feature) below;
+ *   - a new native of natives.def or bridges.def: FIRE_FEATURE_NATIVE(name, feature) below;
+ *   - anything else the compiler emits: fcChunkUseFeature(chunk, FC_LEVEL_<Name>) where it emits it.
+ * Levels only go up; several lines may share a level when they come together. The format version of the file (the byte after the magic) changes only when
+ * its layout changes so that an old reader would misread it.
+ *
+ * FIRE_FEATURE(name, level, text)                one feature: its name (FC_LEVEL_<name>), its level and a line about what it covers
+ * FIRE_FEATURE_FLAG(bit, name, feature)          a flag bit of the program file (1 << bit) and the feature it needs
+ * FIRE_FEATURE_CALL(native, id, feature)         a method id of a runtime call that came after level 1
+ * FIRE_FEATURE_NATIVE(name, feature)             a native function that came after level 1
+ * An includer defines the macros it wants; the others are empty here. */
+#ifndef FIRE_FEATURE
+#define FIRE_FEATURE(name, level, text)
+#define FIRE_FEATURE_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_FLAG
+#define FIRE_FEATURE_FLAG(bit, name, feature)
+#define FIRE_FEATURE_FLAG_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_CALL
+#define FIRE_FEATURE_CALL(native, id, feature)
+#define FIRE_FEATURE_CALL_UNDEF_
+#endif
+#ifndef FIRE_FEATURE_NATIVE
+#define FIRE_FEATURE_NATIVE(name, feature)
+#define FIRE_FEATURE_NATIVE_UNDEF_
+#endif
+
+/* ---- the levels ---- */
+FIRE_FEATURE(Base, 1, "everything up to format version 2 of the program file: the opcodes 0-175, the flag bits 0-5, the natives and runtime calls of 20.12.2026")
+FIRE_FEATURE(CheckedWidths, 2, "the checking casts and stores of TYPING phase 3 (21.12.2026): ConvertWidth with flag 16, CoerceType with the tag bit 0x40 - a value that does not fit throws")
+FIRE_FEATURE(CheckedElements, 3, "the run-time checks of TYPING phase 4 (21.12.2026): CheckElementWidth - a number stored through an array whose type is not known must fit the element's width; CheckLambdaTypes - a lambda going into a lambda declaration must take the types of its parameters")
+FIRE_FEATURE(FullTypeOverloads, 4, "overloads by the full type of each parameter (22.12.2026, docs/spec/ARRAY_OVERLOADS.md): an overload descriptor carries the signature and the run-time test behind its kind (\\x07, \\x08); with it the type argument texts of 22.12.2026 (an array type 'int[]', a lambda type 'lambda/2', a written 'any') and TypeArray with a rank above 1")
+
+FIRE_FEATURE(DefinedArrays, 5, "a defined array and a plain declaration (22.12.2026, docs/spec/DEFINED_LITERALS.md): TypeArray of rank 1 copies a defined array into a plain declaration and refuses a plain one for a defined declaration instead of converting the array in place; the bits above its rank are the mode of the site (0x10 a parameter, 0x20 a parameter that is only read, 0x40 an array literal typed by its values)")
+FIRE_FEATURE(OwnerTests, 6, "the owner tests of 23.12.2026 (docs/spec/IS_TEMPORARY.md): IsFrom with the mode 5, `x is temporary`")
+FIRE_FEATURE(TypeArgWidths, 7, "the width of a number in a type argument text (23.12.2026, TYPING): 'byte', 'int[16]', 'float[32]', with a unit 'int[16]:m' - a List<byte> is no List<int>, a value going into its T must fit")
+FIRE_FEATURE(Conditions, 8, "the conditions of a type parameter at run time (23.12.2026, SPEC 5.8): CheckWhere - what the type checker has not proven of a `where` is checked at the call; the mark \\x05 of GuardTopType (what a sum of `T`s gives)")
+FIRE_FEATURE(TypeArgArrays, 9, "the width and the unit of the numbers of an array in a type argument text (23.12.2026, TYPING): 'int[8][]', 'float:m[]' - a List<int[8][]> is no List<int[]>, and `new T[n]` of an int[16] is an int[16] array; the unit in the overload test of an array of arrays; the places of `ref` parameters in CheckWhere")
+FIRE_FEATURE(DefinedTypeArgs, 10, "`defined` in a type argument text (24.12.2026, SPEC 5.8): '!int' is `defined int`, 'int![]' `defined int[]` - a List<defined int> is no List<int>, a value of its T is never undefined; '?$0@Box' is `undefined T`; the mark \\x0e of a DeclaredType (`undefined T x`: may be undefined whatever T is); FirstValue - what a `T v` starts with; the texts '$0@Box', '$0@', '=int' of IsOfType and CastTo - `x is of T`, `x!T`; a lambda's `ref` parameters: the mask of its proto, '&' before its descriptor and the declared one ('&k:int')")
+FIRE_FEATURE(TryDeletes, 11, "`try delete x` (24.12.2026, SPEC 2.5): the opcode TryDelete - destroys what the running call owns and says whether it did")
+
+FIRE_FEATURE(NumberTexts, 11, "`int.Parse`, `float.TryParse`, `word.Parse`, ... (24.12.2026, SPEC 8.12): __StringCall 25-27 - the number a whole text is, or undefined")
+/* 12: an array whose elements name a type parameter in their type arguments; an array of a type parameter as a type argument */
+FIRE_FEATURE(ParamArrays, 12, "an array of a generic class with a type parameter in its type arguments, `List<T> ls[]` (24.12.2026, SPEC 8.4.2): the text of a TypeArray and of a field's array type with '$0@Box', '$0@' in its type arguments, an empty one where the type argument is not known; `T[]` in a type argument, `new List<T[]>()`: '[$0@Box', one '[' per rank, in SetTypeArgs, the declared types and the types of base classes; a lambda type with type parameters, 'lambda/<n>/<types with places><$0@Box>'; `T a[][]`: the head '.' and the type argument '[$0@Box'")
+
+FIRE_FEATURE(RefOverloads, 12, "overloads that differ in `ref` parameters (25.12.2026, SPEC 5.4.3): '&' before the overload descriptor of a `ref` parameter ('&k:int'), OverloadHint \\x03<descriptor> behind an address - the declared type of its variable, which the address carries to the choice, or to the check of a `ref` parameter behind a call through a receiver of unknown type")
+
+FIRE_FEATURE(RawLists, 13, "`foreach` over an array and over a class with `[RawList]` counts an index (25.12.2026, SPEC 8.5): ForeachBegin, ForeachNext, ForeachItem")
+FIRE_FEATURE(ValueUnits, 13, "the unit of a type argument comes from the value (25.12.2026, SPEC 5.8): '$=int=1/*' in SetTypeArgs - a number with the unit the named argument has when the call starts")
+
+FIRE_FEATURE(RawAdds, 14, "`[RawAdd]` before a method of a class with `[RawList]` (25.12.2026, SPEC 8.5): RawAdd at the start of the method - the call puts a value without an owner behind the last element itself")
+FIRE_FEATURE(Overflows, 15, "a compound assignment and `++` throw where the result does not fit (26.12.2026, SPEC 1.1): ArithChecked <op> - Add, Sub, Mul, Div, Power, StepAdd, StepSub or CheckElementWidth as `+=`, `++` compute them; bit 4 in the mode of ArithLocalConstPop and ArithGlobalConstPop, bit 2 in the first byte of IncDecIndex")
+
+FIRE_FEATURE(NativeResults, 15, "the result of a native is of the type its package declares (25.12.2026, SPEC 8.1): GuardTopType with the mark \\x0f - a string is not made of another value, 'undefined' takes nothing else; the mark \\x06: a `defined` field of an object that has none yet (SPEC 8.10b) - undefined throws, the text is the message")
+
+FIRE_FEATURE(ResumedValues, 16, "the value given to `resume` fits the place that threw (26.12.2026, SPEC 7.5): ResumePlace - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
+
+FIRE_FEATURE(WideElements, 17, "`int[64]` elements in a program whose `int` is narrower (27.12.2026, SPEC 8.4.2): the element code 15 of an array (AE_W64: 64 bits per element, a mark of its own for `undefined`) and \"int[64]\" as a type argument - with a 64-bit `int` it is the plain kind, as before")
+FIRE_FEATURE(Resumes, 18, "`resume` takes no value (27.12.2026, SPEC 7.5): Resume, and ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`: what each place that may throw has when the program goes on behind it. ResumeException and `e.CanResume`")
+FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is made part by part (27.12.2026, SPEC 8.4): ArrayLiteralPart")
+FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
+FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
+FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
+FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
+FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
+FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
+FIRE_FEATURE(FrozenArrays, 26, "a frozen array, `frozen int a[]` (01.01.2027, docs/spec/FROZEN_ARRAYS.md): bit 0x80 of an ArrayElem code, \"frozen int[]\" in a cast and a test, `__EnvCall` 18")
+FIRE_FEATURE(Mappings, 27, "`map!T x` (01.01.2027, SPEC 2.4.1): `__EnvCall` 19 - the number of an object, for a graph with a circle; only where such a mapping is")
+
+/* ---- the flag bits of the program file ---- */
+FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
+FIRE_FEATURE_FLAG(1, Sources, Base)         /* the sources (file and SHA-256) of a debug build */
+FIRE_FEATURE_FLAG(2, StackTrace, Base)      /* the stack traces: the setting and the names of the sources */
+FIRE_FEATURE_FLAG(3, Modules, Base)         /* the interfaces of the library modules */
+FIRE_FEATURE_FLAG(4, Capabilities, Base)    /* the sandbox categories of the package natives */
+FIRE_FEATURE_FLAG(5, Variances, Base)       /* the declared variance of the interfaces */
+FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywidth`), only where it is wider than `int` */
+FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
+FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
+FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
+FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
+FIRE_FEATURE_CALL(__EnvCall, 18, FrozenArrays)
+FIRE_FEATURE_CALL(__EnvCall, 19, Mappings)
+
+/* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
+ * DECISIONS Nachtrag 21.12.2026), e.g.
+ * FIRE_FEATURE_CALL(__MathCall, 40, MathClamp)
+ * FIRE_FEATURE_NATIVE(__chan_peek, ChannelPeek) ---- */
+FIRE_FEATURE_CALL(__StringCall, 25, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 26, NumberTexts)
+FIRE_FEATURE_CALL(__StringCall, 27, NumberTexts)
+
+#ifdef FIRE_FEATURE_UNDEF_
+#undef FIRE_FEATURE
+#undef FIRE_FEATURE_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_FLAG_UNDEF_
+#undef FIRE_FEATURE_FLAG
+#undef FIRE_FEATURE_FLAG_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_CALL_UNDEF_
+#undef FIRE_FEATURE_CALL
+#undef FIRE_FEATURE_CALL_UNDEF_
+#endif
+#ifdef FIRE_FEATURE_NATIVE_UNDEF_
+#undef FIRE_FEATURE_NATIVE
+#undef FIRE_FEATURE_NATIVE_UNDEF_
+#endif

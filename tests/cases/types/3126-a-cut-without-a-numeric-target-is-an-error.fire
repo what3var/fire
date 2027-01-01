@@ -1,0 +1,5 @@
+int n = 300
+string s = n$
+var v = n$
+//# modes: Release
+//# name: types: x$ takes the type of a declaration of a number - TC051

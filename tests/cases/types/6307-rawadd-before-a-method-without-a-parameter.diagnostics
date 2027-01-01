@@ -1,0 +1,1 @@
+6307-rawadd-before-a-method-without-a-parameter.fire(1): error E3206: [RawAdd] stands before a method with one parameter, the new element - 'Add' has none

@@ -21,6 +21,25 @@ class TimeTests {
         Testing.Assert.IsTrue(DateTime.UtcNow.Year >= 2024)
     }
 
+    // (without a declared type: the type checker knows which of the two operators it is)
+    [Test "minus and plus: a span or a point in time"]
+    undefined Operators() {
+        var a = new DateTime(2026, 1, 2)
+        var b = new DateTime(2026, 1, 1)
+        var d = a - b
+        Testing.Assert.AreEqual(24, d.TotalHours)
+        var back = a - d
+        Testing.Assert.IsTrue(back == b && b + d == a && a.Subtract(b) == d && a.Subtract(d) == b)
+        Testing.Assert.IsTrue(a - b > TimeSpan.Of(1s))
+        Testing.Assert.AreEqual("2026-01-02 00:00:00, 1.00:00:00.", a + ", " + d + ".")
+        // the same when only the run time knows the right side
+        any x = b
+        any y = d
+        Testing.Assert.IsTrue(a - x is of TimeSpan && a - y is of DateTime && b + y is of DateTime)
+        a -= d
+        Testing.Assert.IsTrue(a == b)
+    }
+
     [Test "Sleep waits"]
     undefined Sleeps() {
         var start = DateTime.UtcNow

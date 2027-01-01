@@ -1,0 +1,22 @@
+class P { public defined float v = 1.5; public defined int n = 2; public defined bool lit = true; public int m; public string s = "s"; public P next = undefined
+    public int Value { get { return this.n * 10 } }
+    public string Sum() { return "" + (this.v + this.n) + " " + this.lit + " " + this.m + " " + this.s + " " + (this.next == undefined ? "-" : this.next.s) }
+    public undefined Step(defined int by) { this.n = this.n + by; this.v = this.v * 2; this.lit = !this.lit; this.m = this.n; this.s = this.s + this.n } }
+class Q { public int Value = 3; public string s { get { return "property" } } }
+class M {
+    public static defined int Both(P p, Q q) { return p.Value + q.Value }
+    public static undefined Write(P p, any x) { try { p.n = x } catch (Exception e) { print(e.Message) }; try { p.s = x } catch (Exception e) { print(e.Message) } } }
+P shared = new P()
+int done = 0
+P own = new P(); own.Step(1); own.next = new P(); print(own.Sum()); print(M.Both(own, new Q())); print(new Q().s)
+M.Write(own, undefined); M.Write(own, 1.5); print(own.Sum())
+probe own.n changed (o, n) => print("n " + o + " -> " + n)
+own.Step(5)
+fire { P mine = new P(); for (int i = 0; i < 100; i++) { mine.Step(1) }; print(mine.n); string t = shared.s; print(t + " " + shared.n)
+    sync global { shared.Step(3); shared.next = new P(); shared.next.s = "of the " + "thread"; done = 1 } }
+while (done == 0) { sync globals }
+print(shared.Sum())
+P gone = own; delete own
+try { print(gone.n) } catch (Exception e) { print(e.Message) }
+try { gone.n = 1 } catch (Exception e) { print(e.Message) }
+//# name: Fields of a known class in a program with threads: read and written directly, with a probe, in a thread, on an object of the globals, destroyed; a property of the same name in another class

@@ -1,0 +1,76 @@
+// `int[64]` as a type argument: List, Dictionary, HashSet, linq, a generic class where `int` has 32 bits
+#intwidth 32
+#import "linq"
+class Box<T> { public T v; construct(T v) { this.v = v } public T Get() { return this.v } }
+class T1 { public static T Id<T>(T x) { return x } }
+List<int[64]> l = new List<int[64]>()
+l.Add(3000000000!int[64])
+l.Add(5)
+int n = 32767
+l.Add(n)
+print(l[0] + " " + l[1] + " " + (l[2] + n) + " " + l.Count)
+l[1] = 6000000000
+l[1] += 1
+print(l[1])
+int[64] sum = 0
+foreach (x in l) { sum += x }
+print(sum)
+l.Sort()
+foreach (x in l) { print(x) }
+Dictionary<string, int[64]> d = new Dictionary<string, int[64]>()
+d["a"] = 7000000000
+d["b"] = n
+print(d["a"] + d["b"] + " " + (d["b"] + n))
+d["a"] += 3
+print(d["a"])
+Dictionary<int[64], string> r = new Dictionary<int[64], string>()
+r[4294967297!int[64]] = "big"
+r[1] = "one"
+print(r[1] + r[4294967297!int[64]] + " " + r.ContainsKey(65537!int[64]))
+HashSet<int[64]> h = new HashSet<int[64]>()
+h.Add(65536!int[64])
+h.Add(0)
+h.Add(65536!int[64])
+print(h.Count + " " + h.Contains(65536!int[64]) + " " + h.Contains(131072!int[64]))
+int[64] arr[] = [5000000000, 1, 4000000000]
+var big = arr.Where(x => x > 100).ToList()
+print(big.Count + " " + big[0] + " " + big[1])
+print(arr.Max() + " " + arr.Min())
+print(arr.Sum())
+print(arr.OrderBy(x => x).First())
+print(arr.Select(x => x + 1).ToArray()[0])
+print(arr[0] + " " + arr[2])
+print(l.ToArray()[2])
+List<int[64]> l2 = arr.ToList()
+foreach (x in arr) { l2.Add(x) }
+print(l2.Count + " " + l2[5])
+print(l2.IndexOf(5000000000!int[64]) + " " + l2.Contains(5000000001!int[64]))
+any o = l2
+print(o is of List<int[64]>)
+print(o is of List<int>)
+var b = new Box<int[64]>(n)
+print(b.v + n)
+b.v = 8000000000
+print(b.Get())
+int[64] wide = 9000000000
+print(T1.Id(wide))
+print(T1.Id<int[64]>(n) + n)
+List<List<int[64]>> ll = new List<List<int[64]>>()
+ll.Add(new List<int[64]>())
+ll[0].Add(1)
+ll[0].Add(5000000000!int[64])
+print(ll[0][1])
+var lit = [wide, 1]
+print(lit[0])
+int[64] lt[] = [1, 70000, 3000000000]
+List<int[64]> lz = lt.ToList()
+print(lz[2] + lz[1])
+List<defined int[64]> ld = new List<defined int[64]>()
+ld.Add(12345678901!int[64])
+print(ld[0])
+List<int[64]> f5 = copy l2
+f5[0] = 0
+print(l2[0] + " " + f5[0])
+IEnumerable<int[64]> en = arr
+foreach (x in en) { print(x) }
+//# name: #intwidth 32: int[64] as a type argument

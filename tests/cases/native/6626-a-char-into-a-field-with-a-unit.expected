@@ -1,0 +1,37 @@
+- a
+field: UnitMismatchException: Expected unit 'cm', got: (no unit).
+any: UnitMismatchException: Expected unit 'cm', got: (no unit).
+bare: UnitMismatchException: Expected unit 'cm', got: (no unit).
+width: UnitMismatchException: Expected unit 'cm', got: (no unit).
+float: ArgumentException: Field 'l' is a float, not Char.
+static: UnitMismatchException: Expected unit 'cm', got: (no unit).
+static property: UnitMismatchException: Expected unit 'cm', got: (no unit).
+property: UnitMismatchException: Expected unit 'cm', got: (no unit).
+2cm 1cm 1m 2cm 2cm 1cm
+- Ł
+field: UnitMismatchException: Expected unit 'cm', got: (no unit).
+any: UnitMismatchException: Expected unit 'cm', got: (no unit).
+bare: UnitMismatchException: Expected unit 'cm', got: (no unit).
+width: UnitMismatchException: Expected unit 'cm', got: (no unit).
+float: ArgumentException: Field 'l' is a float, not Char.
+static: UnitMismatchException: Expected unit 'cm', got: (no unit).
+static property: UnitMismatchException: Expected unit 'cm', got: (no unit).
+property: UnitMismatchException: Expected unit 'cm', got: (no unit).
+2cm 1cm 1m 2cm 2cm 1cm
+- 97
+field: UnitMismatchException: Expected unit 'cm', got: (no unit).
+any: UnitMismatchException: Expected unit 'cm', got: (no unit).
+bare: UnitMismatchException: Expected unit 'cm', got: (no unit).
+width: UnitMismatchException: Expected unit 'cm', got: (no unit).
+float: UnitMismatchException: Expected unit 'm', got: (no unit).
+static: UnitMismatchException: Expected unit 'cm', got: (no unit).
+static property: UnitMismatchException: Expected unit 'cm', got: (no unit).
+property: UnitMismatchException: Expected unit 'cm', got: (no unit).
+2cm 1cm 1m 2cm 2cm 1cm
+- 5cm
+6cm 5cm 0.05m 6cm 6cm 5cm
+- 200mm
+21cm 20cm 0.2m 21cm 21cm 20cm
+- 2m
+width: OverflowException: 200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+201cm 1cm 2m 201cm 201cm 200cm

@@ -1,0 +1,388 @@
+namespace UI.Code {
+    // One suggestion of the completion: what the list shows (`Label`, and `Detail` at the right, e.g. the type), what goes into the text (`Insert`; ""
+    // is the label), a kind for the program (a method, a field, a keyword ...) and anything else it wants to keep with it (`Data`).
+    class CompletionItem {
+        public string Label = ""
+        public string Detail = ""
+        public string Insert = ""
+        public defined int Kind = 0
+        public any Data
+        construct(string label, string detail = "", string insert = "", defined int kind = 0) {
+            this.Label = label
+            this.Detail = detail
+            this.Insert = insert
+            this.Kind = kind
+        }
+        public string InsertText() {
+            if (this.Insert != "") { return this.Insert }
+            return this.Label
+        }
+    }
+
+    // The list of the completion: floats below the caret, shows the items that fit what was typed (see CodeEditor.ShowCompletion), the chosen one marked.
+    // The editor keeps the keys (Up/Down, Page Up/Down, Enter/Tab, Escape); a click chooses a row.
+    class CompletionList : UI.Element {
+        UI.Code.CodeEditor editor
+        // the items that fit (references into the editor's list) and the chosen one; the first row shown
+        public List<UI.Code.CompletionItem> Shown
+        public defined int Selected = 0
+        public defined int FirstRow = 0
+        public defined int MaxRows = 10
+        public defined int RowH = 18
+
+        construct(UI.Code.CodeEditor editor) : base(0, 0, 200, 100) {
+            this.editor = editor
+            this.Shown = new List<UI.Code.CompletionItem>()
+            this.Cursor = UI.Cursor.Arrow
+        }
+
+        public override string StyleKey() { return "CompletionList" }
+        public override defined int PopupRadius(UI.Root root) { return root.Theme.Radius }
+
+        defined int Rows() { return UI.M.Min(this.Shown.Count, this.MaxRows) }
+
+        // The size for the items (in the font of the editor).
+        public undefined Fit(UI.Root root) {
+            this.RowH = this.editor.TextHeight(root) + 4
+            var widest = 120
+            for (var i = 0; i < this.Shown.Count && i < 200; i = i + 1) {
+                var item = this.Shown[i]
+                var w = this.editor.TextWidth(root, item.Label) + 24
+                if (item.Detail != "") { w = w + this.editor.TextWidth(root, item.Detail) + 16 }
+                if (w > widest) { widest = w }
+            }
+            this.Width = UI.M.Min(widest, 600)
+            this.Height = this.Rows() * this.RowH + 2
+            this.Invalidate()
+        }
+
+        public undefined Move(defined int step) {
+            if (this.Shown.Count == 0) { return }
+            this.Selected = UI.M.Clamp(this.Selected + step, 0, this.Shown.Count - 1)
+            if (this.Selected < this.FirstRow) { this.FirstRow = this.Selected }
+            if (this.Selected >= this.FirstRow + this.MaxRows) { this.FirstRow = this.Selected - this.MaxRows + 1 }
+            this.Invalidate()
+        }
+
+        public UI.Code.CompletionItem SelectedItem() {
+            if (this.Selected < 0 || this.Selected >= this.Shown.Count) { return undefined }
+            return this.Shown[this.Selected]
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var theme = root.Theme
+            var r = root.Renderer
+            r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.MenuBack)
+            var rows = this.Rows()
+            var th = this.editor.TextHeight(root)
+            for (var i = 0; i < rows; i = i + 1) {
+                var index = this.FirstRow + i
+                if (index >= this.Shown.Count) { break }
+                var item = this.Shown[index]
+                var y = ay + 1 + i * this.RowH
+                var color = theme.Text
+                if (index == this.Selected) {
+                    r.FillRect(ax + 1, y, this.ActualWidth - 2, this.RowH, theme.Selection)
+                    color = theme.SelectionText
+                }
+                this.editor.DrawString(root, ax + 8, y + (this.RowH - th) / 2, item.Label, color)
+                if (item.Detail != "") {
+                    var dw = this.editor.TextWidth(root, item.Detail)
+                    var detail = theme.TextDisabled
+                    if (index == this.Selected) { detail = theme.SelectionText }
+                    this.editor.DrawString(root, ax + this.ActualWidth - dw - 8, y + (this.RowH - th) / 2, item.Detail, detail)
+                }
+            }
+            r.DrawRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.Border)
+        }
+
+        defined int RowAt(defined int py) {
+            var i = (py - this.Ay - 1) / UI.M.Max(1, this.RowH)
+            return this.FirstRow + i
+        }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            // (the list takes no focus: the keys stay with the editor)
+            root.SetFocus(this.editor)
+            if (button != 1) { return }
+            var index = this.RowAt(py)
+            if (index < 0 || index >= this.Shown.Count) { return }
+            this.Selected = index
+            this.editor.AcceptCompletion()
+        }
+
+        public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
+            if (dy == 0) { return false }
+            this.FirstRow = UI.M.Clamp(this.FirstRow - dy, 0, UI.M.Max(0, this.Shown.Count - this.MaxRows))
+            this.Invalidate()
+            return true
+        }
+
+        // a click next to the list closes it (a click into the editor goes on to it: the caret moves)
+        public override bool PopupOutside(UI.Root root, defined int px, defined int py) {
+            root.ClosePopup(this)
+            return false
+        }
+    }
+
+    // One signature of a method: its header (`Draw(int x, int y)`), its parameters as they are written in it, and the documentation (lines separated by "\n").
+    class SignatureItem {
+        public string Label = ""
+        public string Parameters[]
+        public string Documentation = ""
+        construct(string label, string parameters[] = undefined, string documentation = "") {
+            this.Label = label
+            this.Parameters = try take parameters
+            this.Documentation = documentation
+        }
+        public UI.Code.SignatureItem Copied() {
+            string parameters[] = undefined
+            if (this.Parameters != undefined) { parameters = copy this.Parameters }
+            return new UI.Code.SignatureItem(this.Label, try take parameters, this.Documentation)
+        }
+    }
+
+    // What the box of the signature and the box of the hover share: one of several overloads is shown, with "1/3" between two arrows before it. Up and Down
+    // (CodeEditor.KeyDown), the wheel over the box and a click on an arrow choose another one, around the ends. One alone: no arrows.
+    class OverloadBox : UI.Element {
+        protected UI.Code.CodeEditor editor
+        public List<UI.Code.SignatureItem> Items
+        public defined int Index = 0
+        protected defined int padding = 5
+
+        construct(UI.Code.CodeEditor editor) : base(0, 0, 100, 30) {
+            this.editor = editor
+            this.Items = new List<UI.Code.SignatureItem>(Owns.Values)
+            this.Cursor = UI.Cursor.Arrow
+        }
+
+        public override defined int PopupRadius(UI.Root root) { return root.Theme.Radius }
+
+        public UI.Code.SignatureItem Item { get { return this.Index >= 0 && this.Index < this.Items.Count ? this.Items[this.Index] : undefined } }
+        // "2/3" ("": one alone)
+        public string Counter { get { return this.Items.Count < 2 ? "" : (this.Index + 1) + "/" + this.Items.Count } }
+
+        // What the chosen one shows is measured anew (the boxes say what that is).
+        protected undefined Show(UI.Root root) { }
+
+        // The next one (1), the one before (-1).
+        public undefined Choose(defined int step) {
+            var root = this.editor.Host
+            if (root == undefined || this.Items.Count < 2) { return }
+            this.Index = (this.Index + step % this.Items.Count + this.Items.Count) % this.Items.Count
+            this.Show(root)
+            this.editor.OverloadChosen(this)
+        }
+
+        // the arrows with the counter between them: the width of one arrow, of all (0: none)
+        defined int ArrowWidth(UI.Root root) { return this.editor.TextHeight(root) / 4 * 2 + 1 }
+        protected defined int CounterWidth(UI.Root root) {
+            if (this.Items.Count < 2) { return 0 }
+            return 2 * this.ArrowWidth(root) + this.editor.TextWidth(root, this.Counter) + 18
+        }
+        protected undefined DrawCounter(UI.Root root, defined int x, defined int y) {
+            if (this.Items.Count < 2) { return }
+            var w = this.ArrowWidth(root)
+            var text = this.Counter
+            this.DrawArrow(root, x, y, true)
+            this.editor.DrawString(root, x + w + 5, y, text, root.Theme.TextDisabled)
+            this.DrawArrow(root, x + w + 10 + this.editor.TextWidth(root, text), y, false)
+        }
+        undefined DrawArrow(UI.Root root, defined int x, defined int y, defined bool up) {
+            var half = this.ArrowWidth(root) / 2
+            var top = y + (this.editor.TextHeight(root) - half - 1) / 2
+            for (var k = 0; k <= half; k = k + 1) { root.Renderer.FillRect(x + half - k, up ? top + k : top + half - k, 2 * k + 1, 1, root.Theme.Text) }
+        }
+        // The arrow under the pointer: -1 up, 1 down, 0 none (half the counter belongs to each).
+        protected defined int ArrowAt(UI.Root root, defined int px, defined int py) {
+            var w = this.CounterWidth(root)
+            var x = px - this.Ax - 1 - this.padding
+            if (w == 0 || x < -this.padding || x >= w - 4 || py - this.Ay > this.editor.TextHeight(root) + 2 * this.padding) { return 0 }
+            return x < (w - 8) / 2 ? -1 : 1
+        }
+
+        public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
+            if (dy == 0 || this.Items.Count < 2) { return false }
+            this.Choose(dy > 0 ? -1 : 1)
+            return true
+        }
+    }
+
+    // The signature of the call being typed (CodeEditor.ShowSignature, ShowSignatures): its label with the parameter being typed marked (in colour,
+    // underlined), and the documentation below. It floats above the line of the caret and stays while the caret is in the call; the keys stay with the editor.
+    class SignatureBox : UI.Code.OverloadBox {
+        string Label = ""
+        List<string> docLines
+        // the parameter being typed: characters [activeStart, activeEnd) of the label (equal: none)
+        defined int activeStart = 0
+        defined int activeEnd = 0
+        defined int Active = -1
+
+        construct(UI.Code.CodeEditor editor) : base(editor) { this.docLines = new List<string>() }
+
+        public override string StyleKey() { return "SignatureBox" }
+
+        // The label, its parameters as written in it (each is looked for after the one before), the active one, the documentation.
+        public undefined Set(UI.Root root, string label, string parameters[], defined int active, string documentation) {
+            var items = new List<UI.Code.SignatureItem>()
+            items.Add(new UI.Code.SignatureItem(label, parameters, documentation))
+            this.SetItems(root, items, 0, active)
+        }
+        // (the box keeps copies of the items)
+        public undefined SetItems(UI.Root root, List<UI.Code.SignatureItem> items, defined int index, defined int active) {
+            this.Items.Clear()
+            foreach (item in items) { this.Items.Add(item.Copied()) }
+            this.Index = UI.M.Clamp(index, 0, UI.M.Max(0, this.Items.Count - 1))
+            this.Active = active
+            this.Show(root)
+        }
+
+        protected override undefined Show(UI.Root root) {
+            var item = this.Item
+            if (item == undefined) { return }
+            var label = item.Label
+            var parameters = item.Parameters
+            this.Label = label
+            this.activeStart = 0
+            this.activeEnd = 0
+            defined int from = trust label.IndexOf("(")
+            if (from < 0) { from = 0 }
+            if (parameters != undefined) {
+                for (var i = 0; i < parameters.length; i = i + 1) {
+                    var p = parameters[i]
+                    if (p == "") { continue }
+                    defined int at = trust label.IndexOf(p, from)
+                    if (at < 0) { continue }
+                    if (i == this.Active) {
+                        this.activeStart = at
+                        this.activeEnd = at + p.Length
+                    }
+                    from = at + p.Length
+                }
+            }
+            this.docLines.Clear()
+            if (item.Documentation != undefined && item.Documentation != "") {
+                foreach (part in item.Documentation.Split("\n")) { this.docLines.Add(part) }
+            }
+            var widest = this.CounterWidth(root) + this.editor.TextWidth(root, label)
+            for (var k = 0; k < this.docLines.Count; k = k + 1) { widest = UI.M.Max(widest, this.editor.TextWidth(root, this.docLines[k])) }
+            this.Width = UI.M.Min(widest + 2 * this.padding + 2, 760)
+            this.Height = (1 + this.docLines.Count) * this.editor.TextHeight(root) + 2 * this.padding + 2
+            this.Invalidate()
+        }
+
+        // The parameter being typed ("": none).
+        public string ActiveText { get { return this.Label.Substring(this.activeStart, this.activeEnd - this.activeStart) } }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var theme = root.Theme
+            var r = root.Renderer
+            var e = this.editor
+            r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.MenuBack)
+            var lh = e.TextHeight(root)
+            var x = ax + 1 + this.padding
+            var y = ay + 1 + this.padding
+            this.DrawCounter(root, x, y)
+            var docX = x
+            x = x + this.CounterWidth(root)
+            var label = this.Label
+            if (this.activeEnd > this.activeStart) {
+                var before = label.Substring(0, this.activeStart)
+                var mid = label.Substring(this.activeStart, this.activeEnd - this.activeStart)
+                var after = label.Substring(this.activeEnd)
+                var w0 = e.TextWidth(root, before)
+                var w1 = e.TextWidth(root, mid)
+                e.DrawString(root, x, y, before, theme.Text)
+                var pal = e.Palette
+                Brush mark = theme.Accent
+                if (pal != undefined) { mark = pal.ActiveParameter }
+                e.DrawString(root, x + w0, y, mid, mark)
+                r.FillRect(x + w0, y + lh - 1, w1, 1, mark)
+                e.DrawString(root, x + w0 + w1, y, after, theme.Text)
+            } else {
+                e.DrawString(root, x, y, label, theme.Text)
+            }
+            for (var i = 0; i < this.docLines.Count; i = i + 1) {
+                e.DrawString(root, docX, y + (i + 1) * lh, this.docLines[i], theme.TextDisabled)
+            }
+            r.DrawRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.Border)
+        }
+
+        // a click on it gives the focus back to the editor; it stays open (on an arrow: the other overload)
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            root.SetFocus(this.editor)
+            var step = this.ArrowAt(root, px, py)
+            if (button == 1 && step != 0) { this.Choose(step) }
+        }
+    }
+
+    // A text that floats over the editor: the answer to a hover (a type, a documentation comment, a diagnostic) - of a method with overloads one of them
+    // (CodeEditor.ShowHovers). Lines are separated by "\n"; it closes when the pointer leaves the word and the box, a key comes, or a click lands anywhere.
+    class HoverBox : UI.Code.OverloadBox {
+        public string Text = ""
+        List<string> lines
+
+        construct(UI.Code.CodeEditor editor) : base(editor) {
+            this.padding = 6
+            this.lines = new List<string>()
+        }
+
+        public override string StyleKey() { return "HoverBox" }
+
+        public undefined SetText(UI.Root root, string text) {
+            var items = new List<UI.Code.SignatureItem>()
+            items.Add(new UI.Code.SignatureItem(text))
+            this.SetItems(root, items, 0)
+        }
+        public undefined SetItems(UI.Root root, List<UI.Code.SignatureItem> items, defined int index) {
+            this.Items.Clear()
+            foreach (item in items) { this.Items.Add(item.Copied()) }
+            this.Index = UI.M.Clamp(index, 0, UI.M.Max(0, this.Items.Count - 1))
+            this.Show(root)
+        }
+
+        protected override undefined Show(UI.Root root) {
+            var item = this.Item
+            if (item == undefined) { return }
+            this.Text = item.Label
+            if (item.Documentation != undefined && item.Documentation != "") { this.Text = item.Label + "\n" + item.Documentation }
+            this.lines.Clear()
+            foreach (part in this.Text.Split("\n")) { this.lines.Add(part) }
+            var widest = 20
+            for (var i = 0; i < this.lines.Count; i = i + 1) { widest = UI.M.Max(widest, this.editor.TextWidth(root, this.lines[i]) + (i == 0 ? this.CounterWidth(root) : 0)) }
+            this.Width = UI.M.Min(widest + 2 * this.padding + 2, 700)
+            this.Height = this.lines.Count * this.editor.TextHeight(root) + 2 * this.padding + 2
+            this.Invalidate()
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var theme = root.Theme
+            root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.MenuBack)
+            var lh = this.editor.TextHeight(root)
+            this.DrawCounter(root, ax + 1 + this.padding, ay + 1 + this.padding)
+            for (var i = 0; i < this.lines.Count; i = i + 1) {
+                this.editor.DrawString(root, ax + 1 + this.padding + (i == 0 ? this.CounterWidth(root) : 0), ay + 1 + this.padding + i * lh, this.lines[i], theme.Text)
+            }
+            root.Renderer.DrawRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.Border)
+        }
+
+        public override bool PopupOutside(UI.Root root, defined int px, defined int py) {
+            root.ClosePopup(this)
+            return false
+        }
+
+        // a click on it closes it (on an arrow: the other overload); the keys stay with the editor
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            root.SetFocus(this.editor)
+            var step = this.ArrowAt(root, px, py)
+            if (button == 1 && step != 0) {
+                this.Choose(step)
+                return
+            }
+            root.ClosePopup(this)
+        }
+    }
+}

@@ -1,0 +1,23 @@
+same TrueTrueFalse
+other next TrueTrueFalse
+False
+True False True False
+same TrueTrueFalse
+True True 3
+two
+text
+two
+True False 3
+Variable 'before' is an int, not String.
+Variable 'next' is an int, not String.
+Division by zero.
+Field access on a value of type Undefined which is not an object.
+9 3 undefined 5 none
+Parameter 'n' is an int, not String. True
+param 0
+The return value of 'Need' is of type Reader.Item and never undefined. True
+The return value of 'Need' is of type Reader.Item and never undefined. False
+resume() cannot go on: the place that threw needs a value and its type has none - it threw the same exception again.
+Field access on a value of type Undefined which is not an object.
+goes on
+6

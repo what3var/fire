@@ -1,0 +1,118 @@
+{
+  "title": "Markup",
+  "editor": "Markup-Designer",
+  "setting": {
+    "mode": "Wie Markup-Dateien öffnen",
+    "split": "Entwurfsansicht und Text: übereinander oder nebeneinander",
+    "fit": "Die Entwurfsansicht nimmt die Größe ihres Bereichs an",
+    "designSeconds": "Wie viele Sekunden eine Klasse des Projekts in der Entwurfsansicht laufen darf",
+    "grid": "Das Raster absoluter Container in der Entwurfsansicht (Pixel; 0: keins; mit gedrückter Alt-Taste: keins)",
+    "dots": "Das Punktraster in den absoluten Containern der Entwurfsansicht",
+    "guides": "Führungslinien (Ausrichtungslinien) beim Verschieben und Größenändern in einem absoluten Container (mit Alt: keine)"
+  },
+  "tool": {
+    "mode": "Ansicht",
+    "insert": "Element einfügen",
+    "fit": "Einpassen",
+    "fit.tip": "Die Entwurfsansicht nimmt die Größe ihres Bereichs an (aus: Width und Height des Markups)",
+    "refresh": "Aktualisieren",
+    "refresh.tip": "Die Entwurfsansicht neu zeichnen",
+    "script": "Skript",
+    "script.tip": "Der fire-Code, den forge aus dem Markup macht (schreibgeschützt)",
+    "split": "Aufteilung",
+    "split.stacked": "Die Entwurfsansicht über dem Text (Klick: nebeneinander)",
+    "split.side": "Der Text links von der Entwurfsansicht (Klick: übereinander)",
+    "dots": "Raster",
+    "dots.tip": "Das Raster der absoluten Container als Punkte zeigen (die Einstellung markup.grid gibt seine Größe)"
+  },
+  "mode": {
+    "text": "Text",
+    "split": "Text und Entwurf",
+    "design": "Entwurf"
+  },
+  "insert": {
+    "choose": "Einfügen..."
+  },
+  "design": {
+    "noForge": "Die Entwurfsansicht braucht forge (forge serve läuft nicht).",
+    "failed": "Die Entwurfsansicht konnte nicht gezeichnet werden: {reason}",
+    "waiting": "Das Markup hat Fehler: die Entwurfsansicht zeigt das letzte Bild, das gezeichnet werden konnte.",
+    "hung": "ist nicht zu Ende gegangen (nach {seconds} s gestoppt)",
+    "hungPlain": "Die Entwurfsansicht ist nicht innerhalb von {seconds} s zu Ende gegangen und wurde gestoppt.",
+    "place": "{tag} setzen: in die Entwurfsansicht klicken oder ziehen (Esc bricht ab)"
+  },
+  "props": {
+    "none": "Kein Element",
+    "hint": "Setze den Cursor in ein Element oder klicke eines in der Entwurfsansicht an.",
+    "unknown": "'{tag}' ist kein Element der Bibliothek ui.",
+    "several": "{count} Elemente"
+  },
+  "category": {
+    "element": "Element",
+    "layout": "Layout",
+    "events": "Ereignisse",
+    "other": "Sonstige"
+  },
+  "problem": {
+    "line": "Zeile {line}: {text}",
+    "place": "Zeile {line}, Spalte {column}: {text}"
+  },
+  "script": {
+    "none": "Das Markup hat Fehler: es gibt kein Skript."
+  },
+  "status": {
+    "format.formatted": "Das Dokument wurde formatiert.",
+    "format.same": "Es gibt nichts zu formatieren.",
+    "format.left": "Nicht formatiert: {reason} (Zeile {line})",
+    "format.stale": "Der Text hat sich inzwischen geändert: nicht formatiert.",
+    "format.failed": "Das Formatieren schlug fehl: {reason}",
+    "design": "Entwurf",
+    "position": "Z {line}, Sp {column}"
+  },
+  "toolbox": {
+    "title": "Werkzeugkasten",
+    "none": "Eine Markup-Datei (.fxml) öffnen: ihre Elemente werden von hier gesetzt.",
+    "filter": "Filter",
+    "pointer": "Zeiger",
+    "containers": "Container",
+    "controls": "Steuerelemente",
+    "project": "Projekt"
+  },
+  "menu": {
+    "fill": "Ausfüllen",
+    "events": "Ereignisse",
+    "events.wait": "(forge wird gefragt ...)",
+    "goto": "Zum Tag",
+    "selectAll": "Alle auswählen",
+    "selectChildren": "Untergeordnete auswählen",
+    "cut": "Ausschneiden",
+    "copy": "Kopieren",
+    "paste": "Einfügen",
+    "delete": "Löschen",
+    "front": "In den Vordergrund",
+    "back": "In den Hintergrund",
+    "forward": "Eine Ebene nach vorne",
+    "backward": "Eine Ebene nach hinten",
+    "parent": "Übergeordnetes auswählen",
+    "properties": "Eigenschaften",
+    "align": "Ausrichten",
+    "align.left": "Links",
+    "align.center": "Zentriert",
+    "align.right": "Rechts",
+    "align.top": "Oben",
+    "align.middle": "Mittig",
+    "align.bottom": "Unten",
+    "size": "Gleiche Größe",
+    "size.width": "Breite",
+    "size.height": "Höhe",
+    "size.size": "Beides",
+    "spread": "Verteilen",
+    "spread.hspace": "Horizontal",
+    "spread.vspace": "Vertikal",
+    "toggleComment": "Kommentar umschalten",
+    "formatDocument": "Dokument formatieren",
+    "formatSelection": "Auswahl formatieren",
+    "codeBehind": "Zum Code-Behind",
+    "script": "Erzeugtes Skript anzeigen"
+  }
+}

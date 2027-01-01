@@ -1,0 +1,19 @@
+class Z { public int lambda<int> F = (int q) => q
+ public int lambda<int> P { get; set }
+ public static int lambda<int> S = (int q) => q }
+var z = new Z()
+any a = z
+try { a.F = 5; print("stored") } catch (Exception e) { print(e.Message) }
+try { a.F = (int p, int q) => 1; print("stored") } catch (Exception e) { print(e.Message) }
+try { a.F = (string t) => t.Length; print("stored") } catch (Exception e) { print(e.Message) }
+try { a.P = (string t) => t.Length; print("stored") } catch (Exception e) { print(e.Message) }
+a.F = (int p) => p * 2
+print(z.F(4))
+a.F = undefined
+print(z.F == undefined)
+class Hold<T> { public undefined lambda<T> On }
+any h = new Hold<int>()
+try { h.On = (string t) => print(t); print("stored") } catch (Exception e) { print(e.Message) }
+h.On = (int t) => print(t)
+try { h.On = (int s, int t) => print(t); print("stored") } catch (Exception e) { print(e.Message) }
+//# name: A lambda put through any into a field of a lambda type is checked at the store, as a property and an argument are

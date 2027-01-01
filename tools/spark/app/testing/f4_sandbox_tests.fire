@@ -1,0 +1,263 @@
+// F4, the designer runs the classes of the project in the sandbox (docs/spec/SANDBOX.md, phase 9): a class that never returns is stopped after the time limit
+// and shown as a placeholder "did not end"; the list of the classes that failed starts anew when the files of the project change. Headless, against the real
+// forge: the design view really starts a program of its own (forge run) for each script.
+#import "testing"
+#import "filesystem"
+
+class F4Sandbox {
+    // A project `name` with the markup Shell.fxml, whose classes are Fine, Leaky (writes a file in its constructor: the sandbox refuses it) and, with `hang`, Spin (a
+    // constructor that never returns); the folder is returned.
+    public static string Project(string name, bool hang) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-f4-sandbox-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "app.fireproj"), "{ \"format\": 1, \"name\": \"app\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(1)\n")
+        var items = "#import \"filesystem\"\nnamespace App {\n"
+            + "    [Markup]\n    class Fine : UI.Label {\n        construct() : base(\"fine\") { }\n    }\n"
+        if (hang) {
+            items = items + "    [Markup]\n    class Spin : UI.Label {\n        construct() : base(\"spin\") {\n            var i = 0\n            while (true) { i = i + 1 }\n        }\n    }\n"
+        } else {
+            items = items + "    [Markup]\n    class Leaky : UI.Label {\n        construct() : base(\"leaky\") { IO.File.WriteAllText(\"sandbox-leak.txt\", \"x\") }\n    }\n"
+        }
+        IO.File.WriteAllText(IO.Path.Combine(dir, "items.fire"), items + "}\n")
+        var tag = hang ? "Spin" : "Leaky"
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Shell.fxml"), "<Window Class=\"Shell\" namespace=\"App\" Width=\"300\" Height=\"200\">\n  <Stack>\n    <local:Fine/>\n    <local:" + tag + "/>\n  </Stack>\n</Window>\n")
+        return dir
+    }
+
+    // The window with the project open (its plan read, serve knows its files) and Shell.fxml open in the designer.
+    public static SparkMarkup.MarkupEditor Open(SparkApp.MainWindow w, string dir) {
+        SparkShots.BeginFull(w)
+        Testing.Assert.IsTrue(w.Explorer.Open(IO.Path.Combine(dir, "app.fireproj")))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plans > 0 }, 60000), "the plan: " + w.Explorer.Problem)
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "Shell.fxml")))
+        Testing.Assert.AreEqual("spark.markup", w.ActiveDocument.Extension, w.Loader.Named("spark.markup").Message + w.output.Text)
+        SparkMarkup.MarkupEditor m = w.ActiveDocument.Editor!SparkMarkup.MarkupEditor
+        return m
+    }
+
+    // The design view has drawn (after `runs` scripts: the one that failed or hung, then the one with the placeholder) and the class is on the skip list.
+    public static bool Placeholder(SparkApp.MainWindow w, defined int runs, defined int limit = 120000) {
+        return w.Services.RunUntil(func () on w => {
+            UIRoot.Update()
+            SparkMarkup.MarkupEditor e = ActiveDocument.Editor
+            return e.Skip.Count == 2 && e.Runs >= (taking runs) && e.Draws == e.Runs && e.Design.HasExited && e.Design.HasPicture && e.PendingScript == undefined && e.Due == 0
+        }, limit)
+    }
+}
+
+// The defaults of the Properties panel (docs/ui/markup.md "Defaults for the designer"): from a fresh instance of each class the design view runs, else the [Default] of the member.
+class F4Defaults {
+    // A project with Defaults.fxml: a Canvas (its constructor sets Filled false), Boxy (its constructor changes what its initializers say), Leaky (throws in the sandbox) and
+    // Later ([RuntimeOnly]) - the last two keep the [Default] of their members.
+    public static string Project() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-f4-sandbox-defaults")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "app.fireproj"), "{ \"format\": 1, \"name\": \"app\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(1)\n")
+        var items = "#import \"filesystem\"\nnamespace App {\n"
+            + "    [Markup]\n    class Boxy : UI.Canvas {\n        public defined int Size = 1\n        [Default 4]\n        public defined int Level = 2\n        public UI.Dock Side = UI.Dock.Left\n"
+            + "        construct() : base(0, 0, 40, 30) {\n            this.Size = 5\n            this.Side = UI.Dock.Bottom\n            this.Background = new SolidBrush(UI.Color.Rgb(18, 52, 86))\n        }\n    }\n"
+            + "    [Markup]\n    class Leaky : UI.Label {\n        [Default 7]\n        public defined int Level = 3\n        construct() : base(\"leaky\") { IO.File.WriteAllText(\"sandbox-leak.txt\", \"x\") }\n    }\n"
+            + "    [Markup]\n    [RuntimeOnly]\n    class Later : UI.Label {\n        [Default 8]\n        public defined int Level = 1\n        construct() : base(\"later\") { }\n    }\n"
+        IO.File.WriteAllText(IO.Path.Combine(dir, "items.fire"), items + "}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Defaults.fxml"), "<Window Class=\"Shell\" namespace=\"App\" Width=\"300\" Height=\"200\">\n  <Stack>\n    <Canvas Width=\"50\" Height=\"20\"/>\n"
+            + "    <local:Boxy/>\n    <local:Leaky/>\n    <local:Later/>\n  </Stack>\n</Window>\n")
+        return dir
+    }
+
+    // The design view has drawn with Leaky as a placeholder, and the defaults of Boxy are read.
+    public static bool Placeholder(SparkApp.MainWindow w) {
+        return w.Services.RunUntil(func () on w => {
+            UIRoot.Update()
+            SparkMarkup.MarkupEditor e = ActiveDocument.Editor
+            return e.Skip.Count == 2 && e.Draws == e.Runs && e.Design.HasExited && e.Design.HasPicture && e.PendingScript == undefined && e.Due == 0 && e.DefaultsRead.IndexOf("App.Boxy") >= 0
+        }, 120000)
+    }
+
+    // The Properties panel shows the element of the line (its start tag: the title begins with `<tag>`) with the row `name`.
+    public static Spark.PropertySet Shows(SparkApp.MainWindow w, SparkMarkup.MarkupEditor m, defined int line, string tag, string name) {
+        m.Pick(line)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => {
+            UIRoot.Update()
+            return this.ShownSet != undefined && this.ShownSet.Title.StartsWith("<" + (taking tag) + ">") && this.ShownSet.Find((taking name)) != undefined
+        }, 30000), "the properties of " + tag)
+        return w.ShownSet
+    }
+}
+
+class F4SandboxTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "a class of the project that never returns does not freeze the design view: the program is stopped after the time limit (the setting markup.designSeconds, counted from the script's @start), the class it was in is a placeholder with the reason 'did not end', the picture comes"]
+    undefined HangIsStopped() {
+        Testing.Assert.AreEqual(5, SparkMarkup.MarkupEditor.DefaultSeconds())
+        var dir = F4Sandbox.Project("hang", true)
+        var w = SparkShots.Make("f4hang")
+        var m = F4Sandbox.Open(w, dir)
+        Testing.Assert.AreEqual(5, m.LimitSeconds())
+        w.Host.Settings("spark.markup").Set("markup.designSeconds", 2)
+        Testing.Assert.AreEqual(2, m.LimitSeconds())
+        var start = Spark.Services.Clock.Ticks()
+        // (the text was drawn once when the editor opened, with the default limit: draw again with the new one)
+        m.Refresh()
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, 2), "no placeholder: " + ", ".Join(m.Skip) + " | " + m.DesignNote.Text + " | " + ", ".Join(m.Design.Messages))
+        // the class that was made last is the one that hung; its reason is the translated "did not end" with the limit
+        Testing.Assert.AreEqual("App.Spin", m.Skip[0])
+        Testing.Assert.IsTrue(m.Skip[1].StartsWith("did not end"), m.Skip[1])
+        Testing.Assert.IsTrue(m.Skip[1].Contains("2 s"), m.Skip[1])
+        Testing.Assert.IsTrue(m.Model.Preview.Contains("did not end"), "the placeholder shows the reason")
+        Testing.Assert.IsFalse(m.Model.Preview.Contains("new App.Spin()"))
+        Testing.Assert.IsTrue(m.Model.Preview.Contains("new App.Fine()"))
+        Testing.Assert.AreEqual(0, m.Design.ExitCode)
+        Testing.Assert.AreEqual("", m.DesignNote.Text)
+        // (the program that hung was ended at the limit, not much later)
+        Testing.Assert.IsTrue(Spark.Services.Clock.Ticks() - start < 40000, "took " + (Spark.Services.Clock.Ticks() - start) + " ms")
+        // an edit of the text goes on with the placeholder (the hang is not run again), the plain Refresh too
+        var runs = m.Runs
+        m.Refresh()
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, runs + 1))
+        Testing.Assert.AreEqual(1, (m.Skip.Count / 2))
+        // the reason is translated
+        Testing.Assert.IsTrue(I18n.Format("spark.markup", "design.hung", "seconds", 3).Length > 0)
+        w.dock.Documents().Close(w.ActiveDocument.Tab)
+    }
+
+    [Test "a class that never returns: the stop ends forge and the VM that forge started (the design view owns the program: HostView.Owned) - the VM recorded its process id, and after the stop no process of the run is left (docs/tools/spark.md, Process ownership)"]
+    undefined HangEndsTheVm() {
+        var dir = F4Sandbox.Project("hangvm", true)
+        var w = SparkShots.Make("f4hangvm")
+        var m = F4Sandbox.Open(w, dir)
+        w.Host.Settings("spark.markup").Set("markup.designSeconds", 2)
+        m.Refresh()
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, 2), "no placeholder: " + ", ".Join(m.Skip) + " | " + m.DesignNote.Text + " | " + ", ".Join(m.Design.Messages))
+        Testing.Assert.AreEqual("App.Spin", m.Skip[0])
+        // the stop ended forge and what it had started: at least the VM, which recorded itself (FIRE_PROCESS_REPORT)
+        List<int> ended = m.Design.EndedIds
+        Testing.Assert.IsTrue(ended.Count >= 2, "ended: " + ended.Count)
+        var end = Spark.Services.Clock.Ticks() + 5000
+        var left = ""
+        while (true) {
+            left = ""
+            foreach (id in ended) { if (Process.IsAlive(id)) { left = left + " " + id } }
+            if (left == "" || Spark.Services.Clock.Ticks() >= end) { break }
+            Sleep(50)
+        }
+        Testing.Assert.AreEqual("", left, "still running after the stop:" + left)
+        w.dock.Documents().Close(w.ActiveDocument.Tab)
+    }
+
+    [Test "the list of the classes that failed starts anew when the files of the project change: a document saved, a file added to the project (a new plan), a package installed (Restarted); not when nothing changed"]
+    undefined SkipListResets() {
+        var dir = F4Sandbox.Project("reset", false)
+        var w = SparkShots.Make("f4reset")
+        var m = F4Sandbox.Open(w, dir)
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, 2), "no placeholder: " + ", ".Join(m.Skip) + " | " + m.DesignNote.Text)
+        Testing.Assert.AreEqual("App.Leaky", m.Skip[0])
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "sandbox-leak.txt")))
+        // nothing changed: the list stays, Refresh asks with it
+        var runs = m.Runs
+        m.Refresh()
+        Testing.Assert.AreEqual(2, m.Skip.Count)
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, runs + 1))
+        // a document saved (any): the list is empty at the next Refresh, the class runs again and fails again (a new entry)
+        runs = m.Runs
+        var changes = w.ProjectChanges
+        w.Answer = undefined
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        Testing.Assert.IsTrue(w.ProjectChanges > changes)
+        m.Refresh()
+        Testing.Assert.AreEqual(0, m.Skip.Count)
+        Testing.Assert.IsFalse(m.NoReal)
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, runs + 2), "no placeholder after the save: " + ", ".Join(m.Skip) + " | " + m.DesignNote.Text)
+        // a file added to the project (the watcher of the explorer: a new plan)
+        runs = m.Runs
+        var plans = w.Explorer.Plans
+        IO.File.WriteAllText(IO.Path.Combine(dir, "extra.fire"), "namespace App { class Extra { } }\n")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plans > (taking plans) }, 60000), "no new plan")
+        m.Refresh()
+        Testing.Assert.AreEqual(0, m.Skip.Count)
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, runs + 2), "no placeholder after the new file")
+        // a package installed or removed (the Package Manager says so with Restarted)
+        runs = m.Runs
+        changes = w.ProjectChanges
+        w.FireLanguage.Restarted()
+        Testing.Assert.IsTrue(w.ProjectChanges > changes)
+        m.Refresh()
+        Testing.Assert.AreEqual(0, m.Skip.Count)
+        Testing.Assert.IsTrue(F4Sandbox.Placeholder(w, runs + 2), "no placeholder after the package")
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "sandbox-leak.txt")))
+        w.dock.Documents().Close(w.ActiveDocument.Tab)
+    }
+
+    [Test "the Properties panel shows the defaults of a fresh instance (the script of the design view reads them after its picture, once per class until the project changes): what the constructor sets, not the initializer or [Default]; a class that throws in the sandbox or is [RuntimeOnly] keeps the [Default] of its members; Anchor and ZIndex as before; the default again takes the attribute away"]
+    undefined DefaultsFromInstances() {
+        var dir = F4Defaults.Project()
+        var w = SparkShots.Make("f4defaults")
+        SparkShots.BeginFull(w)
+        Testing.Assert.IsTrue(w.Explorer.Open(IO.Path.Combine(dir, "app.fireproj")))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plans > 0 }, 60000), "the plan: " + w.Explorer.Problem)
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "Defaults.fxml")))
+        SparkMarkup.MarkupEditor m = w.ActiveDocument.Editor!SparkMarkup.MarkupEditor
+        // Leaky threw (a placeholder now), the picture came, and with it the defaults of the classes that ran
+        Testing.Assert.IsTrue(F4Defaults.Placeholder(w), "no placeholder: " + ", ".Join(m.Skip) + " | " + m.DesignNote.Text + " | " + ", ".Join(m.Design.Messages))
+        Testing.Assert.AreEqual("App.Leaky", m.Skip[0])
+        Testing.Assert.IsTrue(m.DefaultsRead.IndexOf("App.Boxy") >= 0, ", ".Join(m.DefaultsRead))
+        Testing.Assert.IsTrue(m.DefaultsRead.IndexOf("Canvas") >= 0, ", ".Join(m.DefaultsRead))
+        Testing.Assert.IsTrue(m.DefaultsRead.IndexOf("App.Leaky") < 0 && m.DefaultsRead.IndexOf("App.Later") < 0)
+        // the canvas: its constructor sets Filled false (the field says true)
+        var set = F4Defaults.Shows(w, m, 3, "Canvas", "Filled")
+        Testing.Assert.AreEqual("false", set.Find("Filled").Value)
+        Testing.Assert.IsFalse(set.Find("Filled").IsSet)
+        // Boxy: what its constructor set - Size 5 (the initializer says 1), Side, its size and background; Level has no [Default] effect while the instance has a value
+        set = F4Defaults.Shows(w, m, 4, "local:Boxy", "Size")
+        Testing.Assert.AreEqual("5", set.Find("Size").Value)
+        Testing.Assert.IsFalse(set.Find("Size").IsSet)
+        Testing.Assert.AreEqual("2", set.Find("Level").Value)
+        Testing.Assert.AreEqual("Bottom", set.Find("Side").Value)
+        Testing.Assert.AreEqual("40", set.Find("Width").Value)
+        Testing.Assert.AreEqual("#123456", set.Find("Background").Value)
+        Testing.Assert.AreEqual("Top, Left", set.Find("Anchor").Value)
+        Testing.Assert.AreEqual("0", set.Find("ZIndex").Value)
+        // set to the default: no attribute; another value is written, the default again takes it away (flags as sets: Left, Top is Top, Left)
+        var text = m.Code.Text
+        SparkApp.Workbench.SetProperty(set.Find("Size"), "5")
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        SparkApp.Workbench.SetProperty(set.Find("Size"), "6")
+        Testing.Assert.IsTrue(m.Code.Text.Contains("<local:Boxy Size=\"6\"/>"), m.Code.Text)
+        set = F4Defaults.Shows(w, m, 4, "local:Boxy", "Size")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ShownSet != undefined && this.ShownSet.Find("Size") != undefined && this.ShownSet.Find("Size").IsSet }, 30000), "Size set")
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Size"), "5")
+        // (a model older than the text: the change waits for the new one)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => {
+            SparkMarkup.MarkupEditor e = ActiveDocument.Editor
+            return e.Code.Text == (taking text)
+        }, 30000), m.Code.Text)
+        set = F4Defaults.Shows(w, m, 4, "local:Boxy", "Anchor")
+        SparkApp.Workbench.SetProperty(set.Find("Anchor"), "Left, Top")
+        Testing.Assert.AreEqual(text, m.Code.Text)
+        // Leaky threw in the sandbox, Later is [RuntimeOnly]: the [Default] of the member, none where there is none
+        set = F4Defaults.Shows(w, m, 5, "local:Leaky", "Level")
+        Testing.Assert.AreEqual("7", set.Find("Level").Value)
+        Testing.Assert.AreEqual("0", set.Find("Left").Value)
+        Testing.Assert.AreEqual("", set.Find("Width").Value)
+        set = F4Defaults.Shows(w, m, 6, "local:Later", "Level")
+        Testing.Assert.AreEqual("8", set.Find("Level").Value)
+        Testing.Assert.AreEqual("Top, Left", set.Find("Anchor").Value)
+        // the next script does not read them again; a change of the project does
+        Testing.Assert.IsTrue(m.Model.Preview.Contains("fxP.FxDump()") && !m.Model.Preview.Contains("class FxDefaults"), "read again: " + ", ".Join(m.DefaultsRead))
+        var changes = w.ProjectChanges
+        w.Answer = undefined
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        Testing.Assert.IsTrue(w.ProjectChanges > changes)
+        m.Refresh()
+        Testing.Assert.AreEqual(0, m.DefaultsRead.Count)
+        Testing.Assert.IsTrue(F4Defaults.Placeholder(w), "no placeholder after the save")
+        Testing.Assert.IsTrue(m.DefaultsRead.IndexOf("App.Boxy") >= 0, ", ".Join(m.DefaultsRead))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "sandbox-leak.txt")))
+        w.dock.Documents().Close(w.ActiveDocument.Tab)
+    }
+}

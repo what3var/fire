@@ -1,0 +1,30 @@
+#import "time"
+#import "One"
+#import "Two"
+// Natives of two packages that call back into fire code that calls the other package - and the first one again: a strand has the lock of one package in the hand,
+// so neither two threads that go the ways against each other nor one thread that comes back wait for ever. (In the VM a callback of a thread runs in the main program.)
+class State { public static int done = 0; public static int calls = 0; public static string text = "t" + 0 }
+One.Call(() => { Two.Call(() => { One.Call(() => { State.calls += 1 }) }) })
+print(State.calls)
+for (int n = 0; n < 4; n++) {
+    fire taking n {
+        for (int i = 0; i < 1000; i++) {
+            if (n % 2 == 0) { One.Call(() => { Two.Call(() => { One.Call(() => { string s = State.text }) }) }) }
+            else { Two.Call(() => { One.Call(() => { Two.Call(() => { string s = State.text }) }) }) }
+            if (i % 200 == 0) { State.text = "t" + i }
+        }
+        sync global { State.done += 1 }
+    }
+}
+int k = 0
+while (State.done < 4) { k++; One.Call(() => { Two.Call(() => { string s = State.text }) }); if (k % 100 == 0) { Sleep(1ms) } }
+print(State.done)
+try { One.Call(() => { Two.Call(() => { throw new Exception("out of both") }) }) } catch (e) { print(e.Message) }
+Two.Call(() => { One.Call(() => { State.calls += 1 }) })
+print(State.calls)
+// A callback that waits does not keep the lock of its library: a thread that wants the library meanwhile goes on (in the VM both stood still).
+int over = 0
+fire { Sleep(5); for (int i = 0; i < 3; i++) { One.Call(() => { Sleep(1) }) }; sync global { over = 1 } }
+One.Call(() => { Sleep(60); print("slept") })
+while (over == 0) { Sleep(1) }
+print("both done")

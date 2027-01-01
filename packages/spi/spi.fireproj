@@ -14,6 +14,7 @@
     "description": "The standard library 'spi' of fire: prelude and C sources."
   },
   "native": {
+    "capability": "device",
     "sources": [
       "native/fire_bridge_spi.h"
     ],
@@ -130,6 +131,12 @@
         "returns": "bool",
         "arguments": 0,
         "c": "fire_spi_SimClear"
+      },
+      {
+        "name": "__SpiSimFetch",
+        "returns": "int",
+        "arguments": 1,
+        "c": "fire_spi_SimFetch"
       }
     ],
     "reset": "fire_spi_reset",
@@ -150,6 +157,9 @@
       "esp32": [
         "native/fire_spi_esp32.h"
       ],
+      "esp8266": [
+        "native/fire_spi_esp8266.h"
+      ],
       "freertos": [
         "native/fire_spi_none.h"
       ],
@@ -161,6 +171,7 @@
       "native/fire_spi_c.h",
       "native/fire_spi_desktop.h",
       "native/fire_spi_esp32.h",
+      "native/fire_spi_esp8266.h",
       "native/fire_spi_linux.h",
       "native/fire_spi_none.h"
     ]

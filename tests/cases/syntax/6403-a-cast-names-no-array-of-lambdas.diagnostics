@@ -1,0 +1,1 @@
+6403-a-cast-names-no-array-of-lambdas.fire(2): error E3000: A cast or a test names no array of lambdas: declare a variable for it, with the brackets after the name ('int lambda<string> fs[] = x')

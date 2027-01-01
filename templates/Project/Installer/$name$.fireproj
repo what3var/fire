@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "$name$",
+  "type": "exe",
+  "tag": "installer",
+  "settings": {
+    "subsystem": "gui",
+    "icon": "images/icon.ico",
+    "description": "Setup",
+    "defaultNamespace": "Installer"
+  }
+}

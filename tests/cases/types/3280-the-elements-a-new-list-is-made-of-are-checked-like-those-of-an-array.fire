@@ -1,0 +1,40 @@
+#import "linq"
+unit Inch: in { coerce m => 0.0254 }
+unit Foot: ft { coerce to in => value * 12 }
+class P { public static undefined A(any a) { string s = ""
+ foreach (x in a) { s = s + x + " " }
+ print(s) } 
+ public static undefined M(int:m a[]) { P.A(a) }
+ public static undefined D(int:m a[] = [50cm]) { P.A(a) }
+ public int:m f[]
+ public int:m[] pr { get; set }
+ public static int:m[] G() { return [50cm] } }
+class Bag<T> { public List<T> l = new List<T>()
+ public undefined Fill(T v[]) { foreach (x in v) { this.l.Add(x) } } }
+var l = new List<int:m>([1m, 50cm])
+P.A(l)
+P.A(new List<int:m>([200cm]))
+P.A(new List<int:ft>([1ft, 1cm]))
+P.A(new List<float:m>([1m, 50cm]))
+P.A(new List<int:cm>([1m, 50cm]))
+P.M([1m, 50cm])
+var b = new Bag<int:m>()
+b.Fill([3m, 70cm])
+P.A(b.l)
+l.Add(50cm)
+l[0] = 50cm
+l.Insert(0, 50cm)
+var p = new P()
+p.f = [50cm]
+p.pr = [50cm]
+P.A(P.G())
+int:cm k[] = [130cm]
+P.A(new List<int:m>(k))
+P.D()
+var d = new Dictionary<string, int:m>()
+d["a"] = 50cm
+print(l.Contains(1m))
+List<int> plain = new List<int>([1, 2])
+try { print(new List<int:m>([2kg]).Count) } catch (e) { print(e.Message) }
+try { print(new List<int>([2kg]).Count) } catch (e) { print(e.Message) }
+//# name: new List<int:m>([1m, 50cm]) warns like int:m a[] = [1m, 50cm] (TC007), another dimension is TC006

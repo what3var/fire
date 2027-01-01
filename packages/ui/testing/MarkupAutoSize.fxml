@@ -1,0 +1,6 @@
+<Window Class="MarkupAutoSize" Title="AutoSize" Width="300" Height="200" UIRoot.AutoSize="true">
+  <StackPanel Name="column" Padding="4" Spacing="2" AutoSize="true">
+    <Canvas Name="wide" Width="60" Height="10"/>
+    <Canvas Name="narrow" Width="20" Height="14"/>
+  </StackPanel>
+</Window>

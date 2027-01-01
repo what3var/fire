@@ -1,0 +1,6 @@
+error TC001: Cannot assign a value of type 'int[]' to 'floats' of type 'IReadOnlyList<float>': an array of 'int' is an 'IReadOnlyList<int>', no 'IReadOnlyList<float>' - no conversion inside a container (line 7)
+error TC001: Cannot assign a value of type 'byte[]' to 'fromBytes' of type 'IReadOnlyList<int>': a buffer is an 'IReadOnlyList<byte>', no 'IReadOnlyList<int>' - no conversion inside a container (line 8)
+error TC001: Cannot assign a value of type 'string' to 'fromText' of type 'IReadOnlyList<string>': a string is an 'IReadOnlyList<char>', no 'IReadOnlyList<string>' - no conversion inside a container (line 9)
+error TC001: Cannot assign a value of type 'Animal[]' to 'down' of type 'IReadOnlyList<Dog>': an array of 'Animal' is an 'IReadOnlyList<Animal>', no 'IReadOnlyList<Dog>' (a downcast: 'Dog' derives from 'Animal') (line 10)
+error TC001: Cannot assign a value of type 'int[]' to 'shape' of type 'IShape': an array of 'int' is an 'IReadOnlyList<int>' and a 'class', no 'IShape' (line 11)
+error TC008: 'string' has no method 'Count' - it is a property: '.Count' without '()' (line 12)

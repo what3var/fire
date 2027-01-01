@@ -1,8 +1,8 @@
-/* native/forge/programread.c - port of src/fire/Bytecode/ProgramFile.cs (commit a3e43117), the reader (ProgramFile.Read, for `forge-c dump <program.fbc>`,
- * Phase D 4): the bytes of the format `.fbc` (docs/spec/BYTECODE.md, section 48) as the linked program the C# reader makes of them - the tables, then the program;
- * a unit is the one that was written (Unit.Restore), an int of an enum is MakeEnum (64 bits, not wide, unitless), a missing unit of a constant is Unit.Unitless,
- * a key that comes twice in a dictionary keeps its place with the last value, the classes are linked to their bases (RelinkAfterDeserialize). Every error is a
- * ProgramFileException: fcThrow with "pf: <message>" (the exceptions of .NET the C# reader turns into "damaged (...)" carry the messages of .NET). */
+/* native/forge/programread.c - the reader of program files (for `forge-c dump <program.fbc>`):
+ * the bytes of the format `.fbc` (docs/spec/BYTECODE.md, section 48) as a linked program - the tables, then the program;
+ * a unit is the one that was written, an int of an enum is an enum value (64 bits, not wide, unitless), a missing unit of a constant is unitless,
+ * a key that comes twice in a dictionary keeps its place with the last value, the classes are linked to their bases at the end. Every error is
+ * thrown with the message "pf: <message>" ("damaged (...)" for bytes that make no sense). */
 
 typedef struct FcPfReader {
     FcCtx* c;
@@ -15,9 +15,9 @@ typedef struct FcPfReader {
     FcDict* interned;
 } FcPfReader;
 #define PR_FAIL(r, m) fcThrow((r)->c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt((r)->c, "pf: %s", (m)))
-#define PR_INDEX "The program file is damaged (Index was outside the bounds of the array.)."
-#define PR_RANGE "The program file is damaged (Index was out of range. Must be non-negative and less than the size of the collection. (Parameter 'index'))."
-#define PR_OVERFLOW "The program file is damaged (Arithmetic operation resulted in an overflow.)."
+#define PR_INDEX "The program file is damaged (a number points past the end of a list)."
+#define PR_RANGE "The program file is damaged (a number points past the end of a list)."
+#define PR_OVERFLOW "The program file is damaged (a number is too large)."
 static size_t prNeed(FcPfReader* r, int64_t n) {
     size_t at = r->at;
     if (n < 0 || (uint64_t)n > r->n - r->at) PR_FAIL(r, "The program file is damaged (it ends too early).");
@@ -43,6 +43,16 @@ static uint64_t prU64(FcPfReader* r) { uint64_t bits = 0; size_t at = prNeed(r, 
 static double prF64(FcPfReader* r) { uint64_t bits = prU64(r); double d; memcpy(&d, &bits, 8); return d; }
 static const char* prStr(FcPfReader* r) { int i = prCount(r); if (i == 0) return NULL; if (i - 1 >= r->stringCount) PR_FAIL(r, PR_INDEX); return r->strings[i - 1]; }
 static const char* prName(FcPfReader* r) { const char* s = prStr(r); if (!s) PR_FAIL(r, "The program file is damaged (a name is missing)."); return s; }
+/* "a\x06b" -> [a, b] (the type arguments of an interface, programfile.c) */
+static FcList* fgSplitStrPr(FcCtx* c, const char* s) {
+    FcList* l = fcListNew(c);
+    for (;;) {
+        const char* e = strchr(s, '\x06');
+        fcListAdd(c, l, (void*)fcStrN(c, s, e ? (size_t)(e - s) : strlen(s)));
+        if (!e) return l;
+        s = e + 1;
+    }
+}
 static FcList* prStrList(FcPfReader* r) { int n = prCount(r), i; FcList* l = fcListNew(r->c); for (i = 0; i < n; i++) fcListAdd(r->c, l, (void*)prStr(r)); return l; }
 static FcList* prOptStrList(FcPfReader* r) { int n = prCount(r), i; FcList* l; if (n == 0) return NULL; l = fcListNew(r->c); for (i = 0; i < n - 1; i++) fcListAdd(r->c, l, (void*)prStr(r)); return l; }
 /* Dimensions: a symbol that comes twice keeps its place with the last exponent */
@@ -53,7 +63,7 @@ static void prDims(FcPfReader* r, FcUnit* u) {
         int e = (int)prInt(r);
         for (k = 0; k < u->dimCount && strcmp(u->dimSym[k], sym) != 0; k++) {}
         if (k == u->dimCount) {
-            if (u->dimCount == FC_MAX_DIMS) fcThrow(r->c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: a unit with more than 16 dimensions");
+            if (u->dimCount == FC_MAX_DIMS) fcThrow(r->c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: a unit with more than 16 dimensions");
             u->dimSym[u->dimCount++] = sym;
         }
         u->dimExp[k] = e;
@@ -68,7 +78,7 @@ static const FcU* prUnitBody(FcPfReader* r) {
     return fcUNew(r->c, &u, display);
 }
 static const FcU* prUnitRef(FcPfReader* r) { int i = prCount(r); if (i == 0) return NULL; if (i - 1 >= r->unitCount) PR_FAIL(r, PR_INDEX); return r->units[i - 1]; }
-/* EnumType.Intern */
+/* the enum type of a key: the first one read is used by all */
 static FcEnumType* prIntern(FcPfReader* r, const char* name, bool isFlags, FcList* names, FcList* values) {
     const char* key = fcEnumKeyOf(r->c, name, isFlags, names, values);
     FcEnumType* t = (FcEnumType*)fcDictGet(r->interned, key);
@@ -146,6 +156,18 @@ static FcProto* prProtoRef(FcPfReader* r) {
     proto->captureMovedMask = prUInt(r);
     proto->selectorPath = prOptStrList(r);
     proto->paramTypes = prOptStrList(r);
+    if (proto->paramTypes) {   /* (the signature behind a kind: FullTypeOverloads) */
+        int k;
+        for (k = 0; k < proto->paramTypes->count; k++) {
+            const char* d = (const char*)proto->paramTypes->items[k];
+            if (d != NULL && d[0] == '&' && proto->paramCount <= 16 && k < proto->paramCount) r->c->lambdaRefs[proto->paramCount] |= 1u << k;   /* (a lambda with a `ref` parameter) */
+            const char* cut = d ? strchr(d, '\x07') : NULL;
+            if (!cut) continue;
+            if (!proto->paramSigs) { int q; proto->paramSigs = fcListNew(r->c); for (q = 0; q < proto->paramTypes->count; q++) fcListAdd(r->c, proto->paramSigs, (void*)""); }
+            proto->paramSigs->items[k] = (void*)(cut + 1);
+            proto->paramTypes->items[k] = (void*)fcFmt(r->c, "%.*s", (int)(cut - d), d);
+        }
+    }
     proto->fieldGetterOf = prStr(r);
     proto->paramNames = prOptStrList(r);
     proto->typeParamCount = (int)prInt(r);
@@ -185,6 +207,21 @@ static FcChunk* prChunkRef(FcPfReader* r) {
     k->code = (uint8_t*)fcAlloc(r->c, (size_t)n + 1);
     if (n) memcpy(k->code, r->in + at, (size_t)n);
     k->len = k->cap = n;
+    if (n > 11 && (k->code[n - 11] == OP_ResumeAt || k->code[n - 11] == OP_ResumePlace) && k->code[n - 6] == RP_End && k->code[n - 10] == 0 && k->code[n - 9] == 0 && k->code[n - 8] == 0 && k->code[n - 7] == 0) {
+        int places = k->code[n - 4] | (k->code[n - 3] << 8);   /* (the places of `resume`: programfile.c; those of level 16 looked at a value - not read) */
+        bool older = k->code[n - 11] == OP_ResumePlace;
+        if ((places + 1) * 11 < n) {
+            k->resumePlaces = fcListNew(r->c);
+            k->len = n - (places + 1) * 11;
+            for (i = 0; !older && i < places; i++) {
+                const uint8_t* b = k->code + k->len + i * 11 + 1;
+                FcResumeAt* p = (FcResumeAt*)fcAlloc(r->c, sizeof *p);
+                p->from = b[0] | (b[1] << 8); p->to = b[2] | (b[3] << 8); p->kind = b[4]; p->pops = b[5]; p->index = b[6] | (b[7] << 8); p->slot = b[8] | (b[9] << 8);
+                if (p->kind == RP_Past) PR_FAIL(r, "The program file was made by an older forge that goes on differently after a `resume` - build it again.");
+                fcListAdd(r->c, k->resumePlaces, p);
+            }
+        }
+    }
     for (n = prCount(r); n > 0; n--) fcListAdd(r->c, k->constants, prConstant(r));
     for (n = prCount(r); n > 0; n--) { const FcU* u = prUnitRef(r); if (!u) PR_FAIL(r, "The program file is damaged (a unit is missing)."); fcListAdd(r->c, k->units, (void*)u); }
     for (n = prCount(r); n > 0; n--) { FcProto* p = prProtoRef(r); if (!p) PR_FAIL(r, "The program file is damaged (a function is missing)."); fcListAdd(r->c, k->functions, p); }
@@ -261,7 +298,7 @@ static FcRtClass* prClass(FcPfReader* r, int* baseRef) {
     *baseRef = prCount(r);
     flags = prU8(r);
     rc = fcRtClassNew(c, name, NULL);
-    rc->isActor = (flags & 1) != 0; rc->isRecord = (flags & 2) != 0; rc->isReflectionHelper = (flags & 4) != 0; rc->keep = (flags & 8) != 0;
+    rc->isActor = (flags & 1) != 0; rc->isFrozen = (flags & 2) != 0; rc->isReflectionHelper = (flags & 4) != 0; rc->keep = (flags & 8) != 0;
     rc->notSerializable = (flags & 16) != 0; rc->noCopy = (flags & 32) != 0;
     if (prBool(r)) {
         FcClassMeta* meta = (FcClassMeta*)fcAlloc(c, sizeof *meta);
@@ -282,6 +319,17 @@ static FcRtClass* prClass(FcPfReader* r, int* baseRef) {
         rc->meta = meta;
     }
     rc->interfaces = prStrList(r);
+    {   /* (the type arguments of an interface behind its name, "IEnumerable\x05$0": programfile.c) */
+        int i;
+        for (i = 0; i < rc->interfaces->count; i++) {
+            const char* name = (const char*)rc->interfaces->items[i];
+            const char* mark = strchr(name, '\x05');
+            if (!mark) continue;
+            if (!rc->interfaceTypeArgs) { int k; rc->interfaceTypeArgs = fcListNew(c); for (k = 0; k < rc->interfaces->count; k++) fcListAdd(c, rc->interfaceTypeArgs, NULL); }
+            rc->interfaceTypeArgs->items[i] = fgSplitStrPr(c, mark + 1);
+            rc->interfaces->items[i] = (void*)fcStrN(c, name, (size_t)(mark - name));
+        }
+    }
     rc->baseTypeArgs = prOptStrList(r);
     rc->keptMembers = prOptStrList(r);
     for (n = prCount(r); n > 0; n--) { fcListAdd(c, rc->fieldNames, (void*)prName(r)); fcListAdd(c, rc->fieldInits, prProtoNeeded(r, "a field without its initializer")); }
@@ -346,6 +394,8 @@ static FcTypeRef* prType(FcPfReader* r) {
         FcLambdaSignature* sig = (FcLambdaSignature*)fcAlloc(c, sizeof *sig);
         sig->returnTypeName = prStr(r); sig->paramTypeNames = prStrList(r); sig->isSelector = prBool(r); sig->selectorKind = prName(r); sig->isExpression = prBool(r);
         t->lambdaSignature = sig;
+        for (n = 0; n < sig->paramTypeNames->count && sig->paramTypeNames->count <= 16; n++)
+            if (fcStartsWith((const char*)sig->paramTypeNames->items[n], "ref ")) c->lambdaRefs[sig->paramTypeNames->count] |= 1u << n;
     }
     t->namespaces = prOptStrList(r);
     t->unit = prStr(r);
@@ -357,7 +407,7 @@ static FcTypeRef* prType(FcPfReader* r) {
         for (n = args - 1; n > 0; n--) { FcTypeRef* a = prType(r); if (!a) PR_FAIL(r, "The program file is damaged (a type argument is missing)."); fcListAdd(c, t->typeArgs, a); }
     }
     n = prU8(r);
-    t->isUnsigned = (n & 1) != 0; t->nonNull = (n & 2) != 0;
+    t->isUnsigned = (n & 1) != 0; t->nonNull = (n & 2) != 0; t->mayUndef = (n & 4) != 0; t->frozen = (n & 8) ? -1 : 0;
     return t;
 }
 static FcExternSig* prExtern(FcPfReader* r) {
@@ -398,7 +448,7 @@ static const char* prUtf8(FcPfReader* r, size_t at, int n) {
     fcU16Free(&units);
     return s;
 }
-/* ProgramFile.IsProgram: at least 6 bytes, the first four FBC\x1A */
+/* Is it a program file? At least 6 bytes, the first four FBC\x1A */
 static bool fcIsProgramFile(const uint8_t* b, size_t n) { return b && n >= 6 && memcmp(b, "FBC\x1A", 4) == 0; }
 static FcList* prEnumList(FcPfReader* r, FcList* names, FcList* values) { prEnumMembers(r, names, values); return names; }
 static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length) {
@@ -406,7 +456,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     FcPfReader* r = &R;
     FcLinked* linked;
     FcCompiled* p;
-    int version, headerFlags, i, n, count;
+    int version, headerFlags, level, i, n, count;
     FcRtClass** classList;
     int* bases;
     FcList* nativeImports;
@@ -416,8 +466,14 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     if (!fcIsProgramFile(bytes, length)) PR_FAIL(r, "Not a fire program file (.fbc).");
     r->at = 4;
     version = prU8(r);
-    if (version != 1) PR_FAIL(r, fcFmt(c, "The program file has version %d of the format; this program reads version 1.", version));
+    if (version != FC_PROGRAM_FORMAT) PR_FAIL(r, fcFmt(c, "The program file has version %d of the format; this program reads version %d.", version, FC_PROGRAM_FORMAT));
     headerFlags = prU8(r);
+    /* the feature level (native/tables/features.def) and the flags: what this forge does not know is refused here, before anything is read */
+    level = prU8(r);
+    level |= prU8(r) << 8;
+    if (level > fcFeatureMax()) PR_FAIL(r, fcFmt(c, "This program needs fire feature level %d; this forge supports up to %d - please update fire.", level, fcFeatureMax()));
+    if ((uint32_t)headerFlags & ~fcFileFlagsKnown)
+        PR_FAIL(r, fcFmt(c, "The program file uses something this forge does not know (flag bits 0x%02X) - please update fire.", (unsigned)((uint32_t)headerFlags & ~fcFileFlagsKnown)));
     r->lines = (headerFlags & 1) != 0;
     r->stringCount = prCount(r);
     if ((size_t)r->stringCount > r->n) PR_FAIL(r, "The program file is damaged (it ends too early).");   /* (a string takes a byte at least) */
@@ -440,9 +496,11 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     linked = (FcLinked*)fcAlloc(c, sizeof *linked);
     p = (FcCompiled*)fcAlloc(c, sizeof *p);
     linked->program = p;
+    p->featureLevel = level;
     linked->mode = prU8(r);
-    if (linked->mode > 2) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "unported: a program file of an unknown mode");
+    if (linked->mode > 2) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, "failed: a program file of an unknown mode");
     linked->floatWidth = prU8(r); linked->intWidth = prU8(r); linked->wordWidth = prU8(r);
+    if (headerFlags & 64) linked->arrayWide = prU8(r);
     linked->firstUserSource = (int)prInt(r);
     nativeImports = prStrList(r);
     linked->nativeImports = fcDictNew(c, FC_KEY_STR);
@@ -450,6 +508,7 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
     linked->packageNatives = prOptStrList(r);
     linked->packageNativeLibraries = prOptStrList(r);
     linked->graphicsNatives = prOptStrList(r);
+    if (headerFlags & 16) linked->packageNativeCapabilities = prOptStrList(r);   /* (the category of the sandbox of each native of a package) */
     p->customUnits = fcListNew(c);
     for (n = prCount(r); n > 0; n--) {
         FcCustomUnit* u = (FcCustomUnit*)fcAlloc(c, sizeof *u);
@@ -504,17 +563,21 @@ static FcLinked* fcProgramFileRead(FcCtx* c, const uint8_t* bytes, size_t length
         for (n = prCount(r); n > 0; n--) fcListAdd(c, linked->traceFiles, (void*)prStr(r));
     }
     if (headerFlags & 8) for (n = prCount(r); n > 0; n--) { prName(r); prName(r); }   /* (the interfaces of its modules: the dump shows none) */
+    if (headerFlags & 32) {   /* the declared variance of its interfaces (TYPING 3.2) */
+        p->variances = fcListNew(c);
+        for (n = prCount(r); n > 0; n--) { fcListAdd(c, p->variances, (void*)prName(r)); fcListAdd(c, p->variances, (void*)prName(r)); }
+    }
     if (r->at != r->n) PR_FAIL(r, "The program file is damaged (bytes behind its end).");
-    /* RelinkAfterDeserialize: the enums by their names (ToDictionary: a name twice is an ArgumentException), the base of a class is the class of its name */
+    /* RelinkAfterDeserialize: the enums by their names (a name twice is an error), the base of a class is the class of its name */
     for (i = 0; i < p->enums->count; i++)
         for (n = 0; n < i; n++)
             if (streq0(((FcEnumType*)p->enums->items[i])->name, ((FcEnumType*)p->enums->items[n])->name))
-                PR_FAIL(r, fcFmt(c, "The program file is damaged (An item with the same key has already been added. Key: %s).", ((FcEnumType*)p->enums->items[i])->name));
+                PR_FAIL(r, fcFmt(c, "The program file is damaged (the enum '%s' is there twice).", ((FcEnumType*)p->enums->items[i])->name));
     FC_DICT_EACH(p->classes, e) {
         FcRtClass* rc = (FcRtClass*)e->value;
         if (rc->base) {
             FcRtClass* canonical = (FcRtClass*)fcDictGet(p->classes, rc->base->name);
-            if (!canonical) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "unhandled: InvalidOperationException: Base class '%s' of '%s' is missing in Classes - corrupt/incomplete program cache?", rc->base->name, rc->name));
+            if (!canonical) PR_FAIL(r, fcFmt(c, "The program file is damaged (the base class '%s' of '%s' is missing).", rc->base->name, rc->name));
             rc->base = canonical;
         }
     }

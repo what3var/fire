@@ -1,9 +1,9 @@
 class D {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("~" + this.n) }
 }class T {
-    static Make() {
+    public static Make() {
         var keep = new D("k")
         if (true) {
             var tmp = new D("t")
@@ -11,7 +11,7 @@ class D {
         }
         return keep
     }
-    static Run() {
+    public static Run() {
         var x = T.Make()
         print("got " + x.n)
     }

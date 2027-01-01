@@ -1,5 +1,5 @@
 #import "time"
-class C { defined int n; defined float : m d; string s = "c"; defined bool done }
+class C { public defined int n; public defined float : m d; public string s = "c"; public defined bool done }
 var shared = new C()
 shared.n = 5
 fire taking shared {

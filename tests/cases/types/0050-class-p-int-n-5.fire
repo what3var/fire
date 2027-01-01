@@ -1,5 +1,5 @@
-class P { int n = 5
- undefined Go() { int n = 7
+class P { public int n = 5
+ public undefined Go() { int n = 7
  fire taking n { int k = n + 1 } } }
 new P().Go()
 print("ok")

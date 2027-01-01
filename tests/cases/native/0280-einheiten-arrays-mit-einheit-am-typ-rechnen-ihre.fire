@@ -7,20 +7,20 @@ b[0] = 2cm
 int c[] : cm = [1m, 20mm]
 print(arr[0] + " " + arr[1] + " " + b[0] + " " + b[1] + " " + c[0] + " " + c[1])
 class K {
-    float:m lens[]
+    public float:m lens[]
     construct() { lens = [1km, 2cm] }
-    static float:m Sum(float v[] : m) { float s = 0m; foreach (x in v) { s += x } return s }
-    static float:cm[] Two() { return [1m, 2m] }
+    public static float:m Sum(float v[] : m) { float s = 0m; foreach (x in v) { s += x } return s }
+    public static float:cm[] Two() { return [1m, 2m] }
 }
 var k = new K()
 k.lens[1] = 3mm
 print(K.Sum([1km, 20cm]) + " " + k.lens[0] + " " + k.lens[1] + " " + K.Two()[1])
-float:m grid[][] = new float[2][2]
+float:m grid[2][2]
 grid[1][0] = 3km
 float:mm nested[][] = [[1m], [2cm, 3m]]
 print(grid[1][0] + " " + nested[1][1] + " " + grid[0][0])
 any w = 3kg
-try { arr[0] = w } catch (UnitMismatchException e) { print(e.message) }
+try { arr[0] = w } catch (UnitMismatchException e) { print(e.Message) }
 any bad = [1m, 2s]
-try { float:m xs[] = bad } catch (UnitMismatchException e) { print(e.message) }
+try { float:m xs[] = bad } catch (UnitMismatchException e) { print(e.Message) }
 //# name: Einheiten: Arrays mit Einheit am Typ rechnen ihre Elemente um (Initialisierer, Element, Parameter, Feld, Rueckgabe, mehrdimensional)

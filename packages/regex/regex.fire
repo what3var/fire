@@ -9,38 +9,38 @@ class RegexException : Exception {
 
 /// <summary>A node of the parsed pattern.</summary>
 class RegexNode {
-    static int KEmpty = 0
-    static int KChar = 1
-    static int KAny = 2
-    static int KClass = 3
-    static int KSeq = 4
-    static int KAlt = 5
-    static int KGroup = 6
-    static int KRepeat = 7
-    static int KAssert = 8
-    static int KBackref = 9
-    static int KLook = 10
+    public static defined int KEmpty = 0
+    public static defined int KChar = 1
+    public static defined int KAny = 2
+    public static defined int KClass = 3
+    public static defined int KSeq = 4
+    public static defined int KAlt = 5
+    public static defined int KGroup = 6
+    public static defined int KRepeat = 7
+    public static defined int KAssert = 8
+    public static defined int KBackref = 9
+    public static defined int KLook = 10
 
-    defined int kind
+    public defined int Kind
     // the character (KChar), the class (KClass), the group (KGroup, -1: not capturing; KBackref), the assertion (KAssert), negative (KLook: 1)
-    defined int value
-    defined int min
-    defined int max
-    bool lazy
-    List<RegexNode> parts
+    public defined int Value
+    public defined int Min
+    public defined int Max
+    public bool Lazy
+    public List<RegexNode> Parts
 
     construct(defined int kind) {
-        this.kind = kind
-        this.value = 0
-        this.min = 0
-        this.max = 0
-        this.lazy = false
-        this.parts = new List<RegexNode>(Owns.Values)
+        this.Kind = kind
+        this.Value = 0
+        this.Min = 0
+        this.Max = 0
+        this.Lazy = false
+        this.Parts = new List<RegexNode>(Owns.Values)
     }
 
-    static RegexNode Of(defined int kind, defined int value) {
+    public static RegexNode Of(defined int kind, defined int value) {
         var n = new RegexNode(kind)
-        n.value = value
+        n.Value = value
         return n
     }
 }
@@ -50,19 +50,19 @@ class RegexClass {
     List<int> lo
     List<int> hi
     // \d \D \w \W \s \S inside the brackets: 1, 2, 3, 4, 5, 6
-    List<int> shorthands
-    bool negate
-    bool ignoreCase
+    public List<int> Shorthands
+    public bool Negate
+    public bool IgnoreCase
 
     construct() {
         this.lo = new List<int>()
         this.hi = new List<int>()
-        this.shorthands = new List<int>()
-        this.negate = false
-        this.ignoreCase = false
+        this.Shorthands = new List<int>()
+        this.Negate = false
+        this.IgnoreCase = false
     }
 
-    undefined Add(defined int a, defined int b) {
+    public undefined Add(defined int a, defined int b) {
         this.lo.Add(a)
         this.hi.Add(b)
     }
@@ -72,7 +72,7 @@ class RegexClass {
         if (which == 2) { return !(c >= 48 && c <= 57) }
         if (which == 3) { return Regex.IsWordChar(c) }
         if (which == 4) { return !Regex.IsWordChar(c) }
-        bool space = c.ToChar().IsWhiteSpace()
+        bool space = (c$char).IsWhiteSpace()
         if (which == 5) { return space }
         return !space
     }
@@ -81,98 +81,100 @@ class RegexClass {
         for (int i = 0; i < this.lo.Count; i++) {
             if (c >= this.lo[i] && c <= this.hi[i]) { return true }
         }
-        for (int j = 0; j < this.shorthands.Count; j++) {
-            if (RegexClass.Shorthand(this.shorthands[j], c)) { return true }
+        for (int j = 0; j < this.Shorthands.Count; j++) {
+            if (RegexClass.Shorthand(this.Shorthands[j] ?? 0, c)) { return true }
         }
         return false
     }
 
-    bool Contains(defined int c) {
+    public bool Contains(defined int c) {
         bool hit = this.Raw(c)
-        if (!hit && this.ignoreCase) {
-            var ch = c.ToChar()
+        if (!hit && this.IgnoreCase) {
+            char ch = c$char
             hit = this.Raw(ch.ToUpper().ToInt()) || this.Raw(ch.ToLower().ToInt())
         }
-        return hit != this.negate
+        return hit != this.Negate
     }
 }
 
 /// <summary>One match: where it is, its text and the text of its groups (group 0 is the whole match).</summary>
 class RegexMatch {
-    string input
-    any caps
-    List<string> names
-    List<int> numbers
+    public string Input
+    // where the groups start and end: 2 per group, -1 for one that took no part; undefined: no match
+    public int Caps[]
+    public List<string> Names
+    public List<int> Numbers
 
     construct() { }
 
     /// <summary>Whether the pattern matched (Regex.Match gives an unsuccessful match rather than undefined).</summary>
-    bool Success { get { return this.caps != undefined } }
-    defined int Index { get { return this.Success ? this.caps[0] : -1 } }
-    defined int Length { get { return this.Success ? this.caps[1] - this.caps[0] : 0 } }
-    string Value { get { return this.Success ? this.input.Substring(this.caps[0], this.caps[1] - this.caps[0]) : "" } }
+    public bool Success { get { return this.Caps != undefined } }
+    public defined int Index { get { return (this.Success ?? false) ? this.Caps[0] ?? -1 : -1 } }
+    public defined int Length { get { return (this.Success ?? false) ? this.Caps[1] - this.Caps[0] : 0 } }
+    public string Value { get { return this.Success ? this.Input.Substring(this.Caps[0], this.Caps[1] - this.Caps[0]) : "" } }
     /// <summary>The number of groups, with group 0.</summary>
-    defined int GroupCount { get { return this.Success ? this.caps.length / 2 : 0 } }
+    public defined int GroupCount { get { return (this.Success ?? false) ? this.Caps.length / 2 : 0 } }
 
     /// <summary>Did group `n` take part in the match?</summary>
-    bool Has(defined int n) { return this.Success && n >= 0 && n * 2 < this.caps.length && this.caps[n * 2] >= 0 && this.caps[n * 2 + 1] >= 0 }
+    public bool Has(defined int n) { return this.Success && n >= 0 && n * 2 < this.Caps.length && this.Caps[n * 2] >= 0 && this.Caps[n * 2 + 1] >= 0 }
 
     /// <summary>The text of group `n` ("" when it did not take part in the match).</summary>
-    string Group(defined int n) {
+    public string Group(defined int n) {
         if (!this.Has(n)) { return "" }
-        return this.input.Substring(this.caps[n * 2], this.caps[n * 2 + 1] - this.caps[n * 2])
+        return this.Input.Substring(this.Caps[n * 2], this.Caps[n * 2 + 1] - this.Caps[n * 2])
     }
 
     /// <summary>The text of a named group `(?<name>...)` ("" when there is none of that name or it did not take part).</summary>
-    string Group(string name) { return this.Group(this.NumberOf(name)) }
+    public string Group(string name) { return this.Group(this.NumberOf(name)) }
 
     /// <summary>Where group `n` starts (-1 when it did not take part).</summary>
-    defined int GroupIndex(defined int n) {
+    public defined int GroupIndex(defined int n) {
         if (!this.Has(n)) { return -1 }
-        return this.caps[n * 2]
+        return this.Caps[n * 2] ?? -1
     }
 
-    defined int NumberOf(string name) {
-        for (int i = 0; i < this.names.Count; i++) {
-            if (this.names[i] == name) { return this.numbers[i] }
+    public defined int NumberOf(string name) {
+        for (int i = 0; i < this.Names.Count; i++) {
+            if (this.Names[i] == name) { return this.Numbers[i] ?? 0 }
         }
         return -1
     }
 
-    string ToString() { return this.Value }
+    public string ToString() { return this.Value }
 }
 
 /// <summary>A compiled regular expression: `new Regex("(\\d+)-(\\d+)")`, then IsMatch, Match, Matches, Replace, Split.</summary>
 class Regex {
     /// <summary>Letters match without regard to case.</summary>
-    static defined int IgnoreCase = 1
+    public static defined int IgnoreCase = 1
     /// <summary>`^` and `$` match at the start and the end of every line.</summary>
-    static defined int Multiline = 2
+    public static defined int Multiline = 2
     /// <summary>`.` matches a line break too.</summary>
-    static defined int Singleline = 4
-    /// <summary>The most steps (instructions run, counting the backtracking) one call may take before it is a RegexException.</summary>
-    static defined int MaxSteps = 1000000
+    public static defined int Singleline = 4
+    /// <summary>The most steps (instructions run, counting the backtracking) one call may take before it is a RegexException (32000 in a program whose
+    /// `int` has 16 bits: they are counted in an int).</summary>
+    public static defined int MaxSteps = int.Bits == 16 ? 32000 : 1000000$int
 
-    static int OpChar = 0
-    static int OpAny = 1
-    static int OpAnyNl = 2
-    static int OpClass = 3
-    static int OpSplit = 4
-    static int OpJmp = 5
-    static int OpSave = 6
-    static int OpBol = 7
-    static int OpEol = 8
-    static int OpWordB = 9
-    static int OpNotWordB = 10
-    static int OpBegin = 11
-    static int OpEnd = 12
-    static int OpEndZ = 13
-    static int OpMatch = 14
-    static int OpBackref = 15
-    static int OpLook = 16
-    static int OpMark = 17
-    static int OpCheck = 18
-    static int OpCharFold = 19
+    static defined int OpChar = 0
+    static defined int OpAny = 1
+    static defined int OpAnyNl = 2
+    static defined int OpClass = 3
+    static defined int OpSplit = 4
+    static defined int OpJmp = 5
+    static defined int OpSave = 6
+    static defined int OpBol = 7
+    static defined int OpEol = 8
+    static defined int OpWordB = 9
+    static defined int OpNotWordB = 10
+    static defined int OpBegin = 11
+    static defined int OpEnd = 12
+    static defined int OpEndZ = 13
+    static defined int OpMatch = 14
+    static defined int OpBackref = 15
+    static defined int OpLook = 16
+    static defined int OpMark = 17
+    static defined int OpCheck = 18
+    static defined int OpCharFold = 19
 
     string pattern
     defined int options
@@ -216,14 +218,14 @@ class Regex {
         this.Emit(Regex.OpMatch, 0, 0)
     }
 
-    string Pattern { get { return this.pattern } }
+    public string Pattern { get { return this.pattern } }
 
     /// <summary>The number of capturing groups, with group 0 (the whole match).</summary>
-    defined int GroupCount { get { return this.groups } }
+    public defined int GroupCount { get { return this.groups } }
 
-    static bool IsWordChar(defined int c) {
+    public static bool IsWordChar(defined int c) {
         if (c == 95) { return true }
-        return c.ToChar().IsLetterOrDigit()
+        return (c$char).IsLetterOrDigit()
     }
 
     // ---- reading the pattern ----
@@ -238,10 +240,10 @@ class Regex {
         var first = this.ParseSeq()
         if (!this.More || this.Peek() != '|') { return first }
         var alt = new RegexNode(RegexNode.KAlt)
-        alt.parts.Add(first)
+        alt.Parts.Add(first)
         while (this.More && this.Peek() == '|') {
             this.at++
-            alt.parts.Add(this.ParseSeq())
+            alt.Parts.Add(this.ParseSeq())
         }
         return alt
     }
@@ -250,9 +252,9 @@ class Regex {
         var seq = new RegexNode(RegexNode.KSeq)
         while (this.More && this.Peek() != '|' && this.Peek() != ')') {
             var atom = this.ParseAtom()
-            seq.parts.Add(this.ParseQuantifier(atom))
+            seq.Parts.Add(this.ParseQuantifier(atom))
         }
-        if (seq.parts.Count == 1) { return seq.parts[0] }
+        if (seq.Parts.Count == 1) { return seq.Parts[0] }
         return seq
     }
 
@@ -307,13 +309,13 @@ class Regex {
             min = n
             max = m
         } else { return atom }
-        if (atom.kind == RegexNode.KAssert || atom.kind == RegexNode.KLook) { throw this.Bad("a quantifier after an assertion") }
+        if (atom.Kind == RegexNode.KAssert || atom.Kind == RegexNode.KLook) { throw this.Bad("a quantifier after an assertion") }
         var rep = new RegexNode(RegexNode.KRepeat)
-        rep.min = min
-        rep.max = max
-        rep.parts.Add(take atom)
+        rep.Min = min
+        rep.Max = max
+        rep.Parts.Add(take atom)
         if (this.More && this.Peek() == '?') {
-            rep.lazy = true
+            rep.Lazy = true
             this.at++
         }
         if (this.More && (this.Peek() == '*' || this.Peek() == '+' || this.Peek() == '?' || this.Peek() == '{') && this.QuantifierFollows()) { throw this.Bad("a quantifier after a quantifier") }
@@ -353,7 +355,7 @@ class Regex {
             if (k == ':') { number = -1 }
             else if (k == '=' || k == '!') {
                 var look = RegexNode.Of(RegexNode.KLook, k == '!' ? 1 : 0)
-                look.parts.Add(this.ParseAlt())
+                look.Parts.Add(this.ParseAlt())
                 this.CloseGroup()
                 return look
             } else if (k == '<' || k == '\'') {
@@ -376,7 +378,7 @@ class Regex {
             this.groups++
         }
         var g = RegexNode.Of(RegexNode.KGroup, number)
-        g.parts.Add(this.ParseAlt())
+        g.Parts.Add(this.ParseAlt())
         this.CloseGroup()
         return g
     }
@@ -394,7 +396,7 @@ class Regex {
         int sh = Regex.ShorthandOf(e)
         if (sh > 0) {
             var cls = new RegexClass()
-            cls.shorthands.Add(sh)
+            cls.Shorthands.Add(sh)
             return RegexNode.Of(RegexNode.KClass, this.AddClass(cls))
         }
         if (e == 'b') { return RegexNode.Of(RegexNode.KAssert, Regex.OpWordB) }
@@ -417,7 +419,7 @@ class Regex {
             string name = this.p.Substring(this.at + 1, close - this.at - 1)
             this.at = close + 1
             for (int i = 0; i < this.names.Count; i++) {
-                if (this.names[i] == name) { return RegexNode.Of(RegexNode.KBackref, this.numbers[i]) }
+                if (this.names[i] == name) { return RegexNode.Of(RegexNode.KBackref, this.numbers[i] ?? 0) }
             }
             throw this.Bad("a reference to the group '" + name + "', which is not defined before it")
         }
@@ -467,7 +469,7 @@ class Regex {
     }
 
     defined int AddClass(RegexClass cls) {
-        cls.ignoreCase = (this.options & Regex.IgnoreCase) != 0
+        cls.IgnoreCase = (this.options & Regex.IgnoreCase) != 0
         this.classes.Add(take cls)
         return this.classes.Count - 1
     }
@@ -475,7 +477,7 @@ class Regex {
     RegexNode ParseClass() {
         var cls = new RegexClass()
         if (this.More && this.Peek() == '^') {
-            cls.negate = true
+            cls.Negate = true
             this.at++
         }
         bool first = true
@@ -495,7 +497,7 @@ class Regex {
                 this.at++
                 int sh = Regex.ShorthandOf(e)
                 if (sh > 0) {
-                    cls.shorthands.Add(sh)
+                    cls.Shorthands.Add(sh)
                     continue
                 }
                 if (e == 'b') { lo = 8 } else { lo = this.EscapedChar(e) }
@@ -514,7 +516,7 @@ class Regex {
                     if (Regex.ShorthandOf(e2) > 0) { throw this.Bad("a range up to a class") }
                     hi = this.EscapedChar(e2)
                 }
-                if (hi < lo) { throw this.Bad("the range [" + lo.ToChar() + "-" + hi.ToChar() + "] is reversed") }
+                if (hi < lo) { throw this.Bad("the range [" + lo$char + "-" + hi$char + "] is reversed") }
             }
             cls.Add(lo, hi)
         }
@@ -523,11 +525,11 @@ class Regex {
 
     // does every match start at the beginning of the text (`^...` without Multiline, `\A...`)? Then only position 0 is tried.
     static bool StartsAnchored(RegexNode n, bool multiline) {
-        if (n.kind == RegexNode.KAssert) { return n.value == Regex.OpBegin || (n.value == Regex.OpBol && !multiline) }
-        if (n.kind == RegexNode.KSeq) { return n.parts.Count > 0 && Regex.StartsAnchored(n.parts[0], multiline) }
-        if (n.kind == RegexNode.KGroup) { return Regex.StartsAnchored(n.parts[0], multiline) }
-        if (n.kind == RegexNode.KAlt) {
-            foreach (part in n.parts) { if (!Regex.StartsAnchored(part, multiline)) { return false } }
+        if (n.Kind == RegexNode.KAssert) { return n.Value == Regex.OpBegin || (n.Value == Regex.OpBol && !multiline) }
+        if (n.Kind == RegexNode.KSeq) { return n.Parts.Count > 0 && Regex.StartsAnchored(n.Parts[0], multiline) }
+        if (n.Kind == RegexNode.KGroup) { return Regex.StartsAnchored(n.Parts[0], multiline) }
+        if (n.Kind == RegexNode.KAlt) {
+            foreach (part in n.Parts) { if (!Regex.StartsAnchored(part, multiline)) { return false } }
             return true
         }
         return false
@@ -544,12 +546,13 @@ class Regex {
     }
 
     undefined Compile(RegexNode n) {
-        int k = n.kind
+        int k = n.Kind
         if (k == RegexNode.KEmpty) { return }
         if (k == RegexNode.KChar) {
-            if ((this.options & Regex.IgnoreCase) != 0 && n.value.ToChar().ToUpper() != n.value.ToChar().ToLower()) {
-                this.Emit(Regex.OpCharFold, n.value.ToChar().ToLower().ToInt(), n.value.ToChar().ToUpper().ToInt())
-            } else { this.Emit(Regex.OpChar, n.value, 0) }
+            char ch = n.Value$char
+            if ((this.options & Regex.IgnoreCase) != 0 && ch.ToUpper() != ch.ToLower()) {
+                this.Emit(Regex.OpCharFold, ch.ToLower().ToInt(), ch.ToUpper().ToInt())
+            } else { this.Emit(Regex.OpChar, n.Value, 0) }
             return
         }
         if (k == RegexNode.KAny) {
@@ -557,52 +560,52 @@ class Regex {
             return
         }
         if (k == RegexNode.KClass) {
-            this.Emit(Regex.OpClass, n.value, 0)
+            this.Emit(Regex.OpClass, n.Value, 0)
             return
         }
         if (k == RegexNode.KSeq) {
-            foreach (part in n.parts) { this.Compile(part) }
+            foreach (part in n.Parts) { this.Compile(part) }
             return
         }
         if (k == RegexNode.KAlt) {
             var ends = new List<int>()
-            for (int i = 0; i < n.parts.Count; i++) {
-                if (i < n.parts.Count - 1) {
+            for (int i = 0; i < n.Parts.Count; i++) {
+                if (i < n.Parts.Count - 1) {
                     int split = this.Emit(Regex.OpSplit, 0, 0)
                     this.a[split] = this.ops.Count
-                    this.Compile(n.parts[i])
+                    this.Compile(n.Parts[i])
                     ends.Add(this.Emit(Regex.OpJmp, 0, 0))
                     this.b[split] = this.ops.Count
-                } else { this.Compile(n.parts[i]) }
+                } else { this.Compile(n.Parts[i]) }
             }
             foreach (j in ends) { this.a[j] = this.ops.Count }
             return
         }
         if (k == RegexNode.KGroup) {
-            if (n.value >= 0) { this.Emit(Regex.OpSave, n.value * 2, 0) }
-            this.Compile(n.parts[0])
-            if (n.value >= 0) { this.Emit(Regex.OpSave, n.value * 2 + 1, 0) }
+            if (n.Value >= 0) { this.Emit(Regex.OpSave, n.Value * 2, 0) }
+            this.Compile(n.Parts[0])
+            if (n.Value >= 0) { this.Emit(Regex.OpSave, n.Value * 2 + 1, 0) }
             return
         }
         if (k == RegexNode.KAssert) {
-            this.Emit(n.value, 0, 0)
+            this.Emit(n.Value, 0, 0)
             return
         }
         if (k == RegexNode.KBackref) {
-            this.Emit(Regex.OpBackref, n.value, 0)
+            this.Emit(Regex.OpBackref, n.Value, 0)
             return
         }
         if (k == RegexNode.KLook) {
-            int look = this.Emit(Regex.OpLook, n.value, 0)
-            this.Compile(n.parts[0])
+            int look = this.Emit(Regex.OpLook, n.Value, 0)
+            this.Compile(n.Parts[0])
             this.Emit(Regex.OpMatch, 0, 0)
             this.b[look] = this.ops.Count
             return
         }
         // a repetition: the body `min` times, then (max - min) optional ones, or a loop for no upper bound
-        var body = n.parts[0]
-        for (int r = 0; r < n.min; r++) { this.Compile(body) }
-        if (n.max < 0) {
+        var body = n.Parts[0]
+        for (int r = 0; r < n.Min; r++) { this.Compile(body) }
+        if (n.Max < 0) {
             // L: split body, out; body: mark; X; check (an empty round does not count); jmp L
             int mark = this.marks
             this.marks++
@@ -612,17 +615,17 @@ class Regex {
             this.Compile(body)
             this.Emit(Regex.OpCheck, mark, 0)
             this.Emit(Regex.OpJmp, loop, 0)
-            this.Choice(loop, start, this.ops.Count, n.lazy)
+            this.Choice(loop, start, this.ops.Count, n.Lazy)
             return
         }
         var outs = new List<int>()
-        for (int r = n.min; r < n.max; r++) {
+        for (int r = n.Min; r < n.Max; r++) {
             int split = this.Emit(Regex.OpSplit, 0, 0)
             outs.Add(split)
             this.a[split] = this.ops.Count
             this.Compile(body)
         }
-        foreach (s in outs) { this.Choice(s, this.a[s], this.ops.Count, n.lazy) }
+        foreach (s in outs) { this.Choice(s ?? 0, this.a[s] ?? 0, this.ops.Count, n.Lazy) }
     }
 
     // a split that tries `first` first (greedy) or `skip` first (lazy)
@@ -639,7 +642,7 @@ class Regex {
     // ---- matching ----
 
     // Runs the program from `pc` at `pos`: true with the groups in `caps`. `caps` and `marks` are restored on the way back.
-    bool Run(string s, defined int pc0, defined int pos0, any caps, any marks, any steps) {
+    bool Run(string s, defined int pc0, defined int pos0, int caps[], int marks[], int steps[]) {
         int pc = pc0
         int pos = pos0
         int n = s.Length
@@ -769,7 +772,7 @@ class Regex {
     }
 
     /// <summary>The first match at or after `start` (an unsuccessful RegexMatch when there is none).</summary>
-    RegexMatch Match(string input, defined int start = 0) {
+    public RegexMatch Match(string input, defined int start = 0) {
         if (start < 0 || start > input.Length) { throw new ArgumentException("The start " + start + " is outside of the text (0 .. " + input.Length + ").") }
         var steps = new int[1]
         steps[0] = 0
@@ -782,7 +785,7 @@ class Regex {
             for (int i = 0; i < marks.length; i++) { marks[i] = -1 }
             if (this.Run(input, 0, at, caps, marks, steps)) {
                 var found = this.MatchOf(input)
-                found.caps = take caps
+                found.Caps = take caps
                 return found
             }
         }
@@ -791,22 +794,22 @@ class Regex {
 
     RegexMatch MatchOf(string input) {
         var m = new RegexMatch()
-        m.input = input
-        m.caps = undefined
+        m.Input = input
+        m.Caps = undefined
         // (copies: the match may live longer than the Regex)
-        m.names = new List<string>()
-        m.numbers = new List<int>()
+        m.Names = new List<string>()
+        m.Numbers = new List<int>()
         for (int i = 0; i < this.names.Count; i++) {
-            m.names.Add(this.names[i])
-            m.numbers.Add(this.numbers[i])
+            m.Names.Add(this.names[i])
+            m.Numbers.Add(this.numbers[i])
         }
         return m
     }
 
-    bool IsMatch(string input) { return this.Match(input).Success }
+    public bool IsMatch(string input) { return this.Match(input).Success }
 
     /// <summary>All matches that do not overlap, from left to right (after an empty match the search goes on one character further).</summary>
-    List<RegexMatch> Matches(string input) {
+    public List<RegexMatch> Matches(string input) {
         var result = new List<RegexMatch>(Owns.Values)
         int start = 0
         while (start <= input.Length) {
@@ -820,10 +823,10 @@ class Regex {
     }
 
     /// <summary>Every match replaced by `replacement`, in which `$0` (or `$&amp;`) is the match, `$1` ... `$99` a group, `${name}` a named group and `$$` a `$`.</summary>
-    string Replace(string input, string replacement) { return this.Replace(input, replacement, -1) }
+    public string Replace(string input, string replacement) { return this.Replace(input, replacement, -1) }
 
     /// <summary>The first `count` matches replaced (-1: all).</summary>
-    string Replace(string input, string replacement, defined int count) {
+    public string Replace(string input, string replacement, defined int count) {
         var sb = new StringBuilder()
         int done = 0
         int copied = 0
@@ -839,7 +842,7 @@ class Regex {
     }
 
     /// <summary>The replacement for one match: `$n`, `${name}`, `$&amp;`, `$$`; another `$` stays.</summary>
-    static string Expand(RegexMatch m, string replacement) {
+    public static string Expand(RegexMatch m, string replacement) {
         var sb = new StringBuilder()
         int i = 0
         int n = replacement.Length
@@ -876,7 +879,7 @@ class Regex {
                 int g = -1
                 if (close > i + 2) {
                     string name = replacement.Substring(i + 2, close - i - 2)
-                    any number = name.TryToInt()
+                    var number = name.TryToInt()
                     if (number != undefined) { g = number } else { g = m.NumberOf(name) }
                 }
                 if (g >= 0 && g < m.GroupCount) {
@@ -895,7 +898,7 @@ class Regex {
     }
 
     /// <summary>The parts of the text between the matches (the texts of the capturing groups of each match go in between, as in .NET).</summary>
-    string[] Split(string input) {
+    public string[] Split(string input) {
         var parts = new List<string>()
         int copied = 0
         foreach (m in this.Matches(input)) {
@@ -911,7 +914,7 @@ class Regex {
     }
 
     /// <summary>The text with every character that has a meaning in a pattern escaped: `Regex.Escape("1+1")` is `1\+1`.</summary>
-    static string Escape(string text) {
+    public static string Escape(string text) {
         var sb = new StringBuilder()
         for (int i = 0; i < text.Length; i++) {
             char c = text[i]
@@ -927,11 +930,11 @@ class Regex {
 
     // (one-off uses without keeping the Regex; the names differ from the methods: a static and an instance method may not share one)
     /// <summary>`Regex.Test(text, pattern)`: does the pattern match somewhere in the text?</summary>
-    static bool Test(string input, string pattern) { return new Regex(pattern).IsMatch(input) }
-    static bool Test(string input, string pattern, defined int options) { return new Regex(pattern, options).IsMatch(input) }
+    public static bool Test(string input, string pattern) { return new Regex(pattern).IsMatch(input) }
+    public static bool Test(string input, string pattern, defined int options) { return new Regex(pattern, options).IsMatch(input) }
     /// <summary>`Regex.Find(text, pattern)`: the first match.</summary>
-    static RegexMatch Find(string input, string pattern) { return new Regex(pattern).Match(input) }
-    static RegexMatch Find(string input, string pattern, defined int options) { return new Regex(pattern, options).Match(input) }
+    public static RegexMatch Find(string input, string pattern) { return new Regex(pattern).Match(input) }
+    public static RegexMatch Find(string input, string pattern, defined int options) { return new Regex(pattern, options).Match(input) }
     /// <summary>`Regex.ReplaceAll(text, pattern, replacement)`: every match replaced.</summary>
-    static string ReplaceAll(string input, string pattern, string replacement) { return new Regex(pattern).Replace(input, replacement) }
+    public static string ReplaceAll(string input, string pattern, string replacement) { return new Regex(pattern).Replace(input, replacement) }
 }

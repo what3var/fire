@@ -1,0 +1,103 @@
+// SPEC 7.6: the scope of a handler is left after the scopes of the throw site - when its block ends, throws, throws again, returns, breaks, continues; only a
+// `resume` ends the handler at once. Also with a finally, nested, in a constructor, and beside a destructor that catches an exception of its own on the way.
+class D { public string n; construct(string n) { this.n = n } destruct() { print("  ~" + this.n) } }
+class X : Exception { construct(string m) : base(m) { } destruct() { print("  ~exc " + this.Message) } }
+class P {
+  public static undefined Site(string n) { D s = new D("site " + n); throw new X(n) }
+  public static undefined Throw1() {
+    try { D p = new D("try"); P.Site("in") } catch (e) { D t = new D("catch"); throw new X("out") }
+  }
+  public static undefined Rethrow() {
+    try { D p = new D("try"); P.Site("same") } catch (e) { D t = new D("catch"); throw e }
+  }
+  public static undefined InCatch() {
+    try { D a = new D("try a"); P.Site("a") }
+    catch (e) {
+      D b = new D("catch a")
+      try { D c = new D("try c"); P.Site("c") } catch (f) { D d = new D("catch c"); throw new X("d") }
+      print("not here")
+    }
+  }
+  public static undefined Fin() {
+    try { D p = new D("try"); P.Site("in") }
+    catch (e) { D t = new D("catch"); throw new X("out") }
+    finally { D f = new D("finally"); print("finally") }
+  }
+  public static undefined FinThrows() {
+    try { D p = new D("try"); P.Site("in") }
+    catch (e) { D t = new D("catch"); throw new X("out") }
+    finally { D f = new D("finally"); throw new X("from finally") }
+  }
+  public static int FinReturns() {
+    try { D p = new D("try"); P.Site("in") }
+    catch (e) { D t = new D("catch"); throw new X("out") }
+    finally { D f = new D("finally"); return 5 }
+    return 1
+  }
+  public static int CatchReturns() {
+    try { D p = new D("try"); P.Site("in") }
+    catch (e) { D t = new D("catch"); return 4 }
+    finally { D f = new D("finally") }
+    return 1
+  }
+  public static int CatchReturnsInner() {
+    D o = new D("function")
+    try { D p = new D("try"); P.Site("a") }
+    catch (e) {
+      D t = new D("catch")
+      try { D q = new D("try q"); P.Site("b") } catch (f) { D u = new D("catch q"); return 6 }
+    }
+    return 1
+  }
+  public static undefined Loop() {
+    for (var i = 0; i < 3; i++) {
+      D l = new D("round " + i)
+      try { D p = new D("try " + i); P.Site("" + i) }
+      catch (e) { D t = new D("catch " + i); if (i == 0) { continue }; if (i == 1) { break } }
+    }
+    print("behind")
+  }
+  public static undefined LoopThrows() {
+    foreach (i in [1, 2]) {
+      D l = new D("round " + i)
+      try { if (i == 2) { D k = new D("block"); { D p = new D("try " + i); P.Site("" + i) } } }
+      catch (e) { D t = new D("catch " + i); { D v = new D("catch block"); throw new X("loop") } }
+    }
+  }
+  public static int Val(int i) { D v = new D("val"); int r = throw new X("v" + i); print("resumed " + r); return r }
+  public static undefined Resume() {
+    try { D p = new D("try"); int x = P.Val(1); print("x " + x); P.Val(2) }
+    catch (e) { D t = new D("catch"); if (e.Message == "v1") { e.resume() }; throw new X("after resume") }
+  }
+  public static undefined ResumeInner() {
+    try { D p = new D("try"); P.Val(1) }
+    catch (e) {
+      D t = new D("catch")
+      try { D q = new D("try q"); P.Val(2) } catch (f) { D u = new D("catch q"); e.resume() }
+    }
+  }
+  public static undefined Outer(string what, undefined lambda f) {
+    print(what)
+    try { D o = new D("outer try"); f() } catch (e) { D h = new D("outer catch"); print("caught " + e.Message) } finally { print("outer finally") }
+  }
+}
+class G { construct() { D g = new D("ctor"); try { D p = new D("ctor try"); P.Site("ctor") } catch (e) { D t = new D("ctor catch"); throw new X("no G") } } destruct() { print("never") } }
+class Bad { destruct() { try { D p = new D("bad try"); P.Site("bad") } catch (e) { D t = new D("bad catch") } print("  ~Bad") } }
+P.Outer("throw", () => { P.Throw1() })
+P.Outer("rethrow", () => { P.Rethrow() })
+P.Outer("nested", () => { P.InCatch() })
+P.Outer("finally", () => { P.Fin() })
+P.Outer("finally throws", () => { P.FinThrows() })
+P.Outer("finally returns", () => { print(P.FinReturns()) })
+P.Outer("return", () => { print(P.CatchReturns()) })
+P.Outer("return of two", () => { print(P.CatchReturnsInner()) })
+P.Outer("loop", () => { P.Loop() })
+P.Outer("loop throws", () => { P.LoopThrows() })
+P.Outer("resume", () => { P.Resume() })
+P.Outer("resume the outer one", () => { P.ResumeInner() })
+P.Outer("constructor", () => { var g = new G() })
+P.Outer("a destructor with a try", () => { try { Bad b = new Bad(); D p = new D("try"); P.Site("in") } catch (e) { D t = new D("catch"); Bad c = new Bad(); throw new X("out") } })
+print("top")
+try { D p = new D("top try"); P.Site("in") } catch (e) { D t = new D("top catch"); try { D q = new D("inner try"); P.Site("in2") } catch (f) { D u = new D("inner catch"); print("ok") } }
+try { try { D p = new D("top try"); P.Site("in") } catch (e) { D t = new D("top catch"); throw e } } catch (e) { print("last " + e.Message) }
+//# name: exceptions: the order of the destructors when a catch block is left (throw, rethrow, return, break, continue, resume, finally)

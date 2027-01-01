@@ -1,0 +1,52 @@
+// map!T x: what the type checker says (TC075), copy!List<Other> (TC050)
+class A { public string X; public string Y; public int N; public any Z; public float F; string hidden; public int U }
+class B { [Map X] public string P; [Map Y] public string X; public int N }
+class C { [Map X] [Map Y] public string P }
+class D { [Map P] public string X; public string P }
+class E { public string P; }
+class F { public string X; public string Other; public int Third }
+class G { public string N }
+class H { public int Z }
+class I { public int F }
+class J { public defined int U }
+class K { public string hidden }
+class L { public readonly string X; construct() { this.X = "" } }
+class M { public string X; construct(string other) { this.X = other } }
+class N1 { public string X; private construct() { } }
+class O { [Map] public string X }
+class P1 { [Map 5] public string X }
+class Q { public A In }
+class R { public B In }
+class S1 { public defined A In = new A() }
+class T1 { [Map "X"] public string V }
+any v = new A()
+A a = new A()
+B b = map!B a
+C c = map!C a
+E e = map!E new D()
+F f = map!F a
+F f2 = map!F a with { .Other = "o" }
+var g = map!G a
+var h = map!H a
+var i = map!I a
+var j = map!J a
+var k = map!K a
+var l = map!L a
+var m = map!M a
+var n = map!N1 a
+var o = map!O a
+var p = map!P1 a
+var q = map!R new Q()
+var s = map!S1 new Q()
+var t = map!T1 a
+var u = map!B v
+var w = map! a
+var x = map!List<B> a
+var y = map!int a
+class Gen<T> { public T Do(T x) { return map!T x }
+    public B Do2(T x) { return map!B x } }
+List<A> la = new List<A>()
+List<B> lb = copy!List<B> la
+List<B> lc = copy!List<B> [a]
+var z = map!F a with { .X = 5 }
+var z2 = map!F a with { .Nix = 5, .Other = "", .Third = 1 }

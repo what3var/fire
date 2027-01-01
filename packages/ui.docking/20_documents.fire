@@ -1,0 +1,813 @@
+namespace UI.Docking {
+    // A document in a DocumentArea: a tab with a title, a close button and the dot of unsaved changes (`IsDirty`), the path of its file (`Path`, shown as the
+    // tooltip of its tab), the element that shows it (`Content`) and - for the markup - the group it opens in (`Group`, -1: the active one).
+    [Markup]
+    class Document : UI.TabItem {
+        public string Path = ""
+        public defined int Group = -1
+
+        construct(string title = "", UI.Element content = undefined, string path = "") : base(title, content) {
+            this.CanClose = true
+            this.Path = path
+            this.ToolTip = path
+        }
+
+        // The title (the markup's attribute; Header of the tab).
+        public string Title {
+            get { return this.Header }
+            set { this.Header = value }
+        }
+    }
+
+    // A group of documents: the tabs of one part of the DocumentArea. Its hooks go to the area; a tab dragged out of its band goes to another group, or to a
+    // new one at an edge of a group.
+    class DocumentGroup : UI.TabControl {
+        public UI.Docking.DocumentArea Area
+        // the share of the area's length (relative to the other groups)
+        public defined int Weight = 100
+
+        construct() : base(0, 0, -1, -1) {
+            this.ShowBorder = false
+            // (Ctrl+Tab and Ctrl+W belong to the area: through all groups, in the order of use)
+            this.Shortcuts = false
+        }
+
+        public override string StyleKey() { return "DocumentGroup" }
+
+        public override undefined Selected() {
+            base.Selected()
+            if (this.Area != undefined) { this.Area.GroupSelected(this) }
+        }
+        public override undefined Reordered(defined int from, defined int to) {
+            if (this.Area != undefined) { this.Area.GroupReordered(this, from, to) }
+        }
+        public override bool Closing(UI.TabItem tab) {
+            if (this.Area == undefined) { return true }
+            return this.Area.DocumentClosing(tab)
+        }
+        public override undefined Closed(UI.TabItem tab) {
+            if (this.Area != undefined) { this.Area.DocumentClosed(this, tab) }
+        }
+        public override undefined Pinned(UI.TabItem tab) {
+            if (this.Area != undefined) { this.Area.DocumentPinned(tab) }
+        }
+        // a right click on the band of the tabs: the menu of the tab under the pointer (else of the selected one); elsewhere (the document) none
+        public override List<UI.MenuItem> BuiltInMenu(UI.Root root) {
+            if (this.Area == undefined || root.MouseY < this.Ay || root.MouseY >= this.Ay + this.TextHeight(root) + 10) { return undefined }
+            var hot = this.TabUnder(root, root.MouseX, root.MouseY)
+            var tab = hot >= 0 ? this.TabAt(hot) : this.SelectedTab
+            if (tab == undefined) { return undefined }
+            return this.KeepMenu(this.Area.TabMenu(tab))
+        }
+        public override bool DragOutside(UI.Root root, defined int index, defined int px, defined int py) {
+            if (this.Area == undefined) { return false }
+            return this.Area.DragTab(root, this, index, px, py)
+        }
+        public override bool DropOutside(UI.Root root, defined int index, defined int px, defined int py) {
+            if (this.Area == undefined) { return false }
+            return this.Area.DropTab(root, this, index, px, py)
+        }
+        public override undefined DragInside(UI.Root root) {
+            if (this.Area != undefined) { this.Area.ClearDropTarget() }
+        }
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            if (this.Area != undefined && this.Area.CurrentGroup != this) {
+                this.Area.CurrentGroup = this
+                this.Area.Invalidate()
+            }
+            base.MouseDown(root, button, px, py)
+        }
+        public override undefined Poll(UI.Root root) {
+            base.Poll(root)
+            // (the focus inside a group makes it the active one)
+            if (this.Area != undefined && this.Area.CurrentGroup != this && root.FocusedElement != undefined && root.Holds(root.FocusedElement, this)) { this.Area.CurrentGroup = this }
+        }
+    }
+
+    // The documents in the centre of a DockManager (DockManager.Documents()): one or more groups of tabs side by side (`Horizontal`, the default) or above each
+    // other, with splitters between them. Every tab can be closed (x, middle button, Ctrl+W / Ctrl+F4), shows the dot of unsaved changes, is dragged to another
+    // place - in its group, into another group, or to the edge of a group for a new group (also `MoveToNewGroup`) - and the tabs that do not fit are in the
+    // menu at the right end of a group; Ctrl+Tab / Ctrl+Shift+Tab go through all documents in the order they were last used (while Ctrl is held). A group that
+    // becomes empty goes (the last stays). A document can be pinned (`AllowPin`, the default: the pin on its tab, its context menu, `Pin`): it stays at the
+    // front of its group and Close Others / Close All But Pinned (`CloseOthers`, `CloseAllButPinned`) leave it open. The context menu of a tab: pin/unpin,
+    // into a new group or the next one, close, close others, close all but pinned. The hooks: OnSelect (another document is active), OnClosing
+    // (lambda<UI.TabItem> -> bool: a document with changes asks whether to save; false keeps it), OnClosed, OnReorder, OnPin (lambda<UI.TabItem>: pinned
+    // or unpinned). An empty area shows `EmptyText`.
+    [Markup "Documents"]
+    class DocumentArea : UI.Element {
+        List<UI.Docking.DocumentGroup> groups
+        [NoMarkup]
+        public UI.Docking.DocumentGroup CurrentGroup
+        public bool Horizontal = true
+        public defined int SplitterSize = 5
+        public string EmptyText = ""
+        public bool Shortcuts = true
+        public bool AllowPin = true
+        public undefined lambda OnSelect
+        [Names "tab"]
+        public bool lambda<UI.TabItem> OnClosing
+        [Names "tab"]
+        public undefined lambda<UI.TabItem> OnClosed
+        public undefined lambda<int, int> OnReorder
+        [Names "tab"]
+        public undefined lambda<UI.TabItem> OnPin
+        // the menu of a tab opens: rows of the program go to its end
+        public undefined lambda<UI.TabItem, UI.MenuItem> OnTabMenu
+        // the documents of all groups, the last used first; Ctrl+Tab walks it while Ctrl is held
+        List<UI.TabItem> mru
+        bool walking = false
+        defined int mruWalk = 0
+        // a tab dragged out of its group: the group it would go to (and whether into a new one before/after it: -1 before, 1 after, 0 into it) and the
+        // shaded area (relative to the area)
+        UI.Docking.DocumentGroup dropGroup
+        [NoMarkup]
+        public defined int DropSide = 0
+        [NoMarkup]
+        public bool Dropping = false
+        defined int previewX = 0
+        defined int previewY = 0
+        defined int previewW = 0
+        defined int previewH = 0
+        // a splitter between two groups being dragged
+        defined int splitDrag = -1
+        defined int splitStart = 0
+        defined int splitA = 0
+        defined int splitB = 0
+        // a group emptied by closing its last document goes at the next layout
+        bool dropEmpty = false
+        // the document of the last context menu of a tab (TabMenu)
+        UI.TabItem menuDocument
+
+        construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
+            this.groups = new List<UI.Docking.DocumentGroup>()
+            this.mru = new List<UI.TabItem>()
+            this.AddGroup(-1)
+        }
+
+        public override string StyleKey() { return "DocumentArea" }
+
+        public override List<UI.Element> ContextChildren() {
+            var list = new List<UI.Element>()
+            for (var i = 0; i < this.groups.Count; i = i + 1) { list.Add(this.groups[i]) }
+            return list
+        }
+
+        // ---- groups ----
+
+        // A new empty group at `at` (-1: at the end).
+        public UI.Docking.DocumentGroup AddGroup(defined int at = -1) {
+            var g = new UI.Docking.DocumentGroup()
+            g.TakeTo(this)
+            g.Parent = this
+            g.ParentChanged()
+            g.Area = this
+            g.AllowPin = this.AllowPin
+            if (at < 0 || at > this.groups.Count) { at = this.groups.Count }
+            this.groups.Insert(at, g)
+            if (this.CurrentGroup == undefined) { this.CurrentGroup = g }
+            this.Invalidate()
+            return g
+        }
+
+        [NoMarkup]
+        public defined int GroupCount { get { return this.groups.Count } }
+        public UI.Docking.DocumentGroup GroupAt(defined int index) {
+            if (index < 0 || index >= this.groups.Count) { return undefined }
+            return this.groups[index]
+        }
+
+        public UI.Docking.DocumentGroup ActiveGroup() {
+            if (this.CurrentGroup == undefined || this.groups.IndexOf(this.CurrentGroup) < 0) { this.CurrentGroup = this.groups[0] }
+            return this.CurrentGroup
+        }
+
+        // The group of a document (undefined: it is not open here).
+        public UI.Docking.DocumentGroup GroupOf(UI.TabItem document) {
+            for (var i = 0; i < this.groups.Count; i = i + 1) {
+                if (this.groups[i].IndexOf(document) >= 0) { return this.groups[i] }
+            }
+            return undefined
+        }
+
+        // An empty group goes (the last one stays).
+        undefined DropEmptyGroups() {
+            var i = this.groups.Count - 1
+            while (i >= 0 && this.groups.Count > 1) {
+                UI.Docking.DocumentGroup g = this.groups[i]
+                if (g.Count == 0) {
+                    if (this.Host != undefined) { this.Host.Forget(g) }
+                    this.groups.RemoveAt(i)
+                    if (this.CurrentGroup == g) { this.CurrentGroup = undefined }
+                    delete g
+                }
+                i = i - 1
+            }
+            this.ActiveGroup()
+            this.Invalidate()
+        }
+
+        // Moves the document into the group `target` (at the end; it becomes the active one there).
+        public undefined MoveToGroup(UI.TabItem document, UI.Docking.DocumentGroup target) {
+            var from = this.GroupOf(document)
+            if (from == undefined || target == undefined || from == target) { return }
+            var root = this.Host
+            var hadFocus = root != undefined && document.Content != undefined && root.Holds(root.FocusedElement, document.Content)
+            var tab = from.Remove(from.IndexOf(document), false)
+            target.Add(tab)
+            this.walking = false
+            target.Select(target.IndexOf(tab))
+            this.CurrentGroup = target
+            // (the first tab of a new group is selected without the hook: it is the last used one all the same)
+            this.Used(tab)
+            if (hadFocus && root != undefined) { root.SetFocus(target) }
+            this.DropEmptyGroups()
+        }
+
+        // Moves the document into a new group next to its own (after it; `before`: before it).
+        public UI.Docking.DocumentGroup MoveToNewGroup(UI.TabItem document, bool before = false) {
+            var from = this.GroupOf(document)
+            if (from == undefined) { return undefined }
+            var at = this.groups.IndexOf(from)
+            if (!before) { at = at + 1 }
+            var g = this.AddGroup(at)
+            var share = UI.M.Max(1, from.Weight / 2)
+            g.Weight = share
+            from.Weight = UI.M.Max(1, from.Weight - share)
+            this.MoveToGroup(document, g)
+            return g
+        }
+
+        // ---- documents ----
+
+        // Opens a document as the last tab of the active group (or of the group `Document.Group`, made if needed) and makes it the active one; it belongs to the area.
+        [Content]
+        public UI.Docking.Document Open(UI.Docking.Document document) {
+            // (the path is the tooltip of the tab, unless it has one of its own)
+            if (document.ToolTip == "") { document.ToolTip = document.Path }
+            var g = this.ActiveGroup()
+            if (document.Group >= 0) {
+                while (this.groups.Count <= document.Group) { this.AddGroup(-1) }
+                g = this.groups[document.Group]
+            }
+            g.Add(document)
+            if (this.Host == undefined) {
+                // (not shown yet - a window of the markup is still being built: active without OnSelect)
+                g.SelectedIndex = g.IndexOf(document)
+                g.SeenSelected = g.SelectedIndex
+                g.Used(document)
+            } else { g.Select(g.IndexOf(document)) }
+            this.CurrentGroup = g
+            this.Used(document)
+            return document
+        }
+
+        // A new document with this title, content and path.
+        public UI.Docking.Document OpenNew(string title, UI.Element content, string path = "") {
+            var document = new UI.Docking.Document(title, content, path)
+            return this.Open(document)
+        }
+
+        // All documents, group by group.
+        public List<UI.TabItem> Documents() {
+            var list = new List<UI.TabItem>()
+            for (var i = 0; i < this.groups.Count; i = i + 1) {
+                UI.Docking.DocumentGroup g = this.groups[i]
+                for (var k = 0; k < g.Tabs.Count; k = k + 1) { list.Add(g.Tabs[k]) }
+            }
+            return list
+        }
+
+        [NoMarkup]
+        public defined int Count {
+            get {
+                var n = 0
+                for (var i = 0; i < this.groups.Count; i = i + 1) { UI.Docking.DocumentGroup g = this.groups[i]; n = n + g.Count }
+                return n
+            }
+        }
+
+        // The document `index` of all (group by group).
+        public UI.TabItem TabAt(defined int index) {
+            var all = this.Documents()
+            if (index < 0 || index >= all.Count) { return undefined }
+            return all[index]!UI.TabItem
+        }
+
+        defined int IndexOf(UI.TabItem document) { return this.Documents().IndexOf(document) }
+
+        // The active document: the selected one of the active group (undefined: none).
+        [NoMarkup]
+        public UI.Docking.Document ActiveDocument {
+            get {
+                var tab = this.ActiveGroup().SelectedTab
+                if (tab != undefined && tab is of UI.Docking.Document) { return tab }
+                return undefined
+            }
+        }
+
+        // The index of the active document among all (-1: none).
+        [NoMarkup]
+        public defined int SelectedIndex {
+            get {
+                var tab = this.ActiveGroup().SelectedTab
+                if (tab == undefined) { return -1 }
+                return this.IndexOf(tab)
+            }
+        }
+
+        // Activates the document `index` of all.
+        public undefined Select(defined int index) { this.Activate(this.TabAt(index)) }
+
+        // Activates the document (it must be open here): its group becomes the active one.
+        public undefined Activate(UI.TabItem document) {
+            var g = this.GroupOf(document)
+            if (g == undefined) { return }
+            this.CurrentGroup = g
+            g.Select(g.IndexOf(document))
+            this.Invalidate()
+        }
+
+        // The open document of the file (undefined: none) - to activate it instead of opening it twice.
+        public UI.Docking.Document Find(string path) {
+            var all = this.Documents()
+            for (var i = 0; i < all.Count; i = i + 1) {
+                any tab = all[i]
+                if (tab is of UI.Docking.Document && tab.Path == path) { return tab }
+            }
+            return undefined
+        }
+
+        // The documents with unsaved changes.
+        public List<UI.TabItem> DirtyDocuments() {
+            var list = new List<UI.TabItem>()
+            var all = this.Documents()
+            for (var i = 0; i < all.Count; i = i + 1) {
+                if (all[i].IsDirty == true) { list.Add(all[i]) }
+            }
+            return list
+        }
+
+        // Closes the document as its close button does (OnClosing may keep it); true if it went.
+        public bool Close(UI.TabItem document) {
+            var g = this.GroupOf(document)
+            if (g == undefined) { return false }
+            return g.Close(g.IndexOf(document))
+        }
+
+        // Closes all documents (OnClosing may keep some), the pinned ones too; true if none is left.
+        public bool CloseAll() {
+            var all = this.Documents()
+            var i = all.Count - 1
+            while (i >= 0) {
+                this.Close(all[i])
+                i = i - 1
+            }
+            return this.Count == 0
+        }
+
+        // Closes the documents that are not pinned (OnClosing may keep some); true if only pinned ones are left.
+        public bool CloseAllButPinned() { return this.CloseOthers(undefined) }
+
+        // Closes the documents except `keep` and the pinned ones (OnClosing may keep some); true if no other is left.
+        public bool CloseOthers(UI.TabItem keep) {
+            var all = this.Documents()
+            var i = all.Count - 1
+            var left = true
+            while (i >= 0) {
+                if (!(all[i] is alive)) {
+                    i = i - 1
+                    continue
+                }
+                UI.TabItem d = all[i]!UI.TabItem
+                if (d != keep && !d.IsPinned && !this.Close(d)) { left = false }
+                i = i - 1
+            }
+            return left
+        }
+
+        // Pins or unpins the document (it goes to the front of its group, or after the pinned ones); OnPin.
+        public undefined Pin(UI.TabItem document, bool pinned = true) {
+            var g = this.GroupOf(document)
+            if (g == undefined) { return }
+            g.SetPinned(document, pinned)
+        }
+
+        // The pinned documents, group by group.
+        public List<UI.TabItem> PinnedDocuments() {
+            var list = new List<UI.TabItem>()
+            var all = this.Documents()
+            for (var i = 0; i < all.Count; i = i + 1) {
+                if (all[i].IsPinned == true) { list.Add(all[i]) }
+            }
+            return list
+        }
+
+        // ---- the order of use (Ctrl+Tab) ----
+
+        undefined Used(UI.TabItem document) {
+            if (document == undefined || this.walking) { return }
+            var at = this.mru.IndexOf(document)
+            if (at == 0) { return }
+            if (at > 0) { this.mru.RemoveAt(at) }
+            this.mru.Insert(0, document)
+        }
+
+        // The documents, the last used first.
+        public List<UI.TabItem> RecentDocuments() {
+            var list = new List<UI.TabItem>()
+            for (var i = 0; i < this.mru.Count; i = i + 1) { list.Add(this.mru[i]) }
+            return list
+        }
+
+        undefined SelectRecent(bool backwards) {
+            var n = this.mru.Count
+            if (n < 2) { return }
+            if (!this.walking) {
+                this.walking = true
+                this.mruWalk = 0
+            }
+            // (the groups walk with the area: their own order of use changes when Ctrl is let go)
+            for (var i = 0; i < this.groups.Count; i = i + 1) { this.groups[i].Walking = true }
+            if (backwards) { this.mruWalk = (this.mruWalk - 1 + n) % n } else { this.mruWalk = (this.mruWalk + 1) % n }
+            this.Activate(this.mru[this.mruWalk])
+        }
+
+        undefined EndWalk() {
+            if (!this.walking) { return }
+            this.walking = false
+            this.Used(this.ActiveGroup().SelectedTab)
+        }
+
+        // Ctrl+Tab, Ctrl+Shift+Tab (in the order of use), Ctrl+PageDown/PageUp (in the active group), Ctrl+W, Ctrl+F4 - true if the key did something.
+        public bool HandleKey(UI.Keys key, UI.KeyMods mod) {
+            if (!UI.Keyboard.Shortcut(mod) || this.Count == 0) { return false }
+            if (key == UI.Keys.Tab) {
+                this.SelectRecent(UI.Keyboard.Shift(mod))
+                return true
+            }
+            var g = this.ActiveGroup()
+            if (key == UI.Keys.PageDown || key == UI.Keys.PageUp) {
+                g.SelectNext(key == UI.Keys.PageUp)
+                return true
+            }
+            if (key == 119 || key == UI.Keys.F4) {
+                var tab = g.SelectedTab
+                if (tab == undefined || !tab.CanClose) { return false }
+                g.Close(g.SelectedIndex)
+                return true
+            }
+            return false
+        }
+
+        public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (!this.Shortcuts) { return false }
+            return this.HandleKey(key, mod)
+        }
+
+        // ---- the hooks of the groups ----
+
+        public undefined GroupSelected(UI.Docking.DocumentGroup g) {
+            this.CurrentGroup = g
+            this.Used(g.SelectedTab)
+            var callback = Handler.Live(this.OnSelect)
+            if (callback != undefined) { callback() }
+        }
+
+        public undefined GroupReordered(UI.Docking.DocumentGroup g, defined int from, defined int to) {
+            var callback = Handler.Live(this.OnReorder)
+            if (callback != undefined) { callback(from, to) }
+        }
+
+        public undefined DocumentPinned(UI.TabItem document) {
+            var callback = Handler.Live(this.OnPin)
+            if (callback != undefined) { callback(document) }
+            this.Invalidate()
+        }
+
+        public bool DocumentClosing(UI.TabItem document) {
+            var closing = Handler.Live(this.OnClosing)
+            if (closing == undefined) { return true }
+            var allowed = closing(document)
+            return allowed != false
+        }
+
+        public undefined DocumentClosed(UI.Docking.DocumentGroup g, UI.TabItem document) {
+            var at = this.mru.IndexOf(document)
+            if (at >= 0) { this.mru.RemoveAt(at) }
+            var callback = Handler.Live(this.OnClosed)
+            if (callback != undefined) { callback(document) }
+            // (an emptied group goes - after the group has taken the document out)
+            this.dropEmpty = true
+            this.Invalidate()
+        }
+
+        // ---- dragging a tab between groups ----
+
+        // The group under the position on the screen (undefined: none).
+        UI.Docking.DocumentGroup GroupUnder(defined int px, defined int py) {
+            for (var i = 0; i < this.groups.Count; i = i + 1) {
+                UI.Docking.DocumentGroup g = this.groups[i]
+                if (g.Contains(px, py)) { return g }
+            }
+            return undefined
+        }
+
+        // A tab of `from` is dragged out of its band to (px, py): into another group (its middle), or into a new group at an edge of a group (the outer quarter).
+        public bool DragTab(UI.Root root, UI.Docking.DocumentGroup from, defined int index, defined int px, defined int py) {
+            var g = this.GroupUnder(px, py)
+            if (g == undefined) {
+                this.ClearDropTarget()
+                return false
+            }
+            var along = px - g.Ax
+            var length = g.ActualWidth
+            if (!this.Horizontal) {
+                along = py - g.Ay
+                length = g.ActualHeight
+            }
+            var side = 0
+            if (along < length / 4) { side = -1 }
+            else if (along >= length - length / 4) { side = 1 }
+            // (a group with only this tab does not split itself, and it does not go into itself)
+            if (g == from && (side == 0 || from.Count < 2)) {
+                this.ClearDropTarget()
+                return false
+            }
+            this.Dropping = true
+            this.dropGroup = g
+            this.DropSide = side
+            var x = g.Ax - this.Ax
+            var y = g.Ay - this.Ay
+            var w = g.ActualWidth
+            var h = g.ActualHeight
+            if (side != 0) {
+                if (this.Horizontal) {
+                    w = w / 2
+                    if (side > 0) { x = x + g.ActualWidth - w }
+                } else {
+                    h = h / 2
+                    if (side > 0) { y = y + g.ActualHeight - h }
+                }
+            }
+            this.previewX = x
+            this.previewY = y
+            this.previewW = w
+            this.previewH = h
+            this.Invalidate()
+            return true
+        }
+
+        public bool DropTab(UI.Root root, UI.Docking.DocumentGroup from, defined int index, defined int px, defined int py) {
+            if (!this.DragTab(root, from, index, px, py)) {
+                this.ClearDropTarget()
+                return false
+            }
+            var document = from.TabAt(index)
+            var target = this.dropGroup
+            var side = this.DropSide
+            this.ClearDropTarget()
+            if (document == undefined) { return false }
+            if (side == 0) { this.MoveToGroup(document, target) }
+            else {
+                var at = this.groups.IndexOf(target)
+                if (side > 0) { at = at + 1 }
+                var g = this.AddGroup(at)
+                var share = UI.M.Max(1, target.Weight / 2)
+                g.Weight = share
+                target.Weight = UI.M.Max(1, target.Weight - share)
+                this.MoveToGroup(document, g)
+            }
+            return true
+        }
+
+        public undefined ClearDropTarget() {
+            if (!this.Dropping) { return }
+            this.Dropping = false
+            this.dropGroup = undefined
+            this.Invalidate()
+        }
+
+        // The context menu of a tab (made anew for each right click on it, in the culture): pin or unpin it, into a new group or into the next one, close it,
+        // the others, all but the pinned ones.
+        public UI.MenuItem TabMenu(UI.TabItem d) {
+            this.menuDocument = d
+            var holder = new UI.MenuItem("")
+            if (this.AllowPin) {
+                holder.Add(new UI.MenuItem(UI.Docking.Texts.Get(d.IsPinned ? "tabs.unpin" : "tabs.pin"), func () on this => { this.MenuPin() }))
+                holder.Add(UI.MenuItem.Separator())
+            }
+            holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("tabs.newGroup"), func () on this => { this.MenuNewGroup() }))
+            holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("tabs.nextGroup"), func () on this => { this.MenuNextGroup() }))
+            holder.Add(UI.MenuItem.Separator())
+            holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("tabs.close"), func () on this => { this.MenuClose() }))
+            holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("tabs.closeOthers"), func () on this => { this.MenuCloseOthers() }))
+            holder.Add(new UI.MenuItem(UI.Docking.Texts.Get("tabs.closeAllButPinned"), func () on this => { this.CloseAllButPinned() }))
+            var more = this.OnTabMenu
+            if (more != undefined) { more(d, holder) }
+            return holder
+        }
+
+        // the document of the last context menu (still open here: undefined otherwise - a document closed meanwhile is gone)
+        UI.TabItem MenuDocument() {
+            var d = this.menuDocument
+            if (!(d is alive) || this.GroupOf(d) == undefined) { return undefined }
+            return d
+        }
+        undefined MenuPin() {
+            var d = this.MenuDocument()
+            if (d != undefined) { this.Pin(d, !d.IsPinned) }
+        }
+        undefined MenuNewGroup() {
+            var d = this.MenuDocument()
+            if (d != undefined) { this.MoveToNewGroup(d) }
+        }
+        undefined MenuNextGroup() {
+            var d = this.MenuDocument()
+            if (d == undefined) { return }
+            var g = this.GroupOf(d)
+            var at = this.groups.IndexOf(g) + 1
+            if (at >= this.groups.Count) {
+                this.MoveToNewGroup(d)
+                return
+            }
+            this.MoveToGroup(d, this.groups[at])
+        }
+        undefined MenuClose() {
+            var d = this.MenuDocument()
+            if (d != undefined) { this.Close(d) }
+        }
+        undefined MenuCloseOthers() {
+            var d = this.MenuDocument()
+            if (d != undefined) { this.CloseOthers(d) }
+        }
+
+        // ---- layout ----
+
+        public override undefined Poll(UI.Root root) {
+            base.Poll(root)
+            if (this.dropEmpty) {
+                this.dropEmpty = false
+                this.DropEmptyGroups()
+            }
+            for (var i = 0; i < this.groups.Count; i = i + 1) { this.groups[i].Poll(root) }
+            if (this.walking && !UI.Keyboard.Shortcut(root.Modifiers)) { this.EndWalk() }
+        }
+
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            var w = 0
+            var h = 0
+            for (var i = 0; i < this.groups.Count; i = i + 1) {
+                UI.Docking.DocumentGroup g = this.groups[i]
+                g.Measure(root, -1, -1)
+                if (this.Horizontal) {
+                    w = w + g.Dw
+                    h = UI.M.Max(h, g.Dh)
+                } else {
+                    h = h + g.Dh
+                    w = UI.M.Max(w, g.Dw)
+                }
+            }
+            this.Cw = w
+            this.Ch = h
+        }
+
+        public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
+            var n = this.groups.Count
+            var s = this.SplitterSize
+            var length = w
+            if (!this.Horizontal) { length = h }
+            length = UI.M.Max(0, length - s * (n - 1))
+            var total = 0
+            for (var i = 0; i < n; i = i + 1) { UI.Docking.DocumentGroup g = this.groups[i]; total = total + UI.M.Max(1, g.Weight) }
+            var pos = 0
+            for (var i = 0; i < n; i = i + 1) {
+                UI.Docking.DocumentGroup g = this.groups[i]
+                var len = length * UI.M.Max(1, g.Weight) / total
+                if (i == n - 1) { len = length - pos }
+                if (this.Horizontal) {
+                    g.Measure(root, len, h)
+                    g.Arrange(root, pos + s * i, 0, len, h)
+                } else {
+                    g.Measure(root, w, len)
+                    g.Arrange(root, 0, pos + s * i, w, len)
+                }
+                pos = pos + len
+            }
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            this.Ax = ax
+            this.Ay = ay
+            var theme = root.Theme
+            for (var i = 0; i < this.groups.Count; i = i + 1) {
+                UI.Docking.DocumentGroup g = this.groups[i]
+                if (g.Visible) { root.DrawChild(g, ax + g.Rx, ay + g.Ry) }
+            }
+            if (!root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)) { return }
+            var r = root.Renderer
+            // the splitters between the groups; the active group has a line in the accent at the top when there are several
+            for (var i = 0; i + 1 < this.groups.Count; i = i + 1) {
+                UI.Docking.DocumentGroup a = this.groups[i]
+                if (this.Horizontal) { r.FillRect(ax + a.Rx + a.ActualWidth, ay, this.SplitterSize, this.ActualHeight, theme.Back) }
+                else { r.FillRect(ax, ay + a.Ry + a.ActualHeight, this.ActualWidth, this.SplitterSize, theme.Back) }
+            }
+            if (this.Count == 0 && this.EmptyText != "") {
+                var tw = this.TextWidth(root, this.EmptyText)
+                this.DrawString(root, ax + (this.ActualWidth - tw) / 2, ay + this.ActualHeight / 2, this.EmptyText, theme.TextDisabled)
+            }
+            if (this.Dropping) {
+                defined int[32] color = __GRPHBshGetColor(theme.Accent.Id)!int[32]
+                var shade = new SolidBrush(UI.Fluent.Alpha(color, 0x50))
+                var blending = r.AlphaBlending
+                r.AlphaBlending = true
+                root.Box(ax + this.previewX, ay + this.previewY, this.previewW, this.previewH, shade, new Pen(color, 2))
+                r.AlphaBlending = blending
+            }
+        }
+
+        public override UI.Element HitTest(defined int px, defined int py) {
+            if (!this.Visible || !this.Contains(px, py)) { return undefined }
+            for (var i = 0; i < this.groups.Count; i = i + 1) {
+                var hit = this.groups[i].HitTest(px, py)
+                if (hit != undefined) { return hit }
+            }
+            return this
+        }
+
+        public override undefined Collect(List<UI.Element> list) {
+            if (!this.Visible || !this.Enabled) { return }
+            for (var i = 0; i < this.groups.Count; i = i + 1) { this.groups[i].Collect(list) }
+        }
+
+        public override UI.Element FindName(string name) {
+            if (this.Name == name) { return this }
+            for (var i = 0; i < this.groups.Count; i = i + 1) {
+                var found = this.groups[i].FindName(name)
+                if (found != undefined) { return found }
+            }
+            return undefined
+        }
+
+        // the splitters between the groups
+        defined int SplitterAt(defined int px, defined int py) {
+            for (var i = 0; i + 1 < this.groups.Count; i = i + 1) {
+                UI.Docking.DocumentGroup a = this.groups[i]
+                if (this.Horizontal) {
+                    var x = a.Ax + a.ActualWidth
+                    if (px >= x && px < x + this.SplitterSize) { return i }
+                } else {
+                    var y = a.Ay + a.ActualHeight
+                    if (py >= y && py < y + this.SplitterSize) { return i }
+                }
+            }
+            return -1
+        }
+
+        public override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
+            if (this.splitDrag >= 0 || this.SplitterAt(px, py) >= 0) {
+                if (this.Horizontal) { return UI.Cursor.SizeWE }
+                return UI.Cursor.SizeNS
+            }
+            return this.Cursor
+        }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            if (button != 1) { return }
+            var i = this.SplitterAt(px, py)
+            if (i < 0) { return }
+            this.splitDrag = i
+            this.splitStart = px
+            if (!this.Horizontal) { this.splitStart = py }
+            UI.Docking.DocumentGroup a = this.groups[i]
+            UI.Docking.DocumentGroup b = this.groups[i + 1]
+            if (this.Horizontal) {
+                this.splitA = a.ActualWidth
+                this.splitB = b.ActualWidth
+            } else {
+                this.splitA = a.ActualHeight
+                this.splitB = b.ActualHeight
+            }
+        }
+
+        public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
+            if (this.splitDrag < 0) { return }
+            var delta = px - this.splitStart
+            if (!this.Horizontal) { delta = py - this.splitStart }
+            var both = this.splitA + this.splitB
+            if (both <= 0) { return }
+            var lenA = UI.M.Clamp(this.splitA + delta, UI.M.Min(60, both / 2), UI.M.Max(both / 2, both - 60))
+            UI.Docking.DocumentGroup a = this.groups[this.splitDrag]
+            UI.Docking.DocumentGroup b = this.groups[this.splitDrag + 1]
+            var weights = a.Weight + b.Weight
+            var wa = weights * lenA / both
+            a.Weight = UI.M.Max(1, wa)
+            b.Weight = UI.M.Max(1, weights - wa)
+            this.Invalidate()
+            root.Invalidate()
+        }
+
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) { this.splitDrag = -1 }
+
+        public override bool KeepsMouseDrag() { return this.splitDrag >= 0 }
+    }
+}

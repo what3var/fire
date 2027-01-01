@@ -11,9 +11,9 @@ the kernel (see [Speed](#speed)): in the virtual machine a step of a circuit wit
 #import "circuits"
 
 var c = new Circuits.Circuit("rc")
-var source = c.Add(new Circuits.VoltageSource(5V))
-var r = c.Add(new Circuits.Resistor(1kOhm))
-var cap = c.Add(new Circuits.Capacitor(1uF))
+any source = c.Add(new Circuits.VoltageSource(5V))
+any r = c.Add(new Circuits.Resistor(1kOhm))
+any cap = c.Add(new Circuits.Capacitor(1uF))
 source.A.Connect(r.A)
 r.B.Connect(cap.A)
 cap.B.Connect(c.Ground)
@@ -21,14 +21,14 @@ source.B.Connect(c.Ground)
 
 c.TimeStep = 10us
 var scope = new Circuits.Scope(c)
-scope.Voltage("out", cap.A)
+scope.Voltage("out", cap.A!Circuits.Port)
 c.Run(5ms)
 print(scope.Last("out"))        // 4.966...: five time constants
 ```
 
 ## Units
 
-The package declares the units of electricity: `V`, `A`, `Ohm`, `F`, `H` and `Hz`, each with the prefixes of fire (`4.7kOhm`, `10uF` or `10µF`, `1mH`, `2kHz`,
+The package brings the electrical units of [`units.electrical`](../language/05-units.md#the-electrical-units) along: `V`, `A`, `Ohm`, `F`, `H`, `W` and `Hz`, each with the prefixes of fire (`4.7kOhm`, `10uF` or `10µF`, `1mH`, `2kHz`,
 `100mA`). `Ohm` is `V/A`, `F` is `A*s/V`, `H` is `V*s/A`. Every value may also be a plain number in SI units (`new Circuits.Resistor(220)`); a value of the wrong
 kind is an `ArgumentException` (`new Circuits.Resistor(3V)`). Properties give their values with units (`r.Resistance` is `1000Ohm`, `port.Voltage` is `5V`); the
 methods ending in `Raw` give plain numbers (volts, amperes, seconds).
@@ -51,7 +51,7 @@ methods ending in `Raw` give plain numbers (volts, amperes, seconds).
 | `Resistor(r)` | `Resistance` |
 | `Capacitor(c, initial = 0)` | `Capacitance`; `initial` is its voltage at time 0 |
 | `Inductor(l, initial = 0)` | `Inductance`; `initial` is its current at time 0 |
-| `VoltageSource(v)` | DC; `Level`. `A` is the positive pole, `Current` the current it drives out of `A` |
+| `VoltageSource(v)` | DC; `Level`. `A` is the positive pole, `Current` the current it drives out of `A`. `Output = false` (every voltage source has it) disconnects it, as the button of a power supply does. `CurrentLimit` (every voltage source has it; 0, the default: none) is the most current it gives: a load that wants more gets this current and the voltage that goes with it, one that wants less has the full voltage. With a limit a DC source is a power supply for the bench and takes no current back: a load with a higher voltage, a battery, keeps its voltage and gets 0 A, as behind a diode without a drop (a negative voltage: the same, mirrored). In a sine and the other sources that change with time the limit holds in both directions, because they drive their current to and fro; a source without a limit stays the ideal one, which also takes current. `IsLimiting` and `IsBlocked` say which it is now |
 | `SineSource(amplitude, frequency, offset = 0, phase = 0)` | `offset + amplitude * sin(2 pi f t + phase)` |
 | `SquareSource(high, frequency, low = 0, duty = 0.5)` | high for `duty` of every period |
 | `TriangleSource(amplitude, frequency, offset = 0, phase = 0, sawtooth = false)` | a triangle or a sawtooth between offset - amplitude and offset + amplitude |
@@ -59,7 +59,7 @@ methods ending in `Raw` give plain numbers (volts, amperes, seconds).
 | `SweepSource(amplitude = 5V, minFrequency = 20Hz, maxFrequency = 4kHz, sweepTime = 0.1s, logarithmic = false, bidirectional = true)` | a sine whose frequency sweeps up (and down again) |
 | `FunctionSource(t => volts)` | any function of the time (seconds); it is computed in fire every step |
 | `CurrentSource(i)` | drives `i` from `A` through itself to `B`; `Level` |
-| `Switch(closed = false)` | `Closed`, `Toggle()`; closed it is a wire (1 µOhm), open it is not there |
+| `Switch(closed = false, bounce = 0)` | `Closed`, `Toggle()`; closed it is a wire (1 µOhm), open it is not there. With `bounce` (a time, 5 ms for a common push button) the contact is thrown back three times within it whenever the switch is moved, as a real one is - the same way in every run |
 | `Ground()` | ties its port `G` to ground |
 | `Switch2(position = 0, throws = 2, centerOff = false)` | ports `Common`, `Throw(i)`; `Position`, `Toggle()`; a center-off switch has a middle position that connects nothing |
 | `AnalogSwitch(threshold = 2.5V, inverting = false, onResistance = 20, offResistance = 10G)` | ports `A`, `B`, `Control` (takes no current); `IsOn`. `AnalogSwitch2(threshold, ...)`: `Common` on `NormallyOpen` above the threshold, on `NormallyClosed` below |
@@ -70,8 +70,9 @@ methods ending in `Raw` give plain numbers (volts, amperes, seconds).
 | `LightResistor(lux = 100, resistance10 = 10k, gamma = 0.7)` | an LDR: `resistance10` at 10 lux, falling as lux^-gamma; `Lux` |
 | `Thermistor(temperature = 25, resistance25 = 10k, beta = 3950)` | an NTC at `Temperature` (°C) |
 | `TransmissionLine(impedance = 75, delay = 1us)` | ports `A1`, `B1` (one end), `A2`, `B2` (the other); a lossless line: a wave arrives after `delay`, an unmatched end reflects it |
-| `Potentiometer(r, position = 0.5)` | ports `A`, `B`, `Wiper`; `Resistance`, `Position` (0 at `A`, 1 at `B`) |
+| `Potentiometer(r, position = 0.5, taper = "linear")` | ports `A`, `B`, `Wiper`; `Resistance`, `Position` (0 at `A`, 1 at `B`), `Taper`: `log` has a tenth of its resistance at the middle (a volume knob), `antilog` nine tenths |
 | `Transformer(inductance = 4H, ratio = 1, coupling = 0.999)` | ports `P1`, `P2` (primary), `S1`, `S2` (secondary); two coupled inductors, the secondary has `ratio`² times the inductance of the primary; `SecondaryCurrent` |
+| `Motor(voltage = 6V, speed = 6000, stallCurrent = 0.8A, idleCurrent = 40mA, startTime = 0.15s, inductance = 1mH)` | a DC motor or a fan, with the data of its data sheet: at `voltage` it turns with `speed` (rpm) and takes `idleCurrent`, held it takes `stallCurrent`, and in `startTime` it has 63 % of its speed. It makes a voltage of its own that grows with the speed: switched off it runs out as a generator. `Speed` (rpm, negative the other way round), `Load` (0 to 0.95: the share of the speed a load takes away), `Held` |
 
 Every two-terminal part has `Voltage` (from `A` to `B`), `Current` (from `A` through the part to `B`) and `PowerRaw()`.
 
@@ -91,7 +92,7 @@ of SPICE) the step is done - while the voltages move smoothly (sound) most steps
 |---|---|---|
 | `Diode(model = "diode")` | `A` anode, `B` cathode | the Shockley equation with emission coefficient and breakdown |
 | `Zener(voltage = 5.6V)` | `A`, `B` | a diode that conducts backwards above `voltage` |
-| `Led(color = "red", ratedCurrent = 20mA)` | `A`, `B` | `Brightness` (0 to 1 at the rated current), `IsOn` |
+| `Led(color = "red", ratedCurrent = 20mA)` | `A`, `B` | `Brightness` (0 to 1 at the rated current), `IsOn`; `Glow`: the brightness as an eye sees it, averaged over 30 ms (on a PWM signal it follows the duty, not the pulses), `MeanCurrent()`, `Load` (the mean current over the rated one); `Flickers`: its current changes again and again within that time, so that only `Glow` says how bright it looks |
 | `Transistor(model = "npn")` | `C`, `B`, `E` | bipolar (Ebers-Moll): `CollectorCurrent`, `BaseCurrent`, `EmitterCurrent` |
 | `Mosfet(model = "nmos")` | `D`, `G`, `S` | level 1 (Shichman-Hodges), drain and source swap when the voltage turns: `DrainCurrent` |
 | `OpAmp(model = "opamp")` | `Plus`, `Minus`, `Out` | gain * (plus - minus), limited smoothly to the output range of the model, through its output resistance |
@@ -126,11 +127,11 @@ The logic parts read their inputs after every step (high above half the supply) 
 #import "circuits"
 
 var c = new Circuits.Circuit()
-var vcc = c.Add(new Circuits.VoltageSource(5V))
-var rb = c.Add(new Circuits.Resistor(10kOhm))
-var led = c.Add(new Circuits.Led("green"))
-var rc = c.Add(new Circuits.Resistor(220))
-var q = c.Add(new Circuits.Transistor("2N3904"))
+any vcc = c.Add(new Circuits.VoltageSource(5V))
+any rb = c.Add(new Circuits.Resistor(10kOhm))
+any led = c.Add(new Circuits.Led("green"))
+any rc = c.Add(new Circuits.Resistor(220))
+any q = c.Add(new Circuits.Transistor("2N3904"))
 vcc.A.Connect(rb.A)
 rb.B.Connect(q.B)
 vcc.A.Connect(rc.A)
@@ -165,8 +166,8 @@ print(Circuits.Models.Names("NPN").Count)
 
 ### Parts given by a formula
 
-`Formula(current, parameters)` is a part with two terminals whose current (from A through the part to B) is a formula of `V` = V(A) - V(B);
-`Formula3(current1, current2, parameters)` has three terminals X, Y, Ref with the currents into X and Y as formulas of `V1` = V(X) - V(Ref) and
+`Formula(formula, parameters)` is a part with two terminals whose current (from A through the part to B) is a formula of `V` = V(A) - V(B);
+`Formula3(formula1, formula2, parameters)` has three terminals X, Y, Ref with the currents into X and Y as formulas of `V1` = V(X) - V(Ref) and
 `V2` = V(Y) - V(Ref). The kernel compiles a formula once and derives it by itself (dual numbers): it runs as fast as a part of the package, the same
 in the virtual machine and in a native build.
 
@@ -180,9 +181,9 @@ in the virtual machine and in a native build.
 #import "circuits"
 
 var c = new Circuits.Circuit()
-var source = c.Add(new Circuits.VoltageSource(5V))
-var r = c.Add(new Circuits.Resistor(1kOhm))
-var diode = c.Add(new Circuits.Formula("Is*(exp(V/(n*Vt))-1)", "Is=1e-14 n=1"))
+any source = c.Add(new Circuits.VoltageSource(5V))
+any r = c.Add(new Circuits.Resistor(1kOhm))
+any diode = c.Add(new Circuits.Formula("Is*(exp(V/(n*Vt))-1)", "Is=1e-14 n=1"))
 source.A.Connect(r.A)
 r.B.Connect(diode.A)
 diode.B.Connect(c.Ground)
@@ -193,7 +194,7 @@ diode.Set("n=2")                   // other parameters: the circuit compiles aga
 ```
 
 A formula can also be a **model**: `Circuits.Model.Formula(name, current, parameters)` and `Circuits.Model.Formula3(...)`, kind `"FORMULA"` and
-`"FORMULA3"`. `new Circuits.Formula("tunnel", "Ip=8m")` takes the model and changes some of its parameters; `model.Evaluate(v)` gives the value
+`"FORMULA3"`. `new Circuits.Formula("tunnel", "Ip=8m")` takes the model and changes some of its parameters; `model.Evaluate(v1)` gives the value
 of its formula, to look at its curve. The library has `tunnel` (a tunnel diode with its negative resistance), `varistor` and `lamp` (a filament
 that grows hotter with its voltage).
 
@@ -220,8 +221,8 @@ The heater is not simulated. `Circuits.Model.Tube(name, kind, parameters)` makes
 #import "circuits"
 
 var c = new Circuits.Circuit()
-var t = c.Add(new Circuits.Triode("12AT7"))
-var p = c.Add(new Circuits.Pentode("EL84", "kg1=650"))
+any t = c.Add(new Circuits.Triode("12AT7"))
+any p = c.Add(new Circuits.Pentode("EL84", "kg1=650"))
 Circuits.Models.Add(Circuits.Model.Tube("my6SN7", "TRIODE", "mu=20 ex=1.4 kg1=1260 kp=50 kvb=300 rgi=2000"))
 print(t.PlateCurrent)
 ```
@@ -266,16 +267,16 @@ outermost one.
 
 ```fire
 var outer = new Circuits.Circuit("outer")
-var divider = outer.Add(new Circuits.Circuit("divider"))
-var input = divider.AddPort("in")
-var output = divider.AddPort("out")
-var ra = divider.Add(new Circuits.Resistor(1kOhm))
-var rb = divider.Add(new Circuits.Resistor(1kOhm))
+any divider = outer.Add(new Circuits.Circuit("divider"))
+any input = divider.AddPort("in")
+any output = divider.AddPort("out")
+any ra = divider.Add(new Circuits.Resistor(1kOhm))
+any rb = divider.Add(new Circuits.Resistor(1kOhm))
 input.Connect(ra.A)
 ra.B.Connect(rb.A)
 rb.B.Connect(divider.Ground)
 output.Connect(ra.B)
-var battery = outer.Add(new Circuits.VoltageSource(10V))
+any battery = outer.Add(new Circuits.VoltageSource(10V))
 battery.A.Connect(input)
 battery.B.Connect(outer.Ground)
 outer.Step()
@@ -283,7 +284,7 @@ print(output.Voltage)           // 5V
 ```
 
 Changing a value (`r.Resistance = 2kOhm`), switching, connecting or adding parts makes the circuit compile again on the next step; the capacitors keep their charge,
-the inductors their current and the scopes their samples. The level of a source (`Level`, `Amplitude`, `Frequency`) changes without a new plan.
+the inductors their current, flip-flops and counters what they hold (until `Reset()`) and the scopes their samples. The level of a source (`Level`, `Amplitude`, `Frequency`) changes without a new plan.
 
 ## Parameters and subcircuits
 
@@ -295,13 +296,13 @@ same name. `Bind(c => ...)` runs now and every time a parameter changes - it set
 #import "circuits"
 
 class LowPass : Circuits.Circuit {
-    construct(float r : any, float cap : any) : base("lowpass") {
+    construct(defined float r : any, defined float cap : any) : base("lowpass") {
         this.Parameter("R", r)
         this.Parameter("C", cap)
-        var input = this.AddPort("in")
-        var output = this.AddPort("out")
-        var res = this.Add(new Circuits.Resistor(1))
-        var c = this.Add(new Circuits.Capacitor(1))
+        any input = this.AddPort("in")
+        any output = this.AddPort("out")
+        any res = this.Add(new Circuits.Resistor(1))
+        any c = this.Add(new Circuits.Capacitor(1))
         input.Connect(res.A)
         res.B.Connect(c.A)
         c.B.Connect(this.Ground)
@@ -309,7 +310,7 @@ class LowPass : Circuits.Circuit {
         this.Bind(func (Circuits.Circuit p) on res => { Resistance = p.Get("R") })   // (bound to the part: a capture would be a copy)
         this.Bind(func (Circuits.Circuit p) on c => { Capacitance = p.Get("C") })
     }
-    float Cutoff() { return this.Value("1/(2*pi*R*C)") }
+    public float Cutoff() { return this.Value("1/(2*pi*R*C)") }
 }
 var filter = new LowPass(1kOhm, 1uF)
 print(Math.Round(filter.Cutoff()))     // 159
@@ -344,10 +345,21 @@ layout (`D0`, `Q0`, `Clock`, ...), the state survives a recompile of the circuit
 | `Adc(bits = 8, supply = 5V)`, `Dac(bits = 8, supply = 5V)` | D = (2^bits - 1) In / V+ (rounded down), O = V+ D / (2^bits - 1) |
 | `SevenSegmentDecoder(supply = 5V, blankInput = false, blankOnF = false)` | the segments a..g of the hex digit I3..I0 |
 | `SevenSegment(point = false, supply = 5V)` | a display: segment lit while its pin is high, draws no current; `Digit` |
+| `LedDisplay(point = false, anode = false, color = "red", ratedCurrent = 10mA)` | the same made of LEDs with a common cathode (or anode), so it needs resistors and can be multiplexed; `Segment(i)` the LED of a segment (0 is a, 7 the point), `Common` its shared pin, `Digit` what the eye sees |
 | `Monostable(time = 10ms, retriggerable = false, invertTrigger = false, supply = 5V)` | an edge at the input makes Q high for `time` |
 | `PhaseComparator(supply = 5V)` | like the type II of a 4046: an edge at I1 drives O high, one at I2 low, after both O is open |
 | `Vco(supply = 5V)` | like the VCO of a 4046: the frequency grows with Vi, set by the capacitor between C1/C2 and the resistors at R1/R2 |
 | `TriState(supply = 5V, onResistance = 0.1, offResistance = 10 GOhm, offGroundResistance = 0)` | Out follows In while Control is high, else it is open |
+| `Keypad(layout = "4x4", bounce = 0)` | ports `Row(i)`, `Column(i)`; a push button at every crossing, `4x3` has no A to D. `Pressed` says which keys are held (`""`, `"5"`, `"1A"`), `Keys` which there are. Three keys at the corners of a rectangle connect the fourth, as without diodes |
+| `Servo(minPulse = 1ms, maxPulse = 2ms, range = 180, turnTime = 0.1s)` | ports `Signal`, `Plus`, `Minus`; the length of the pulses is the angle, 60 degrees take `turnTime` at 5 V. `Angle`, `Target`, `Pulse`, `IsTurning`. It works above 3.5 V, a signal of 3.3 V is enough |
+| `TextDisplay(size = "16x2", pins = "4bit", address = 0x27)` | a text display with an HD44780: `VCC`, `GND`, `RS`, `RW`, `E` and `D4` to `D7` (`8bit`: `D0` to `D7`), or `i2c`: only the supply, and at `address` on the simulated I2C bus the usual expander. `Row(i)` and `Text` tell what stands on it, `Glyph(code, row)` the program's own characters, `IsOn`, `HasPower`, `Light`, `CursorAt(row, column)`. Not there: reading and the busy flag (it is never busy), the contrast, the Japanese characters |
+| `GraphicDisplay(size = "128x64", pins = "i2c", address = 0x3C)` | a display of dots with an SSD1306: `VCC`, `GND`, and with `4wire` also `SCK`, `SDA`, `RES`, `DC`, `CS`; `i2c`: only the supply, and at `address` on the simulated I2C bus. It understands the commands and addressing modes of the data sheet, also the picture that moves by itself (0x26 to 0x2F, 0xA3; 0x2E puts the lines back in their order, the columns stay where they are). `Picture(buffer)` gives the lit dots (rows from the top, bit 7 on the left), `LitDots()` how many, `IsOn`, `HasPower`, `Contrast`. Like the usual modules it stays dark until the program has switched on the charge pump (0x8D, 0x14): `LacksPump`. Not there: scrolling by itself (the commands are taken in), reading |
+| `LedMatrix(modules = 1, pins = "3wire")` | 8 x 8 LEDs with a MAX7219, up to 8 in a row: `VCC`, `GND`, `DIN`, `CS`, `CLK`, `DOUT`; `spi`: only the supply, and at the simulated SPI device. The first module of the chain, the one at `DIN`, is on the right. `Register(module, number)`, `Brightness(module)`, `Picture`, `LitDots()` |
+| `Stepper(wires = "4wires", steps = 200, voltage = 5V, resistance = 50, inductance = 20mH, rate = 500)` | a stepper motor: `4wires` (`A+`, `A-`, `B+`, `B-`), `5wires` (`COM`, `A` to `D`) or `board`, with a ULN2003 (`IN1` to `IN4`, `+`, `-`). The shaft goes to where the currents of the windings pull it, half steps too, at most `rate` steps a second: driven faster it loses steps. `Position` in steps, `Angle`, `Force`, `IsTurning`, `WindingCurrent(i)` |
+| `RotaryEncoder(module = false, detents = 20, edge = 5ms, bounce = 0)` | a rotary encoder with a push button: `A`, `C`, `B`, `S1`, `S2`, or as a `module` (KY-040) `CLK`, `DT`, `SW`, `+`, `GND` with its pull-ups. From one rest to the next the contacts change four times, `edge` apart; to the right A closes first. `Position` (setting it turns the knob there), `Turn(rests)`, `Place(rest)` without turning, `Pressed` |
+| `DipSwitch(count = 4, bounce = 0)` | up to 12 switches in one housing, `A(i)` to `B(i)`; `Closed` (`"1010"`, the first switch first) |
+| `RgbLed(anode = false, ratedCurrent = 20mA)` | three LEDs in one housing: `R`, `G`, `B`, `COM`; `Part(i)` one of them |
+| `LedBar(count = 10, color = "red", ratedCurrent = 20mA)` | up to 12 LEDs in a row, `A(i)` to `K(i)`; `Part(i)` one of them |
 
 A full adder of 4 bits gives 9 + 7 + 1 = 17, an ADC of 8 bits reads 3.3 V at 5 V as 168, and a PLL of the VCO, the phase comparator and an RC filter locks onto
 60 Hz.
@@ -359,7 +371,7 @@ the comparators react one time step late and the discharge transistor has a resi
 
 `AudioInput(amplitude = 1V, device = "", rate = 44100Hz)` is the input of sound: a voltage source that `ProcessAudio` drives with the samples (full scale is `amplitude`) -
 or, with a `device` ("default", "sim", a name of `Audio.Board.Inputs()`), what that sound device records. `AudioOutput(device = "default", fullScale = 1V, rate = 44100Hz)` is a
-loudspeaker: the voltage between its pins plays on the device (to the circuit it is 1 MOhm). Both open their device when the circuit is compiled and hand the sound over in the
+loudspeaker: the voltage between its pins plays on the device (to the circuit it is 1 MOhm; a fourth argument is another `resistance`, 8 Ohm for a real one). `Buzzer(active = true, voltage = 5V, frequency = 2.3kHz, device = "default")` makes its own tone while it has voltage; a passive one is a piezo of 20 nF that sounds as it is driven. `Muted` silences each of them without changing the circuit. Both open their device when the circuit is compiled and hand the sound over in the
 kernel (see "Sound devices" below); a device that cannot be opened leaves the circuit running without sound and says why in `DeviceError`.
 `circuit.ProcessAudio(sound, input, output, reference = undefined, outputScale = amplitude, oversample = 4)` sends an `Audio.Sound` of
 `#import "audio"` (or any object with Data, Offset, Frames, Channels and Rate) through the circuit and returns the samples at `output` - mono,
@@ -371,19 +383,19 @@ frames, channels, rate, ...)` takes raw 16 bit samples; the circuit keeps its st
 #import "circuits"
 #import "audio"
 
-var tone = Audio.Sound.Tone(1000, 100, 0, 100, 22050)        // or Audio.Sound.FromWav(bytes of a .wav file)
+var tone = Audio.Sound.Tone(1000, 100, Audio.Wave.Sine, 100, 22050)        // or Audio.Sound.FromWav(bytes of a .wav file)
 var c = new Circuits.Circuit()
-var input = c.Add(new Circuits.AudioInput(3V))
-var r = c.Add(new Circuits.Resistor(1kOhm))
-var d1 = c.Add(new Circuits.Diode("1N4148"))
-var d2 = c.Add(new Circuits.Diode("1N4148"))
+any input = c.Add(new Circuits.AudioInput(3V))
+any r = c.Add(new Circuits.Resistor(1kOhm))
+any d1 = c.Add(new Circuits.Diode("1N4148"))
+any d2 = c.Add(new Circuits.Diode("1N4148"))
 input.A.Connect(r.A)
 input.B.Connect(c.Ground)
 r.B.Connect(d1.A)
 d1.B.Connect(c.Ground)
 d2.A.Connect(c.Ground)
 d2.B.Connect(r.B)
-var samples = c.ProcessAudio(tone, input, r.B, undefined, 1V)   // a diode clipper: distortion
+var samples = c.ProcessAudio(tone, input!Circuits.AudioInput, r.B!Circuits.Port, undefined, 1V)   // a diode clipper: distortion
 var result = new Audio.Sound(tone.Rate, 1, samples)
 print(result.ToWav().length)                                  // the bytes of a .wav file (write them with #import "filesystem")
 // result.Open().Play(result) plays it on the sound device
@@ -403,25 +415,30 @@ drops the older half then and goes on - the scopes of a schematic roll with 8192
 | `Times()`, `Samples(name)` | the recorded times (seconds) and samples (volts, amperes) as `float[]` |
 | `Last(name)`, `Count`, `Clear()` | the last sample, the number of samples, start again |
 | `Trace(name, columns, span = 0, trigger = 0, level = 0, times = "")` | a channel over `columns` columns of a screen, computed natively: the last samples, or `span` seconds - from the latest crossing of `level` (`trigger` 1 rising, 2 falling); `times` multiplies another channel in (power); `[first column with data, values...]` |
+| `Traces(a, b, columns, span = 0, trigger = 0, level = 0, source = "")` | two channels over the same time, triggered by one of them (`source`, else `a`): `[first column with data, values of a..., values of b...]` |
 | `Pairs(x, y, count = 2000)` | the last pairs of two channels for an XY display: `[x0, y0, x1, y1, ...]` |
-| `Stats(name, times = "")` | measurements of a channel over what the scope holds, computed natively: `[count, min, max, average, rms, frequency in Hz (0: none found), duration in s]`; average and rms over whole periods (between the first and the last rising crossing of the middle, with a hysteresis of a tenth of peak to peak) |
-| `Spectrum(name, size = 512, fmax = 20kHz)` | the spectrum of a channel, computed natively: `size` samples taken at the rate `2 * fmax` (fmax 0: the rate of the simulation), mean removed, Hann window; `[bin width in Hz, amplitude of bin 1, ..., of bin size/2]` |
+| `Stats(name, times = "", span = 0)` | measurements of a channel over what the scope holds - or over its last `span` seconds (the frequency is always that of all) -, computed natively: `[count, min, max, average, rms, frequency in Hz (0: none found), duration in s]`; average and rms over whole periods (between the first and the last rising crossing of the middle, with a hysteresis of a tenth of peak to peak) |
+| `Spectrum(name, size = 512, fmax = 20kHz, span = 0)` | the spectrum of a channel, computed natively: `size` samples taken at the rate `2 * fmax` (fmax 0: the rate of the simulation), mean removed, Hann window; `[bin width in Hz, amplitude of bin 1, ..., of bin size/2]`; `span`: of each bin the largest value over all windows that ended within that time, for a picture that shall miss nothing since the one before |
 
-**`Multimeter`**: `Multimeter.Volts(a, b = undefined)` (between two ports), `Multimeter.Amps(part)`, `Multimeter.Rms(samples)`.
+**`Multimeter`**: `Multimeter.Volts(a, b = undefined)` (between two ports), `Multimeter.Amps(part)`, `Multimeter.Rms(samples)`. As a part, `Multimeter(mode = "dc")` measures between its pins
+`A` (+) and `B` (COM): `Mode` is `dc`, `ac` (10 MOhm, up to 1000 V), `amps` (0.1 Ohm in series, up to 10 A) or `ohm` (drives 1 mA from at most 3 V, up to 10 MOhm). `Reading(scope)` is the value in `Unit` - undefined
+beyond the range (`OL`), or, with `Live`, because the part it should measure has a voltage of its own. `ac` is the effective value without the DC part, so it needs a `Scope` with a channel `y` of its voltage.
+
+**`Oscilloscope()`** is a part with the inputs `Channel1` and `Channel2` of 1 MOhm each against `Ground`; a `Scope` records it.
 
 **`Fft`**: `Fft.Magnitudes(samples)` gives the amplitudes of the frequencies 0 to half the sample rate (the samples are padded with zeros to a power of two; bin `k`
 is `k * sampleRate / n`). `Fft.Dominant(samples, sampleRate)` is the strongest frequency other than DC:
 
 ```fire
 var lc = new Circuits.Circuit()
-var l = lc.Add(new Circuits.Inductor(1mH))
-var cap = lc.Add(new Circuits.Capacitor(1uF, 1V))
+any l = lc.Add(new Circuits.Inductor(1mH))
+any cap = lc.Add(new Circuits.Capacitor(1uF, 1V))
 l.A.Connect(cap.A)
 l.B.Connect(lc.Ground)
 cap.B.Connect(lc.Ground)
 lc.TimeStep = 1us
 var scope = new Circuits.Scope(lc)
-scope.Voltage("v", cap.A)
+scope.Voltage("v", cap.A!Circuits.Port)
 lc.Run(10ms)
 print(Circuits.Fft.Dominant(scope.Samples("v"), 1MHz))   // about 5kHz
 ```
@@ -433,9 +450,9 @@ Derive from `Circuits.TwoTerminal` (or `Circuits.Part` with `AddPort`) and put t
 | Method of the part | When | Solver calls |
 |---|---|---|
 | `Stamp(solver)` | when the circuit is compiled | `Conductance(p, q, g)`, `VoltageBranch(k, plus, minus)` |
-| `StampStep(solver)` | every step | `CurrentInto(port, amps)`, `BranchValue(k, volts)` |
-| `Commit(solver)` | after every step | `BranchCurrent(k)`, `NodeVoltage(node)`; `solver.time`, `solver.dt` |
-| `Branches()` | | the number of extra unknowns (1 for a voltage source; its index is `branch`) |
+| `StampStep(solver)` | every step | `CurrentInto(p, amps)`, `BranchValue(k, volts)` |
+| `Commit(solver)` | after every step | `BranchCurrent(k)`, `NodeVoltage(node)`; `solver.StepTime`, `solver.Dt` |
+| `Branches()` | | the number of extra unknowns (1 for a voltage source; its index is `Branch`) |
 | `Reset()`, `CurrentRaw()` | | back to time 0; the current of the part |
 
 A part of your own steps in fire: while a circuit has one with `StampStep` or `Commit`, every step goes through fire (still with the solving in the kernel). A part
@@ -446,8 +463,8 @@ alone again. The same holds for instruments of your own (any object with `Record
 /// A lamp: a resistor that glows above 1 W.
 class Lamp : Circuits.TwoTerminal {
     construct() : base("lamp") { }
-    override undefined Stamp(Circuits.Solver solver) { solver.Conductance(this.A, this.B, 1.0 / 50) }
-    override float CurrentRaw() { return this.VoltageRaw() / 50 }
+    public override undefined Stamp(Circuits.Solver solver) { solver.Conductance(this.A, this.B, 1.0 / 50) }
+    public override defined float CurrentRaw() { return this.VoltageRaw() / 50 }
     bool Glows() { return this.PowerRaw() > 1 }
 }
 ```
@@ -472,12 +489,12 @@ and the parts at the simulated devices below are attached parts too.
 /// A part in fire: drives its pin with a square wave of 1 kHz.
 class Blinker : Circuits.Attached {
     construct() : base("blink") { this.AddPin("out") }
-    override undefined Update(float time) { this.DriveHigh(0, (Math.Floor(time * 2000)!int) % 2 == 0) }
+    public override undefined Update(float time) { this.DriveHigh(0, (Math.Floor(time * 2000)!int) % 2 == 0) }
 }
 
 var c = new Circuits.Circuit()
-var b = c.Add(new Blinker())
-var r = c.Add(new Circuits.Resistor(1kOhm))
+any b = c.Add(new Blinker())
+any r = c.Add(new Circuits.Resistor(1kOhm))
 b.Pin(0).Connect(r.A)
 r.B.Connect(c.Ground)
 c.Run(0.1ms)
@@ -490,24 +507,27 @@ fire (see [Speed](#speed)).
 ## Parts at the simulated devices
 
 The GPIO, I2C and SPI packages have a simulated device each (the chip `"sim"`, the bus `"sim"`, the device `"sim"`; [Devices](../devices/README.md)). These parts connect a circuit to
-them: a program that uses the simulated devices - directly or through the device framework (`gpio:gpiosim`, `i2c:sim`, `spi:sim`) - talks to the circuit, without a
+them: a program that uses the simulated devices - directly or through the device framework (`gpio:sim`, `i2c:sim`, `spi:sim`) - talks to the circuit, without a
 change in the program when it later runs on the board.
 
 | Part | Pins | |
 |---|---|---|
-| `GpioLine(line, supply = 3.3V, outputResistance = 25 Ohm)` | `P` | a line of the simulated GPIO chip: while the program has the line as an output, the pin drives the circuit with 0 V or the supply; otherwise the line follows the circuit (high above half the supply) - a button, a sensor, a signal for the program |
-| `I2cAdc(address = 0x48, channels = 4, reference = 5V, bits = 8)` | `In(k)` | an analog-to-digital converter on the simulated I2C bus: register k is the value of channel k (0 V is 0, `reference` the largest number); with more than 8 bits registers 2k (high byte) and 2k+1 (low byte) |
-| `I2cDac(address = 0x60, channels = 1, reference = 5V)` | `Out(k)` | a digital-to-analog converter: what the program writes into register k comes out as k / 255 of `reference` |
+| `GpioLine(line, supply = 3.3V, outputResistance = 25 Ohm)` | `P` | a line of the simulated GPIO chip: while the program has the line as an output, the pin drives the circuit with 0 V or the supply; otherwise the line follows the circuit (high above half the supply) - a button, a sensor, a signal for the program. The pull resistors of the program and those of the board (`Gpio.Sim.Pull`) are part of the circuit; an open drain only pulls low |
+| `I2cAdc(address = 0x48, channels = 4, reference = 5V, bits = 8)` | `In(channel)` | an analog-to-digital converter on the simulated I2C bus: register k is the value of channel k (0 V is 0, `reference` the largest number); with more than 8 bits registers 2k (high byte) and 2k+1 (low byte) |
+| `I2cDac(address = 0x60, channels = 1, reference = 5V)` | `Out(channel)` | a digital-to-analog converter: what the program writes into register k comes out as k / 255 of `reference` |
 | `SpiShiftOut(supply = 5V)` | `Q(0..7)` | a shift register with outputs (like a 74HC595): the last byte the program sent over SPI |
 | `SpiShiftIn(supply = 5V)` | `D(0..7)` | a shift register with inputs (like a 74HC165): the program reads the levels as the first byte of every transfer |
+| `TextDisplay("16x2", "i2c", 0x27)` | `Vcc`, `Gnd` | a text display with its I2C expander (PCF8574): what the usual libraries send to the address (bit 0 RS, 1 RW, 2 E, 3 the light, 4 to 7 the data) |
+| `GraphicDisplay("128x64", "i2c", 0x3C)` | `Vcc`, `Gnd` | a display of dots (SSD1306): a transfer begins with the control byte, 0x00 for commands, 0x40 for dots, as the usual libraries send it |
+| `LedMatrix(1, "spi")` | `Vcc`, `Gnd` | 8 x 8 LEDs (MAX7219) at the SPI device: a transfer has two bytes for each module, the register and its value; they count when it ends |
 
 ```fire
 #import "circuits"
 
 var c = new Circuits.Circuit()
-var line = c.Add(new Circuits.GpioLine(3))          // GPIO line 3 of the chip "sim"
-var r = c.Add(new Circuits.Resistor(100))
-var led = c.Add(new Circuits.Led("red"))
+any line = c.Add(new Circuits.GpioLine(3))          // GPIO line 3 of the chip "sim"
+any r = c.Add(new Circuits.Resistor(100))
+any led = c.Add(new Circuits.Led("red"))
 line.P.Connect(r.A)
 r.B.Connect(led.A)
 led.B.Connect(c.Ground)
@@ -519,7 +539,7 @@ print(led.IsOn)                                     // True
 ```
 
 The schematic has them as elements too (the category Devices of the palette): `GpioLine` (`line`, `supply`), `I2cAdc` (`address` like `0x48`, `channels`,
-`reference`, `bits`), `I2cDac`, `SpiShiftOut` and `SpiShiftIn`.
+`reference`, `bits`), `I2cDac`, `SpiShiftOut` and `SpiShiftIn`; `TextDisplay` and `GraphicDisplay` with `pins` = i2c and `LedMatrix` with `pins` = spi are of the category Display.
 
 ### Real time
 
@@ -550,7 +570,7 @@ it the simulation manages and the step it takes for that (`1/100 real time 100% 
 
 Where the platform has threads (the virtual machine, native programs for Linux, Windows and macOS), real time runs in a thread of the kernel: after the
 first `AdvanceRealTime` the circuit simulates on by itself, at its `Speed`, and the program only *services* it with each further `AdvanceRealTime` (the
-circuit view does that with every picture). So drawing, events and garbage collection of the program do not hold the simulation up - sound stays
+circuit view does that with every picture). So drawing and events of the program (or a long call it makes) do not hold the simulation up - sound stays
 without gaps.
 
 Parts written in fire (`StampStep`, `Commit`) do not run in the thread. Each service calls them with the voltages of now; what `StampStep` adds to the
@@ -575,7 +595,7 @@ interpolated; when one is missing the last one holds (`Missing` counts them). St
 | `WritePcm(data, offset, frames, channels = 1, fullScale = 1V)`, `ReadPcm(data, offset, maxFrames, fullScale = 1V)` | 16 bit sound (little endian; channels are mixed); a full-scale sample is `fullScale` volts |
 | `Count`, `Capacity`, `Rate`, `Lost`, `Missing`, `Clear()` | samples in it, the most it holds (default one second), samples per second, samples given up because nobody read them, samples missing for a source |
 
-```fire
+```fire fragment
 var input = c.Input(guitar, 48kHz)
 var output = c.Output(amp.Out, c.Ground, 48kHz)
 input.Write(samples)          // volts
@@ -588,7 +608,7 @@ var volts = output.Read()     // 4800 samples
 A stream can go to a sound device, or come from one, without the program in between - **the fast way**: the kernel hands the samples to the device itself (with the platform layer
 of the package `audio`, [Sound](../audio/README.md)), also while the circuit runs in its thread.
 
-```fire
+```fire fragment
 c.PlayTo(amp.Out)                                  // the voltage of amp.Out on the default device: 1 V is full scale
 c.RecordFrom(guitar, "default", 0.5V)              // the microphone drives the source `guitar`: full scale is 0.5 V
 c.AdvanceRealTime()                                // (or the circuit view) - the circuit runs on in its thread
@@ -597,7 +617,7 @@ c.AdvanceRealTime()                                // (or the circuit view) - th
 `circuit.PlayTo(plus, minus = ground, device = "default", fullScale = 1V, rate = 44100Hz)` and `circuit.RecordFrom(source, device = "default", fullScale = 1V, rate = 44100Hz)` make the
 stream and attach it; on a stream of `Output` or `Input` the same is `stream.PlayTo(device, fullScale = 1V, latency = 50ms)` and `stream.RecordFrom(device, fullScale, latency)`,
 `StopDevice()` ends it. The names are those of `Audio.Output` and `Audio.Input` ("default", "pulse", "alsa:<pcm>", ...); `"sim"` is a simulated device of the kernel: it keeps what it
-played (`stream.SimPlayed()`, volts) and records what the program gives it (`stream.SimInput(bytes)`, 16 bit mono). `Playing`, `Recording`, `FramesPlayed`, `FramesRecorded` tell
+played (`stream.SimPlayed()`, volts) and records what the program gives it (`stream.SimInput(data)`, 16 bit mono). `Playing`, `Recording`, `FramesPlayed`, `FramesRecorded` tell
 how it goes. Louder samples than full scale are clipped; a stereo input is mixed to one.
 
 * **Latency.** An output starts when `latency` of sound is there and keeps about that much between the circuit and the speaker; more means fewer dropouts and later sound.
@@ -610,7 +630,7 @@ how it goes. Louder samples than full scale are clipped; a stereo input is mixed
 **The raw way** - when the program wants to see or change the sound - is a stream and the package `audio`: `Audio.Input.Read` gives bytes, `stream.WritePcm` puts them into
 the circuit; `stream.ReadPcm` takes what the circuit made, `Audio.Output.Offer` plays it.
 
-```fire
+```fire fragment
 var mic = new Audio.Input("default", 48000)
 var spk = new Audio.Output("default", 48000)
 var inS = c.Input(guitar, 48kHz)
@@ -636,10 +656,10 @@ more keeps a circuit with attached parts in real time in the virtual machine (a 
 ```fire
 var c = new Circuits.Circuit()
 c.TimeStep = 100us
-var out = c.Add(new Circuits.GpioLine(5))
-var back = c.Add(new Circuits.GpioLine(6))
-var r = c.Add(new Circuits.Resistor(10kOhm))
-var cap = c.Add(new Circuits.Capacitor(1uF))
+any out = c.Add(new Circuits.GpioLine(5))
+any back = c.Add(new Circuits.GpioLine(6))
+any r = c.Add(new Circuits.Resistor(10kOhm))
+any cap = c.Add(new Circuits.Capacitor(1uF))
 out.P.Connect(r.A)
 r.B.Connect(cap.A)
 cap.B.Connect(c.Ground)
@@ -648,12 +668,31 @@ c.RunAlongside()
 
 var o = new Gpio.Pin("sim", 5)
 var i = new Gpio.Pin("sim", 6)
+i.Input()
 o.Output(true)
 while (!i.Read()) { Sleep(1) }      // about 7 ms later: RC * ln 2
 ```
 
 This is the class `Simulation` of the package `devices`: `Simulation.Start(s)` makes any object of a class derived from it (with `Advance()`) the simulation that runs
 alongside the program; the simulated GPIO chip, I2C bus and SPI device call `Simulation.Touch()` before every access.
+
+**The pins of a program in another process.** `Circuits.PinLink` is the time of a program that runs somewhere else, with what it does to its pins; `new Circuits.LinkedPin(link, line, supply = 3.3V, pull = 45kOhm, fixedUp, fixedDown)`
+puts a line of it into the circuit (`P`). The circuit runs 20 ms behind the program and gives every change its time step; when the program stands in the debugger the circuit stands too, at the same moment. PWM comes as frequency and
+duty, and the circuit makes the edges - a period of fewer than 20 steps is fed as its average. `Feed(data, count, known)` takes the records (`native/abi/fire_pkg_abi.h`), `RunOn` lets the circuit run on while the program stands, `Nudge(seconds)` moves it a
+little, `ProgramTime` is how far it has come, and `Circuit.RunLinked(until)` simulates without the clock (tests). spark's [simulation](../tools/spark.md#the-simulation) is made of this.
+
+The way back: `link.Fetch(buffer)` gives what the circuit did with the pins, as records for the program. A `LinkedPin` hears the circuit with a hysteresis (high above 55 % of the supply, low below 45 %): `Sensed` is 1, 0 or undefined, `IsOpen` is true while nothing outside of the
+chip holds the pin (more than 10 MOhm; a capacitor counts as holding), `IsOverpowered` while the circuit is stronger than the output. `new Circuits.LinkedAdc(link, address, channel, reference = 3.3V, bits = 8)` measures a voltage for a converter on the program's simulated I2C bus.
+
+**The buses of the program.** `new Circuits.LinkedChip(link)` is a chip with a port for every channel or bit that was added: `AddInput(address, channel, reference = 3.3V, bits = 8)` measures for a converter on the program's simulated I2C bus,
+`AddOutput(address, channel, reference = 3.3V, bits = 8, outputResistance = 10 Ohm)` gives the voltage of a number the program wrote, `AddSent(bit, supply = 3.3V)` is an output of a shift register at the simulated SPI device and `AddAnswer(bit, supply = 3.3V)` an input of one:
+bits 0 to 7 are the last byte sent or the first byte of the answer, the next ones are registers behind it, up to 31. `VoltsAt`, `NumberAt`, `LevelAt`, `IsOpenAt` and `IsOverpoweredAt` tell what is at a port.
+
+Set `Program` of a circuit to a `PinLink` before a drawing is loaded, and its `GpioLine`, `I2cAdc`, `I2cDac`, `SpiShiftOut`, `SpiShiftIn`, the `TextDisplay` and `GraphicDisplay` with `pins` = i2c and the `LedMatrix` with `pins` = spi belong to that program instead of this one.
+
+A display has no registers whose last value would do. `Circuits.WrittenLog` keeps the records of what was written to one (`Take`), for a circuit that joins a running program (`Put`).
+
+`Circuits.Renames` compares the names in a schematic with those it had before (`Find`), for who names its inputs and parts from outside.
 
 ## Speed
 
@@ -664,6 +703,8 @@ The first step after a change compiles the circuit:
 2. **Sparse factorization.** The kernel decides the order of the pivots once and writes the elimination as a list of operations on the entries that are not zero
    (including the ones that fill in). A step only walks that list: a chain of 200 resistors and capacitors (202 unknowns) has 802 entries instead of 40804.
 3. **Many steps in one call.** Without parts or instruments in fire, `Run(5ms)` is one call of the kernel; the scopes record into buffers of the kernel.
+3. **Rest.** When some steps in a row change nothing - no voltage, no charge, no temperature - and no source, chip or part in fire goes with the time, the next steps are not computed: the time goes on and the scopes get their samples.
+   Whatever changes the circuit - a switch, a knob, a pin - ends the rest at once.
 
 A chain of 20 RC stages (41 unknowns), 5000 steps: 11 ms in the virtual machine (6.2 s before the kernel), 1.8 ms in a native build (166 ms before).
 
@@ -703,22 +744,26 @@ print(s.ToText())                      // the schematic as the text of a .biscui
 ```
 
 - **Elements:** `Circuits.Symbols.Catalog()` lists them with their properties (`category|type|name:kind=default;...`):
-  Wire, Ground, Resistor, Capacitor, Inductor, Switch (`closed`, `momentary`), Source and Rail (`waveform` dc/sine/square, `voltage`, `frequency`, `offset`, `phase`, `duty`;
-  a rail is a source to ground with one pin), CurrentSource, AudioInput (`device`: records from a sound device), AudioOutput (`device`, `fullScale`: a loudspeaker), LogicInput, Diode, Zener, Led, Transistor and Mosfet (`model`, `flip`), Formula, OpAmp, Comparator,
+  Wire, Ground, Resistor, Capacitor, Inductor, Switch (`closed`, `momentary`, `normallyClosed`: `closed` then opens the contact, `bounce`), PushButton (in the palette only: a Switch with `momentary`), Source and Rail (`waveform` dc/sine/square, `voltage`, `frequency`, `offset`, `phase`, `duty`, `limit`: the most current, 0 none;
+  `output`: false switches it off; a rail is a source to ground with one pin), CurrentSource, AudioInput (`device`: records from a sound device), AudioOutput (`device`, `fullScale`, `resistance`, `muted`: a loudspeaker), Speaker (in the palette only: an AudioOutput of 8 Ohm), Buzzer (`active`, `voltage`, `frequency`, `device`, `muted`), LogicInput, Diode, Zener, Led, Transistor and Mosfet (`model`, `flip`), Formula, OpAmp, Comparator,
   And/Nand/Or/Nor/Xor/Xnor (`inputs`), Not, Buffer, DFlipFlop, SRLatch, JKFlipFlop (`falling`, `reset`, `spacing`), SchmittTrigger (`lower`, `upper`,
   `inverting`), Counter, Timer555 (DFlipFlop, Counter and Timer555 also in Falstad's chip layout: `layout` = falstad puts their pins on all four sides as there,
-  `spacing` 4 or 2; the 555 then takes its supply at the Vcc pin, `groundPin`), Potentiometer (`position`; potentiometers with the same `group` turn together, like a stereo potentiometer), Transformer (`ratio`, `coupling`, `width`, `reverse`), Relay (`coil` both/start/end),
+  `spacing` 4 or 2; the 555 then takes its supply at the Vcc pin, `groundPin`), Potentiometer (`position`, `taper` linear/log/antilog; potentiometers with the same `group` turn together, like a stereo potentiometer), Transformer (`ratio`, `coupling`, `width`, `reverse`), Relay (`coil` both/start/end),
   Switch2 (`position`, `throws`, `centerOff`, `link`: switches of the same link move together), AnalogSwitch, AnalogSwitch2 (`swap`), Lamp, Fuse, Crystal,
   LightResistor, Thermistor, Memristor, SparkGap, TransmissionLine (`width`), Sweep (one pin, like a rail), RelayCoil and RelayContact (`label`), Jfet (`pChannel`, `flip`),
   Darlington, Thyristor and Triac (`smallGrid`, `legacy`: where Falstad puts the gate), Diac, Varactor, TunnelDiode, Unijunction (`flip`), the tubes VacuumDiode, Triode and Pentode (`model`, `parameters`, `flip`), VCVS, VCCS, CCCS, CCVS,
   CurrentConveyor, Ota, Optocoupler, the logic chips TFlipFlop, Latch, RingCounter, Multiplexer, Demultiplexer, HalfAdder, FullAdder, SipoShift, PisoShift,
-  Adc, Dac, SevenSegmentDecoder, SevenSegment, Monostable, PhaseComparator, Vco (always in Falstad's chip layout; `bits`, `spacing` and the options of the
+  Adc, Dac, SevenSegmentDecoder, SevenSegment (`mode`: logic, cathode or anode - made of LEDs with one more pin, `color`, `rated`; `layout` = falstad puts that pin where Falstad's display has it), Monostable, PhaseComparator, Vco (always in Falstad's chip layout; `bits`, `spacing` and the options of the
   chip) and TriState (`flip`: the control on the other side); sources and rails also have the waveforms triangle,
-  sawtooth and noise, LogicOutput, Probe (`measure` voltage - the value now -, max, min, peakToPeak, average, rms or frequency, from what it recorded),
+  sawtooth and noise, LogicOutput, Probe (`measure` voltage - the value now -, max, min, peakToPeak, average, rms or frequency, from what it recorded), Multimeter (`mode` dc/ac/ohm/amps),
+  Oscilloscope (pins CH1, CH2 and GND - without a wire at GND it measures against ground -; `timePerDiv`, `trigger`, `triggerLevel`, `triggerSource` 1/2, `range`, `range2`, `display` time/spectrum/xy, `maxFrequency`, `fftSize`, `persistence`),
   Scope (`probe` = the name of an element or one of its pins - `R1.2` counted from 1, or the name of a port of its part: `Q1.B` -, `quantity`
   voltage/current/power (v * i), `timePerDiv` (the time base: 10 divisions across; 0 = one step per pixel), `trigger` free/rising/falling through `triggerLevel`,
-  `display` time, xy (the current of the element over its voltage, its characteristic curve) or spectrum - an FFT analyzer: the last `fftSize` samples (128 .. 4096, default 512) taken at twice `maxFrequency` (default 20kHz; 0: at the rate of the simulation, the axis automatically), Hann window, in dB, computed natively; `range`), Label (`text`), Pin (`port`: a port of the circuit, so a schematic can be a subcircuit), Text, and the parts at the simulated devices: GpioLine,
-  I2cAdc, I2cDac, SpiShiftOut, SpiShiftIn (see [Parts at the simulated devices](#parts-at-the-simulated-devices)).
+  `display` time, xy (the current of the element over its voltage, its characteristic curve) or spectrum - an FFT analyzer: the last `fftSize` samples (128 .. 4096, default 512) taken at twice `maxFrequency` (default 20kHz; 0: at the rate of the simulation, the axis automatically), Hann window, in dB below the strongest line of the last moments, computed natively; `range`; `persistence`, the afterglow of the screen: the time in which a light falls to 1/8, like `300ms` - 0, the default: none -, with it a spectrum also shows what happened between two pictures), Label (`text`), Pin (`port`: a port of the circuit, so a schematic can be a subcircuit), Text, and the parts at the simulated devices: GpioLine,
+  I2cAdc, I2cDac, SpiShiftOut, SpiShiftIn (see [Parts at the simulated devices](#parts-at-the-simulated-devices)), Keypad (`layout` 4x4/4x3, `bounce`, `pressed`), TextDisplay (`size` 16x2/20x4/16x4/20x2/8x2,
+  `pins` 4bit/8bit/i2c, `address`, `color` green/blue), Motor (`voltage`, `speed`, `stallCurrent`, `idleCurrent`, `startTime`, `inductance`, `load`, `held`, `fan`: how it looks), Servo (`minPulse`, `maxPulse`, `range`, `turnTime`),
+  GraphicDisplay (`size` 128x64/128x32, `pins` i2c/4wire, `address`, `color` white/blue/two: yellow above blue), LedMatrix (`modules`, `pins` 3wire/spi, `color`), Stepper (`wires` 4wires/5wires/board, `steps`, `voltage`, `resistance`, `inductance`, `rate`),
+  RotaryEncoder (`module`, `detents`, `edge`, `bounce`, `position`, `pressed`), DipSwitch (`count`, `bounce`, `closed`), RgbLed (`common` cathode/anode, `rated`), LedBar (`count`, `color`, `rated`).
 - **Pins:** two-pin elements at their two points (a source and a diode: `-`/anode at the first point); a transistor has its base at the first point and collector and
   emitter 2 units to the sides of the second, an op amp its inputs 2 units to the sides of the first point and the output at the second, a gate its inputs 2 units apart
   - all as in Falstad's simulator (a unit of the grid is 8 of its pixels). Chips (555, flip-flops, counter, the logic chips) are boxes with their pins down the left and right side
@@ -727,8 +772,39 @@ print(s.ToText())                      // the schematic as the text of a .biscui
   contacts 2 units to the sides of the second and the coil below them.
 - **Values** are numbers with an SI prefix and a unit after it (`4.7k`, `10uF`, `2.2µH`, `1meg`) or expressions of the parameters of the circuit (`2*R + 1k`): they are
   worked out again when a parameter changes.
+- `s.Operate(e, value)` moves a part as a hand does while the circuit runs - a switch, a logic input (`"true"`), a selector switch or a potentiometer (its position; the
+  `group` or `link` moves along), the temperature or the light at a sensor, the dial of a multimeter (`"ohm"`), a source (`"voltage=3.3;output=true"`), a blown fuse (`""` puts in a new one), whether a sound is muted - and says whether that changed anything; `Circuits.Schematic.CanOperate(e)`, `Circuits.Schematic.State(e)`: how it stands now, as `Operate` takes it. The part stays the same object, it is not made again as by `Set`.
 - `s.Move(e, x1, y1, x2, y2)`, `s.Set(e, key, value)`, `s.Rename(e, name)`, `s.Remove(e)`, `s.Clear()`, `s.Find(name)`, `s.PartOf(name)`; an element tells `PinCount`,
   `PinX(i)`/`PinY(i)`, `PinVoltage(i)`, its `Part` and an `Error` when its part could not be made (an unknown model).
+
+`schematic.Netlist()` gives the circuit in words: each part with its values and the node every pin is on, the nodes with the pins that meet there, and what is wrong (a pin connected
+to nothing, no ground). `Netlist(true)` adds the voltage of each node, once the circuit has run. Values that are as usual are left out.
+
+#### Changing a circuit by names
+
+`schematic.Change(changes)` changes the circuit without points of the grid: a program says which pin goes to which node, where the parts stand and how the wires run is found
+(near what they go to, with few bends, around other parts). One change a line (or with `;` between):
+
+| | |
+| --- | --- |
+| `add Resistor R2 resistance=1k a->VCC b->N1` | a part: its kind, its name (without one the next free), its values, its pins with the node each goes to. A value alone is the main one (`add Resistor R2 1k`) |
+| `add Led D2 color=blue resistance=470 a->N4 b->GND` | an LED and a resistor in series with it, as two parts |
+| `remove C1` | takes it out, with the wires that would lead nowhere then |
+| `connect R1.b C1.a` | joins the two nodes |
+| `connect C1 a->N2` | the pin leaves the node it was on and goes to this one |
+| `disconnect R1.b` | the pin leaves its node; what else is on it stays together (the part moves when it has to) |
+| `set R1 resistance=470` | a value |
+
+A node is `GND`, a name as `Netlist` gave it before the changes (`N1`, `VCC`), a pin (`R1.a`) or a new one (`N99`). Parts without a name are `#1`, `#2`, ... as in `Netlist`. The result is `""`, or why it
+cannot be done: then nothing of it was. `Change(changes, true)` only tells that. In a `CircuitView` its own `Change` is one step of the undo.
+
+```fire
+#import "circuits"
+var circuit = new Circuits.Circuit()
+var schematic = new Circuits.Schematic(circuit)
+print(schematic.Change("add Rail VCC voltage=5\nadd Resistor R1 330 a->VCC b->N1\nadd Led D1 a->N1 b->GND"))
+print(schematic.Netlist())
+```
 
 ### The file and the generated class
 
@@ -736,7 +812,7 @@ A `.biscuit` file is that text: JSON with the elements (`type`, `name`, `from`, 
 `timeStep` and `parameters`. Like a `.fxml` file ([UI markup (.fxml)](../ui/markup.md)) it is compiled into a script: **one class**, named like the file (or `class`), that derives from
 `Circuits.Circuit`, loads the schematic in its constructor and has a field for every named element, typed with its part.
 
-```fire
+```fire fragment
 #include "Amp.biscuit"          // in a project the file is compiled with the others, no #include
 
 var amp = new Amp()
@@ -763,7 +839,7 @@ pin of R1 (counted from 1), `Q1.B` the port named B of its part:
 The schematic puts a port of that name on the node of the pin (`AddPort`, as a Pin element does), so the generated class can be a part of another circuit:
 it gets a member `Circuits.Port In` per port, marked `[Colorize 0xE03030]` - the editor shows `amp.In` in the color of the port (SPEC 5.12).
 
-```fire
+```fire fragment
 var amp = new Amp()
 var top = new Circuits.Circuit("top")
 top.Add(amp)
@@ -788,7 +864,7 @@ scopes drawn into the schematic. While `running` it simulates in real time at th
 
 ![The 555 blinker that comes with spark, running in a CircuitView](../images/circuit-view.png)
 
-```fire
+```fire fragment
 #import "circuits.ui"
 #include "Blinker.biscuit"
 
@@ -813,12 +889,12 @@ A click toggles switches (a `momentary` one while it is held) and logic inputs -
 | move, stretch | drag the selection; drag an end of a selected element |
 | rotate, flip, duplicate, delete | R (Shift+R counterclockwise), F, Ctrl+D, Del (or `RotateSelection(ccw)`, `MirrorSelection(horizontal)`, ...) |
 | copy, paste | `SelectionText()` gives the selection as JSON (the format of the file), `PasteText(text)` inserts it a little offset and selects it; names stay when they are free |
-| find, replace | `FindNext(text, backwards)` selects and shows the next element whose name or value contains the text; `ReplaceAll(find, replace, selectionOnly)` |
+| find, replace | `FindNext(text, backwards)` selects and shows the next element whose name or value contains the text; `ReplaceAll(find, replacement, selectionOnly)` |
 | undo, redo | Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z (`Undo()`, `Redo()`) |
 | properties | double click or Enter: the view's own editor, or `OnEdit` of the program |
 | the circuit | `SetCircuitProperty("class" / "namespace" / "timeStep", text)` and `CircuitProperty(key)` (with undo); `Positions()` lists what can be operated while it runs (potentiometers - a group once -, switches, push buttons, selector switches, logic inputs) and `Operate(index, value)` operates it; `Ports()` lists the Pin elements and the parts bound to devices; `PortLines()` the inputs and outputs (`index|name|direction|pin|color|error`), `AddPort(direction, pin)`, `SetPort(index, key, value)`, `RemovePort(index)` change them with undo |
 | zoom, pan | the wheel zooms at the pointer, the middle or right button pans; `FitToView()` |
-| context menu | a right click without dragging: on an element Attach Scope (voltage, current, power), an XY scope, Attach FFT Analyzer; on a pin a scope for that pin; properties, rotate, flip, duplicate, delete; on a scope time, spectrum or XY; on empty space run, reset, select all, fit, grid, values, current. `AttachScope(element, quantity, display)` does the same from a program |
+| context menu | a right click without dragging: on an element Attach Scope (voltage, current, power), an XY scope, Attach FFT Analyzer; on a pin a scope for that pin; properties, rotate, flip, duplicate, delete; on a scope time, spectrum or XY; on empty space run, reset, select all, fit, grid, values, current. `AttachScope(e, quantity, display)` does the same from a program |
 
 The view draws at the full resolution of the screen (a UI.Root with `Scaling` above 1): lines and text are sharp, not stretched. Changes that keep the connections
 (moving a scope, a text, or a group as a whole) do not compile the circuit again - the simulation and the scopes go on.
@@ -826,9 +902,84 @@ The view draws at the full resolution of the screen (a UI.Root with `Scaling` ab
 **Info box.** While exactly one element is selected, a box at the top right shows its values, like the one at the bottom right of Falstad's simulator: its kind
 and name, its properties with a unit, the voltage across it, the current through it and the power (a part with more pins: the voltage of each pin). For a scope
 (also as FFT analyzer or XY) and a probe it shows what was recorded: max, min, peak to peak, average, rms, frequency and period, the time it covers - and for a
-spectrum the strongest line and the width of a bin. `InfoLines(element)` gives the lines.
+spectrum the strongest line and the width of a bin. `InfoLines(e)` gives the lines. The box grows with its values and does not shrink again, so it stands still while they
+change quickly; another element starts with its own width.
+
+**Colours.** The view takes the ground of the theme of its root, and in a light theme (`Root.Dark` false) lines, texts, wires and marks are dark; it follows when
+the theme changes. The screens of the scopes, the light of LEDs, displays and lamps and the colours of the inputs and outputs are the same in both. With
+`ThemeColors = false` the view has a dark ground of its own in every theme.
 
 `OnChange` (or `TakeChanged()`) reports every change - `view.Schematic.ToText()` is the file to save.
+
+## Parts as they look (`UI.CircuitFace`)
+
+`UI.CircuitFace` shows **one** part of a schematic as the real thing looks - a switch with its lever, a push button, a knob with a scale, an LED that is as bright as its current
+makes it, a lamp, digits, an oscilloscope - and lets you operate it while the circuit runs. It is an element of the markup, so a front panel is a `.fxml` file:
+
+![A front panel of circuit faces, dark](../images/circuit-faces-dark.png)
+
+![The instruments: multimeters, sensors, relays, a power supply, generators, fuses, a speaker, a buzzer, a microphone and a display made of LEDs](../images/circuit-instruments-dark.png)
+
+![Three power supplies: 5 V without a limit, one at its limit of 20 mA with an LED, one below its limit with the knob on A, one of 5 V with a battery of 12 V at it and neither light lit](../images/circuit-supplies-light.png)
+
+![The oscilloscope with two channels: over the time, as a spectrum, XY, and small without knobs](../images/circuit-scopes-light.png)
+
+```xml
+<Window Class="Panel" Title="Front panel" Width="700" Height="470" namespace:circuits="UI">
+  <StackPanel Orientation="Horizontal" Spacing="22">
+    <circuits:CircuitFace Show="Main" Caption="Main switch"/>
+    <circuits:CircuitFace Show="Count" Key="C" Tone="blue"/>
+    <circuits:CircuitFace Show="Scope" Width="440" Height="270"/>
+  </StackPanel>
+</Window>
+```
+
+`Show` is the name of the element in the drawing; the circuit is `Circuit`, or without it the data context (`window.SetDataContext(new Board())`, `DataContext="{Binding Board}"` at
+the panel around the faces). The element is looked up again when the schematic changes; without one there is an empty frame, and the tooltip says why. The sample **FrontPanel**
+(Help > Samples > Circuits) is the panel of the picture ([light](../images/circuit-faces-light.png)). In code: `ui.Add(new UI.CircuitFace(circuit, "S1", x, y))`. With `Steady` a face shows a circuit that stands: an LED is as bright as its current of this moment, and one that is dimmed with PWM keeps its average.
+
+| Element | Looks like | Mouse, touch | Keys (with the focus) |
+|---|---|---|---|
+| Switch | toggle switch | a click or the wheel | Space, up, down |
+| Switch with `momentary` | push button | held as long as it is pressed; Shift+click keeps it down until the next one | Space, Enter: as long as the key is down |
+| Switch2 | selector switch | a click beside the knob takes that position, one on it the next | arrows, Home, End, Space |
+| LogicInput | slide switch | a click | Space, 0, 1, arrows |
+| Potentiometer | knob with a scale | drag around it, or from its middle up and down; Shift: ten times finer; the wheel; a double click asks for a value (`4.7k`, `30 %`) | arrows, Page Up/Down, Home, End; Enter asks |
+| Led, Lamp, LogicOutput | light | | |
+| SevenSegment | digits in one housing; `Show="A1,A2,A3"`: several, from left to right | | |
+| Probe | display with its value, five times a second | | |
+| Scope | oscilloscope, one channel | knobs for volts (a click: as it fits), time and trigger (a click: free, rising, falling); wheel on the screen: time; drag it: up and down, when stopped also back in time; YT/FFT: over the time or a spectrum; RUN/STOP | Space, left/right: time, up/down: volts, Page Up/Down: level, T: trigger, M: the display, + and - |
+| Oscilloscope | the same with two channels; also XY | a click on a number at the top chooses the channel of the knobs; the trigger goes through both | also 1 and 2: the channel |
+| Multimeter | hand-held meter; `OL` beyond its range, `Err` for ohms at a voltage | a click on V=, V~, Ω, A=, or the wheel | left, right |
+| Thermistor, LightResistor | thermometer, sensor with a slider | drag, the wheel; a double click asks for a value | arrows, Page Up/Down, Home, End; Enter asks |
+| Source, Rail with dc | power supply that shows its volts and amperes | the knob (Shift: finer) for the voltage or, with the switch V/A, the limit of the current - its right end is no limit; the button *Output*; a double click asks (`5 V`, `20 mA`). *CV* is lit while the voltage holds, *CC* while the limit does, neither while a higher voltage outside leaves a supply with a limit without a current (the display shows that voltage and 0 A, the tooltip says why) | arrows, Page Up/Down; V, A: what the knob turns; Space: output; Enter asks |
+| Source, Rail with another waveform, Sweep | function generator | knobs for Hz and V, buttons for the waveform and the output; a double click asks (`2.5k`, `3 V`) | left/right: Hz, up/down: V, F: waveform, Space: output |
+| Relay, RelayCoil | relay with its armature | | |
+| Fuse | glass fuse, whole or blown | a click on a blown one replaces it | Space |
+| AudioOutput, Buzzer, AudioInput | speaker, buzzer, microphone, with ten lights for how loud it is | a click mutes it | Space |
+| Keypad | keypad with its keys; the ones that are pressed have a ring | a key is held as long as it is pressed; Shift+click keeps it down until the next click, so that several are | the digits, A to D, * and #: as long as the key is down |
+| TextDisplay | text display with its dots, green or blue; dark without its light, empty without a supply | | |
+| Motor | motor with a disc on its shaft, or a fan (`fan`), its rpm and ten marks for the load; faster than the eye follows it is a blur | pressed it is held; the wheel is the load, in steps of 5 % | Space: held as long as the key is down; arrows: the load; Home: none |
+| Servo | servo with its horn on a scale, the angle and the length of the pulses | | |
+| GraphicDisplay | module with its dots, white, blue or yellow above blue; as bright as its contrast | | |
+| LedMatrix | 8 x 8 LEDs for each module, as bright as they are driven | | |
+| Stepper | motor with a hand on its shaft, the angle and the steps it has gone | | |
+| RotaryEncoder | knob with a mark and its rests; pressed it has a ring | the wheel or a drag around it turns it rest by rest, its middle is the button | arrows; Space: the button |
+| DipSwitch | housing with its switches | a click on a switch | the digits: that switch |
+| RgbLed | clear LED that shines in the mixed colour | | |
+| LedBar | bar with its LEDs | | |
+
+![A keypad, text displays, motors, fans and servos](../images/circuit-devices-light.png)
+
+![Graphic displays, LED matrices, stepper motors, rotary encoders, a DIP switch, a bar of LEDs and LEDs with three colours](../images/circuit-screens-light.png)
+
+- `Caption` and `Link` are the two lines below it (`HideCaption` leaves them out), `Tone` the colour of a cap, a light or digits, `Zoom` its size - the size follows from the kind;
+  only an oscilloscope takes `Width` and `Height` (320 x 200 and more, below 420 without knobs). It draws itself, sharp at every scaling, and follows dark and light.
+- What a hand does at an instrument is not written into the drawing of a `.biscuit`: the properties of the element in memory change, the file does not.
+- `Key="C"`: a key of its own (a letter or a digit) that works while any face of the same container has the focus. On a touch screen each finger holds its own button.
+- `OnOperate` is called when the user moved it. The tooltip tells the state in words: `on, 9.1 mA`. An LED above twice its rated current gets a warning sign.
+- The faces keep the circuit running in real time while they are shown, together: many faces and a `CircuitView` of the same circuit do not make it run faster. `Running = false`: the
+  program runs the circuit. They read it at most 30 times a second and draw only what changed.
 
 ## The circuit editor of spark
 
@@ -855,7 +1006,7 @@ with the next free name and color; the dialog follows every change at once (its 
 any pin (also of a wire or a ground) offers **Make Pin an Input/Output of the Circuit** - an element without a name gets one first (R1, W2, ...) - or removes the
 port bound there. The drawing marks every bound pin with a dot in the color of its port and its name (`> In1` for an input, `Out1 >` for an output).
 
-**Samples** loads one of the example circuits of the editor (our own, embedded in `fire.UI.Markup`, `CircuitSamples.All`): an RC
+**Samples** loads one of the example circuits of the editor (files of the extension, `tools/spark/ext/circuit/samples`): an RC
 low-pass, an LC tank, a bridge rectifier, a Zener regulator, a transistor switch, an inverting amplifier, a Schmitt trigger oscillator, a 555 blinker, a
 counter with a 7-segment display and a full adder. When a circuit is already drawn, the editor asks before it replaces it (Undo brings it back) - the same
 for the import.
@@ -868,14 +1019,51 @@ analog switches, lamps, fuses, memristors, spark gaps, LDRs, thermistors, transm
 relay coils and contacts, JFETs, Darlingtons, thyristors, triacs, diacs, unijunction transistors, varactors, tunnel diodes, triodes, current conveyors, OTAs, optocouplers, the controlled
 sources whose expression is linear, D flip-flops, 555 timers and counters (in Falstad's chip layout, `layout` = falstad), T flip-flops, latches, ring counters, multiplexers,
 demultiplexers, adders, shift registers, ADCs, DACs, 7-segment decoders and displays, monostables, VCOs, phase comparators, tri-state buffers, logic inputs and outputs, probes,
-labels, texts and scopes become elements. What the package has not got (latches with enable pins, 14- and 16-segment displays, nonlinear controlled sources, saturation of a transformer, ...) is
+labels, texts and scopes become elements. What the package has not got (latches with enable pins, 14- and 16-segment displays, displays with a colon, nonlinear controlled sources, saturation of a transformer, ...) is
 listed. Of the 373 example circuits in text form, 336 come over without leaving an element out. In the XML format the values come from the named attributes; pots
 linked there (`li`) get a common `group`, the scopes look at the first value of their plot.
 `forge falstad circuit.txt -o circuit.biscuit` (or `circuit.xml`) does the same on the command line.
 
-**Help > Samples > Circuits** has two projects that use a drawn circuit in a program: *RcFilter* (the class of `RcFilter.biscuit` in a circuit of the
+**In the spark written in fire** the editor is the extension `spark.circuit` (`tools/spark/ext/circuit`): the CircuitView runs **in spark's own
+process** (circuits.ui is fire; the kernel of the simulation runs in its thread) and pauses while another document is shown. The palette of
+`Circuits.Symbols.Catalog()` - each part with the picture of its symbol - with a filter (a row starts placing
+that part) is the panel **Toolbox** of spark (docked at the left, View > Toolbox shows it again); it places the parts in the circuit editor that
+is active. In the strip of the document run/pause, reset, the speed, rotate both ways, mirror both ways, fit, *Ports...* (the panel of the inputs
+and outputs: a row each with its colour - a click on it offers the palette of colours and a field for `#RRGGBB` -, its name, input or output, its pin
+and remove; *Add input*, *Add output*), *Samples...* (ten examples; Undo brings the circuit back), *Import* (a Falstad file named
+in the bar, or the clipboard, through `forge falstad`) and *Script* (the problems and the class forge makes of the file, from `generate` of forge serve). The selected element - name, the
+properties of its kind with their unit and default, its values now - or, with nothing selected, the circuit - class, namespace, time step, speed,
+the positions to operate - a potentiometer as a slider, a push button as a button that is closed while it is held, switches and logic inputs on or
+off, a selector switch as a choice - and the pins of the inputs and outputs - are rows of spark's Properties panel (`Spark.PropertySet`). Undo, copy
+and paste (the JSON of the file), find and replace go through the view. An example or an import asks before it replaces a drawn circuit
+(an empty one is replaced at once); Undo brings the old one back.
+
+**Help > Samples > Circuits** has four projects that use a drawn circuit in a program: *FrontPanel* (the parts of `Board.biscuit` [as they look](#parts-as-they-look-uicircuitface), in
+markup), *RcFilter* (the class of `RcFilter.biscuit` in a circuit of the
 program, driven at its input `In`, read at `Out`, a part changed while it runs) and *AudioFuzz* (tones through a diode clipper with a tone filter,
-`Fuzz.biscuit`: `ProcessAudio` with its `AudioInput` and the port `Out`, played clean and distorted on the sound device).
+`Fuzz.biscuit`: `ProcessAudio` with its `AudioInput` and the port `Out`, played clean and distorted on the sound device). The fourth, *TrafficLight*, goes the other way: the pins of a program drive the circuit, shown in the
+[simulation](../tools/spark.md) of spark while you debug it (F5).
+
+## The simulation of spark
+
+A `.fsim` file is a page with the visible parts of circuits, the parts of the section [Parts as they look](#parts-as-they-look-uicircuitface), which spark shows
+and operates while the circuits run ([spark](../tools/spark.md#the-simulation)). It is JSON with one entry per line:
+
+```json
+{
+  "format": 1,
+  "circuits": [
+    { "name": "Board", "file": "../Board.biscuit" }
+  ],
+  "objects": [
+    { "show": "Board.Main", "at": [ 24, 24 ], "caption": "Main switch" },
+    { "show": "Board.Scope", "at": [ 200, 352 ], "size": [ 480, 288 ] }
+  ]
+}
+```
+
+`file` is relative to the `.fsim`; `show` is the name of the circuit and of the element. An object can also have a `key` (operates it from the keyboard) and a
+`color`. Fields that spark does not know stay in the file.
 
 ## Coming next
 

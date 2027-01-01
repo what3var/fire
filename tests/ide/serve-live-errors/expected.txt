@@ -1,0 +1,161 @@
+== 2
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+19:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+21:0 E4022 Unknown identifier 'unknownThing'
+== 3
+9:0 TC008 'Person' has no field, property or method 'Nam'
+12:19 E3150 Expected a name after '.'
+15:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+21:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+23:0 E4022 Unknown identifier 'unknownThing'
+== 4
+9:0 TC008 'Person' has no field, property or method 'Nam'
+12:15 E3227 Something is missing at the end of the line: the next one begins with 'int'
+17:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+23:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+25:0 E4022 Unknown identifier 'unknownThing'
+== 5
+9:0 TC008 'Person' has no field, property or method 'Nam'
+12:26 E3066 Expected ')' after the if condition
+18:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+24:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+26:0 E4022 Unknown identifier 'unknownThing'
+== 6
+9:0 TC008 'Person' has no field, property or method 'Nam'
+12:27 E3047 Expected '}' at the end of the block
+17:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+23:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+25:0 E4022 Unknown identifier 'unknownThing'
+== 7
+9:0 TC008 'Person' has no field, property or method 'Nam'
+11:20 E3047 Expected '}' at the end of the block
+15:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+21:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+23:0 E4022 Unknown identifier 'unknownThing'
+== 8
+9:0 TC008 'Person' has no field, property or method 'Nam'
+11:24 E3145 Expected a parameter name
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+19:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+21:0 E4022 Unknown identifier 'unknownThing'
+== 9
+9:0 TC008 'Person' has no field, property or method 'Nam'
+11:0 E4059 Field 'voi' of class 'Person' needs a type: a field is not declared with 'var' (use the type it holds, or 'any' if every type is allowed)
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+19:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+21:0 E4022 Unknown identifier 'unknownThing'
+== 10
+9:0 TC008 'Person' has no field, property or method 'Nam'
+11:23 E1004 String literals must not span multiple lines
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+19:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+21:0 E4022 Unknown identifier 'unknownThing'
+== 11
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+18:8 E3227 Something is missing at the end of the line: the next one begins with 'int'
+19:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+21:0 E4022 Unknown identifier 'unknownThing'
+== 12
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+18:11 E3150 Expected a name after '.'
+20:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+22:0 E4022 Unknown identifier 'unknownThing'
+== 13
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+18:13 E3041 Unexpected token ')' (RParen)
+19:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+21:0 E4022 Unknown identifier 'unknownThing'
+== 14
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+18:7 E1004 String literals must not span multiple lines
+19:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+21:0 E4022 Unknown identifier 'unknownThing'
+== 15
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+18:15 E3041 Unexpected token ')' (RParen)
+21:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+23:0 E4022 Unknown identifier 'unknownThing'
+== 16
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+19:12 E3148 Expected ')' after the argument list
+22:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+24:0 E4022 Unknown identifier 'unknownThing'
+== 17
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+18:1 E3041 Unexpected token '}' (RBrace)
+19:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+21:0 E4022 Unknown identifier 'unknownThing'
+== 18
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+18:9 E3227 Something is missing at the end of the line: the next one begins with 'int'
+19:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+21:0 E4022 Unknown identifier 'unknownThing'
+== 19
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+20:12 E3145 Expected a parameter name
+24:0 TC012 Method 'N' of 'Q' is private and cannot be called from here.
+25:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+27:0 E4022 Unknown identifier 'unknownThing'
+== 20
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+20:9 E3227 Something is missing at the end of the line: the next one begins with '}'
+22:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+24:0 E4022 Unknown identifier 'unknownThing'
+== 21
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+18:12 E3227 Something is missing at the end of the line: the next one begins with 'int'
+19:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+21:0 E4022 Unknown identifier 'unknownThing'
+== 22
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+19:5 E3040 Expected '[' after the array element type in 'new'
+21:0 E4022 Unknown identifier 'unknownThing'
+== 23
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+18:9 E3042 Invalid expression in a format string: Expected a name after '.' (18:14)
+19:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+21:0 E4022 Unknown identifier 'unknownThing'
+== 24
+9:0 TC008 'Person' has no field, property or method 'Nam'
+13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+18:9 E1006 Format strings must not span multiple lines
+19:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+21:0 E4022 Unknown identifier 'unknownThing'
+== 25
+9:0 TC008 'Person' has no field, property or method 'Nam'
+12:5 E3041 Unexpected token 'public' (Public)
+16:1 E3041 Unexpected token '}' (RBrace)
+19:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
+21:0 E4022 Unknown identifier 'unknownThing'
+== 26
+3:3 E3150 Expected a name after '.'
+5:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+== 27
+3:3 E3150 Expected a name after '.'
+4:0 E4022 Unknown identifier 'q'
+5:0 TC001 Cannot assign a value of type 'string' to 'r' of type 'int'
+== 28
+4:14 E3150 Expected a name after '.'
+7:0 TC001 Cannot assign a value of type 'string' to 'r' of type 'int'
+== 29
+3:4 E3000 Expected a name after '?.'
+5:0 TC001 Cannot assign a value of type 'string' to 'r' of type 'int'
+== 30
+5:0 TC001 Cannot assign a value of type 'string' to 'r' of type 'int'
+== 31
+3:0 TC008 'Person' has no method 'Sayy'
+5:0 TC001 Cannot assign a value of type 'string' to 'r' of type 'int'

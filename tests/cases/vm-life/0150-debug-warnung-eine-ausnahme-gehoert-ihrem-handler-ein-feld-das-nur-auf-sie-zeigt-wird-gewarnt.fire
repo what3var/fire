@@ -1,0 +1,32 @@
+class Failure : Exception {
+    public int code
+    construct(string message, int code) : base(message) { this.code = code }
+    destruct() { print("~Failure " + this.code) }
+}
+class Log { public Failure last }
+class T {
+    static int Fail(int code) {
+        throw new Failure("failed", code)
+    }
+    public static undefined Remember(Log log, int code) {
+        try {
+            T.Fail(code)
+        } catch (Failure e) {
+            log.last = e
+        }
+    }
+    public static undefined Keep(Log log, int code) {
+        try {
+            T.Fail(code)
+        } catch (Failure e) {
+            log.last = take e
+        }
+    }
+}
+var log = new Log()
+T.Remember(log, 1)
+print("after Remember")
+T.Keep(log, 2)
+print("kept " + log.last.code)
+//# modes: Debug
+//# name: Debug: eine Ausnahme gehoert ihrem Handler - ein Feld, das nur auf sie zeigt, wird gewarnt (take haelt sie am Leben)

@@ -1,0 +1,3 @@
+class Calc {
+    public static int Twice(int x) { return x * 2 }
+}

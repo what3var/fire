@@ -1,0 +1,15 @@
+/user/7?tab=a%20b 200 user 7 tab a b path /user/7 [&lt;7&gt;]
+/user/a%2Fb 200 user a/b tab none path /user/a/b [&lt;a/b&gt;]
+/user/me 200 me [T]
+/user/ 404
+/docs/a/b 200 docs a/b [T]
+/ 200 start [T]
+/index.fxml 200 start [T]
+/shop 200 shop [T]
+/shop/ 200 shop [T]
+/shop/cart 200 cart [T]
+/shop/cart.fxml 200 cart [T]
+/shop/cartx 404
+go {"patches": [], "title": "Leaving", "go": "/user/7"}
+no script as an address 4500
+

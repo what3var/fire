@@ -1,0 +1,33 @@
+#import "Reader"
+#import "reflection"
+var b = new Reader.Box<defined int>()
+print(b.v)
+print(b.Try())
+print(Type.Of(b).Name)
+int u
+try { b.Put(u) } catch (e) { print(e.Message) }
+class Kennel : Reader.Full<defined Reader.Dog> {
+    public defined Reader.Dog other = new Reader.Dog()
+    public defined Reader.Dog given
+    construct(Reader.Dog a, Reader.Dog b) : base(a) { this.given = b }
+    public override undefined Seen() { print(this.v.name + " " + this.other.name + " " + this.given.name) }
+}
+var rex = new Reader.Dog()
+var d = new Reader.Full<defined Reader.Dog>(rex)
+print(d.Get().name)
+new Kennel(rex, rex)
+print(d.Try())
+var p = new Reader.Box<int>()
+print(p.v)
+List<defined int> l = Reader.Lists.Make()
+l.Add(4)
+try { l.Add(u) } catch (e) { print(e.Message) }
+print(Reader.Lists.Sum(l))
+print(Reader.Lists.IsDef(l))
+print(Reader.Lists.IsDef(new List<int>()))
+var o = Reader.Lists.Of<defined int>(3)
+print(Reader.Lists.IsDef(o))
+print(Type.Of(o).Name)
+defined int z = o[0]
+print(z)
+try { z = o[3] } catch (e) { print(e.Message) }

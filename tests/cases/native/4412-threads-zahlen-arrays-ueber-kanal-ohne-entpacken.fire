@@ -1,4 +1,4 @@
-class Holder { float vals[]; construct(int n) { this.vals = new float[n] } }
+class Holder { public float vals[]; construct(int n) { this.vals = new float[n] } }
 class P {
     static undefined Send(Channel<float[]> fc, Channel<int[]> ic, Channel<Holder> hc, Channel<string[]> sc) {
         float f[] = new float[1000]
@@ -14,7 +14,7 @@ class P {
         for (int i = 0; i < s.length; i++) { s[i] = "s" + i }
         sc.Send(take s)
     }
-    static defined int Main() {
+    public static defined int Main() {
         var fc = new Channel<float[]>(1)
         var ic = new Channel<int[]>(1)
         var hc = new Channel<Holder>(1)

@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "name": "spark.packets",
+  "type": "library",
+  "import": "spark.packets",
+  "references": [ { "project": "../../api/spark.api.fireproj" } ],
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The packet recordings of spark: a .fplog of the device manager (one packet per line: time, direction, device, the bytes in hex) as a table - time, direction, device, length, the bytes in hex and as text; filtered by direction, copied as text."
+  },
+  "spark": {
+    "api": "1",
+    "entry": "SparkPackets.Extension",
+    "title": "@title",
+    "editors": [ { "id": "packets", "class": "SparkPackets.Factory", "files": ["*.fplog"], "title": "@editor" } ]
+  }
+}

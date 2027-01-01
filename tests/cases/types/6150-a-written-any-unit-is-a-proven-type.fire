@@ -1,0 +1,29 @@
+// SPEC 5.8, DECISIONS Nachtrag 25.12.2026 (5): a result, a variable and a lambda declared or known as `int : any` give List<int : any>, which is no List<int>
+#import "linq"
+class U {
+	public static List<T> ListOf<T>(T x) {
+		var l = new List<T>()
+		l.Add(x)
+		return l
+	}
+	public static List<R> Map<R>(string s, R lambda<string> f) { return new List<R>() }
+	public static undefined Go(any p) {
+		List<int> a = U.ListOf("3cm".ToInt())
+		List<int:cm> b = U.ListOf("3cm".ToInt())
+		var v = "3cm".ToInt()
+		List<int> c = U.ListOf(v)
+		int:any y = 5
+		List<int> d = U.ListOf(y)
+		List<int> e = ["3"].Select(s => s.ToInt()).ToList()
+		List<int> f = ["3"].Select<int>(s => s.ToInt()).ToList()
+		List<int> g = U.ListOf(p!int)
+		int lambda<string> h = s => s.ToInt()
+		List<int> i = ["3"].Select(h).ToList()
+		U.Map<int:cm>("3cm", s => s.ToInt())
+		U.Map<int:cm>("3cm", s => 3kg)          // TC006
+		var q = ["3cm"].Select<int:cm>(s => 3kg)        // TC006
+		int n[] = [1]
+		int o[] : any = n         // an array of `int` is no array of `int : any`
+	}
+}
+//# name: types: a written `int : any` is a proven type

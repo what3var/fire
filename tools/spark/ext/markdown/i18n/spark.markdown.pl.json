@@ -1,0 +1,110 @@
+{
+  "title": "Markdown",
+  "editor": "Edytor Markdown",
+  "command": {
+    "help": "Dokumentacja"
+  },
+  "setting": {
+    "mode": "Jak otwierają się pliki Markdown"
+  },
+  "help": {
+    "missing": "Nie znaleziono dokumentacji fire (FIRE_DOCS albo docs/ obok spark)."
+  },
+  "tool": {
+    "mode": "Widok",
+    "back": "Wstecz",
+    "back.tip": "Wróć do poprzedniej strony (Alt+Lewo)",
+    "forward": "Dalej",
+    "forward.tip": "Przejdź do następnej strony",
+    "help": "Pomoc",
+    "help.tip": "Dokumentacja fire (Ctrl+F1)"
+  },
+  "mode": {
+    "edit": "Tekst",
+    "split": "Tekst i podgląd",
+    "preview": "Podgląd",
+    "surface": "Powierzchnia"
+  },
+  "link": {
+    "missing": "Link prowadzi donikąd: {file}"
+  },
+  "status": {
+    "preview": "Podgląd",
+    "position": "Wrs {line}, Kol {column}",
+    "zoom": "{zoom} %"
+  },
+  "canvas": {
+    "tool": "Narzędzie",
+    "select": "Zaznacz",
+    "container": "Kontener",
+    "rect": "Prostokąt",
+    "ellipse": "Elipsa",
+    "arrow": "Strzałka",
+    "pen": "Pióro",
+    "connect": "Połącz",
+    "text": "Tekst",
+    "embed": "Osadź...",
+    "embed.tip": "Osadź plik: kontener, który go pokazuje",
+    "embed.title": "Osadź plik",
+    "color": "Kolor",
+    "color.tip": "Kolor następnego elementu (i zaznaczonego kształtu lub linii)",
+    "fill": "Wypełnienie",
+    "fill.tip": "Wypełnienie następnego prostokąta lub elipsy (i zaznaczonego)",
+    "default": "Domyślny",
+    "red": "Czerwony",
+    "orange": "Pomarańczowy",
+    "yellow": "Żółty",
+    "green": "Zielony",
+    "blue": "Niebieski",
+    "purple": "Fioletowy",
+    "gray": "Szary",
+    "white": "Biały",
+    "save.hint": "To jest kanwa: zostanie zapisana jako .xmd, plik Markdown, który spark otwiera jako kanwę.",
+    "embed.done": "Osadzono {file}.",
+    "task.changed": "{file} zmienił się w międzyczasie: wczytano ponownie.",
+    "task.gone": "Zadanie w {file} nie jest już takie, jak zostawiło je to płótno: nic nie zmieniono.",
+    "delete": "Usuń",
+    "delete.tip": "Usuń zaznaczenie (Del)",
+    "fit": "Dopasuj",
+    "fit.tip": "Dopasuj wszystko do okna",
+    "missing": "brak pliku",
+    "convert.title": "Kanwa",
+    "convert.text": "Rozszerzone funkcje rysowania zmieniają dokument w kanwę. Nie wszystkie elementy są zgodne z Markdown.\n\nCzy zmienić rozszerzenie pliku z .md na .xmd?",
+    "convert.done": "Przemianowano na {file}: to teraz kanwa.",
+    "convert.failed": "Nie można zmienić nazwy „{file}”: {reason}",
+    "position": "Wrs {line}, Kol {column}"
+  },
+  "format": {
+    "bold": "Pogrubienie",
+    "bold.tip": "Pogrubienie (Ctrl+B)",
+    "italic": "Kursywa",
+    "italic.tip": "Kursywa (Ctrl+I)",
+    "strike": "Przekreślenie",
+    "strike.tip": "Przekreślenie (Ctrl+Shift+X)",
+    "code": "Kod",
+    "code.tip": "Kod w tekście (Ctrl+<)",
+    "heading": "Nagłówek",
+    "heading.tip": "Poziom nagłówka (Ctrl+1 do Ctrl+6, Ctrl+0 dla akapitu)",
+    "paragraph": "Akapit",
+    "level": "Nagłówek {level}",
+    "bullets": "Lista punktowana",
+    "bullets.tip": "Lista punktowana (Ctrl+Shift+8)",
+    "numbers": "Lista numerowana",
+    "numbers.tip": "Lista numerowana (Ctrl+Shift+7)",
+    "tasks": "Lista zadań",
+    "tasks.tip": "Lista zadań (Ctrl+Shift+L)",
+    "quote": "Cytat",
+    "quote.tip": "Cytat (Ctrl+Shift+Q)",
+    "outdent": "Zmniejsz wcięcie",
+    "outdent.tip": "Zmniejsz wcięcie (Shift+Tab na liście, Ctrl+[)",
+    "indent": "Zwiększ wcięcie",
+    "indent.tip": "Zwiększ wcięcie (Tab na liście, Ctrl+])",
+    "link": "Łącze",
+    "link.tip": "Łącze (Ctrl+K)",
+    "codeblock": "Blok kodu",
+    "codeblock.tip": "Blok kodu (Ctrl+Shift+K)",
+    "rule": "Linia pozioma",
+    "rule.tip": "Linia pozioma",
+    "menu": "Format"
+  }
+}

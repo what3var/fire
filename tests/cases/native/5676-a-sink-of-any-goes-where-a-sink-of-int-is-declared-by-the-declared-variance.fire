@@ -1,0 +1,18 @@
+// TYPING 3.2, TYPE_RELATION_EXCEPTIONS (DECISIONS Nachtrag 22.12.2026 (2), rule 3): an `ISink<any>` takes every value, so it goes where an
+// `ISink<int>` of an `in T` is declared - the declared variance allows it; the other way stays refused.
+interface ISink<in T> { undefined Put(T v) }
+interface ISource<out T> { T Get() }
+class Sink<T> : ISink<T> { public int n = 0
+    public undefined Put(T v) { this.n = this.n + 1 } }
+class Src<T> : ISource<T> { public T Get() { return undefined } }
+class U { public static int Feed(ISink<int> s) { s.Put(1); s.Put(2); return 2 } }
+ISink<int> s1 = new Sink<any>()
+s1.Put(5)
+print(U.Feed(new Sink<any>()))
+print(s1 is of ISink<int>)
+any raw = new Sink<any>()
+ISink<string> s3 = raw!ISink<string>
+s3.Put("x")
+print((raw!Sink<any>).n)
+any rawInt = new Sink<int>()
+try { ISink<any> s4 = rawInt!ISink<any>; print("wrong") } catch (Exception e) { print(e.Message) }

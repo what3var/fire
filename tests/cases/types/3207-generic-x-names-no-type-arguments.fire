@@ -1,0 +1,4 @@
+// `generic List<int>`: one or the other
+List<int> ints = new List<int>()
+generic List<int> both = ints
+//# name: types: generic List<int> is an error - generic X names no type arguments

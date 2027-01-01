@@ -1,0 +1,224 @@
+// Walks through the pages in test mode, without showing the window (`forge test`; docs/tools/testing.md).
+#import "testing"
+#import "ui"
+#import "time"
+#import "i18n"
+#import "process"
+#import "platform"
+
+namespace Installer {
+    class PagesTests {
+        SetupWindow Open(Platform.Scenario scenario, string license = "") {
+            var product = Product.Describe()
+            if (scenario == Platform.Scenario.Predecessor) { product.Predecessor = new Platform.Predecessor("Shop_is1") }
+            Texts.Load(product)
+            I18n.Culture = "en"
+            var installation = new Platform.Installation(take product)
+            installation.TestDuration = 0ms                  // a step with every Work
+            installation.Scenario = scenario
+            var window = new SetupWindow(new SetupState(take installation, license))
+            window.UIRoot.Draw()                             // (as on the screen: only now an element can have the focus)
+            return window
+        }
+
+        // Says yes to everything and gives the headings of the pages it came through, separated by commas.
+        string Walk(SetupWindow window) {
+            var seen = window.Page.Title()
+            for (var i = 0; i < 200 && window.Page.Title() != "done.title" && !window.State.TakenBack; i = i + 1) {
+                var page = window.Page
+                window.State.LicenseAccepted = true
+                window.State.Installation.AllowOlder = true
+                foreach (program in window.State.Installation.ProgramsInUse()) { program.RequestClose() }
+                if (page is of ProgramsPage programs) { programs.AgainClicked(undefined) }
+                window.OnTick()
+                if (window.Page == page && window.next.Visible && window.next.Enabled) { window.NextClicked(window.next) }
+                if (window.Page != page) { seen = seen + ", " + window.Page.Title() }
+            }
+            return seen
+        }
+
+        [Test "A new installation comes through all pages"]
+        undefined New() {
+            var window = this.Open(Platform.Scenario.New, "The license.")
+            Testing.Assert.AreEqual("welcome.title.New, license.title, folder.title, options.title, progress.title.New, done.title", this.Walk(window))
+            Testing.Assert.AreEqual(0, window.ExitCode)
+        }
+
+        [Test "Without a license, and with what is there already, there are fewer pages"]
+        [Parameters Platform.Scenario.New, "welcome.title.New, folder.title, options.title, progress.title.New, done.title"]
+        [Parameters Platform.Scenario.Update, "welcome.title.Update, progress.title.Update, done.title"]
+        [Parameters Platform.Scenario.Repair, "welcome.title.Repair, progress.title.Repair, done.title"]
+        [Parameters Platform.Scenario.Older, "welcome.title.Older, progress.title.Older, done.title"]
+        undefined Pages(Platform.Scenario scenario, string pages) { Testing.Assert.AreEqual(pages, this.Walk(this.Open(scenario))) }
+
+        [Test "The version of another installer: what goes with it is shown first"]
+        undefined Predecessor() {
+            var window = this.Open(Platform.Scenario.Predecessor)
+            window.NextClicked(window.next)
+            var page = window.Page!PredecessorPage
+            Testing.Assert.Contains("settings.ini", page.stays.Text)
+            Testing.Assert.IsTrue(page.obsoletePart.Visible && page.obsolete.Items.Count == window.State.Installation.Obsolete().Count)
+            Testing.Assert.IsTrue(page.asidePart.Visible && page.aside.Items.Count == window.State.Installation.SetAside().Count)
+            // hundreds of files are one line and a number
+            var many = new List<string>()
+            for (int n = 0; n < 300; n++) { many.Add("library" + n + ".dll") }
+            var brief = PredecessorPage.Short(many, 10)
+            Testing.Assert.IsTrue(brief.Count == 2 && brief[0] == "library0.dll, library1.dll, library2.dll, ..." && brief[1].Contains("297"), brief[1])
+            Testing.Assert.Contains(IO.Path.Combine(".install", "changed"), page.asideText.Text)
+            window.BackClicked(window.back)
+            Testing.Assert.AreEqual("welcome.title.Update, predecessor.title, progress.title.Update, done.title", this.Walk(window))
+        }
+
+        [Test "A program that runs has to be closed first"]
+        undefined Running() {
+            var window = this.Open(Platform.Scenario.RunningProgram)
+            window.NextClicked(window.next)
+            Testing.Assert.AreEqual("programs.title", window.Page.Title())
+            Testing.Assert.IsFalse(window.next.Enabled)
+            var page = window.Page!ProgramsPage
+            Testing.Assert.IsTrue(page.again.Focused)
+            page.CloseClicked(page.close)
+            window.OnTick()
+            Testing.Assert.IsTrue(window.next.Enabled)
+        }
+
+        [Test "The counter never goes back, and its total stays"]
+        undefined Counter() {
+            var window = this.Open(Platform.Scenario.RunningProgram)
+            var seen = window.counter.Text
+            window.NextClicked(window.next)
+            seen = seen + ", " + window.counter.Text
+            this.Walk(window)
+            Testing.Assert.AreEqual("Step 1 of 3, Step 1 of 3, Step 3 of 3", seen + ", " + window.counter.Text)
+            Testing.Assert.AreEqual("Finish", window.next.Text)
+        }
+
+        [Test "An update asks nothing, unless the user wants to change something"]
+        undefined Change() {
+            var window = this.Open(Platform.Scenario.Update)
+            var page = window.Page!WelcomePage
+            page.ChangeClicked(page.change)
+            Testing.Assert.AreEqual("welcome.title.Update, folder.title, options.title, progress.title.Update, done.title", this.Walk(window))
+        }
+
+        [Test "An older version is installed only when the user says so"]
+        undefined Older() {
+            var window = this.Open(Platform.Scenario.Older)
+            Testing.Assert.IsFalse(window.next.Enabled)
+            window.State.Installation.AllowOlder = true
+            window.OnTick()
+            Testing.Assert.IsTrue(window.next.Enabled)
+        }
+
+        [Test "An error takes everything back and shows the log"]
+        undefined Error() {
+            var window = this.Open(Platform.Scenario.Error)
+            this.Walk(window)
+            Testing.Assert.AreEqual("failed.title.Update", window.Page.Title())
+            Testing.Assert.AreEqual(1, window.ExitCode)
+            Testing.Assert.AreEqual("Close", window.next.Text)
+            Testing.Assert.AreEqual("Step 2 of 3", window.counter.Text)      // (it did not come further)
+            var page = window.Page!FailedPage
+            Testing.Assert.AreEqual(Texts.Text("reason.NotWritable"), page.text.Text)
+            Testing.Assert.AreEqual(window.State.Installation.FailedFile, page.failedFile.Text)
+            page.ShowClicked(page.show)
+            Testing.Assert.IsTrue(page.log.Visible)
+            Testing.Assert.Contains("reason: NotWritable", page.log.Text)
+        }
+
+        [Test "Cancel in the middle, by the button or the cross of the window"]
+        [Parameters false]
+        [Parameters true]
+        undefined Cancel(bool cross) {
+            var window = this.Open(Platform.Scenario.Update)
+            Testing.Assert.IsTrue(window.Closing(undefined))
+            window.NextClicked(window.next)
+            for (var i = 0; i < 5; i = i + 1) { window.OnTick() }
+            if (cross) { Testing.Assert.IsFalse(window.Closing(undefined)) } else { window.CancelClicked(window.cancel) }
+            this.Walk(window)
+            Testing.Assert.AreEqual("failed.title.Cancelled", window.Page.Title())
+            Testing.Assert.AreEqual(3, window.ExitCode)
+        }
+
+        [Test "Back returns to the page before"]
+        undefined Back() {
+            var window = this.Open(Platform.Scenario.New)
+            Testing.Assert.IsFalse(window.back.Visible)
+            window.NextClicked(window.next)
+            window.BackClicked(window.back)
+            Testing.Assert.AreEqual("welcome.title.New", window.Page.Title())
+        }
+
+        [Test "Enter goes on, in the middle Escape does nothing"]
+        undefined Keys() {
+            var window = this.Open(Platform.Scenario.New)
+            window.NextClicked(window.next)
+            var folder = window.Page!FolderPage
+            window.UIRoot.SetFocus(folder.folder)
+            Testing.Assert.IsTrue(window.KeyPressed(undefined, UI.Keys.Enter, UI.KeyMods.None))
+            Testing.Assert.AreEqual("options.title", window.Page.Title())
+            window.NextClicked(window.next)
+            Testing.Assert.IsFalse(window.KeyPressed(undefined, UI.Keys.Escape, UI.KeyMods.None))
+            Testing.Assert.AreEqual("progress.title.New", window.Page.Title())
+        }
+
+        [Test "What the user chooses arrives"]
+        undefined Choices() {
+            var window = this.Open(Platform.Scenario.New)
+            var welcome = window.Page!WelcomePage
+            welcome.scope.Select(1)
+            Testing.Assert.AreEqual(Platform.Scope.Machine, window.State.Installation.Scope)
+            welcome.scenario.Select(1)
+            Testing.Assert.AreEqual("welcome.title.Update", window.Page.Title())
+            welcome.scenario.Select(0)
+            window.NextClicked(window.next)
+            var folder = window.Page!FolderPage
+            folder.folder.SetText("shop")
+            folder.FolderChanged(folder.folder)
+            window.OnTick()
+            Testing.Assert.IsTrue(folder.problem.Visible)
+            Testing.Assert.IsFalse(window.next.Enabled)
+            Testing.Assert.IsTrue(folder.folder.Focused)
+        }
+
+        [Test "Every way it can end has a sentence of its own"]
+        undefined Reasons() {
+            Texts.Load(Product.Describe())
+            foreach (reason in Platform.Reason.Values()) { if (reason!Platform.Reason != Platform.Reason.None) { Testing.Assert.IsTrue(I18n.Has("setup", "reason." + reason), "" + reason) } }
+            foreach (result in ["Cancelled", "NoRights", "ProgramRunning"]) { Testing.Assert.IsTrue(I18n.Has("setup", "failed." + result), result) }
+        }
+
+        [Test "A program without a window ends without asking: the page says so before"]
+        undefined Windowless() {
+            var window = this.Open(Platform.Scenario.RunningProgram)
+            window.NextClicked(window.next)
+            var page = window.Page!ProgramsPage
+            Testing.Assert.IsTrue(page.canAsk.Visible && !page.atOnce.Visible)
+            var running = window.State.Installation.ProgramsInUse()
+            running.Add(new Platform.RunningProgram(Process.CurrentId, "Service"))      // (this one: it has no window)
+            page.Show(running)
+            Testing.Assert.IsTrue(page.canAsk.Visible && page.atOnce.Visible)
+            Testing.Assert.Contains("Service", page.atOnce.Text)
+            running.RemoveAt(0)
+            page.Show(running)
+            Testing.Assert.IsTrue(!page.canAsk.Visible && page.atOnce.Visible)
+        }
+
+        [Test "Every language has every text"]
+        undefined Languages() {
+            Texts.Load(Product.Describe())
+            foreach (language in Texts.Languages()) { Testing.Assert.AreEqual(0, I18n.Untranslated("setup", language).Count, language) }
+        }
+
+        [Test "Another language changes the texts that are on the screen"]
+        undefined Language() {
+            var window = this.Open(Platform.Scenario.New)
+            var page = window.Page!WelcomePage
+            page.language.Select(Texts.Languages().IndexOf("de"))
+            Testing.Assert.AreEqual("Shop installieren", window.heading.Text)
+            Testing.Assert.AreEqual("Weiter", window.next.Text)
+            Testing.Assert.AreEqual("Abbrechen", window.cancel.Text)
+            I18n.Culture = "en"
+        }
+    }
+}

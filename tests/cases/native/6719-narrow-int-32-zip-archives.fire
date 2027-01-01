@@ -1,0 +1,32 @@
+// The numbers of a Zip archive have 32 and 64 bits: with a narrow `int` the archive is the same, byte for byte - no Zip64 fields, the same CRC-32.
+#intwidth 32
+#import "compression"
+#import "hash"
+var time = new DateTime(2024, 11, 5, 20, 30, 10)
+var out = new IO.MemoryStream()
+var zip = Zip.Archive.Write(out, true)
+zip.Add("a.txt", "hello hello hello hello hello", 6, time)
+var big = new byte[100000]
+for (var i = 0; i < big.length; i++) { big[i] = (i % 251)!byte }
+zip.Add("folder/big.bin", big, 6, time)
+var piece = zip.CreateEntry("piece.txt", 6, time)
+piece.Write(IO.Utf8.GetBytes("written in pieces"))
+piece.Close()
+zip.Close()
+byte bytes[] = out.ToBuffer()
+print(bytes.length)
+print(Hash.Sha256.HexOf(bytes))
+var read = Zip.Archive.FromBytes(bytes)
+foreach (e in read.Entries) { print(e.FullName + " " + e.Length + " " + e.Crc32 + " " + e.LastWriteTime + " " + e.ExternalAttributes) }
+print(read.GetEntry("a.txt").ReadAllText())
+print(Hash.Crc32.Of(read.GetEntry("folder/big.bin").ReadAllBytes()) == read.GetEntry("folder/big.bin").Crc32)
+// Zip64 where a size asks for it
+Zip.Archive.TestZip64Limits(10, 0)
+var out64 = new IO.MemoryStream()
+var zip64 = Zip.Archive.Write(out64, true)
+zip64.Add("a.txt", "hello hello hello hello hello", 6, time)
+zip64.Close()
+Zip.Archive.TestZip64Limits(0, 0)
+print(out64.Length)
+print(Zip.Archive.FromBytes(out64.ToBuffer()).GetEntry("a.txt").ReadAllText())
+//# name: #intwidth 32: a Zip archive is the same as with 64 bits

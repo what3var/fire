@@ -1,0 +1,22 @@
+namespace Circuits {
+    class Resistor : TwoTerminal {
+        defined float r
+
+        construct(defined float resistance : any) : base("R") { this.r = Circuits.Units.Ohms(resistance) }
+
+        public defined float:any Resistance {
+            get { return this.r * 1Ohm }
+            set {
+                this.r = Circuits.Units.Ohms(value)
+                this.Invalidate()
+            }
+        }
+
+        public override bool Compile(Circuits.Solver solver) {
+            solver.Conductance(this.A, this.B, 1.0 / this.r)
+            return true
+        }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.B), 1.0 / this.r) }
+        public override defined float CurrentRaw() { return this.VoltageRaw() / this.r }
+    }
+}

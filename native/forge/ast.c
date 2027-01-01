@@ -1,5 +1,5 @@
-/* native/forge/ast.c - the syntax tree as text: what src/fire.Compiler/FrontendDump.cs prints for the C# tree (the fields of each record in the order
- * of its primary constructor, then the ones it sets later; a node: its type; a list: [count] and its items as "-"). */
+/* native/forge/ast.c - the syntax tree as text, for `forge ast`: the fields of each node in the order of its struct (first those every node of the
+ * kind has, then the ones that are set later; a node: its type; a list: [count] and its items as "-"). */
 
 static const char* const fcExprKindNames[] = {
 #define FC_EKN(n) #n,
@@ -11,7 +11,7 @@ static const char* const fcStmtKindNames[] = {
     FC_STMT_KINDS(FC_SKN)
 #undef FC_SKN
 };
-static const char* const fcUnaryOpNames[] = { "Negate", "LogicalNot", "BitNot", "Dereference", "AddressOf", "FlatCopy", "DeepCopy", "Take", "Trust", "TryTake" };
+static const char* const fcUnaryOpNames[] = { "Negate", "LogicalNot", "BitNot", "Dereference", "AddressOf", "FlatCopy", "DeepCopy", "Take", "Trust", "TryTake", "TryDelete", "Map" };
 static const char* const fcBinaryOpNames[] = { "Add", "Sub", "Mul", "Div", "Mod", "Eq", "NotEq", "Lt", "LtEq", "Gt", "GtEq", "And", "Or", "BitAnd", "BitOr",
     "BitXor", "ShiftLeft", "ShiftRight", "Power", "ShiftRightLogical", "Coalesce" };
 static const char* const fcAccessNames[] = { "Public", "Private", "Protected" };
@@ -113,6 +113,7 @@ static void dTypeRef(FcDumper* d, int ind, const char* label, const FcTypeRef* t
     dTypeRefList(d, ind, "TypeArgs", t->typeArgs);
     dBool(d, ind, "Unsigned", t->isUnsigned);
     dBool(d, ind, "NonNull", t->nonNull);
+    if (t->frozen) dBool(d, ind, "Frozen", true);
 }
 
 static void dParams(FcDumper* d, int ind, const char* label, const FcList* l) {
@@ -170,6 +171,7 @@ static void dExpr(FcDumper* d, int ind, const char* label, const FcExpr* e) {
         }
         case EK_TryProcessExpr: dExpr(d, k, "Target", ((const FcTryProcessExpr*)e)->target); break;
         case EK_TryCallExpr: dExpr(d, k, "Call", ((const FcTryCallExpr*)e)->call); break;
+        case EK_CatchExpr: dTypeRef(d, k, "TypeRef", ((const FcCatchExpr*)e)->typeRef); dExpr(d, k, "Operand", ((const FcCatchExpr*)e)->operand); break;
         case EK_ConditionalAccessExpr: {
             const FcConditionalAccessExpr* x = (const FcConditionalAccessExpr*)e;
             dExpr(d, k, "Target", x->target); dExpr(d, k, "Inner", x->inner); dExpr(d, k, "Placeholder", x->placeholder);
@@ -195,7 +197,7 @@ static void dExpr(FcDumper* d, int ind, const char* label, const FcExpr* e) {
             break;
         }
         case EK_ThrowExpr: dExpr(d, k, "Value", ((const FcThrowExpr*)e)->value); break;
-        case EK_UnaryExpr: { const FcUnaryExpr* x = (const FcUnaryExpr*)e; dEnum(d, k, "Op", fcUnaryOpNames[x->op]); dExpr(d, k, "Operand", x->operand); break; }
+        case EK_UnaryExpr: { const FcUnaryExpr* x = (const FcUnaryExpr*)e; dEnum(d, k, "Op", fcUnaryOpNames[x->op]); dExpr(d, k, "Operand", x->operand); if (x->typedCopy) { dBool(d, k, "TypedCopy", true); dBool(d, k, "CopyCut", x->copyCut); dTypeRef(d, k, "CopyType", x->copyType); } break; }
         case EK_BinaryExpr: {
             const FcBinaryExpr* x = (const FcBinaryExpr*)e;
             dEnum(d, k, "Op", fcBinaryOpNames[x->op]); dExpr(d, k, "Left", x->left); dExpr(d, k, "Right", x->right); dBool(d, k, "FloatPower", x->floatPower);
@@ -216,12 +218,12 @@ static void dExpr(FcDumper* d, int ind, const char* label, const FcExpr* e) {
             const FcTypeCoerceExpr* x = (const FcTypeCoerceExpr*)e;
             dExpr(d, k, "Operand", x->operand);
             if (x->targetTypeKeyword < 0) dNull(d, k, "TargetTypeKeyword"); else dEnum(d, k, "TargetTypeKeyword", fcTokenTypeName((FcTokenType)x->targetTypeKeyword));
-            dInt(d, k, "Width", x->width); dBool(d, k, "Unsigned", x->isUnsigned); dTypeRef(d, k, "TargetClass", x->targetClass);
+            dInt(d, k, "Width", x->width); dBool(d, k, "Unsigned", x->isUnsigned); dTypeRef(d, k, "TargetClass", x->targetClass); if (x->cut) dBool(d, k, "Cut", true);
             break;
         }
         case EK_IsInExpr: { const FcIsInExpr* x = (const FcIsInExpr*)e; dExpr(d, k, "Operand", x->operand); dStr(d, k, "UnitName", x->unitName); break; }
         case EK_RangeExpr: { const FcRangeExpr* x = (const FcRangeExpr*)e; dExpr(d, k, "From", x->from); dExpr(d, k, "To", x->to); break; }
-        case EK_IsOfExpr: { const FcIsOfExpr* x = (const FcIsOfExpr*)e; dExpr(d, k, "Operand", x->operand); dTypeRef(d, k, "TypeRef", x->typeRef); break; }
+        case EK_IsOfExpr: { const FcIsOfExpr* x = (const FcIsOfExpr*)e; dExpr(d, k, "Operand", x->operand); dTypeRef(d, k, "TypeRef", x->typeRef); if (x->bindName) dStr(d, k, "BindName", x->bindName); break; }
         case EK_IsFromExpr: {
             const FcIsFromExpr* x = (const FcIsFromExpr*)e;
             dExpr(d, k, "Operand", x->operand); dExpr(d, k, "OwnerExpr", x->ownerExpr); dBool(d, k, "Transitive", x->transitive); dStr(d, k, "Place", x->place);
@@ -289,6 +291,7 @@ static void dTypeParams(FcDumper* d, int ind, const char* label, const FcList* l
                 const FcTypeConstraint* tc = (const FcTypeConstraint*)grp->constraints->items[k];
                 dType(d, ind + 5, "-", "TypeConstraint");
                 dEnum(d, ind + 6, "Kind", fcConstraintNames[tc->kind]); dStr(d, ind + 6, "Name", tc->name);
+                if (tc->type && (tc->type->arrayRank || tc->type->typeArgs || tc->type->lambdaSignature)) dTypeRef(d, ind + 6, "Type", tc->type);
             }
         }
     }
@@ -327,7 +330,7 @@ static void dStmt(FcDumper* d, int ind, const char* label, const FcStmt* s) {
             if (x->switchValues) dExprList(d, k, "SwitchValues", x->switchValues);
             break;
         }
-        case SK_IfStmt: { const FcIfStmt* x = (const FcIfStmt*)s; dExpr(d, k, "Condition", x->condition); dStmt(d, k, "Then", x->then); dStmt(d, k, "Else", x->otherwise); break; }
+        case SK_IfStmt: { const FcIfStmt* x = (const FcIfStmt*)s; dExpr(d, k, "Condition", x->condition); dStmt(d, k, "Then", x->then); dStmt(d, k, "Else", x->otherwise); if (x->undefinedBranch) dStmt(d, k, "Undefined", x->undefinedBranch); break; }
         case SK_WhileStmt: { const FcWhileStmt* x = (const FcWhileStmt*)s; dExpr(d, k, "Condition", x->condition); dStmt(d, k, "Body", x->body); break; }
         case SK_DoWhileStmt: { const FcDoWhileStmt* x = (const FcDoWhileStmt*)s; dStmt(d, k, "Body", x->body); dExpr(d, k, "Condition", x->condition); break; }
         case SK_UnitDeclStmt: {
@@ -428,7 +431,7 @@ static void dStmt(FcDumper* d, int ind, const char* label, const FcStmt* s) {
         case SK_ClassDecl: {
             const FcClassDecl* x = (const FcClassDecl*)s;
             dStr(d, k, "Name", x->name); dTypeRefList(d, k, "BaseRefs", x->baseRefs); dStmtList(d, k, "Members", x->members); dTypeParams(d, k, "TypeParams", x->typeParams);
-            dBool(d, k, "IsActor", x->isActor); dAttributes(d, k, "Attributes", x->attributes); dBool(d, k, "IsRecord", x->isRecord);
+            dBool(d, k, "IsActor", x->isActor); dAttributes(d, k, "Attributes", x->attributes); dBool(d, k, "IsFrozen", x->isFrozen);
             break;
         }
         case SK_InterfaceDecl: {

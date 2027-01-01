@@ -1,0 +1,74 @@
+// A call of a lambda held by a global variable: the lambda is kept alive for the call when something else could overwrite the variable meanwhile (a function that
+// writes it, a lambda that replaces itself, a thread), and the call is a plain call when only the main program ever writes it.
+var add = func (a, b) => { return a + b }
+var acc = 0
+for (var i = 0; i < 5; i = i + 1) { acc = add(acc, i) }
+print("add " + acc)
+
+// replaced later by the main program, in a loop that calls it
+var op = func (a) => a + 1
+var trace = ""
+for (var i = 0; i < 4; i = i + 1) {
+    trace = trace + op(i) + ","
+    if (i == 1) { op = func (a) => a * 10 }
+}
+print("op " + trace)
+
+// replaced by a function: the call in the function and in the main program
+var step = func (a) => a + 1
+class K {
+    public static Swap() { step = func (a) => a * 100 }
+    public static Run(int x) { return step(x) }
+}
+print(step(1) + " " + K.Run(1))
+K.Swap()
+print(step(1) + " " + K.Run(1))
+
+// a lambda that replaces its own variable while it runs (it must live until it returns)
+var once = undefined
+once = func (x) => {
+    once = func (y) => y + 1000
+    var local = x + 1
+    return local + 1
+}
+print(once(1) + " " + once(1))
+
+// a lambda that throws; the loop goes on after the catch
+var boom = func (a) => { if (a % 2 == 1) { throw new Exception("boom " + a) } return a }
+var ok = 0
+var bad = ""
+for (var i = 0; i < 6; i = i + 1) {
+    try { ok = ok + boom(i) } catch (e) { bad = bad + e.Message + ";" }
+}
+print(ok + " " + bad)
+
+// a destroyed lambda
+var gone = func (a) => a + 1
+print(gone(1))
+delete gone
+try { print(gone(2)) } catch (e) { print("gone: " + e.Message) }
+
+// a lambda of a global that a function deletes while the main program calls it
+var victim = func (a) => a + 5
+class D { public static Kill() { delete victim } }
+print(victim(1))
+D.Kill()
+try { print(victim(1)) } catch (e) { print("victim: " + e.Message) }
+
+// the lambda stored in an array and in a field of a global object
+class Holder { public any fn }
+var h = new Holder()
+h.fn = func (a) => a * 3
+var arr = [func (a) => a - 1, func (a) => a - 2]
+var sum = 0
+for (var i = 0; i < 3; i = i + 1) { sum = sum + h.fn(i) + arr[i % 2](i) }
+print("fields " + sum)
+
+// a thread calls the lambda of a global while the main program replaces it afterwards
+var tl = func (a) => a + 1
+var out = 0
+fire global { out = tl(41) }
+sync globals
+print("thread " + out)
+tl = func (a) => a + 2
+print(tl(1))

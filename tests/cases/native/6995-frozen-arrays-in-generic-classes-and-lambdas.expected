@@ -1,0 +1,23 @@
+row 2
+True
+False
+2
+3
+2
+63
+9
+40
+2
+3
+77 1
+True
+False
+True
+2
+not writable
+2
+6
+3
+8
+Cannot convert an array to 'frozen int[]': its element 2 is of type 'String', not 'int'.
+An array that can still change is no frozen one: a frozen array never changes - 'copy!frozen int[] x' makes a new array.

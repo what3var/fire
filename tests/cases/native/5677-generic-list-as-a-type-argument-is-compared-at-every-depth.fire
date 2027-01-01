@@ -1,0 +1,19 @@
+// TYPING 3.1, TYPE_RELATION_EXCEPTIONS (DECISIONS Nachtrag 22.12.2026 (2), rule 2): `generic List` inside another type is a type argument of its
+// own - a `List<generic List>` is no `List<List<int>>`, nor the other way; the cast and `is of` test it at every depth.
+List<generic List> lg = new List<generic List>()
+List<List<int>> li = new List<List<int>>()
+lg.Add(new List<int>())
+lg.Add(new List<string>())
+li.Add(new List<int>())
+any a = li
+any g = lg
+print((a is of List<List<int>>) + " " + (a is of List<generic List>) + " " + (g is of List<generic List>) + " " + (g is of List<List<int>>))
+try { List<generic List> x = a!List<generic List>; print("cast") } catch (Exception e) { print(e.Message) }
+try { List<List<int>> x = g!List<List<int>>; print("cast") } catch (Exception e) { print(e.Message) }
+
+generic List one = lg[0]
+List<int> typed = one!List<int>
+print(typed.Count)
+try { List<int> bad = lg[1]!List<int>; print("cast") } catch (Exception e) { print(e.Message) }
+List<generic List> same = g!List<generic List>
+print(same.Count)

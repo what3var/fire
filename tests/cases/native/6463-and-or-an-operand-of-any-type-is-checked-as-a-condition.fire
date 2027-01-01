@@ -1,0 +1,43 @@
+#import "linq"
+class Dog { public string Name = "Rex" }
+class R { public static string Try(any f) { try { any r = f(); return "" + r } catch (Exception e) { return e.Message } } }
+any five = 5
+any text = "x"
+any dog = new Dog()
+any yes = true
+any no = false
+any none
+bool t = true
+bool f = false
+print("if     " + R.Try(() => { if (five) { return true }; return false }))
+print("a&&5   " + R.Try(() => t && five))
+print("5&&a   " + R.Try(() => five && t))
+print("a||5   " + R.Try(() => f || five))
+print("5||a   " + R.Try(() => five || t))
+print("text   " + R.Try(() => t && text) + " / " + R.Try(() => f || text))
+print("dog    " + R.Try(() => t && dog))
+print("short  " + R.Try(() => f && five) + " " + R.Try(() => t || five))
+print("bools  " + R.Try(() => t && yes) + " " + R.Try(() => t && no) + " " + R.Try(() => f || yes) + " " + R.Try(() => f || no))
+print("undef  " + R.Try(() => t && none) + " " + R.Try(() => f && none) + " " + R.Try(() => none && f) + " " + R.Try(() => none && t) + " " + R.Try(() => t || none) + " " + R.Try(() => none || t) + " " + R.Try(() => none || f))
+print("un5    " + R.Try(() => none && five) + " / " + R.Try(() => none || five))
+print("!5     " + R.Try(() => !five))
+print("while  " + R.Try(() => { while (five) { return true }; return false }))
+print("for    " + R.Try(() => { for (int i = 0; five; i++) { return true }; return false }))
+print("do     " + R.Try(() => { do { } while (five); return false }))
+print("ternary " + R.Try(() => five ? true : false))
+bool b = t && yes
+print(b)
+any chain = f || no || yes
+print(chain)
+var nums = new List<int>()
+nums.Add(1)
+nums.Add(2)
+print("where  " + R.Try(() => nums.Where((int n) => five).Count()))
+print("takewhile " + R.Try(() => nums.TakeWhile((int n) => five).Count()))
+print("skipwhile " + R.Try(() => nums.SkipWhile((int n) => five).Count()))
+print("where undefined " + R.Try(() => nums.Where((int n) => none).Count()))
+print("nested " + R.Try(() => t && (f || five)))
+if (t && yes) { print("in if") }
+print("if &&  " + R.Try(() => { if (t && five) { return true }; return false }))
+//# types: lax
+//# name: && and || check an operand whose type is only known at run time as a condition does: a bool or undefined, else the ArgumentException - the result is never a value of another type (SPEC 1.1)

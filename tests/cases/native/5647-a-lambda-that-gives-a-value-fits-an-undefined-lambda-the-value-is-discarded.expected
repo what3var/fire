@@ -1,0 +1,11 @@
+undefined
+2
+undefined
+undefined
+undefined
+undefined
+undefined
+undefined
+2
+The lambda gives 'string', its declaration 'int' - a lambda gives at most what its declaration says.
+The result of the lambda 'late' is an int, not String.

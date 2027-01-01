@@ -1,0 +1,13 @@
+#import "testing"
+
+class ATests {
+    [Test "twice of two"]
+    undefined Two() {
+        Testing.Assert.AreEqual(4, Calc.Twice(2))
+    }
+
+    [Test "twice of three"]
+    undefined Three() {
+        Testing.Assert.AreEqual(6, Calc.Twice(3))
+    }
+}

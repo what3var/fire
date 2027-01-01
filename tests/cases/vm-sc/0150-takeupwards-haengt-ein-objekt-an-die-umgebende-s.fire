@@ -1,9 +1,9 @@
 class D {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("~" + this.n) }
 }class T {
-    static Run() {
+    public static Run() {
         for (var i = 0; i < 3; i = i + 1) {
             var a = new D("a" + i)
             var b = new D("b" + i)

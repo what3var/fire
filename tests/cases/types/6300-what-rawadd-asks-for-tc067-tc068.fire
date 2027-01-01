@@ -1,0 +1,49 @@
+// [RawAdd]: the array of [RawList "count"] of the same class, a parameter of the type of its elements, nothing given back
+class None { private int x[]
+    [RawAdd] public undefined Add(int v) { } }
+class NoCount : IEnumerable<int> { [RawList] private int x[]
+    [RawAdd] public undefined Add(int v) { }
+    public IEnumerator<int> GetEnumerator() { return (new List<int>()).GetEnumerator() } }
+class Good<T> : IEnumerable<T> { [RawList "n"] private T x[]
+    private defined int n
+    [RawAdd] public undefined Add(T v) { }
+    [RawAdd] public undefined Push(T v) { }
+    public IEnumerator<T> GetEnumerator() { return (new List<T>()).GetEnumerator() } }
+class Below : Good<int> { [RawAdd] public override undefined Add(int v) { } }
+class Wrong<T> : IEnumerable<T> { [RawList "n"] private T x[]
+    private defined int n
+    [RawAdd] public undefined A(any v) { }
+    [RawAdd] public undefined B(int v) { }
+    [RawAdd] public undefined C(defined T v) { }
+    [RawAdd] public undefined D(T v[]) { }
+    [RawAdd] public T E(T v) { return v }
+    [RawAdd] public any F(T v) { return v }
+    [RawAdd] public G(T v) { }
+    public IEnumerator<T> GetEnumerator() { return (new List<T>()).GetEnumerator() } }
+class Int : IEnumerable<int> { [RawList "n"] private int x[]
+    private defined int n
+    [RawAdd] public undefined A(int v) { }
+    [RawAdd] public undefined B(defined int v) { }
+    [RawAdd] public undefined C(int[16] v) { }
+    [RawAdd] public undefined D(int:cm v) { }
+    [RawAdd] public undefined E(float v) { }
+    [RawAdd] public undefined F(any v) { }
+    [RawAdd] public undefined G(v) { }
+    public IEnumerator<int> GetEnumerator() { return (new List<int>()).GetEnumerator() } }
+class Cm : IEnumerable<float:cm> { [RawList "n"] private float:cm x[]
+    private defined int n
+    [RawAdd] public undefined A(float:cm v) { }
+    [RawAdd] public undefined B(float:m v) { }
+    [RawAdd] public undefined C(float v) { }
+    public IEnumerator<float:cm> GetEnumerator() { return (new List<float:cm>()).GetEnumerator() } }
+class Any : IEnumerable<any> { [RawList "n"] private any x[]
+    private defined int n
+    [RawAdd] public undefined A(any v) { }
+    [RawAdd] public undefined B(string v) { }
+    public IEnumerator<any> GetEnumerator() { return (new List<any>()).GetEnumerator() } }
+class Lists : IEnumerable<List<int>> { [RawList "n"] private List<int> x[]
+    private defined int n
+    [RawAdd] public undefined A(List<int> v) { }
+    [RawAdd] public undefined B(List<string> v) { }
+    public IEnumerator<List<int>> GetEnumerator() { return (new List<List<int>>()).GetEnumerator() } }
+//# name: what RawAdd asks for: TC067, TC068

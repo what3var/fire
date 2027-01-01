@@ -1,0 +1,31 @@
+// SPEC 5.4.2: a generic `ref T`, an `any` variable at a typed `ref`, an overload chosen by `ref`; `await Add(k)` of an actor's own method runs at once, as `await this.Add(k)`
+class U {
+    public static undefined Swap<T>(ref T a, ref T b) { T t = a; a = b; b = t }
+    public static undefined Inc(ref int n) { n = n + 1 }
+    public static string Of(ref int n, int k) { n = n + k; return "int" }
+    public static string Of(ref string n, string k) { n = n + k; return "string" }
+}
+int i = 1; int j = 2; string s = "a"; string r = "b"; any a = 5; any b = "text"
+U.Swap(i, j); U.Swap(s, r)
+print(i + " " + j + " " + s + " " + r)
+U.Inc(a); print(a)
+try { U.Inc(b) } catch (ArgumentException e) { print(e.Message) }
+try { U.Swap(i, b) } catch (ArgumentException e) { print(e.Message) }
+print(i + " " + b)
+U.Swap(a, b); print(a + " " + b)
+print(U.Of(i, 3) + " " + i + " " + U.Of(s, "!") + " " + s)
+actor Counter {
+    #nowarn TC062
+    public undefined Add(ref int n) { n = n + 1 }
+    private undefined Own(ref int n) { n = n + 1 }
+    public undefined Work() {
+        int k = 1
+        await Own(k); print("own " + k)
+        await this.Own(k); print("own " + k)
+    }
+}
+var c = new Counter()
+await c.Add(i); print(i)
+c.Work(); process c
+print(try process c)
+//# name: ref: genau der Typ der Variable, any am typisierten ref, await einer eigenen Methode im Actor

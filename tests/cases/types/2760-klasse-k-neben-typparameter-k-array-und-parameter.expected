@@ -1,2 +1,2 @@
 took 1
-E1 Parameter 'k' is a K, not V.
+E1 Parameter 'k' is of type K, not V.

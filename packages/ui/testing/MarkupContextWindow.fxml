@@ -1,0 +1,5 @@
+<Window Class="MarkupContextWindow" Width="240" Height="120">
+  <Stack Name="box" Left="4" Top="4" Width="200" Height="100">
+    <Label Name="head" Text="{Binding Title}"/>
+  </Stack>
+</Window>

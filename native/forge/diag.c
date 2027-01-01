@@ -1,5 +1,5 @@
-/* native/forge/diag.c - port of src/fire.Compiler/Diagnostics.cs (commit 8a0292a7): Diagnostic.ToLogLine, DiagnosticCollector, ErrorCatalog.CodeOf,
- * CompileDiagnostics.Of. The catalogue is native/tables/errors.def (written by `forge tables` from ErrorCatalog). */
+/* native/forge/diag.c - the diagnostics: the line a diagnostic is printed as, the collector of warnings, the code of a message (from the catalogue
+ * native/tables/errors.def) and the diagnostics of an error that ended a step (fcDiagnosticsOf). */
 
 typedef struct FcCatalogSource { const char* code; FcArea area; const char* text; } FcCatalogSource;
 static const FcCatalogSource fcCatalogSource[] = {
@@ -8,11 +8,11 @@ static const FcCatalogSource fcCatalogSource[] = {
 #undef FIRE_ERROR
 };
 
-/* ErrorCatalog.Compiled_: the entries of the catalogue (not the general codes of the areas and the three of the native build that All() puts first),
+/* The entries of the catalogue (not the general codes of the areas and the three of the native build, which stand first in it),
  * "the most specific first" - ordered by the length of their fixed text, longest first, stable */
 static void fcCatalogMake(FcCtx* c) {
     int n = (int)(sizeof fcCatalogSource / sizeof fcCatalogSource[0]), i, k, first = 0;
-    /* (the first ten lines: E1000 ... E7000 and E7001 ... E7003, see Tables.cs) */
+    /* (the first ten lines: E1000 ... E7000 and E7001 ... E7003) */
     while (first < n && first < 10) first++;
     c->catalog = (FcCatalogEntry*)fcAlloc(c, sizeof(FcCatalogEntry) * (size_t)(n - first));
     c->catalogCount = 0;
@@ -100,7 +100,8 @@ void fcDiagLogLine(FcBuf* out, const FcDiagnostic* d) {
         if (d->line > 0) fcBufFmt(&b, " (line %d)", d->line);
     } else {
         fcBufStr(&b, d->file);
-        if (d->line > 0) fcBufFmt(&b, "(%d)", d->line);
+        if (d->line > 0 && d->showColumn && d->column > 0) fcBufFmt(&b, "(%d,%d)", d->line, d->column);
+        else if (d->line > 0) fcBufFmt(&b, "(%d)", d->line);
         fcBufStr(&b, ": ");
         fcBufStr(&b, kind);
         if (d->code[0]) { fcBufChar(&b, ' '); fcBufStr(&b, d->code); }
@@ -114,19 +115,30 @@ void fcDiagLogLine(FcBuf* out, const FcDiagnostic* d) {
 
 static FcDiagnostic* fcDiagNew(FcCtx* c, int line, const char* message, FcSeverity severity, const char* code, const char* file, int column) {
     FcDiagnostic* d = (FcDiagnostic*)fcAlloc(c, sizeof *d);
-    d->line = line; d->message = message; d->severity = severity; d->code = code; d->file = file; d->column = column;
+    d->line = line; d->message = message; d->severity = severity; d->code = code; d->file = file; d->column = column; d->showColumn = false; d->origin = 0; d->muted = false;
     return d;
 }
 
 static bool fcSameText(const char* a, const char* b) { return a == b || (a && b && strcmp(a, b) == 0); }
 
-/* DiagnosticCollector.OnReport and BuildMonitor.Step of a build that reports (`forge-c build|publish|bytecode --report json`, tools/report.c, Phase D 4): each
+/* The hooks of a build that reports (`forge-c build|publish|bytecode --report json`, tools/report.c): each
  * diagnostic as it is collected, each step of the build as it begins; NULL: no report. phase: BuildPhase (0 compile-fire, 1 package-natives, 2 generate-c,
  * 3 compile-c, 4 link, 5 flash, 6 pack) */
 static void (*fcOnReport)(const FcDiagnostic* d);
 static void (*fcMonitorStepHook)(int phase, const char* text, int done, int total);
 static void fcMonitorStep(int phase, const char* text, int done, int total) { if (fcMonitorStepHook) fcMonitorStepHook(phase, text, done, total); }
-/* BackgroundWork (src/fire.Native/BackgroundWork.cs): long work without a build window - the standard packages installed, the library of graphics and windows built.
+/* (compilers run side by side: the steps come from their threads, one at a time - a build is not cancelled in the middle of such a step) */
+static bool fcMonitorThreads;
+/* The steps of a build without a report: a line each on the error output (the log and the result go to stdout at the end) */
+static void fcMonitorConsole(int phase, const char* text, int done, int total) {
+    static char last[512];
+    (void)phase; (void)done; (void)total;
+    if (!text || !*text || strcmp(last, text) == 0) return;
+    snprintf(last, sizeof last, "%s", text);
+    fprintf(stderr, "%s\n", text);
+    fflush(stderr);
+}
+/* Long work without a build window - the standard packages installed, the library of graphics and windows built.
  * fcBgBegin/fcBgEnd keep what runs; every change calls fcBgChanged with the work begun last (NULL: nothing runs any more) - the report writes it as the event
  * "background", a forge-c with FIRE_PROGRESS_LINES as a line "##fire-progress <done> <total> <text>" on its error output. One thread does this work. */
 typedef struct FcBgItem { long id; char* text; int done, total; } FcBgItem;
@@ -157,7 +169,7 @@ static void fcBgEnd(long id) {
         }
     fcBgRaise();
 }
-/* BackgroundWork.WriteLines: the line of LinePrefix that says what runs now, on the error output */
+/* The line that says what runs now, on the error output */
 static void fcBgWriteLine(const FcBgItem* latest) {
     if (!latest) fputs("##fire-progress\n", stderr);
     else {
@@ -169,9 +181,52 @@ static void fcBgWriteLine(const FcBgItem* latest) {
     fflush(stderr);
 }
 
-/* DiagnosticCollector.Add: the same message for the same place once */
+/* ---- warnings switched off: `#nowarn TC022, E6004` in a source file, `"noWarn": [...]` in the settings of a project (docs/tools/warnings.md) ----
+ * The codes of the warnings of forge, beside W0 ... W99999 (`warn 204: "..."`): what a source may name. A code that is only ever an error is not in it.
+ * Whoever makes a new warning (typechecker1.c Report, fcDiagNew/fcDiagAt with FC_SEV_WARNING, markupmodel.c fmDiagWarn) adds its code here. */
+static const char* const fcWarningCodes[] = {
+    "TC001", "TC002", "TC003", "TC004", "TC005", "TC006", "TC007", "TC009", "TC010", "TC013", "TC014", "TC018", "TC019", "TC020", "TC021", "TC022", "TC023",
+    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062", "TC072", "TC074",
+    "E2025", "E6004", "E8053", "E8056", "GEN",
+};
+static bool fcIsWarningCode(const char* code) {
+    size_t i;
+    if (code[0] == 'W') {
+        for (i = 1; code[i]; i++) if (code[i] < '0' || code[i] > '9') return false;
+        return i > 1 && i <= 6 && (i == 2 || code[1] != '0');
+    }
+    for (i = 0; i < sizeof fcWarningCodes / sizeof fcWarningCodes[0]; i++) if (strcmp(fcWarningCodes[i], code) == 0) return true;
+    return false;
+}
+/* a code as it is written (any case) as forge writes it */
+static const char* fcWarningCodeOf(FcCtx* c, const char* text) {
+    char* d = (char*)fcStr(c, text);
+    char* p;
+    for (p = d; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 'a' + 'A');
+    return d;
+}
+static bool fcNoWarnHas(const FcList* codes, const char* code) {
+    int i;
+    if (!codes || !code) return false;
+    for (i = 0; i < codes->count; i++) {
+        const char* a = (const char*)codes->items[i];
+        const char* b = code;
+        if (!a) continue;
+        while (*a && (*a >= 'a' && *a <= 'z' ? *a - 'a' + 'A' : *a) == *b) { a++; b++; }
+        if (!*a && !*b) return true;
+    }
+    return false;
+}
+static bool fcMutedAt(const FcCtx* c, int source, int line, const char* code);   /* (preprocessor.c) */
+static void fcHoldWarning(FcCtx* c, FcDiagnostic* d);                            /* (preprocessor.c) */
+
+/* The same message for the same place once */
 static void fcCollect(FcCtx* c, FcDiagnostic* d) {
     int i;
+    if (d->severity == FC_SEV_WARNING) {
+        if (d->muted || fcNoWarnHas(c->noWarnNow, d->code)) return;
+        if (c->heldWarnings) { fcHoldWarning(c, d); return; }
+    }
     for (i = 0; i < c->diags->count; i++) {
         FcDiagnostic* o = (FcDiagnostic*)c->diags->items[i];
         if (o->line == d->line && o->severity == d->severity && o->column == d->column && fcSameText(o->message, d->message)
@@ -181,24 +236,34 @@ static void fcCollect(FcCtx* c, FcDiagnostic* d) {
     if (fcOnReport) fcOnReport(d);
 }
 
-void fcWarn(FcCtx* c, int id, const char* message, int line, const char* file) {
+/* a diagnostic at line `line` of source `source` (the text after the preprocessor): the line of its file, an included file's path (preprocessor.c) */
+static int fcLineOrigin(const FcCtx* c, int source, int line, int* src, const char** file);
+static FcDiagnostic* fcDiagAt(FcCtx* c, int source, int line, const char* message, FcSeverity severity, const char* code, const char* file, int column) {
+    const char* included;
+    int at = fcLineOrigin(c, source, line, NULL, &included);
+    FcDiagnostic* d = fcDiagNew(c, at, message, severity, code, included ? included : file, column);
+    d->origin = source >= 0 ? source + 1 : 0;
+    d->muted = severity == FC_SEV_WARNING && fcMutedAt(c, source, line, code);
+    return d;
+}
+static void fcWarnAt(FcCtx* c, int id, const char* message, int source, int line, const char* file) {
     if (!c->collecting) return;
-    fcCollect(c, fcDiagNew(c, line, message, FC_SEV_WARNING, fcFmt(c, "W%d", id), file, 0));
+    fcCollect(c, fcDiagAt(c, source, line, message, FC_SEV_WARNING, fcFmt(c, "W%d", id), file, 0));
 }
 
 void fcDeclare(FcCtx* c, FcDeclaredWarning* w) {
     if (c->collecting) fcListAdd(c, c->declared, w);
 }
 
-/* CompileDiagnostics.Of for the exceptions of the frontend */
+/* The diagnostics of an exception of the compiler */
 FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
     FcList* r = fcListNew(c);
     switch (e->kind) {
         case FC_ERR_PARSE:
-            fcListAdd(c, r, fcDiagNew(c, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_PARSER, e->message), e->file ? e->file : file, e->column));
+            fcListAdd(c, r, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_PARSER, e->message), e->file ? e->file : file, e->column));
             break;
         case FC_ERR_LEX:
-            fcListAdd(c, r, fcDiagNew(c, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_LEXER, e->message), file, e->column));
+            fcListAdd(c, r, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_LEXER, e->message), file, e->column));
             break;
         case FC_ERR_PRE: {
             /* the line: the first `(line n)` of the message, 1 without one */
@@ -213,7 +278,8 @@ FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
                 }
                 p++;
             }
-            fcListAdd(c, r, fcDiagNew(c, line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_PREPROCESSOR, e->message), file, 0));
+            /* (a file of its own: the input of a generator of a package, tools/generate.c - its line) */
+            fcListAdd(c, r, fcDiagNew(c, line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_PREPROCESSOR, e->message), e->file ? e->file : file, 0));
             break;
         }
         case FC_ERR_RESOLVE: {
@@ -221,9 +287,9 @@ FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
             int i;
             if (e->list) for (i = 0; i < e->list->count; i++) {
                 const FcError* x = (const FcError*)e->list->items[i];
-                fcListAdd(c, r, fcDiagNew(c, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_RESOLVER, x->message), file, 0));
+                fcListAdd(c, r, fcDiagAt(c, x->source, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_RESOLVER, x->message), file, 0));
             }
-            else fcListAdd(c, r, fcDiagNew(c, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_RESOLVER, e->message), file, 0));
+            else fcListAdd(c, r, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_RESOLVER, e->message), file, 0));
             break;
         }
         case FC_ERR_TYPECHECK: {
@@ -237,7 +303,7 @@ FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
             break;
         }
         case FC_ERR_LINKER:
-        case FC_ERR_PROJECT:    /* (ProjectException, PackageException: the default of CompileDiagnostics.Of, Phase D 3) */
+        case FC_ERR_PROJECT:    /* (of a project, of a package: the message, area Linker) */
         case FC_ERR_PACKAGE:
             fcListAdd(c, r, fcDiagNew(c, 1, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_LINKER, e->message), file, 0));
             break;
@@ -246,9 +312,9 @@ FcList* fcDiagnosticsOf(FcCtx* c, const FcError* e, const char* file) {
             int i;
             if (e->list) for (i = 0; i < e->list->count; i++) {
                 const FcError* x = (const FcError*)e->list->items[i];
-                fcListAdd(c, r, fcDiagNew(c, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_COMPILER, x->message), file, 0));
+                fcListAdd(c, r, fcDiagAt(c, x->source, x->line, x->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_COMPILER, x->message), file, 0));
             }
-            else fcListAdd(c, r, fcDiagNew(c, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_COMPILER, e->message), file, 0));
+            else fcListAdd(c, r, fcDiagAt(c, e->source, e->line, e->message, FC_SEV_ERROR, fcCodeOf(c, FC_AREA_COMPILER, e->message), file, 0));
             break;
         }
         default:

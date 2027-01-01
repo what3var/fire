@@ -1,0 +1,11 @@
+#import "Api"
+namespace Kit {
+    class Bolt : Api.Part {
+        construct() { }
+        public override int Done() { return 7 }
+        public override string Told(string by) { return "told by " + by }
+        public override int Size() { return 30 }
+        public override bool Ready() { return true }
+        public override any Label() { return "bolt" }
+    }
+}

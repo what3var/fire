@@ -51,7 +51,7 @@ window.Run()
 <!-- shot: window.UIRoot.Tick();; window.size.OpenDropDown() -->
 
 All controls have the properties of every element ([layout](containers.md#what-every-element-has), [appearance](styling.md)), a `Name` in markup
-(a field of the generated class) and `ToolTip` (a short text shown when the pointer rests on the element; in code only for now).
+(a field of the generated class) and `ToolTip` (a short text shown when the pointer rests on the element, see [tooltips](menus.md#tooltips)).
 
 ## Label
 
@@ -59,16 +59,22 @@ A line of text. `Text`, `Color` (the brush of the text; else `Foreground`, else 
 
 ```xml
 <Label Text="Total:" FontSize="18" Color="#C00000"/>
+<Label WordWrap="true" Text="An explanation that is longer than the panel is wide breaks into lines."/>
 ```
+
+`WordWrap` (false): true breaks the text at its spaces and at `\n` into the lines that fit the width the label gets (in a stack, a dock or a
+grid cell: the width of its place), and the label grows in height with them; a word longer than the width keeps a line of its own. `Lines(root, room)`
+gives the lines for a width. Without `WordWrap` a label is one line, and what does not fit is cut off by its container.
 
 ## Button
 
 | Member | Meaning |
 | --- | --- |
 | `Text` | the caption |
-| `Icon` | a vector symbol in front of the text: a name of `UI.Icons` (`Up`, `Down`, `Back`, `Forward`, `Home`, `Folder`, `File`, `Close`, `Check`, `Add`) or path data (`M 8 1 L 15 8 L 1 8 Z`, see [shapes](shapes.md#geometry)); drawn in the text colour, greyed when disabled |
+| `Icon` | a vector symbol in front of the text: a name of `UI.Icons` (`Up`, `Down`, `Back`, `Forward`, `Home`, `Folder`, `File`, `Close`, `Check`, `Add`) or path data (`M 8 1 L 15 8 L 1 8 Z`, see [shapes](shapes.md#path-and-geometry)); drawn in the text colour, greyed when disabled |
 | `Image` | a picture in front of the text - in markup a file (it is embedded as a [resource](../stdlib/resources.md)), in code a `Framebuffer` |
 | `IconSize` | size of icon and image in pixels (16) |
+| `ContentAlign` | where text and symbol stand in the button: `UI.HAlign.Center` (default), `Start` or `End` |
 | `WordWrap` | false; true: a text wider than the button breaks at spaces into lines, and a button without a fixed height grows with them. Text that does not fit is cut off at the button's edge |
 | `OnClick` / `TakeClicked()` | the click (mouse, Space or Enter while focused, a finger, joystick button 0) |
 | `Click()` | clicks it from code |
@@ -88,7 +94,7 @@ One choice out of several, as one element:
 | `<Item>text</Item>` / `Add(item)` | an option (a text, a number or an object; with `DisplayMember` the property of the object that is shown) |
 | `Header` | a title above the options |
 | `Horizontal`, `Spacing` | the options side by side, the gap between them |
-| `SelectedIndex`, `selectedItem`, `Select(i)` | the choice (-1: none) |
+| `SelectedIndex`, `SelectedItem`, `Select(i)` | the choice (-1: none) |
 | `OnChange` / `TakeChanged()` | the user chose |
 
 The arrow keys move the choice while the element has the focus.
@@ -108,12 +114,12 @@ A number between two ends, chosen with a thumb on a track - a volume, a speed:
 | `SetValue(v)` | sets it as the user does: snapped to `Step`, kept between the ends, `OnChange` when it changed |
 | `Step` | what a key moves and the grid the values snap to (1; 0: no grid, a key moves a hundredth) |
 | `LargeStep` | what Page Up/Down move (0: a tenth of the range) |
-| `ShowValue`, `Decimals` | the number on the right of the track; with `Decimals` digits after the point (-1: as many as `Step` has, at most 3) - `ValueText(v)` gives the text |
+| `ShowValue`, `Decimals` | the number on the right of the track; with `Decimals` digits after the point (-1: as many as `Step` has, at most 3) - `ValueText(value)` gives the text |
 | `OnChange` / `TakeChanged()` | the user changed the value |
 
 Left/Right move one `Step`, Page Up/Down one `LargeStep`, Home/End go to the ends; the mouse (or a finger) drags the thumb or clicks it to a place of
 the track. Up and Down stay free for the focus, so a slider is one row of a menu - the D-pad and the stick of a gamepad arrive as the arrow keys.
-`new UI.Slider(minimum, maximum, value, left, top, width, height)`.
+`new UI.Slider(minimum, maximum, value, x, y, width, height)`.
 
 ## Stepper
 
@@ -136,7 +142,7 @@ One of a few choices, shown in place between two arrows - no list opens: the cho
 | `OnChange` / `TakeChanged()` | the user chose |
 
 Left/Right (the D-pad) and a click on an arrow go back and on, Enter, Space (gamepad button A) and a click on the text go on. Up and Down move the
-focus. `new UI.Stepper(left, top, width, height)`.
+focus. `new UI.Stepper(x, y, width, height)`.
 
 ![Slider and Stepper in a game menu: a root without a window over a scene](../images/ui-slider-stepper.png)
 
@@ -152,10 +158,10 @@ One line of text.
 | `Hint` | a grey hint while the box is empty ("Search...") - not part of the text |
 | `OnChange` / `TakeChanged()` | the text changed by the user |
 | `OnEnter` / `TakeEntered()` | Enter was pressed |
-| `SelectionStart`, `SelectionLength`, `SelectedText`, `Select(start, length)`, `SelectAll()`, `ReplaceSelection(text)` | the selection |
+| `SelectionStart`, `SelectionLength`, `SelectedText`, `Select(start, length)`, `SelectAll()`, `ReplaceSelection(value)` | the selection |
 | `Copy()`, `Cut()`, `Paste()` | the clipboard |
 | `CanUndo`, `CanRedo`, `Undo()`, `Redo()`, `ClearUndo()`, `UndoLimit` (100; 0: no history) | undo |
-| `caret`, `anchor` | the caret position and the other end of the selection (-1: none) |
+| `PasswordChar` | `""`; one character (`"*"`): the box shows it for every character typed - a password. Its text cannot be copied, cut or dragged out, a double click selects all |
 
 **Keys:** arrows, Home/End, Backspace/Delete, Ctrl+Left/Right word by word (with Shift selecting), Ctrl+A, Ctrl+C / Ctrl+Insert, Ctrl+X / Shift+Delete,
 Ctrl+V / Shift+Insert, Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z (Cmd on the Mac). Line breaks become spaces when pasted.
@@ -187,15 +193,48 @@ Everything of the `TextBox` (selection, clipboard, undo, drag & drop, `MaxLength
 | `AcceptsReturn` (true), `AcceptsTab` (false) | Enter inserts a line break; Tab inserts a tab (else Tab moves the focus) |
 | `TabSize` | 4: a tab reaches to the next column that is a multiple of it |
 | `FadeBottom` | 0; pixels at the bottom edge in which the text fades into the background while more text follows below (not scrolled to the end) |
-| `LineCount`, `GetLine(i)`, `CaretLine`, `CaretColumn` | the lines (`Text` separates them with `"\n"`; `"\r\n"` and `"\r"` become `"\n"`) |
+| `LineCount`, `GetLine(index)`, `CaretLine`, `CaretColumn` | the lines (`Text` separates them with `"\n"`; `"\r\n"` and `"\r"` become `"\n"`) |
 | `SetText(text)` | sets the text, the caret to the start |
 | `ContentHeight(root, width)` | the height the text needs in an area that wide (wrapped rows, padding and border) - for an area that grows with its text |
-| `AppendText(text)` | appends and scrolls to the end - for a log |
-| `vbar`, `hbar` | the scroll bars (`UI.Scroller`) |
+| `AppendText(value)` | appends and scrolls to the end - for a log |
+| `Vbar` | the vertical scroll bar (a `UI.Scroller`) |
+| `OnKey(key, modifiers)` | called for every key before the area acts on it; returns `true` to take the key (the area then ignores it), anything else lets the area go on (typed text does not come here) |
+
+`OnKey` makes a key of its own (Ctrl+Enter commits, a plain Enter still makes a line break):
+
+```fire fragment
+area.OnKey = func (UI.Keys key, UI.KeyMods mod) on this => {
+    if (key == UI.Keys.Enter && UI.Keyboard.Shortcut(mod)) {
+        this.Commit()
+        return true
+    }
+    return false
+}
+```
 
 Up/Down keep the column across shorter lines, Ctrl+Home/End go to the start/end of the text, Page Up/Down page; a triple click selects the line.
-Long texts stay fast: the area keeps an index of where each line (and each wrapped row) starts and draws only the visible rows - in the VM, a key
-press in a text of 5000 lines takes about 10 ms.
+The composition of an input method is shown at the caret (see [Input](input.md)).
+
+**Long texts stay fast.** The text is a `UI.TextBuffer` (`Buffer`): a piece table - the text it started with and what was typed since are strings
+that never change, the text is a list of pieces of them, and an edit splits a piece and adds one instead of copying the whole text - with an index
+of the lines in blocks of 512 lines (an edit renumbers one block and moves the starts of the blocks behind it). With `WordWrap` the area also keeps
+where each row on the screen starts. Only the visible rows are drawn, and after a key only the rows that changed: the caret, the selection and what
+else changes with every key live in an object of their own (`UI.TextAreaState` - a field of the element that changes would repaint all of it),
+a move of the caret repaints the rows it left and reached, an edit within a line that line, one that adds or removes lines everything below it. Typing one character in the middle of a text
+(1200 x 800, Linux x64, gcc; `tests/ui-bench/typing.fire`):
+
+| Text | the edit alone, native |
+| --- | --- |
+| 20 000 lines, 1 MB | 0.004 ms |
+| 100 000 lines, 5.8 MB | 0.007 ms |
+| 200 000 lines, 11.8 MB | 0.006 ms |
+
+With the update - the drawing of the rows that changed - a key costs 0.06-0.09 ms natively and 0.23-0.36 ms in the VM, whatever the length of the text.
+
+`Text` is a **property**: reading it puts the whole text together (once per edit; then the pieces are that one string again), setting it replaces
+the text and clears the undo history (setting the same text changes nothing). Read `Text` only when the whole text is needed - the
+lines, `GetLine`, `SelectedText` and `Buffer.Sub(start, count)` do not put it together. A probe on `Text` hears what the program sets; the edits of the
+user come with `OnChange` / `TakeChanged()`. The same `UI.TextBuffer` is the text of the code editor ([`ui.code`](code.md)).
 
 ## AutoSuggestBox
 
@@ -204,10 +243,10 @@ A `TextBox` that shows suggestions while typing:
 | Member | Meaning |
 | --- | --- |
 | `<Suggestion>text</Suggestion>` / `AddSuggestion(item)` | a suggestion; shown are those that contain the text (ignoring case) |
-| `provider` | instead of the list: a lambda `func (string text) => list` that returns the suggestions for a text |
+| `Provider` | instead of the list: a lambda `func (string text) => list` that returns the suggestions for a text |
 | `DisplayMember` | the property shown for objects |
 | `MaxSuggestions` | 6 |
-| `OnChosen` / `TakeChosen()`, `chosenItem` | a suggestion was taken (Enter or a click) |
+| `OnChosen` / `TakeChosen()`, `ChosenItem` | a suggestion was taken (Enter or a click) |
 
 Up/Down move in the list, Escape closes it.
 
@@ -220,7 +259,7 @@ A choice out of a list that drops down:
 | `<Item>text</Item>` / `Add(item)`, `Remove(item)`, `Clear()`, `SetItems(list)` | the items |
 | `ItemsSource` | a list of someone else's that the box shows without owning it |
 | `DisplayMember` | the property shown for objects |
-| `SelectedIndex`, `selectedItem`, `Text` (the text of the choice), `Select(i)`, `SelectText("x")` | the choice |
+| `SelectedIndex`, `SelectedItem`, `Text` (the text of the choice), `Select(i)`, `SelectText("x")` | the choice |
 | `OnSelect` / `TakeChanged()` | the choice changed |
 | `MaxDropDownItems` | 8 rows at most, more scroll |
 | `IsDropDownOpen()`, `OpenDropDown()`, `CloseDropDown()` | the list |
@@ -238,7 +277,8 @@ Shows a picture with its alpha:
 
 `Source` - in markup a file next to the markup (embedded as a [resource](../stdlib/resources.md)), in code a `Framebuffer`
 (`Framebuffer.FromResource(new Resource("logo.png"))`, a loaded or a painted one). `Stretch`: `None`, `Fill`, `Uniform` (default: as large as fits,
-keeping the proportions), `UniformToFill`.
+keeping the proportions), `UniformToFill`. `SourceConverter` shows the picture as a `UI.Converter` makes it: `UI.InvertLightnessConverter`
+turns the lightness round (white symbols on a light background).
 
 ## Separator
 
@@ -248,9 +288,9 @@ A thin line between the items of a [tool bar](menus.md#toolbar) or a stack.
 
 Every control has a constructor with its most used properties - `new UI.Button("OK", left, top, width, height)`, `new UI.Label("text", left, top)`,
 `new UI.CheckBox("text", left, top, isChecked)`, `new UI.TextBox("text", left, top, width, height)`, `new UI.TextArea("text", left, top, width, height)`,
-`new UI.ComboBox(left, top, width, height)`, `new UI.RadioButtons(left, top)`, `new UI.Slider(minimum, maximum, value, left, top, width, height)`,
-`new UI.Stepper(left, top, width, height)`, `new UI.AutoSuggestBox("text", left, top, width, height)`,
-`new UI.Image(framebuffer, left, top, width, height)` - and the same fields as in markup:
+`new UI.ComboBox(x, y, width, height)`, `new UI.RadioButtons(x, y)`, `new UI.Slider(minimum, maximum, value, x, y, width, height)`,
+`new UI.Stepper(x, y, width, height)`, `new UI.AutoSuggestBox("text", left, top, width, height)`,
+`new UI.Image(source, x, y, width, height)` - and the same fields as in markup:
 
 ```fire
 #import "ui"

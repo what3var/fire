@@ -1,0 +1,18 @@
+TakeTo True
+~g
+delete True
+take True
+~own
+own scope True
+without on False
+~own
+own scope True
+~f
+~g
+~h
+~f
+bound outside True
+~g
+~h
+~f
+~h

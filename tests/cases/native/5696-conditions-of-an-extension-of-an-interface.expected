@@ -1,0 +1,21 @@
+num True
+kv
+ch
+num False
+num False
+num False
+'Num' asks 'where T is of float, is of int' - here 'T' is 'string'.
+'Kv' asks 'where T is of KeyValuePair<string, int>' - here 'T' is 'string'.
+'Ch' asks 'where T is of char' - here 'T' is 'string'.
+'Num' asks 'where T is of float, is of int' - here 'T' is 'KeyValuePair<int, int>'.
+'Kv' asks 'where T is of KeyValuePair<string, int>' - here 'T' is 'KeyValuePair<int, int>'.
+'Ch' asks 'where T is of char' - here 'T' is 'KeyValuePair<int, int>'.
+'Num' asks 'where T is of float, is of int' - here 'T' is 'char'.
+'Kv' asks 'where T is of KeyValuePair<string, int>' - here 'T' is 'char'.
+ch
+'Num' asks 'where T is of float, is of int' - here 'T' is 'string'.
+'Kv' asks 'where T is of KeyValuePair<string, int>' - here 'T' is 'string'.
+'Ch' asks 'where T is of char' - here 'T' is 'string'.
+'Num' asks 'where T is of float, is of int' - here 'T' is 'string'.
+'Kv' asks 'where T is of KeyValuePair<string, int>' - here 'T' is 'string'.
+'Ch' asks 'where T is of char' - here 'T' is 'string'.

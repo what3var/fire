@@ -1,0 +1,159 @@
+// The classes a markup file (.fxml, docs/ui/markup.md) builds on - and that hand-written code can use as well, without any markup.
+// `<Window Class="Main">` generates `class MainBase : UI.Markup.Window` (the elements, the handlers); `<View Class="Panel">` generates `class PanelBase : UI.Markup.View`. The class a
+// markup names with `Class` is never generated: it is written by hand (the code-behind, `Main.fxml.fire`) and derives from the generated one.
+namespace UI.Markup {
+    // What the code generated from a markup file calls for the text of an attribute that a class of the program converts (`static T Parse(string)` /
+    // `static T TryParse(string)`), when the binding mode of the markup asks for the other one than the class has (docs/ui/markup.md "Converters").
+    class Conversion {
+        // strict, a class with only TryParse: a text it cannot read (`undefined`) is an exception
+        public static any Required(any value, string type, string text) {
+            if (value == undefined) { throw new ArgumentException("'" + text + "' is not a " + type) }
+            return value
+        }
+
+        // lax, a class with only Parse: what the call throws gives undefined (the property keeps its value)
+        public static any Lax(any parse) {
+            try { return parse() } catch (e) { return undefined }
+        }
+
+        // the value of a binding (`path`) for an int property (`property`: "Label.Width"): an int, an enum value, a char - no float, whose fraction would be lost - or undefined
+        public static any Int(any value, string property, string path) {
+            if (value is of float || value is of bool || value is of string) { Conversion.Wrong(value, property, path, "int") }
+            try { return value!int } catch (e) { Conversion.Wrong(value, property, path, "int") }
+            return undefined
+        }
+
+        // the same for a float property: an int, a float, an enum value or undefined
+        public static any Float(any value, string property, string path) {
+            if (value is of bool || value is of string || value is of char) { Conversion.Wrong(value, property, path, "float") }
+            try { return value!float } catch (e) { Conversion.Wrong(value, property, path, "float") }
+            return undefined
+        }
+
+        // a binding gives a value that its property does not take
+        public static undefined Wrong(any value, string property, string path, string type) {
+            throw new ArgumentException("The binding '" + path + "' gives '" + value + "', but '" + property + "' takes a value of type '" + type + "'.")
+        }
+    }
+
+    // A window with its framebuffer and its UI.Root: what a markup with the root `Window` is. `UIRoot` is where the elements go; `Run()` / `Show()` open it.
+    class Window {
+        public Framebuffer Framebuffer
+        public global.Window Window
+        public UI.Root UIRoot
+
+        // The window of `width` x `height` pixels (the size of its framebuffer) with its title; the root calls OnTick() once per cycle.
+        construct(defined int width = 640, defined int height = 480, string title = "fire") {
+            this.Framebuffer = new Framebuffer(width, height)
+            this.Window = new global.Window(this.Framebuffer, title)
+            this.UIRoot = new UI.Root(this.Framebuffer, this.Window)
+            this.UIRoot.OnTick = func () on this => { this.OnTick() }
+        }
+
+        /// <summary>The data context of the bindings of the window (what SetDataContext gave it); the elements without a context of their own follow it.</summary>
+        public any DataContext {
+            get { return this.UIRoot.Content.DataContext }
+        }
+
+        // sets the object that the bindings of the markup read from (and write to) and connects them; undefined disconnects. An object that is handed over
+        // (`SetDataContext(new Model())`, `SetDataContext(take model)`) belongs to the window from now on; a variable of the caller stays the caller's.
+        public undefined SetDataContext(any context) {
+            // (taken here already: the object of a `new` in the call must not be destroyed with that statement, whatever the call below does with it)
+            try context??.TakeTo(this.UIRoot.Content)
+            this.UIRoot.Content.SetDataContext(context)
+            this.OnDataContextChanged()
+        }
+
+        // the generated class (with bindings) overrides it: the context changed, connect the bindings to the new one
+        public undefined OnDataContextChanged() { }
+
+        // called once per cycle of this window (in Run(), also when it is attached to another window) - override it for a loop of your own
+        public undefined OnTick() { }
+
+        // the start of the program: shows the window and runs its window manager on this thread until the windows are closed (if nobody runs it yet, else it is only shown); with `other` (another window of the markup, or a UI.Root) that window is opened as well
+        public undefined Run(any other = undefined) {
+            if (other != undefined) { this.Open(other) }
+            this.UIRoot.Run()
+        }
+
+        // shows the window on its window manager (started with a thread of its own if nobody runs it yet), the events are handled at the program's safe points (and at its end); `modal`: returns when the window is closed, the other windows take no input meanwhile
+        public undefined Show(bool modal = false) { this.UIRoot.Show(modal) }
+
+        // a message box over the window (UI.Root.ShowMessage: with `dialogs` imported its message box, centred over the window, with a symbol of its kind); the answer
+        public UI.MessageResult ShowMessage(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) { return this.UIRoot.ShowMessage(text, caption, buttons, icon) }
+
+        // opens another window (another object of a window of the markup, or a UI.Root): this window's Run/Tick works it off from now on until its window is closed
+        public undefined Open(any other) {
+            any root = other
+            if (!(other is of UI.Root)) {
+                root = other.UIRoot
+                other.TakeTo(this)
+            }
+            this.UIRoot.Attach(root)
+        }
+    }
+
+    // A panel that is added to a container: what a markup with the root `View` is (a part of a window that several windows can use).
+    class View {
+        public UI.Panel View
+
+        construct(defined int width = 640, defined int height = 480) {
+            var panel = new ViewPanel(width, height)
+            panel.MarkupView = this
+            this.View = take panel
+        }
+
+        /// <summary>The data context of the bindings of the view: its own (SetDataContext) or, without one, the one of the container it is attached to.</summary>
+        public any DataContext {
+            get { return this.View.DataContext }
+        }
+
+        // sets the object that the bindings of the view read from and connects them; undefined: the view follows the context of its container again
+        public undefined SetDataContext(any context) {
+            try context??.TakeTo(this.View)
+            this.View.SetDataContext(context)
+        }
+
+        // the generated class (with bindings) overrides it: the context changed (SetDataContext, or the container of the view has another one now)
+        public undefined OnDataContextChanged() { }
+
+        // adds the view to a container (UI.Root.content, a Panel or a Stack)
+        public undefined Attach(any container) { container.Add(this.View) }
+    }
+
+    // the panel of a View: it tells the view when its data context changes (it was attached to a container that has one, or the container's changed)
+    class ViewPanel : UI.Panel {
+        // the view it is the panel of (no element: not the `Owner` of one)
+        public View MarkupView
+        // The events of a view: the attributes of `<View>` (docs/ui/markup.md, "Events of the window and of a view"). OnLoaded: it was added to an interface and
+        // painted there for the first time (again after it was taken out and added again); OnUnloaded: it was taken out, or its window closed; OnResize: it got another
+        // size since then; OnKeyPreview: a key while the focus is inside the view, before the element with the focus gets it - true uses it up.
+        [Markup]
+        public undefined lambda OnLoaded
+        [Markup]
+        public undefined lambda OnUnloaded
+        [Markup]
+        [Names "width", "height"]
+        public undefined lambda<int, int> OnResize
+        [Markup "OnKeyPreview", "bool"]
+        [Names "key", "mods"]
+        [Default false]
+        public any lambda<UI.Keys, UI.KeyMods> OnKeyPreview
+
+        construct(defined int width, defined int height) : base(0, 0, width, height) { }
+
+        public override undefined OnDataContextChanged() {
+            if (this.MarkupView != undefined) { this.MarkupView.OnDataContextChanged() }
+        }
+
+        public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
+            if (this.OnLoaded != undefined || this.OnUnloaded != undefined || this.OnResize != undefined) { root.ViewArranged(this) }
+            base.ArrangeCore(root, w, h)
+        }
+
+        public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            var preview = Handler.Live(this.OnKeyPreview)
+            return preview != undefined && preview(key, mod) == true
+        }
+    }
+}

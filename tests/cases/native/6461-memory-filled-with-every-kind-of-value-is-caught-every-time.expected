@@ -1,0 +1,19 @@
+0
+objects 1: Out of memory.
+objects 2: Out of memory.
+chain 1: Out of memory.
+chain 2: Out of memory.
+strings 1: Out of memory.
+strings 2: Out of memory.
+dict 1: Out of memory.
+dict 2: Out of memory.
+dictobj 1: Out of memory.
+dictobj 2: Out of memory.
+arrays 1: Out of memory.
+arrays 2: Out of memory.
+lambdas 1: Out of memory.
+lambdas 2: Out of memory.
+ints 1: Out of memory.
+ints 2: Out of memory.
+raw 1: Out of memory.
+raw 2: Out of memory.

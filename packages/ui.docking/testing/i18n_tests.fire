@@ -1,0 +1,59 @@
+// The texts of ui.docking through i18n: the menu of the tabs of the documents (bound, it follows a change of the culture) and the menu of the caption of a pane.
+#import "testing"
+
+class DockTextTests {
+    public static string Headers(generic List rows) {
+        var sb = new StringBuilder()
+        foreach (row in rows) {
+            if (row.IsSeparator) { continue }
+            if (sb.Length > 0) { sb.Append("|") }
+            sb.Append(row.Header)
+        }
+        return sb.ToString()
+    }
+
+    [Test]
+    undefined TabMenuFollowsTheCulture() {
+        // (the menu is made for each right click: in the culture of that moment)
+        I18n.Culture = "en"
+        var area = new UI.Docking.DocumentArea()
+        var doc = area.OpenNew("a.fire", new UI.Panel(), "/a.fire")
+        Testing.Assert.AreEqual("Pin tab|New group|Move to the next group|Close|Close others|Close all but pinned", DockTextTests.Headers(area.TabMenu(doc).Items))
+        I18n.Culture = "de"
+        Testing.Assert.AreEqual("Tab anheften|Neue Gruppe|In die nächste Gruppe verschieben|Schließen|Andere schließen|Alle außer angehefteten schließen", DockTextTests.Headers(area.TabMenu(doc).Items))
+        area.Pin(doc)
+        Testing.Assert.AreEqual("Tab lösen", area.TabMenu(doc).Items[0].Header)
+        I18n.Culture = "es"
+        Testing.Assert.AreEqual("Desanclar pestaña|Nuevo grupo|Mover al grupo siguiente|Cerrar|Cerrar las demás|Cerrar todas menos las ancladas", DockTextTests.Headers(area.TabMenu(doc).Items))
+        I18n.Culture = "en"
+    }
+
+    [Test]
+    undefined CaptionMenu() {
+        I18n.Culture = "fr"
+        var root = new UI.Root(new Framebuffer(640, 400), systemScale: false)
+        var dm = new UI.Docking.DockManager()
+        root.Add(dm)
+        var a = dm.Add(new UI.Docking.ToolWindow("A", new UI.Panel()), UI.Dock.Left)
+        root.Update()
+        var pane = a.Pane()
+        root.Dispatch([8, 3, pane.Ax + 10, pane.Ay + 4])
+        root.Dispatch([11, 3, pane.Ax + 10, pane.Ay + 4])
+        Testing.Assert.IsTrue(root.Popups.Count > 0, "a menu")
+        any popup = root.Popups[root.Popups.Count - 1]
+        Testing.Assert.AreEqual("Détacher|Masquer automatiquement|Fermer", DockTextTests.Headers(popup.Entries))
+        popup.Entries[0].Activate()
+        Testing.Assert.IsTrue(a.IsFloating)
+        root.CloseAllPopups()
+        I18n.Culture = "en"
+    }
+
+    [Test]
+    undefined TranslationsComplete() {
+        UI.Docking.Texts.Ensure()
+        foreach (c in ["de", "fr", "es", "pl", "ru"]) {
+            var missing = I18n.Untranslated("ui.docking", c)
+            Testing.Assert.AreEqual(0, missing.length, c + ": " + ", ".Join(missing))
+        }
+    }
+}

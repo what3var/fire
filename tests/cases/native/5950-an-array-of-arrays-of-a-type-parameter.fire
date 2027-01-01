@@ -1,0 +1,55 @@
+class Dog { }
+class Cat { }
+class G<T> {
+	public T F[][]
+	public static T Sf[][]
+	public undefined lambda<T> H[][]
+	public List<List<T>> LL[][]
+	public string Set(any a) { this.F = a; return "set" }
+	public string SetH(any a) { this.H = a; return "seth" }
+	public string SetL(any a) { this.LL = a; return "setl" }
+	public string Three(T a[][][]) { return "three" }
+	public T[][] Ret(any a) { return a }
+	public string Loc(any a) { T l[][] = a; l[0] = [undefined]; return "loc " + l.length }
+	public string Grow(T x) { T l[2][]; l[0] = [x]; l[1] = [x, x]; return "grow " + l.length + " " + l[1].length }
+	public string Lam(any a) { undefined lambda<> f = () => { T l[][] = a }; f(); return "lam" }
+	public string Def(defined T a[][]) { return "def" }
+}
+class M { public static string Of<T>(T x, T a[][]) { return "of" } public string Op<T>(any x, T a[][]) { return "op" } }
+class P { public static undefined Try(string what, string lambda<> f) { try { print(what + ": " + f()) } catch (e) { print(what + ": " + e.Message) } } }
+Dog ds[][] = [[new Dog()]]
+Cat cs[][] = [[new Cat()]]
+Dog d3[][][] = [[[new Dog()]]]
+Cat c3[][][] = [[[new Cat()]]]
+any dd = ds; any cc = cs; any dd3 = d3; any cc3 = c3
+G<Dog> g = new G<Dog>()
+P.Try("set", () => g.Set(dd))
+P.Try("set cat", () => g.Set(cc))
+P.Try("field from outside", () => { any x = g; x.F = cc; return "stored" })
+P.Try("three", () => g.Three(dd3))
+P.Try("three cat", () => g.Three(cc3))
+P.Try("three rank", () => g.Three(dd))
+P.Try("ret", () => { any r = g.Ret(dd); return "ret" })
+P.Try("ret cat", () => { any r = g.Ret(cc); return "ret" })
+P.Try("loc", () => g.Loc(dd))
+P.Try("loc cat", () => g.Loc(cc))
+P.Try("grow", () => g.Grow(new Dog()))
+P.Try("grow int", () => new G<int>().Grow(3))
+P.Try("grow byte", () => new G<byte>().Grow(3))
+P.Try("grow float", () => new G<float>().Grow(1.5))
+P.Try("grow cm", () => new G<int : cm>().Grow(5cm))
+P.Try("grow arr", () => new G<int[]>().Grow([5]))
+P.Try("grow lam", () => new G<undefined lambda<int>>().Grow((int i) => { }))
+P.Try("grow any", () => new G<any>().Grow("x"))
+P.Try("lam", () => g.Lam(dd))
+P.Try("lam cat", () => g.Lam(cc))
+P.Try("def", () => g.Def(dd))
+P.Try("of", () => M.Of(new Dog(), dd))
+P.Try("of cat", () => M.Of(new Dog(), cc))
+P.Try("open", () => { any m = new M(); return m.Op(1, cc) })
+P.Try("hs", () => { undefined lambda<Dog> h[][] = [[(Dog d) => { }]]; any x = h; return g.SetH(x) })
+P.Try("hs cat", () => { undefined lambda<Cat> h[][] = [[(Cat d) => { }]]; any x = h; return g.SetH(x) })
+P.Try("ll", () => { List<List<Dog>> h[][] = [[new List<List<Dog>>()]]; any x = h; return g.SetL(x) })
+P.Try("ll cat", () => { List<List<Cat>> h[][] = [[new List<List<Cat>>()]]; any x = h; return g.SetL(x) })
+P.Try("undefined", () => g.Set(undefined))
+//# name: An array of arrays of a type parameter is checked at run time

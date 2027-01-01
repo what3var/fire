@@ -1,0 +1,48 @@
+#lax
+// DECISIONS Nachtrag 25.12.2026 (4): 'T lambda<int>' of a Box<int:s>: the call checks the unit of the result, as for 'int lambda<int>'
+class Box<T> {
+	public T lambda<int> f
+	construct(any x) { this.f = x!(T lambda<int>) }
+	public T In(int a) { return this.f(a) }
+	public any In2(int a) { return this.f(a) }
+
+}
+class U {
+	public static T Par<T>(T lambda<int> g, T z) { return g(1) }
+	public static undefined Try(string n, any lambda<int> f) {
+		try {
+			print(n + ": " + f(3))
+		} catch (e) { print(n + ": " + e.Message) }
+	}
+	public static undefined Go(any l) {
+		var b = new Box<int:s>(l)
+		try {
+			print("field " + b.f(1))
+		} catch (e) { print("field: " + e.Message) }
+		try {
+			print("in " + b.In(1))
+		} catch (e) { print("in: " + e.Message) }
+		try {
+			print("in2 " + b.In2(1))
+		} catch (e) { print("in2: " + e.Message) }
+		var c = new Box<int>(l)
+		try {
+			print("plain field " + c.f(1))
+		} catch (e) { print("plain field: " + e.Message) }
+		try {
+			print("plain in2 " + c.In2(1))
+		} catch (e) { print("plain in2: " + e.Message) }
+		try {
+			print("par " + U.Par(l, 3s))
+		} catch (e) { print("par: " + e.Message) }
+		try {
+			int lambda<int> h = l
+			print("int " + h(1))
+		} catch (e) { print("int: " + e.Message) }
+	}
+}
+U.Go((any x) => 3m)
+U.Go((any x) => 3)
+U.Go((any x) => 1min)
+U.Go((any x) => "a")
+//# name: A lambda called through a type argument gives the unit of it

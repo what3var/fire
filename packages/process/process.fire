@@ -3,52 +3,58 @@
 
 /// <summary>An error of starting or talking to a process: `code` is one of ProcessCodes (the program was not found, no permission, the platform has no processes, ...).</summary>
 class ProcessException : Exception {
-    defined int code
-    construct(string message, defined int code = 6) {
+    public ProcessCodes Code
+    construct(string message, ProcessCodes code = ProcessCodes.Other) {
         this.message = message
-        this.code = code
+        this.Code = code
     }
+
+    // throws the error of the last native call of this thread
+    public static undefined ThrowLast() { throw new ProcessException(__ProcLastErrorMessage(), __ProcLastError()!ProcessCodes) }
 }
 
 /// <summary>The codes of ProcessException.code (the same numbers as in the bridge).</summary>
-class ProcessCodes {
-    static defined int InvalidArgument() { return 1 }
-    static defined int InvalidHandle() { return 2 }
-    static defined int FileNotFound() { return 3 }
-    static defined int Permission() { return 4 }
-    static defined int NotSupported() { return 5 }
-    static defined int Other() { return 6 }
-    static defined int NotExited() { return 7 }
-    static defined int DirectoryNotFound() { return 8 }
-
-    // throws the error of the last native call of this thread
-    static undefined Throw() { throw new ProcessException(__ProcLastErrorMessage(), __ProcLastError()) }
-}
+/// ElevationUnavailable: there is no way to start a process elevated here (no pkexec, no sudo with SUDO_ASKPASS, a platform without one); ElevationDenied:
+/// the user declined the question of the system (UAC, the dialog of pkexec or macOS).
+enum ProcessCodes { InvalidArgument = 1, InvalidHandle = 2, FileNotFound = 3, Permission = 4, NotSupported = 5, Other = 6, NotExited = 7, DirectoryNotFound = 8,
+                    ElevationUnavailable = 9, ElevationDenied = 10 }
 
 /// <summary>How a process starts: `Process.Start("git", ["status"], new ProcessOptions() { ... })`. Without redirection the process writes into the console of this
 /// program and reads from it.</summary>
 class ProcessOptions {
     /// The folder the process starts in (undefined: the current one of this program).
-    string WorkingDirectory = undefined
+    public string WorkingDirectory = undefined
     /// The environment variables of the process (undefined: those of this program, Environment.Variables - with what it set).
-    Dictionary<string, string> Environment = undefined
+    public Dictionary<string, string> Environment = undefined
     /// The standard input becomes Process.StandardInput (a stream that this program writes).
-    bool RedirectInput = false
+    public bool RedirectInput = false
     /// The standard output becomes Process.StandardOutput (a stream that this program reads) - or the lines go to Process.OnOutput.
-    bool RedirectOutput = false
+    public bool RedirectOutput = false
     /// The standard error becomes Process.StandardError - or the lines go to Process.OnError.
-    bool RedirectError = false
+    public bool RedirectError = false
     /// The standard error goes into the standard output (one stream, in the order the process wrote them).
-    bool MergeError = false
+    public bool MergeError = false
+    /// Starts it without a window (a helper that works in the background - a compiler, git, a server on stdio). Windows: a console program gets no
+    /// console window (CREATE_NO_WINDOW), a program with a window is told to start hidden (SW_HIDE); the standard streams that are not redirected are
+    /// those of this program. POSIX: nothing changes (a process has no window of its own there). See WindowMode for what happens without it.
+    public bool Hidden = false
+    /// Windows: a console program gets a console window of its own (CREATE_NEW_CONSOLE) - also when this program has a console it could share; a
+    /// program with a window gets none either way. Hidden wins over it. POSIX: nothing changes (no terminal window is opened).
+    public bool NewConsole = false
+    /// The process belongs to this program (docs/stdlib/process.md#owned-processes): forge and the VM fire it starts - and the fire processes they start
+    /// in turn - end by themselves when this program ends, also when it crashes or is killed (FIRE_OWNER_PID: a thread of theirs waits for the end of
+    /// this process), and Process.KillTree ends the process with everything it started (FIRE_PROCESS_REPORT: each VM and each process a fire program
+    /// starts is recorded with its start time). Off: the process lives on its own.
+    public bool Owned = false
 
     construct() { }
 }
 
 /// <summary>What Process.Run gives: the exit code and everything the process wrote.</summary>
 class ProcessResult {
-    defined int ExitCode
-    string Output
-    string Error
+    public defined int ExitCode
+    public string Output
+    public string Error
     construct(defined int exitCode, string output, string error) {
         this.ExitCode = exitCode
         this.Output = output
@@ -68,39 +74,39 @@ class ProcessStream : IO.Stream {
         this.which = which
     }
 
-    override bool CanRead { get { return !this.closed && this.which != 0 } }
-    override bool CanWrite { get { return !this.closed && this.which == 0 } }
+    public override bool CanRead { get { return !this.closed && this.which != 0 } }
+    public override bool CanWrite { get { return !this.closed && this.which == 0 } }
 
-    override defined int Read(byte buffer[], defined int offset, defined int count) {
-        if (this.closed) { throw new IO.StreamClosedException("The stream is closed.", 9) }
+    public override defined int Read(byte buffer[], defined int[64] offset, defined int[64] count) {
+        if (this.closed) { throw new IO.StreamClosedException("The stream is closed.") }
         if (this.which == 0) { throw new IO.IOException("The input of a process cannot be read.", 8) }
         var tries = 0
         while (true) {
-            var n = __ProcRead(this.owner.handle, this.which, buffer, offset, count)
+            var n = __ProcRead(this.owner.Handle, this.which, buffer, offset, int.Bits == 16 && count > 32767 ? 32767 : count)
             if (n >= 0) { return n }
-            if (n == -1) { ProcessCodes.Throw() }
+            if (n == -1) { ProcessException.ThrowLast() }
             Process.Pause(tries)
             tries = tries + 1
         }
     }
 
     // Reads what is there now without waiting: the bytes read, 0 at the end, -1 when nothing is there yet.
-    defined int ReadAvailable(byte buffer[], defined int offset, defined int count) {
-        if (this.closed) { throw new IO.StreamClosedException("The stream is closed.", 9) }
-        var n = __ProcRead(this.owner.handle, this.which, buffer, offset, count)
-        if (n == -1) { ProcessCodes.Throw() }
+    public defined int ReadAvailable(byte buffer[], defined int offset, defined int count) {
+        if (this.closed) { throw new IO.StreamClosedException("The stream is closed.") }
+        var n = __ProcRead(this.owner.Handle, this.which, buffer, offset, count)
+        if (n == -1) { ProcessException.ThrowLast() }
         if (n == -3) { return -1 }
         return n
     }
 
-    override defined int Write(byte buffer[], defined int offset, defined int count) {
-        if (this.closed) { throw new IO.StreamClosedException("The stream is closed.", 9) }
+    public override defined int[64] Write(byte buffer[], defined int[64] offset, defined int[64] count) {
+        if (this.closed) { throw new IO.StreamClosedException("The stream is closed.") }
         if (this.which != 0) { throw new IO.IOException("The output of a process cannot be written.", 8) }
-        var done = 0
+        defined int[64] done = 0
         var tries = 0
         while (done < count) {
-            var n = __ProcWrite(this.owner.handle, buffer, offset + done, count - done)
-            if (n < 0) { ProcessCodes.Throw() }
+            var n = __ProcWrite(this.owner.Handle, buffer, offset + done, count - done)
+            if (n < 0) { ProcessException.ThrowLast() }
             if (n == 0) {
                 Process.Pause(tries)
                 tries = tries + 1
@@ -113,10 +119,10 @@ class ProcessStream : IO.Stream {
     }
 
     /// Closes the pipe; for the input: the process reads the end of it.
-    override undefined Close() {
+    public override undefined Close() {
         if (this.closed) { return }
         this.closed = true
-        if (this.which == 0 && this.owner.handle >= 0) { __ProcCloseInput(this.owner.handle) }
+        if (this.which == 0 && this.owner.Handle >= 0) { __ProcCloseInput(this.owner.Handle) }
     }
 }
 
@@ -132,7 +138,7 @@ class ProcessStream : IO.Stream {
 ///     p.WaitForExit()
 /// </summary>
 class Process {
-    defined int handle = -1
+    public defined int Handle = -1
     private ProcessStream input
     private ProcessStream output
     private ProcessStream error
@@ -146,31 +152,53 @@ class Process {
 
     /// Called for every line of the standard output (without the line break), by Pump() and while WaitForExit() waits - the output must be redirected
     /// (ProcessOptions.RedirectOutput or MergeError); then do not read StandardOutput yourself.
-    lambda<string> OnOutput
+    public undefined lambda<string> OnOutput
     /// Called for every line of the standard error (ProcessOptions.RedirectError).
-    lambda<string> OnError
+    public undefined lambda<string> OnError
     /// Called once when the process has ended (by Pump/WaitForExit/HasExited), with the exit code.
-    lambda<int> OnExit
+    public undefined lambda<int> OnExit
 
     private construct() { }
 
     destruct() { try { this.Close() } catch (ProcessException e) { } }
 
-    /// Whether this platform can start processes (false on FreeRTOS, ESP32, in the browser).
-    static bool IsSupported { get { return __ProcSupported() } }
+    /// Whether this platform can start processes (false on FreeRTOS, ESP32, ESP8266, in the browser).
+    public static bool IsSupported { get { return __ProcSupported() } }
+
+    /// The CPU time (user and system, milliseconds) the process with the id `pid` has used so far - any process this program may look at, not only
+    /// one it started; -1: not known (no such process, not allowed, a platform without processes). Windows: GetProcessTimes, macOS: proc_pidinfo,
+    /// Linux: /proc.
+    public static int[64] CpuTimeOf(int[64] pid) { return __ProcCpuTime(pid) }
+
+    /// The memory the process with the id `pid` holds now (bytes: the resident set, on Windows the working set); -1: not known.
+    public static int[64] MemoryOf(int[64] pid) { return __ProcMemory(pid) }
+
+    /// The process id of this program.
+    public static int[64] CurrentId { get { return __ProcSelfId() } }
+
+    /// Whether the process with the id `pid` runs (false: there is none, or it has ended and only waits for its parent).
+    public static bool IsAlive(int[64] pid) { return __ProcAlive(pid) }
 
     /// Starts `file` (a path, or a name that is looked up in PATH) with the arguments - each one reaches the program as it is (no shell, no quoting needed).
     /// `args` is a `string[]` or a `List<string>` (or undefined: none).
-    static Process Start(string file, any args = undefined, ProcessOptions options = undefined) {
+    public static Process Start(string file, any args = undefined, ProcessOptions options = undefined) {
         string argv[] = Process.ArgumentsOf(args)
         if (options == undefined) { options = new ProcessOptions() }
-        var flags = 0
-        if (options.RedirectInput) { flags = flags | 1 }
-        if (options.RedirectOutput) { flags = flags | 2 }
-        if (options.RedirectError) { flags = flags | 4 }
-        if (options.MergeError) { flags = flags | 2 | 8 }
+        var flags = Process.FlagsOf(options)
         var vars = options.Environment
         if (vars == undefined) { vars = Environment.Variables }
+        string report = undefined
+        if (options.Owned) {
+            report = __ProcNewReport()
+            if (report == undefined) { ProcessException.ThrowLast() }
+            var owned = new Dictionary<string, string>()
+            foreach (pair in vars) { owned[pair.Key] = pair.Value }
+            owned["FIRE_OWNER_PID"] = "" + __ProcSelfId()
+            // (the reports this program belongs to itself stay behind its own: the owner of this program can end the whole tree too)
+            var outer = Environment.Get("FIRE_PROCESS_REPORT")
+            owned["FIRE_PROCESS_REPORT"] = outer == undefined || outer == "" ? report : report + (Environment.Platform == "windows" ? ";" : ":") + outer
+            vars = owned
+        }
         var env = new string[vars.Count * 2]
         var i = 0
         foreach (pair in vars) {
@@ -179,30 +207,76 @@ class Process {
             i = i + 2
         }
         var h = __ProcStart(file, argv, options.WorkingDirectory, env, flags)
-        if (h < 0) { ProcessCodes.Throw() }
+        if (h < 0) {
+            if (report != undefined) {
+                var e = new ProcessException(__ProcLastErrorMessage(), __ProcLastError()!ProcessCodes)
+                __ProcDropReport(report)
+                throw e
+            }
+            ProcessException.ThrowLast()
+        }
+        if (report != undefined) { __ProcOwn(h, report) }
+        return Process.Of(h, options)
+    }
+
+    // the redirections and the window of the options as the flags of the natives
+    private static defined int FlagsOf(ProcessOptions options) {
+        var flags = 0
+        if (options.RedirectInput) { flags = flags | 1 }
+        if (options.RedirectOutput) { flags = flags | 2 }
+        if (options.RedirectError) { flags = flags | 4 }
+        if (options.MergeError) { flags = flags | 2 | 8 }
+        var mode = Process.WindowMode(options)
+        if (mode == "hidden") { flags = flags | 32 }
+        if (mode == "console") { flags = flags | 64 }
+        if (mode == "hiddenWithoutConsole") { flags = flags | 128 }
+        return flags
+    }
+
+    /// How a process started with `options` gets a window on Windows (POSIX: always "inherit" in effect - processes have no windows there):
+    /// "hidden" (ProcessOptions.Hidden: no console window, SW_HIDE), "console" (NewConsole: a console window of its own), "hiddenWithoutConsole"
+    /// (neither, but every standard stream is redirected: when this program has no console window - a program with a window of its own such as an
+    /// IDE - the process gets none either, instead of an empty console window popping up; the windows a program opens itself are shown;
+    /// Process.Run is always so), "inherit" (the rest: it shares
+    /// the console of this program, or gets a new one when this program has none - the default of Windows).
+    public static string WindowMode(ProcessOptions options) {
+        if (options.Hidden) { return "hidden" }
+        if (options.NewConsole) { return "console" }
+        if (options.RedirectInput && (options.MergeError || (options.RedirectOutput && options.RedirectError))) { return "hiddenWithoutConsole" }
+        return "inherit"
+    }
+
+    // a Process for a handle of the natives, with the streams the options redirected
+    private static Process Of(defined int h, ProcessOptions options) {
         var p = new Process()
-        p.handle = h
+        p.Handle = h
         if (options.RedirectInput) { p.input = new ProcessStream(p, 0) }
         if (options.RedirectOutput || options.MergeError) { p.output = new ProcessStream(p, 1) }
         if (options.RedirectError && !options.MergeError) { p.error = new ProcessStream(p, 2) }
         return p
     }
 
-    /// Runs `file` to its end and gives its exit code and everything it wrote (standard input: nothing). `timeout` (milliseconds or a TimeSpan): it is ended after that
+    /// Runs `file` to its end and gives its exit code and everything it wrote (standard input: nothing; on Windows no console window pops up when
+    /// this program has none - WindowMode "hiddenWithoutConsole", unless the options say Hidden or NewConsole). `timeout` (milliseconds or a TimeSpan): it is ended after that
     /// time (Kill) and a ProcessException is thrown.
-    static ProcessResult Run(string file, any args = undefined, ProcessOptions options = undefined, any timeout = undefined) {
+    public static ProcessResult Run(string file, any args = undefined, ProcessOptions options = undefined, any timeout = undefined) {
         if (options == undefined) { options = new ProcessOptions() }
         options.RedirectInput = true
         options.RedirectOutput = true
         options.RedirectError = !options.MergeError
         var p = Process.Start(file, args, options)
         p.StandardInput.Close()
+        return Process.Collect(p, file, options.MergeError, timeout)
+    }
+
+    // reads the output (and the error unless `merged`) of `p` to the end, waits for it and closes it
+    private static ProcessResult Collect(Process p, string file, bool merged, any timeout) {
         var out = new IO.MemoryStream()
         var err = new IO.MemoryStream()
         var chunk = new byte[4096]
         var deadline = Process.DeadlineOf(timeout)
         var outDone = false
-        var errDone = options.MergeError
+        var errDone = merged
         var tries = 0
         while (!outDone || !errDone) {
             var got = false
@@ -220,7 +294,7 @@ class Process {
                 if (deadline >= 0 && DateTime.UtcNow.Ticks >= deadline) {
                     p.Kill()
                     p.Close()
-                    throw new ProcessException("'" + file + "' did not end within the time and was ended.", 6)
+                    throw new ProcessException("'" + file + "' did not end within the time and was ended.", ProcessCodes.Other)
                 }
                 Process.Pause(tries)
                 tries = tries + 1
@@ -229,7 +303,7 @@ class Process {
         if (!p.WaitForExit(Process.LeftOf(deadline))) {
             p.Kill()
             p.Close()
-            throw new ProcessException("'" + file + "' did not end within the time and was ended.", 6)
+            throw new ProcessException("'" + file + "' did not end within the time and was ended.", ProcessCodes.Other)
         }
         var result = new ProcessResult(p.ExitCode, IO.Utf8.GetString(out.ToBuffer()), IO.Utf8.GetString(err.ToBuffer()))
         p.Close()
@@ -238,10 +312,10 @@ class Process {
 
     /// The arguments as an array of strings: a `string[]` as it is, the elements of a `List` (or of another array or IEnumerable) as their texts; an
     /// ArgumentException for anything else.
-    static string[] ArgumentsOf(any args) {
+    public static string[] ArgumentsOf(any args) {
         if (args == undefined) { return new string[0] }
         if (args is of string) { throw new ArgumentException("The arguments of a process are a string[] or a List<string>, not one string (each argument reaches the program as it is: [\"-c\", \"echo hi\"]).") }
-        if (!(args is of IEnumerable)) { throw new ArgumentException("The arguments of a process are a string[] or a List<string>, not a value of another kind.") }
+        if (!(args is generic IEnumerable)) { throw new ArgumentException("The arguments of a process are a string[] or a List<string>, not a value of another kind.") }
         var texts = new List<string>()
         foreach (a in args) {
             if (a == undefined) { throw new ArgumentException("Argument " + texts.Count + " of the process is undefined.") }
@@ -252,23 +326,160 @@ class Process {
         return result
     }
 
+    // ---- elevated: as root / an administrator, after the question of the system (docs/stdlib/process.md#elevated-as-root-or-administrator) ----
+
+    /// Whether this program runs elevated already: as root (POSIX: the effective user 0) or as an elevated administrator (Windows: the token is elevated).
+    public static bool IsElevated { get { return __ProcIsElevated() } }
+
+    /// The path of a program as `which` (POSIX) and `where` (Windows) find it: `name` in the folders of `path` (undefined: PATH of this program; ":" between
+    /// them, on Windows ";" and the extensions of PATHEXT for a name without one). A name with a folder in it is checked as it is. An empty entry of PATH (the
+    /// current folder) is skipped. undefined when there is none.
+    public static string Which(string name, string path = undefined) { return __ProcWhich(name, path) }
+
+    /// How RunElevated and StartElevated start a process on this system: "elevated" (this program is elevated already - an ordinary Start), "runas"
+    /// (Windows: the question of UAC), "pkexec" (Linux, BSD: polkit), "sudo" (`sudo -A`, only when SUDO_ASKPASS is set), "osascript" (macOS: the
+    /// authorization dialog) - undefined when there is no way (they throw a ProcessException with ElevationUnavailable then).
+    public static string ElevationMethod {
+        get { return Process.ElevationMethodOf(Environment.Platform, Process.IsElevated, Environment.Get("PATH"), Environment.Get("SUDO_ASKPASS")) }
+    }
+
+    /// The choice of ElevationMethod for a given system: the platform, whether the program is elevated, its PATH and SUDO_ASKPASS.
+    public static string ElevationMethodOf(string platform, bool elevated, string path, string askpass) {
+        if (!Process.IsSupported) { return undefined }
+        if (elevated) { return "elevated" }
+        if (platform == "windows") { return "runas" }
+        if (platform == "macos") { return "osascript" }
+        if (platform == "wasm" || platform == "esp32" || platform == "esp8266" || platform == "freertos" || platform == "dos") { return undefined }
+        if (Process.Which("pkexec", path) != undefined) { return "pkexec" }
+        if (askpass != undefined && askpass != "" && Process.Which("sudo", path) != undefined) { return "sudo" }
+        return undefined
+    }
+
+    /// Starts `file` elevated (see ElevationMethod) and gives its Process - while the system asks the user, the process does not run yet; a declined
+    /// question: UAC throws a ProcessException with ElevationDenied, pkexec ends the process with 126 (or 127 without an agent that can ask).
+    /// `options`: WorkingDirectory and the redirections; with "runas" nothing can be redirected (the process gets a console of its own: StandardOutput and
+    /// the others stay undefined); ProcessOptions.Environment is not passed on (the elevated process gets the environment of pkexec, sudo, macOS or
+    /// Windows). Without a way: a ProcessException with ElevationUnavailable.
+    public static Process StartElevated(string file, any args = undefined, ProcessOptions options = undefined) {
+        return Process.StartElevatedWith(Process.ElevationMethod, file, args, options)
+    }
+
+    /// StartElevated with a given way ("pkexec", "sudo", "osascript", "runas", "elevated"; the tool is looked up in PATH).
+    public static Process StartElevatedWith(string method, string file, any args = undefined, ProcessOptions options = undefined) {
+        return Process.StartElevatedFlags(method, file, args, options, 0)
+    }
+
+    private static Process StartElevatedFlags(string method, string file, any args, ProcessOptions options, defined int extra) {
+        if (method == undefined) {
+            throw new ProcessException("There is no way to start '" + file + "' elevated on this system (no pkexec; sudo only with SUDO_ASKPASS).", ProcessCodes.ElevationUnavailable)
+        }
+        if (method == "elevated") { return Process.Start(file, args, options) }
+        string argv[] = Process.ArgumentsOf(args)
+        if (options == undefined) { options = new ProcessOptions() }
+        var flags = Process.FlagsOf(options) | extra
+        var tool = Process.ElevationTool(method)
+        if (method == "runas") {
+            flags = 0
+            var plain = new ProcessOptions()
+            plain.WorkingDirectory = options.WorkingDirectory
+            options = plain
+        } else if (tool == undefined) {
+            throw new ProcessException("There is no " + method + " on this system to start '" + file + "' elevated.", ProcessCodes.ElevationUnavailable)
+        }
+        var h = __ProcStartElevated(method, tool, file, argv, options.WorkingDirectory, flags)
+        if (h < 0) { ProcessException.ThrowLast() }
+        return Process.Of(h, options)
+    }
+
+    // the program that asks for the elevation ("runas": none, ShellExecuteEx asks)
+    private static string ElevationTool(string method) {
+        if (method == "runas") { return undefined }
+        var tool = Process.Which(method)
+        if (tool == undefined && method == "osascript") { tool = Process.Which("/usr/bin/osascript") }
+        return tool
+    }
+
+    /// The words that StartElevatedWith(method, ...) runs, with `tool` the path of pkexec, sudo or osascript (`file` is taken as it is, not looked up):
+    /// pkexec [tool, file, args...]; sudo [tool, "-A", "--", file, args...]; with a working directory also [/bin/sh, -c, a fixed script, sh, folder]
+    /// before the file; osascript [tool, "-e", the AppleScript]; "sh" [the line for sh in that AppleScript]; "runas" [file, the parameters of
+    /// ShellExecuteEx]. To show the user what will run, and for the tests of the quoting.
+    public static string[] ElevatedCommand(string method, string tool, string file, any args = undefined, string workingDirectory = undefined) {
+        var words = __ProcElevatedCommand(method, tool, file, Process.ArgumentsOf(args), workingDirectory, 0)
+        if (words == undefined) { ProcessException.ThrowLast() }
+        var result = new string[words.length]
+        for (int i = 0; i < words.length; i++) { result[i] = words[i] }
+        return result
+    }
+
+    /// Runs `file` elevated (see StartElevated) to its end: its exit code and what it wrote. pkexec and sudo: Output and Error as with Run (MergeError:
+    /// both in Output); osascript (macOS): the error comes within Output (the exit code is the one of the program); runas (Windows): the output cannot be
+    /// taken - Output and Error are undefined, the program writes into a console of its own. The standard input is the one of this program (pkexec and
+    /// sudo may ask for the password there). A declined question: a ProcessException with ElevationDenied (pkexec: exit code 126 or 127, which a program
+    /// of its own cannot give back then; osascript: error -128); no way: ElevationUnavailable. `timeout` as with Run.
+    public static ProcessResult RunElevated(string file, any args = undefined, ProcessOptions options = undefined, any timeout = undefined) {
+        return Process.RunElevatedWith(Process.ElevationMethod, file, args, options, timeout)
+    }
+
+    /// RunElevated with a given way (see StartElevatedWith).
+    public static ProcessResult RunElevatedWith(string method, string file, any args = undefined, ProcessOptions options = undefined, any timeout = undefined) {
+        if (method == "elevated") { return Process.Run(file, args, options, timeout) }
+        var o = new ProcessOptions()
+        if (options != undefined) {
+            o.WorkingDirectory = options.WorkingDirectory
+            o.MergeError = options.MergeError
+        }
+        if (method == "runas") {
+            var w = Process.StartElevatedFlags(method, file, args, o, 0)
+            if (!w.WaitForExit(timeout)) {
+                w.Kill()
+                w.Close()
+                throw new ProcessException("'" + file + "' did not end within the time and was ended.", ProcessCodes.Other)
+            }
+            var done = new ProcessResult(w.ExitCode, undefined, undefined)
+            w.Close()
+            return done
+        }
+        var apple = method == "osascript"
+        if (apple) { o.MergeError = true }
+        o.RedirectOutput = true
+        o.RedirectError = !o.MergeError
+        var p = Process.StartElevatedFlags(method, file, args, o, apple ? 16 : 0)
+        var r = Process.Collect(p, file, o.MergeError, timeout)
+        if (apple) {
+            var at = r.Output.LastIndexOf("\nfire-exit:")
+            if (at < 0) {
+                if (r.Output.Contains("(-128)") || (r.Error != undefined && r.Error.Contains("(-128)"))) {
+                    throw new ProcessException("Running '" + file + "' as administrator was declined.", ProcessCodes.ElevationDenied)
+                }
+                return r
+            }
+            return new ProcessResult(r.Output.Substring(at + 11).Trim().ToInt(), r.Output.Substring(0, at), "")
+        }
+        if (method == "pkexec" && (r.ExitCode == 126 || r.ExitCode == 127)) {
+            var why = r.Error
+            if (why == undefined || why.Trim() == "") { why = "the question was dismissed or could not be asked" }
+            throw new ProcessException("Running '" + file + "' as root was declined (pkexec: " + why.Trim() + ").", ProcessCodes.ElevationDenied)
+        }
+        return r
+    }
+
     /// The process id of the operating system.
-    int Id {
+    public int[64] Id {
         get {
             this.Check()
-            return __ProcId(this.handle)
+            return __ProcId(this.Handle)
         }
     }
 
     /// The stream to the standard input of the process (undefined unless ProcessOptions.RedirectInput).
-    ProcessStream StandardInput { get { return this.input } }
+    public ProcessStream StandardInput { get { return this.input } }
     /// The stream of its standard output (undefined unless RedirectOutput or MergeError).
-    ProcessStream StandardOutput { get { return this.output } }
+    public ProcessStream StandardOutput { get { return this.output } }
     /// The stream of its standard error (undefined unless RedirectError).
-    ProcessStream StandardError { get { return this.error } }
+    public ProcessStream StandardError { get { return this.error } }
 
     /// Whether it has ended (asks without waiting; delivers the lines that are there, see Pump).
-    bool HasExited {
+    public bool HasExited {
         get {
             this.Check()
             this.Pump()
@@ -277,18 +488,18 @@ class Process {
     }
 
     /// The exit code (a ProcessException if it has not ended yet); a process that a signal ended: 128 + the number of the signal.
-    defined int ExitCode {
+    public defined int ExitCode {
         get {
             this.Check()
-            var code = __ProcExitCode(this.handle)
-            if (code == undefined) { ProcessCodes.Throw() }
+            var code = __ProcExitCode(this.Handle)
+            if (code == undefined) { ProcessException.ThrowLast() }
             return code
         }
     }
 
     /// Waits until the process has ended - at most `timeout` (milliseconds or a TimeSpan; undefined: as long as it takes). While it waits the lines go to OnOutput/OnError.
     /// true when it has ended.
-    bool WaitForExit(any timeout = undefined) {
+    public bool WaitForExit(any timeout = undefined) {
         this.Check()
         var deadline = Process.DeadlineOf(timeout)
         var tries = 0
@@ -303,27 +514,27 @@ class Process {
 
     /// Delivers what the process wrote so far to OnOutput/OnError, line by line, and calls OnExit once it has ended - without waiting. A loop of a user interface calls it
     /// regularly (WaitForExit and HasExited call it too). true when there was something to deliver.
-    bool Pump() {
-        if (this.handle < 0) { return false }
+    public bool Pump() {
+        if (this.Handle < 0) { return false }
         var delivered = false
         if (this.OnOutput != undefined || this.OnError != undefined) { this.lines = true }
         if (this.lines) {
             if (this.output != undefined && !this.outEnded) {
                 if (this.pendingOut == undefined) { this.pendingOut = new IO.MemoryStream() }
-                var r = this.Drain(this.output, this.pendingOut, this.OnOutput)
+                var r = this.Drain(this.output, this.pendingOut, Handler.Live(this.OnOutput))
                 if (r > 0) { delivered = true }
                 if (r == 2) { this.outEnded = true }
             } else { this.outEnded = true }
             if (this.error != undefined && !this.errEnded) {
                 if (this.pendingErr == undefined) { this.pendingErr = new IO.MemoryStream() }
-                var e = this.Drain(this.error, this.pendingErr, this.OnError)
+                var e = this.Drain(this.error, this.pendingErr, Handler.Live(this.OnError))
                 if (e > 0) { delivered = true }
                 if (e == 2) { this.errEnded = true }
             } else { this.errEnded = true }
         }
         if (!this.endedRead) {
-            var state = __ProcPoll(this.handle)
-            if (state < 0) { ProcessCodes.Throw() }
+            var state = __ProcPoll(this.Handle)
+            if (state < 0) { ProcessException.ThrowLast() }
             if (state == 1) {
                 this.endedRead = true
                 delivered = true
@@ -332,13 +543,14 @@ class Process {
         // OnExit once: after the end of the process and of the lines it wrote
         if (this.endedRead && !this.exitReported && (!this.lines || (this.outEnded && this.errEnded))) {
             this.exitReported = true
-            if (this.OnExit != undefined) { this.OnExit(this.ExitCode) }
+            var onExit = Handler.Live(this.OnExit)
+            if (onExit != undefined) { onExit(this.ExitCode) }
         }
         return delivered
     }
 
     // reads what is there of one pipe and hands the complete lines over: 0 nothing, 1 something, 2 the end (the rest goes over as the last line)
-    private defined int Drain(ProcessStream stream, IO.MemoryStream pending, lambda<string> handler) {
+    private defined int Drain(ProcessStream stream, IO.MemoryStream pending, any lambda<string> handler) {
         var chunk = new byte[4096]
         var result = 0
         while (true) {
@@ -375,33 +587,61 @@ class Process {
     }
 
     /// Ends the process at once.
-    undefined Kill() {
+    public undefined Kill() {
         this.Check()
-        if (!__ProcKill(this.handle)) { ProcessCodes.Throw() }
+        if (!__ProcKill(this.Handle)) { ProcessException.ThrowLast() }
     }
 
+    /// The ids of the processes it started that were recorded (ProcessOptions.Owned: the VMs and every process a fire program among them started;
+    /// in the order they started, ended ones too) - empty for a process that is not owned.
+    public List<int[64]> TreeIds {
+        get {
+            var ids = new List<int[64]>()
+            if (this.Handle < 0) { return ids }
+            foreach (line in __ProcTree(this.Handle).Split("\n")) {
+                var t = line.Trim()
+                if (t == "") { continue }
+                var space = t.IndexOf(" ")
+                // (an id has up to 32 bits: ToInt takes what the `int` of the program holds)
+                defined int[64] id = 0
+                foreach (c in space < 0 ? t : t.Substring(0, space)) { id = id * 10 + (c.ToInt() - 48) }
+                if (id > 0 && !ids.Contains(id)) { ids.Add(id) }
+            }
+            return ids
+        }
+    }
+
+    /// Ends the process and everything it started (ProcessOptions.Owned: the recorded processes, the innermost first, by their ids - one whose id the
+    /// system has given to another process since is left alone - then the process itself; not owned: as Kill).
+    public undefined KillTree() {
+        this.Check()
+        if (!__ProcKillTree(this.Handle)) { ProcessException.ThrowLast() }
+    }
+
+    /// Ends every process this program started Owned that still runs, each with everything it started (KillTree) - what a program does at its end
+    /// so that nothing it owns outlives it (its handles may be anywhere). The number of processes that were ended.
+    public static int KillOwned() { return __ProcKillOwned() }
+
     /// Releases the pipes and the handle; the process itself goes on if it still runs (Kill ends it).
-    undefined Close() {
-        if (this.handle < 0) { return }
+    public undefined Close() {
+        if (this.Handle < 0) { return }
         if (this.input != undefined) { this.input.Close() }
-        __ProcClose(this.handle)
-        this.handle = -1
+        __ProcClose(this.Handle)
+        this.Handle = -1
     }
 
     private undefined Check() {
-        if (this.handle < 0) { throw new ProcessException("The process has been closed.", 2) }
+        if (this.Handle < 0) { throw new ProcessException("The process has been closed.", ProcessCodes.InvalidHandle) }
     }
 
     // ---- waiting: the natives are only asked, never made to wait ----
-    static defined int DeadlineOf(any timeout) {
-        if (timeout == undefined) { return -1 }
-        var ms = 0
-        if (timeout is of int) { ms = timeout } else { ms = TimeSpan.Of(timeout).Ticks / 10000 }
-        if (ms < 0) { ms = 0 }
+    static defined int[64] DeadlineOf(any timeout) {
+        var ms = TimeSpan.LimitOf(timeout)
+        if (ms < 0) { return -1 }
         return DateTime.UtcNow.Ticks + ms * 10000
     }
 
-    static any LeftOf(defined int deadline) {
+    static any LeftOf(defined int[64] deadline) {
         if (deadline < 0) { return undefined }
         var left = (deadline - DateTime.UtcNow.Ticks) / 10000
         if (left < 0) { return 0 }
@@ -409,7 +649,7 @@ class Process {
     }
 
     // a moment between two attempts: 1 ms at first, up to 10 ms when it takes long
-    static undefined Pause(defined int tries) {
+    public static undefined Pause(defined int tries) {
         var ms = 1
         if (tries >= 3) { ms = 2 }
         if (tries >= 8) { ms = 5 }

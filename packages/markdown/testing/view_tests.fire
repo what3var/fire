@@ -1,0 +1,341 @@
+// The view in a root without a window: the events go in by Dispatch ([8, button, x, y] / [11, ...] / [9, x, y] the mouse, [24, key, scancode, mod,
+// repeated] a key, [12, dx, dy, x, y] the wheel), the pictures of the root are compared with the PNGs in testing/images (FIRE_UPDATE_IMAGES=1 writes
+// them anew; a missing one is written, a different one is written next to it as <name>.actual.png and fails). Run from the repository or the package.
+#import "testing"
+#import "filesystem"
+
+class MdView {
+    // A root with the look fixed (light, the console font, no glass) and a view that fills it.
+    public static UI.Root Root(Framebuffer fb, bool dark = false) {
+        var ui = new UI.Root(fb, systemScale: false)
+        ui.Dark = dark
+        ui.Theme.Font = ""
+        ui.Theme.Glass = false
+        ui.Theme.Transparency = false
+        return ui
+    }
+
+    public static string Sample() {
+        return "# Markdown in fire\n\n" +
+            "A paragraph with *emphasis*, **strong** text, `code`, ~~gone~~ and a [link](https://example.org). It is long enough to wrap " +
+            "at the edge of the view.\n\n" +
+            "## Lists\n\n" +
+            "- one\n- two\n  - nested\n- [x] done\n- [ ] open\n\n" +
+            "1. first\n2. second\n\n" +
+            "> A quote with **bold** words.\n\n" +
+            "```fire\n// a counter\nvar n = 0\nprint(\"n = \" + n)\n```\n\n" +
+            "| Name | Size | Note |\n|:-----|-----:|:----:|\n| a | 1 | x |\n| bb | 22 | yy |\n\n" +
+            "---\n\nThe end.\n"
+    }
+
+    public static undefined Click(UI.Root ui, defined int x, defined int y) {
+        ui.Dispatch([8, 1, x, y])
+        ui.Dispatch([11, 1, x, y])
+    }
+
+    static string Folder() {
+        var candidates = ["packages/markdown/testing/images", "testing/images", "markdown/testing/images", "../testing/images"]
+        foreach (c in candidates) { if (IO.Directory.Exists(c)) { return c } }
+        IO.Directory.CreateDirectory("testing/images")
+        return "testing/images"
+    }
+
+    public static undefined Picture(UI.Root ui, string name) {
+        ui.Update()
+        var path = MdView.Folder() + "/" + name
+        any update = Environment.Get("FIRE_UPDATE_IMAGES")
+        if (update == "1" || !IO.File.Exists(path)) {
+            IO.File.WriteAllBytes(path, ui.Framebuffer.ToPng())
+            print("wrote " + path)
+            return
+        }
+        var expected = Framebuffer.FromFile(path)
+        byte want[] = expected.ReadBytes()
+        byte got[] = ui.Framebuffer.ReadBytes()
+        if (want.Compare(got) == 0) { return }
+        var differ = 0
+        if (want.length == got.length) {
+            for (var i = 0; i + 3 < want.length; i = i + 4) {
+                if (want[i] != got[i] || want[i + 1] != got[i + 1] || want[i + 2] != got[i + 2]) { differ = differ + 1 }
+            }
+        }
+        IO.File.WriteAllBytes(path + ".actual.png", ui.Framebuffer.ToPng())
+        Testing.Assert.Fail("the picture " + name + " differs (" + differ + " pixels; " + path + ".actual.png)")
+    }
+
+    // A long document: `n` sections with a heading, a paragraph and a list.
+    public static string Long(defined int n) {
+        var sb = new StringBuilder()
+        for (var i = 0; i < n; i = i + 1) {
+            sb.Append("## Section " + i + "\n\nSome text of section " + i + " that is a little longer than one line of the view, so that it wraps once at least.\n\n")
+            sb.Append("- item a of " + i + "\n- item b of " + i + "\n\n")
+        }
+        return sb.ToString()
+    }
+}
+
+class ViewTests {
+    [Test]
+    undefined Sample() {
+        var fb = new Framebuffer(640, 720)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView(MdView.Sample(), 0, 0, 640, 720)
+        ui.Add(view)
+        MdView.Picture(ui, "sample.png")
+    }
+
+    // TaskMarks: the todo boxes - open, in progress, blocked, done (docs/tools/notes.md); off, [/] and [#] are text and [x] is the GitHub box.
+    static string Todo() {
+        return "# Todo\n\n- [ ] an open task\n- [/] a task in progress\n  - [x] done below it\n  - [ ] open below it\n- [#] a blocked task\n- [x] a task that is done\n- a plain item\n"
+    }
+
+    [Test]
+    undefined TaskMarks() {
+        var fb = new Framebuffer(420, 260)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView(ViewTests.Todo(), 0, 0, 420, 260)
+        view.TaskMarks = true
+        ui.Add(view)
+        MdView.Picture(ui, "taskmarks.png")
+        // off: the same text with the boxes of GitHub
+        var fb2 = new Framebuffer(420, 260)
+        var ui2 = MdView.Root(fb2)
+        var plain = new Markdown.MarkdownView(ViewTests.Todo(), 0, 0, 420, 260)
+        ui2.Add(plain)
+        MdView.Picture(ui2, "taskmarks-off.png")
+        // switching the option on a view that has shown the text parses it again
+        plain.TaskMarks = true
+        ui2.Update()
+        Testing.Assert.IsTrue(plain.PlainText.IndexOf("[/]") < 0)
+        plain.TaskMarks = false
+        ui2.Update()
+        Testing.Assert.IsTrue(plain.PlainText.IndexOf("[/] a task in progress") >= 0)
+    }
+
+    // TaskAt: the box of a task under a point gives the line of its item in the source (also a subtask and, with TaskMarks, [/] and [#]); the text
+    // beside it and a plain item give -1.
+    [Test]
+    undefined TaskAt() {
+        var fb = new Framebuffer(420, 260)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView(ViewTests.Todo(), 0, 0, 420, 260)
+        view.TaskMarks = true
+        ui.Add(view)
+        ui.Update()
+        var found = ""
+        var boxes = 0
+        foreach (b in view.St.Boxes) {
+            foreach (d in b.Decos) {
+                if (d.Kind != Markdown.DecoKind.CheckBox) { continue }
+                boxes = boxes + 1
+                var x = view.Ax + 1 + view.Padding + d.X + d.W / 2
+                var y = view.Ay + 1 + view.Padding - view.Vbar.Offset + b.Y + d.Y + d.H / 2
+                found = found + (boxes > 1 ? "," : "") + view.TaskAt(ui, x, y)
+                // the text of the task is not its box
+                Testing.Assert.AreEqual(-1, view.TaskAt(ui, x + 120, y))
+            }
+        }
+        Testing.Assert.AreEqual(6, boxes)
+        // (the boxes of the subtasks are laid out before the box of their task)
+        Testing.Assert.AreEqual("2,4,5,3,6,7", found)
+        Testing.Assert.AreEqual(-1, view.TaskAt(ui, 2, 2))
+    }
+
+    [Test]
+    undefined Dark() {
+        var fb = new Framebuffer(640, 400)
+        var ui = MdView.Root(fb, true)
+        var view = new Markdown.MarkdownView(MdView.Sample(), 0, 0, 640, 400)
+        ui.Add(view)
+        MdView.Picture(ui, "dark.png")
+    }
+
+    // Only the blocks around the view are laid out; scrolling to the end lays out what comes into view, and the place of the top block stays.
+    [Test]
+    undefined Virtual() {
+        var fb = new Framebuffer(480, 320)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView(MdView.Long(400), 0, 0, 480, 320)
+        ui.Add(view)
+        ui.Update()
+        var laid = 0
+        foreach (b in view.St.Boxes) { if (b.Laid) { laid = laid + 1 } }
+        Testing.Assert.IsTrue(laid > 3, "laid " + laid)
+        Testing.Assert.IsTrue(laid < 40, "laid " + laid)
+        Testing.Assert.AreEqual(1200, view.St.Boxes.Count)
+        // to the end
+        ui.SetFocus(view)
+        ui.Dispatch([24, UI.Keys.End, 0, 0, false])
+        ui.Update()
+        var last = view.St.Boxes[view.St.Boxes.Count - 1]
+        Testing.Assert.IsTrue(last.Laid)
+        Testing.Assert.AreEqual(view.Vbar.Max(), view.ScrollOffset)
+        MdView.Picture(ui, "end.png")
+        // to an anchor in the middle: its heading is at the top
+        Testing.Assert.IsTrue(view.ScrollToAnchor("#section-200"))
+        ui.Update()
+        var h = view.St.Boxes[600]
+        Testing.Assert.AreEqual(h.Y, view.ScrollOffset)
+        Testing.Assert.IsFalse(view.ScrollToAnchor("nothing-like-it"))
+    }
+
+    // Equal headings are numbered as on GitHub and in tools/docs/linkcheck.py: the second "Repeat" is repeat-1, the third repeat-2.
+    [Test]
+    undefined RepeatedHeadings() {
+        var fb = new Framebuffer(480, 320)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView("# Repeat\n\none\n\n## Other\n\ntwo\n\n# Repeat\n\nthree\n\n# Repeat\n\nfour\n", 0, 0, 480, 320)
+        ui.Add(view)
+        ui.Update()
+        Testing.Assert.IsTrue(view.ScrollToAnchor("repeat"))
+        Testing.Assert.IsTrue(view.ScrollToAnchor("#repeat-1"))
+        Testing.Assert.IsTrue(view.ScrollToAnchor("repeat-2"))
+        Testing.Assert.IsFalse(view.ScrollToAnchor("repeat-3"))
+        Testing.Assert.IsFalse(view.ScrollToAnchor("repeat-0"))
+    }
+
+    // Dragging selects; Ctrl+A selects everything; the text is what the blocks show.
+    [Test]
+    undefined Selection() {
+        var fb = new Framebuffer(640, 480)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView("# Title\n\nalpha beta gamma\n\n- one\n- two\n\n```\ncode line\n```\n", 0, 0, 640, 480)
+        ui.Add(view)
+        ui.Update()
+        Testing.Assert.AreEqual("Title\nalpha beta gamma\none\ntwo\ncode line\n", view.PlainText)
+        // from the start of "alpha" to the end of "beta"
+        var box = view.St.Boxes[1]
+        var p = box.Pieces[0]
+        var x0 = view.Ax + 1 + view.Padding + p.X + 1
+        var y0 = view.Ay + 1 + view.Padding + box.Y + p.Y + 4
+        var q = box.Pieces[1]
+        var x1 = view.Ax + 1 + view.Padding + q.X + view.TextWidth(ui, "beta", q.Font, q.Size)
+        ui.Dispatch([8, 1, x0, y0])
+        ui.Dispatch([9, x1, y0])
+        ui.Dispatch([11, 1, x1, y0])
+        Testing.Assert.AreEqual("alpha beta", view.SelectedText)
+        MdView.Picture(ui, "selection.png")
+        ui.Dispatch([24, UI.Keys.A, 0, 64, false])
+        Testing.Assert.AreEqual(view.PlainText, view.SelectedText)
+        // a double click selects the word
+        MdView.Click(ui, x1 - 4, y0)
+        MdView.Click(ui, x1 - 4, y0)
+        Testing.Assert.AreEqual("beta", view.SelectedText)
+    }
+
+    // A click on a link calls OnLink with its address; without OnLink a link to an anchor scrolls there.
+    [Test]
+    undefined Links() {
+        var fb = new Framebuffer(480, 240)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView("See [the docs](docs/ui.md) or [below](#far-away).\n\n" + MdView.Long(20) + "## Far away\n\nhere\n", 0, 0, 480, 240)
+        ui.Add(view)
+        var got = new List<string>()
+        view.OnLink = func (string url) on got => { Add(url) }
+        ui.Update()
+        var box = view.St.Boxes[0]
+        Markdown.Piece target = undefined
+        foreach (piece in box.Pieces) { if (piece.Url == "docs/ui.md" && target == undefined) { target = piece } }
+        Testing.Assert.IsTrue(target != undefined)
+        var x = view.Ax + 1 + view.Padding + target.X + 2
+        var y = view.Ay + 1 + view.Padding + box.Y + target.Y + 4
+        MdView.Click(ui, x, y)
+        Testing.Assert.AreEqual(1, got.Count)
+        Testing.Assert.AreEqual("docs/ui.md", got[0])
+        Testing.Assert.IsTrue(view.CursorAt(ui, x, y) == UI.Cursor.Hand)
+        // without a handler: the anchor
+        view.OnLink = undefined
+        Markdown.Piece below = undefined
+        foreach (piece2 in box.Pieces) { if (piece2.Url == "#far-away" && below == undefined) { below = piece2 } }
+        MdView.Click(ui, view.Ax + 1 + view.Padding + below.X + 2, view.Ay + 1 + view.Padding + box.Y + below.Y + 4)
+        ui.Update()
+        Testing.Assert.IsTrue(view.ScrollOffset > 0)
+        Testing.Assert.AreEqual(UI.M.Min(view.St.Boxes[view.St.Boxes.Count - 2].Y, view.Vbar.Max()), view.ScrollOffset)
+    }
+
+    // Images come from the loader (scaled down to the width); without one the alternative text stands in a frame.
+    [Test]
+    undefined Images() {
+        var fb = new Framebuffer(400, 300)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView("Before ![a square](square.png) after.\n\n![missing](nothing.png)\n\n![wide](wide.png)\n", 0, 0, 400, 300)
+        var asked = new List<string>()
+        view.ImageLoader = func (string url) on asked => {
+            Add(url)
+            if (url == "square.png") {
+                var sq = new Framebuffer(24, 24)
+                var r = new Renderer(sq)
+                r.FillRect(0, 0, 24, 24, new SolidBrush(UI.Color.Rgb(200, 40, 40)))
+                return sq
+            }
+            if (url == "wide.png") {
+                var wide = new Framebuffer(1000, 40)
+                var r2 = new Renderer(wide)
+                r2.FillRect(0, 0, 1000, 40, new SolidBrush(UI.Color.Rgb(40, 120, 200)))
+                return wide
+            }
+            return undefined
+        }
+        ui.Add(view)
+        MdView.Picture(ui, "images.png")
+        Testing.Assert.AreEqual(3, asked.Count)
+        ui.Invalidate()
+        ui.Update()
+        Testing.Assert.AreEqual(3, asked.Count)
+    }
+
+    // The wheel scrolls, and a new text starts from the top again.
+    [Test]
+    undefined Scrolling() {
+        var fb = new Framebuffer(400, 200)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView(MdView.Long(10), 0, 0, 400, 200)
+        ui.Add(view)
+        ui.Update()
+        ui.Dispatch([12, 0, -1, 100, 100])
+        ui.Update()
+        Testing.Assert.IsTrue(view.ScrollOffset > 0)
+        view.Text = "# New\n"
+        ui.Update()
+        Testing.Assert.AreEqual(0, view.ScrollOffset)
+        Testing.Assert.AreEqual(1, view.Document.Count)
+    }
+
+    // A box in the text (AddFlow): the text beside it is narrower, the text below it is as wide as before; its content gets the clicks and follows the scrolling
+    [Test]
+    undefined Flows() {
+        var fb = new Framebuffer(520, 430)
+        var ui = MdView.Root(fb)
+        var long = "Words that go around the box as long as it reaches down, and use the whole width below it again. "
+        var text = "# Flow\n\n" + long + long + "\n\n- one item beside it, long enough for a second line of its text\n- two\n- three\n\n" + long + long + "\n\n```\ncode\n```\n\n" + long + long
+        var view = new Markdown.MarkdownView(text, 0, 0, 520, 430)
+        ui.Add(view)
+        var button = new UI.Button("Right", 0, 0, -1, 90)
+        view.AddFlow(1, button, 160, -1, true)
+        view.AddFlow(8, undefined, 120, 60, false)
+        ui.Update()
+        ui.Draw()
+        var r = view.Flows[0]
+        var l = view.Flows[1]
+        Testing.Assert.AreEqual(160, r.W)
+        Testing.Assert.AreEqual(90, r.H)
+        Testing.Assert.IsTrue(l.Y > r.Y)
+        // no letter lies in a box
+        var below = false
+        foreach (b in view.St.Boxes) {
+            foreach (p in b.Pieces) {
+                foreach (f in view.Flows) {
+                    var inside = b.Y + p.Y < f.Y + f.H && b.Y + p.Y + p.H > f.Y && p.X + p.W > f.X + 6 && p.X < f.X + f.W
+                    Testing.Assert.IsFalse(inside, "'" + p.Text + "' lies in the box")
+                }
+                if (b.Y + p.Y > r.Y + r.H && p.X + p.W > r.X) { below = true }
+            }
+        }
+        Testing.Assert.IsTrue(below, "the text below is as wide as the view")
+        Testing.Assert.IsTrue(view.HitTest(button.Ax + 5, button.Ay + 5) == button)
+        MdView.Picture(ui, "flow.png")
+        view.ClearFlows()
+        Testing.Assert.AreEqual(0, view.Flows.Count)
+        ui.Draw()
+    }
+}

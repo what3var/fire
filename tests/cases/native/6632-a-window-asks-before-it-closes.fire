@@ -1,0 +1,49 @@
+#import "ui"
+// Window.OnClosing without markup and without UI.Root: Close() asks it, IsClosed tells the answer; a program's own loop with Tick ends with it; a modal window
+// (Show(true)) goes on waiting while the answer is false; a dialog whose window refuses has no answer yet; OnClosed comes once.
+var fb = new Framebuffer(80, 60)
+var win = new Window(fb, "own loop")
+var tries = 0
+win.OnClosing = func () => {
+    tries = tries + 1
+    return tries >= 2
+}
+win.OnClosed = func () => { print("own loop: closed") }
+var ticks = 0
+while (win.Tick()) {
+    ticks = ticks + 1
+    if (ticks == 2 || ticks == 4) { win.Close() }
+    if (ticks > 20) { print("too long"); break }
+}
+print("own loop: " + ticks + " ticks, asked " + tries)
+
+var main = new Window(new Framebuffer(80, 60), "main")
+var modal = new Window(new Framebuffer(60, 40), "modal")
+modal.Owner = main
+var asked = 0
+modal.OnClosing = func () => {
+    asked = asked + 1
+    print("modal asked " + asked + ", main is blocked " + main.IsBlocked)
+    return asked == 3
+}
+modal.OnClosed = func () => { print("modal closed, main is blocked " + main.IsBlocked) }
+modal.OnCycle = func () => { modal.Close() }
+main.OnClosed = func () => { print("main closed") }
+main.Show()
+modal.Show(true)
+print("after Show " + modal.IsClosed + " " + main.IsClosed)
+main.Close()
+main.Manager.Run()
+
+var dialog = new UI.DialogWindow("ask", 200, 100)
+var refused = 0
+dialog.Root.OnClosing = func () => {
+    refused = refused + 1
+    print("dialog asked, answer " + dialog.Answer!int)
+    return refused == 2
+}
+dialog.Root.Show()
+dialog.Finish(UI.MessageResult.Yes)
+print("open " + !dialog.HostWindow.IsClosed)
+dialog.Finish(UI.MessageResult.No)
+print("open " + !dialog.HostWindow.IsClosed)

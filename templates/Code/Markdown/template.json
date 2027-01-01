@@ -1,0 +1,11 @@
+{
+  "title": "Markdown",
+  "description": "A Markdown text (.md): notes, a README, documentation - spark shows it with a preview.",
+  "icon": "markdown",
+  "defaultName": "notes",
+  "order": 60,
+  "open": [
+    "$name$.md"
+  ],
+  "extension": ".md"
+}

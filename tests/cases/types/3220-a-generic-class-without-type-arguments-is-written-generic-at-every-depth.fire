@@ -1,0 +1,6 @@
+// the text of a type in a message: 'generic List' also inside type arguments
+List<generic Dictionary> a = new List<int>()
+List<int> b = new List<generic List>()
+Dictionary<string, generic List> lambda<int> f = (int n) => new Dictionary<string, int>()
+//# types: strict
+//# name: types: a generic class without type arguments is written 'generic X' at every depth of a type

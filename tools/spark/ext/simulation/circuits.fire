@@ -1,0 +1,378 @@
+#import "spark.api"
+#import "json"
+#import "filesystem"
+#import "circuits.ui"
+
+// The circuits of a simulation while it is shown: read from the .biscuit files as schematics, never compiled.
+namespace SparkSimulation {
+    // One circuit of the setup, running.
+    class LiveCircuit {
+        public string Name = ""
+        // the full path of its file
+        public string Path = ""
+        public Circuits.Circuit Circuit
+        // the text it was read from
+        public string Text = ""
+        // why there is no circuit ("" all is well)
+        public string Error = ""
+        // the pins of the program at the circuit (undefined: none), as parts of it
+        public Circuits.PinLink Link
+        public List<Circuits.LinkedPin> Pins
+        // the chips on the buses of the program, one for each of their links
+        public List<Circuits.LinkedChip> Chips
+        // every pin and chip is one of this link, also those the drawing has itself (GpioLine, I2cAdc, ...: Circuits.Circuit.Program)
+        Circuits.PinLink pins
+        // further inputs and outputs at a pin that is already there: "17|Taster"
+        List<string> joined
+        // what the program was told of its lines - from 32 on the bits of its SPI answer - by this circuit (the flags of native/abi/fire_pkg_abi.h: FIRE_SIM_HIGH ...; -1 nothing)
+        public List<int> Told
+        // what Pins was made from: the links, the devices, the drawing
+        string wired = ""
+
+        construct(string name, string path) {
+            this.Name = name
+            this.Path = path
+            this.pins = new Circuits.PinLink()
+            this.Circuit = new Circuits.Circuit(name)
+            this.Circuit.Program = this.pins
+            this.Pins = new List<Circuits.LinkedPin>()
+            this.Chips = new List<Circuits.LinkedChip>()
+            this.joined = new List<string>()
+            this.Told = new List<int>()
+            for (var i = 0; i < 64; i = i + 1) { this.Told.Add(-1) }
+        }
+        destruct() {
+            // (the pins belong to the circuit and need the link)
+            this.Circuit.RestartRealTime()
+            delete this.Circuit
+        }
+
+        // ---- the inputs and outputs, and the pins of the program at them ----
+
+        // The clock of the records of a program, in seconds.
+        public static defined float Clock() { return Circuits.PinLink.Clock() }
+
+        // The names of the inputs and outputs, each with its direction ("input", "output", "" for a pin of the drawing): "Rot|input".
+        public static List<string> PortsOf(Circuits.Schematic s) {
+            var out = new List<string>()
+            foreach (d in s.PortDefinitions()) { out.Add(d.Name + "|" + d.Direction) }
+            foreach (e in s.Elements()) {
+                if (e.Type != "Pin") { continue }
+                var name = e.Get("port") == "" ? "pin" : e.Get("port")
+                var there = false
+                foreach (o in out) { if (o.StartsWith(name + "|")) { there = true } }
+                if (!there) { out.Add(name + "|") }
+            }
+            return out
+        }
+        // The direction of an input or output (undefined: there is none of that name).
+        public string Direction(string port) {
+            foreach (p in SparkSimulation.LiveCircuit.PortsOf(this.Circuit.Schematic)) { if (p.StartsWith(port + "|")) { return p.Substring(port.Length + 1) } }
+            return undefined
+        }
+        Circuits.Port PortNamed(string name) {
+            if (this.Direction(name) == undefined) { return undefined }
+            foreach (p in this.Circuit.Ports()) { if (p.Name == name) { return p } }
+            return undefined
+        }
+        // The pin of the program with that line at an input or output (undefined: not linked).
+        public Circuits.LinkedPin PinAt(defined int line, string port) {
+            foreach (p in this.AllPins()) { if (p.Line == line && (p.Name == port || this.joined.Contains(line + "|" + port))) { return p } }
+            return undefined
+        }
+        // The pins of the links, and those the drawing has.
+        List<Circuits.LinkedPin> AllPins() {
+            var out = new List<Circuits.LinkedPin>()
+            foreach (p in this.Pins) { out.Add(p) }
+            foreach (e in this.Circuit.Schematic.Elements()) { if (e.Part != undefined && e.Part is of Circuits.LinkedPin) { out.Add(e.Part!Circuits.LinkedPin) } }
+            return out
+        }
+        // The chip of a link on a bus (undefined: not connected).
+        public Circuits.LinkedChip ChipOf(SparkSimulation.LinkEntry l) {
+            if (l.IsDrawn) {
+                foreach (e in this.Circuit.Schematic.Elements()) { if (SparkSimulation.LiveCircuit.TitleOf(e) == l.Element && e.Part != undefined && e.Part is of Circuits.LinkedChip) { return e.Part!Circuits.LinkedChip } }
+                return undefined
+            }
+            foreach (c in this.Chips) { if (c.Name == l.Pin + ">" + l.Port) { return c } }
+            return undefined
+        }
+        static string TitleOf(Circuits.Element e) { return e.Name != "" ? e.Name : e.Type }
+
+        // The devices of the program the drawing has itself, as links: they stand in the table and are changed in the circuit.
+        public undefined AddDrawn(List<SparkSimulation.LinkEntry> out) {
+            foreach (e in this.Circuit.Schematic.Elements()) {
+                var pin = ""
+                if (e.Part == undefined) { continue }
+                var last = e.Part.Ports().Count - 1
+                if (e.Type == "GpioLine") { pin = "gpio:sim/" + Circuits.Symbols.Line(e) }
+                else if (e.Type == "I2cAdc") { pin = "i2c:sim/" + e.Get("address") + "/In0" + (last > 0 ? "-" + last : "") }
+                else if (e.Type == "I2cDac") { pin = "i2c:sim/" + e.Get("address") + "/Out0" + (last > 0 ? "-" + last : "") }
+                else if (e.Type == "TextDisplay" && e.Get("pins") == "i2c") { pin = "i2c:sim/" + e.Get("address") + "/Text" }
+                else if (e.Type == "GraphicDisplay" && e.Get("pins") == "i2c") { pin = "i2c:sim/" + e.Get("address") + "/Picture" }
+                else if (e.Type == "LedMatrix" && e.Get("pins") == "spi") { pin = "spi:sim/Picture" }
+                else if (e.Type == "SpiShiftOut") { pin = "spi:sim/Q0-7" }
+                else if (e.Type == "SpiShiftIn") { pin = "spi:sim/D0-7" }
+                else { continue }
+                var name = SparkSimulation.LiveCircuit.TitleOf(e)
+                out.Add(SparkSimulation.LinkEntry.Of(pin, this.Name + "." + name, name))
+            }
+        }
+        // The display of a link (undefined: it is none, or there is no such part).
+        public Circuits.BusChip DisplayOf(SparkSimulation.LinkEntry l) {
+            if (!l.IsDisplay) { return undefined }
+            foreach (e in this.Circuit.Schematic.Elements()) { if (SparkSimulation.LiveCircuit.TitleOf(e) == l.Element && e.Part != undefined && e.Part is of Circuits.BusChip) { return e.Part!Circuits.BusChip } }
+            return undefined
+        }
+        // The links of the circuit: those of the file, then those of the drawing.
+        public List<SparkSimulation.LinkEntry> AllLinks(SparkSimulation.Setup setup) {
+            var out = new List<SparkSimulation.LinkEntry>(Owns.Values)
+            foreach (l in setup.Links()) { if (l.CircuitName == this.Name) { out.Add(new SparkSimulation.LinkEntry(l.Node)) } }
+            this.AddDrawn(out)
+            return out
+        }
+        // Is the line at an input or output of the circuit?
+        public bool Has(defined int line) {
+            foreach (p in this.AllPins()) { if (p.Line == line) { return true } }
+            return false
+        }
+        // The place of a record in Told (-1: it is about no line): the lines of the chip, then the bits of the SPI answer.
+        public static defined int Place(byte data[], defined int at) {
+            var line = data[at + 2] & 255
+            if ((data[at] & 255) != 6 || line > 31) { return -1 }
+            return data[at + 1] == 0 ? line : data[at + 1] == 2 ? 32 + line : -1
+        }
+        // Puts the pins that are linked to this circuit into it, when the links or the drawing are others than before; `journal`: what the program has done so far (undefined: no program
+        // was there).
+        public undefined Wire(SparkSimulation.Setup setup, SparkSimulation.Journal journal, defined float known, bool again = false) {
+            var key = "" + this.Circuit.Schematic.Version
+            var links = this.AllLinks(setup)
+            foreach (l in links) {
+                if (!l.IsPin && !l.IsBus) { continue }
+                var d = setup.Device(l.Device)
+                key = key + "|" + l.Pin + ">" + l.Port + "@" + SparkSimulation.Quantity.Of(l.Supply, (l.IsAnalog ?? false) ? d.Reference : d.Supply) + "/" + d.Pull + "/" + d.Bits
+                foreach (n in l.Lines()) { key = key + "/" + d.Fixed(trust n) }
+            }
+            if (key == this.wired && !again) { return }
+            var c = this.Circuit
+            c.RestartRealTime()
+            var had = this.Pins.Count + this.Chips.Count + this.joined.Count > 0
+            foreach (p in this.Pins) { c.RemovePart(p) }
+            foreach (p in this.Chips) { c.RemovePart(p) }
+            this.Pins.Clear()
+            this.Chips.Clear()
+            this.joined.Clear()
+            for (var i = 0; i < 64; i = i + 1) { this.Told[i] = -1 }
+            // (the connections as the drawing has them)
+            if (had) { c.Schematic.Changed(true) }
+            this.pins.Restart()
+            this.Link = undefined
+            // (the drawing first: a link of the file to the same line joins it)
+            foreach (l in links) {
+                if (!l.IsDrawn) { continue }
+                this.Link = this.pins
+                if (!l.IsPin) { continue }
+                var d = setup.Device(l.Device)
+                foreach (e in c.Schematic.Elements()) {
+                    if (SparkSimulation.LiveCircuit.TitleOf(e) != l.Element || e.Part == undefined || !(e.Part is of Circuits.LinkedPin)) { continue }
+                    var drawn = e.Part!Circuits.LinkedPin
+                    var fixed = SparkSimulation.DeviceEntry.Resistor(d.Fixed(drawn.Line))
+                    drawn.SetBoard(SparkSimulation.Quantity.Of(e.Get("supply"), d.Supply), d.Pull, Math.Max(0.0, fixed), Math.Max(0.0, -fixed))
+                    // (the same line drawn twice is one pin)
+                    foreach (p in this.AllPins()) {
+                        if (p == drawn) { break }
+                        if (p.Line != drawn.Line) { continue }
+                        p.P.Connect(drawn.P)
+                        this.joined.Add(drawn.Line + "|" + drawn.Name)
+                        break
+                    }
+                }
+            }
+            foreach (l in links) {
+                if (l.IsDrawn || (!l.IsPin && !l.IsBus)) { continue }
+                var d = setup.Device(l.Device)
+                var lines = l.Lines()
+                var ports = l.Ports()
+                if (l.IsBus) {
+                    this.WireChip(l, d, lines, ports)
+                    continue
+                }
+                for (var i = 0; i < lines.Count && i < ports.Count; i = i + 1) {
+                    var port = this.PortNamed(ports[i])
+                    if (port == undefined) { continue }
+                    var line = trust lines[i]
+                    this.Link = this.pins
+                    if (line > 31) { continue }
+                    if (this.Has(line)) {
+                        // (one pin at two places: a wire between them)
+                        foreach (p in this.AllPins()) {
+                            if (p.Line != line) { continue }
+                            p.P.Connect(port)
+                            break
+                        }
+                        this.joined.Add(line + "|" + ports[i])
+                        continue
+                    }
+                    var fixed = SparkSimulation.DeviceEntry.Resistor(d.Fixed(line))
+                    var pin = new Circuits.LinkedPin(this.Link, line, SparkSimulation.Quantity.Of(l.Supply, d.Supply), d.Pull, Math.Max(0.0, fixed), Math.Max(0.0, -fixed))
+                    pin.Name = ports[i]
+                    Circuits.LinkedPin there = c.Add(take pin)!Circuits.LinkedPin
+                    there.P.Connect(port)
+                    this.Pins.Add(there)
+                }
+            }
+            var at = key.IndexOf("|")
+            this.wired = this.Circuit.Schematic.Version + (at < 0 ? "" : key.Substring(at))
+            if (this.Link != undefined && journal != undefined) { journal.Replay(this.Link, known) }
+        }
+
+        // The chip of a link on a bus, with a port for each of its channels or bits; all of them, so that the port i of the link is the port i of the chip.
+        undefined WireChip(SparkSimulation.LinkEntry l, SparkSimulation.DeviceEntry d, List<int> lines, List<string> ports) {
+            if (lines.Count == 0 || lines.Count != ports.Count) { return }
+            foreach (n in lines) { if (n > (l.IsSpi ? 31 : 127)) { return } }
+            foreach (p in ports) { if (this.PortNamed(p) == undefined) { return } }
+            this.Link = this.pins
+            var chip = new Circuits.LinkedChip(this.pins, l.Pin + ">" + l.Port)
+            var volts = SparkSimulation.Quantity.Of(l.Supply, (l.IsSpi ?? false) ? d.Supply : d.Reference)
+            foreach (n in lines) {
+                if (l.IsSpi) { if (l.IsGiven) { chip.AddSent(trust n, volts) } else { chip.AddAnswer(trust n, volts) } }
+                else if (l.IsGiven) { chip.AddOutput(l.Address, trust n, volts, d.Bits) } else { chip.AddInput(l.Address, trust n, volts, d.Bits) }
+            }
+            Circuits.LinkedChip there = this.Circuit.Add(take chip)!Circuits.LinkedChip
+            for (var i = 0; i < ports.Count; i = i + 1) { there.Pin(i).Connect(this.PortNamed(ports[i])) }
+            this.Chips.Add(there)
+        }
+
+        // Reads the file when it is another one than before; the switches and knobs keep where they stand. False: nothing is new.
+        public bool Read() {
+            var text = ""
+            var error = ""
+            try { text = IO.File.ReadAllText(this.Path) } catch (Exception e) { error = I18n.Format("spark.simulation", "circuit.missing", "file", IO.Path.GetFileName(this.Path)) }
+            if (error == "" && text == this.Text && this.Error == "") { return false }
+            if (error != "" && error == this.Error) { return false }
+            var positions = this.Positions()
+            var before = this.drawn
+            this.Text = text
+            this.Error = error
+            try { this.Circuit.Schematic.Load(error != "" || text.Trim() == "" ? "{}" : text) } catch (Exception e) {
+                this.Error = I18n.Format("spark.simulation", "circuit.broken", "file", IO.Path.GetFileName(this.Path), "reason", e.Message)
+                this.Circuit.Schematic.Clear()
+            }
+            this.Circuit.RestartRealTime()
+            // (a value that is another one in the drawing now - the voltage of a source - is the one of the drawing)
+            this.drawn = this.Drawn()
+            foreach (name in before.Keys) { if (this.drawn.ContainsKey(name) && this.drawn[name] != before[name]) { positions.Remove(name) } }
+            this.Take(positions)
+            return true
+        }
+
+        // What the drawing says of the parts whose value a hand can change too: a source, a sensor, a multimeter, a sound. ("V1" -> "voltage=5;...")
+        Dictionary<string, string> drawn = new Dictionary<string, string>()
+        Dictionary<string, string> Drawn() {
+            var out = new Dictionary<string, string>()
+            foreach (e in this.Circuit.Schematic.Elements()) { if (e.Name != "" && !SparkSimulation.LiveCircuit.IsSwitch(e) && Circuits.Schematic.CanOperate(e)) { out[e.Name] = SparkSimulation.LiveCircuit.PositionOf(e) } }
+            return out
+        }
+        // a part that has a position (kept always), other than a value of the drawing (kept when a hand changed it)
+        static bool IsSwitch(Circuits.Element e) { return e.Type == "Switch" || e.Type == "Switch2" || e.Type == "LogicInput" || e.Type == "Potentiometer" }
+
+        // Where the switches and knobs stand ("S1" -> "true"), those of push buttons and keypads (they are let go) and of parts without a name aside.
+        public Dictionary<string, string> Positions() {
+            var out = new Dictionary<string, string>()
+            foreach (e in this.Circuit.Schematic.Elements()) {
+                if (e.Name == "" || !Circuits.Schematic.CanOperate(e) || (e.Type == "Switch" && e.Flag("momentary")) || e.Type == "Keypad") { continue }
+                var state = SparkSimulation.LiveCircuit.PositionOf(e)
+                if (state != "" && (SparkSimulation.LiveCircuit.IsSwitch(e) || !this.drawn.ContainsKey(e.Name) || this.drawn[e.Name] != state)) { out[e.Name] = state }
+            }
+            return out
+        }
+        // The positions for spark's settings: a value that the drawing has too is written with that one ("voltage=6|voltage=5") and counts only as long as the drawing says the same.
+        public Dictionary<string, string> Kept() {
+            var out = this.Positions()
+            foreach (name in this.drawn.Keys) { if (out.ContainsKey(name)) { out[name] = out[name] + "|" + this.drawn[name] } }
+            return out
+        }
+        public undefined TakeKept(Dictionary<string, string> kept) {
+            var positions = new Dictionary<string, string>()
+            foreach (name in kept.Keys) {
+                string value = kept[name]
+                var at = value.IndexOf("|")
+                if (at < 0) { positions[name] = value }
+                else if (this.drawn.ContainsKey(name) && this.drawn[name] == value.Substring(at + 1)) { positions[name] = value.Substring(0, at) }
+            }
+            this.Take(positions)
+        }
+        static string PositionOf(Circuits.Element e) {
+            if (e.Type == "Switch") { return e.Flag("closed") ? "true" : "false" }
+            if (e.Type == "LogicInput") { return e.Flag("high") ? "true" : "false" }
+            // (a motor is held as long as somebody does it)
+            if (e.Type == "Motor") { return "load=" + e.Get("load") }
+            if (e.Type == "RotaryEncoder") { return "position=" + e.Get("position") }
+            return Circuits.Schematic.State(e)
+        }
+        public undefined Take(Dictionary<string, string> positions) {
+            var s = this.Circuit.Schematic
+            foreach (e in s.Elements()) {
+                if (e.Name == "" || !Circuits.Schematic.CanOperate(e) || !positions.ContainsKey(e.Name)) { continue }
+                string value = positions[e.Name]
+                if (SparkSimulation.LiveCircuit.PositionOf(e) != value) { s.Operate(e, value) }
+            }
+        }
+    }
+
+    // Where the files are.
+    class Files {
+        // The folder of the project a file belongs to: the nearest one above it with a .fireproj ("": none).
+        public static string ProjectFolder(string file) {
+            if (file == "") { return "" }
+            var dir = IO.Path.GetDirectoryName(file)
+            while (dir != undefined && dir != "") {
+                if (IO.Directory.Exists(dir) && IO.Directory.GetFiles(dir, "*.fireproj").Count > 0) { return dir }
+                var up = IO.Path.GetDirectoryName(dir)
+                if (up == dir) { return "" }
+                dir = up
+            }
+            return ""
+        }
+
+        // The circuits a simulation can show: those of its project (without one: those next to it), by their path.
+        public static List<string> Biscuits(string simulation) {
+            var out = new List<string>()
+            if (simulation == "") { return out }
+            var root = SparkSimulation.Files.ProjectFolder(simulation)
+            SparkSimulation.Files.Collect(root != "" ? root : IO.Path.GetDirectoryName(simulation), root != "" ? 8 : 0, out)
+            return out
+        }
+
+        // The simulations of the project of this one.
+        public static List<string> Simulations(string simulation) {
+            var out = new List<string>()
+            var root = SparkSimulation.Files.ProjectFolder(simulation)
+            if (simulation != "") { SparkSimulation.Files.Collect(root != "" ? root : IO.Path.GetDirectoryName(simulation), root != "" ? 8 : 0, out, "*.fsim") }
+            return out
+        }
+
+        static undefined Collect(string dir, defined int depth, List<string> out, string pattern = "*.biscuit") {
+            var files = new List<string>()
+            foreach (f in IO.Directory.GetFiles(dir, pattern)) { files.Add(f) }
+            files.Sort()
+            foreach (f in files) { if (out.Count < 500) { out.Add(f) } }
+            if (depth <= 0) { return }
+            var dirs = new List<string>()
+            foreach (d in IO.Directory.GetDirectories(dir)) { dirs.Add(d) }
+            dirs.Sort()
+            foreach (d in dirs) {
+                var name = IO.Path.GetFileName(d).ToLower()
+                if (name.StartsWith(".") || name == "out" || name == "obj" || name == "pub" || name == "bin" || name == "node_modules") { continue }
+                SparkSimulation.Files.Collect(d, depth - 1, out, pattern)
+            }
+        }
+
+        // `file` as the .fsim says it: seen from its folder, with "/".
+        public static string Relative(string simulation, string file) {
+            return simulation == "" ? file : IO.Path.GetRelativePath(IO.Path.GetDirectoryName(simulation), file).Replace("\\", "/")
+        }
+        public static string Full(string simulation, string file) {
+            return simulation == "" ? file : IO.Path.GetFullPath(IO.Path.Combine(IO.Path.GetDirectoryName(simulation), file))
+        }
+    }
+}

@@ -1,0 +1,1 @@
+error E3195: 'class extends List': 'List' is a generic class - the extension names its type parameters: 'class extends List<T>' (line 2)

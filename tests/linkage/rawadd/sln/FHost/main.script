@@ -1,0 +1,31 @@
+#import "FApi"
+#import "reflection"
+class Mine : FApi.Bag<int> { public string name = "mine" }
+class Own : FApi.Bag<int> { public override undefined Add(int v) { print("own of the program " + v); base.Add(v) } }
+class Pile<T> : IEnumerable<T> {
+    [RawList "n"] private T x[]
+    private defined int n
+    construct() { this.x = new T[2]; this.n = 0 }
+    [RawAdd] public undefined Add(T v) { print("the pile is full") }
+    public IEnumerator<T> GetEnumerator() { return (new List<T>()).GetEnumerator() }
+}
+var b = new FApi.Bag<int>(); FApi.Loops.Fill(b); FApi.Loops.Show("bag", b)
+var s = new FApi.Bag<string>(); s.Add("a"); s.Add("b"); s.Add(undefined); s.Add("c")
+foreach (t in s) print(t)
+var m = new Mine(); FApi.Loops.Fill(m); FApi.Loops.Show("a class of the program", m)
+var o = new Own(); FApi.Loops.Fill(o); FApi.Loops.Show("an Add of the program", o)
+var loud = new FApi.Loud(); loud.Add(1); FApi.Loops.Fill(loud); FApi.Loops.Show("an Add of the library", loud)
+var pile = new Pile<any>(); pile.Add(1); FApi.Loops.Anything(pile); foreach (v in pile) print(v)
+var l = new List<int>(); FApi.Loops.Numbers(l); FApi.Loops.Anything(l); print(l.Count + " " + l[11])
+var ts = new List<string>(); FApi.Loops.Texts(ts); print(ts.Count + ts[9])
+any a = m; a.Add(9); try { a.Add("text") } catch (Exception e) { print(e.Message) }
+print(m.Count)
+// (a plugin: it fills lists and classes of the library and of the program, and brings classes of its own)
+string path = Environment.Get("FIRE_TEST_PLUGIN")
+if (path != undefined && path != "") {
+    var lib = Library.Load(path)
+    FApi.IMaker k = Reflect.New("Kit.Maker", [])
+    var q = k.Make(); q.Add(3); FApi.Loops.Show("a class of the plugin", q)
+    k.FillBag(m); k.FillBag(loud); k.FillAny(o); k.FillAny(new Pile<int>()); k.Fill(l); k.FillAny(l)
+    print(m.Count + " " + loud.Count + " " + o.Count + " " + l.Count)
+}

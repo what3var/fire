@@ -1,7 +1,8 @@
-interface IShape { int Area(int scale) }
-class Square : IShape { int Area(int scale) { return 4 * scale } }
-class Disc : IShape { int Area(int scale) { return 3 * scale } }
-class Vault { private int Area(int scale) { return 1000 } int Open() { return this.Area(1) } }
-class Report { static int Use(IShape s) { return s.Area(2) } }
+interface IShape { int Area(int scale); string Name(string s) }
+class Square : IShape { public int Area(int scale) { return 4 * scale } public string Name(string s) { return s + "q" } }
+class Disc : IShape { public int Area(int scale) { return 3 * scale } public string Name(string s) { return s + "d" } }
+class Vault { private string Name(string s) { return "x" } private int Area(int scale) { return 1000 } public int Open() { return this.Area(1) } }
+class Report { public static int Use(IShape s) { return s.Area(2) } public static string Names(IShape s) { return s.Name("a") } }
 print(Report.Use(new Square()) + Report.Use(new Disc()) + new Vault().Open())
+print(Report.Names(new Square()) + Report.Names(new Disc()))
 //# name: Interface-Aufrufe: eigener Verteiler ohne Aufruferklasse und Zugriffspruefung (fremde private Methode gleichen Namens)

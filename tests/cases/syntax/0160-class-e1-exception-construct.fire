@@ -1,6 +1,6 @@
 class E1 : Exception { construct() { } }
 class F {
-    static string C() {
+    public static string C() {
         string log = ""
         foreach (x in [1, 2]) {
             try {
@@ -14,7 +14,7 @@ class F {
         }
         return log
     }
-    static string T() {
+    public static string T() {
         string log = ""
         try {
             foreach (x in [1, 2]) {
@@ -25,7 +25,7 @@ class F {
         } catch (E1 e) { log = log + "caught" }
         return log
     }
-    static int G() {
+    public static int G() {
         int n = 0
         foreach (x in [1, 2, 3]) {
             foreach (y in [1, 2, 3]) {
@@ -34,7 +34,7 @@ class F {
         }
         return n
     }
-    static int R() {
+    public static int R() {
         foreach (x in [1, 2, 3]) { while (true) { try { return x * 7 } finally { print("R fin") } } }
         return 0
     }

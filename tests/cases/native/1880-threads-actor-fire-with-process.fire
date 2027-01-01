@@ -1,9 +1,9 @@
 actor Logger {
-    string lastMessage
+    public string lastMessage
     construct() {
         this.lastMessage = ""
     }
-    log(string msg) {
+    public log(string msg) {
         this.lastMessage = msg
         print("Logger (Heimat-Thread): " + msg)
     }

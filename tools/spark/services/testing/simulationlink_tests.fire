@@ -1,0 +1,174 @@
+// The pins of a program - in the VM and native - on their way to the simulation (60_simulationlink.fire, native/abi/fire_sim_link.h; docs/spec/SIM_OUTPUT.md, "Die Zeit").
+#import "testing"
+#import "filesystem"
+
+// What a listener of the link hears.
+class LinkHeard {
+    public defined int Lines = 0
+    public defined int Halts = 0
+    public defined int Goes = 0
+    public defined int Ends = 0
+    // the level a pin (17) was given, one after the other
+    public string Levels = ""
+    // the time of the program never goes back
+    public bool Ordered = true
+    int last = 0
+    construct() { }
+    public undefined Take(any d, defined int count) {
+        for (var at = 0; at + 24 <= count; at = at + 24) {
+            var kind = d[at] & 255
+            if (kind == 3) { this.Halts = this.Halts + 1 }
+            if (kind == 4) { this.Goes = this.Goes + 1 }
+            if (kind == 5) { this.Ends = this.Ends + 1 }
+            if (kind != 1) { continue }
+            this.Lines = this.Lines + 1
+            int time = 0
+            for (var b = 7; b >= 0; b = b - 1) { time = time * 256 + (d[at + 8 + b] & 255) }
+            if (time < this.last) { this.Ordered = false }
+            this.last = time
+            if ((d[at + 2] & 255) == 17 && this.Levels.Length < 100) { this.Levels = this.Levels + ((d[at + 4] & 1) == 1 ? "1" : "0") }
+        }
+    }
+}
+
+class SimulationLinkTests {
+    static string Program(string name, string text) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-simlink-" + Spark.Services.Clock.Ticks())
+        IO.Directory.CreateDirectory(dir)
+        var file = IO.Path.Combine(dir, name + ".fire")
+        IO.File.WriteAllText(file, text)
+        return file
+    }
+    static Dictionary<string, string> Vars(Spark.Services.DeviceHostServer host, bool link) {
+        var vars = new Dictionary<string, string>()
+        vars["FIRE_DEVICE_HOST"] = host.EnvironmentValue
+        if (link) { vars["FIRE_SIM_LINK"] = "1" }
+        return vars
+    }
+    // The program as a native debug build of this compiler; "" when it is not there.
+    static string Build(string file, string toolchain, string mode = "debug") {
+        var exe = file.Substring(0, file.Length - 5) + "-" + toolchain + "-" + mode + (Environment.Platform == "windows" ? ".exe" : "")
+        var job = new Spark.Services.Job(Spark.Services.Tools.Forge(), ["build", file, "--engine", "native", "--toolchain", toolchain, "-m", mode, "-o", exe])
+        Testing.Assert.IsTrue(job.Start(), job.StartError)
+        while (!job.Finished) { if (!job.Pump()) { Sleep(5) } }
+        Testing.Assert.AreEqual(0, job.ExitCode, toolchain + ": " + job.Output)
+        return exe
+    }
+    // Runs it to its end; what it wrote.
+    static string Native(string exe, Spark.Services.DeviceService d, Spark.Services.DeviceHostServer host, bool link) {
+        var job = new Spark.Services.Job(exe, new List<string>())
+        foreach (pair in SimulationLinkTests.Vars(host, link)) { job.Variables[pair.Key] = pair.Value }
+        Testing.Assert.IsTrue(job.Start(), job.StartError)
+        var until = Spark.Services.Clock.Ticks() + 60000
+        while ((!job.Finished || (link && d.Simulation.Connected)) && Spark.Services.Clock.Ticks() < until) {
+            var busy = job.Pump()
+            if (d.Pump()) { busy = true }
+            if (host.Pump()) { busy = true }
+            if (!busy) { Sleep(1) }
+        }
+        Testing.Assert.IsTrue(job.Finished, "the native program ended")
+        return job.Output
+    }
+
+    [Test "a program in the VM, native with gcc and with tcc: its levels in their order, PWM with frequency and duty, pull resistors and an open drain; the last state stays after its end; without FIRE_SIM_LINK nothing is sent"]
+    undefined Pins() {
+        var d = Spark.Services.DeviceService.Default()
+        var host = new Spark.Services.DeviceHostServer(d)
+        var file = SimulationLinkTests.Program("pins", "#import \"gpio\"\nvar p = new Gpio.Pin(\"sim\", 17)\np.Output(true)\np.Write(false)\np.Write(true)\np.Write(true)\np.Write(false)\n" +
+            "var pwm = new Gpio.Pin(\"sim\", 12).Pwm(500Hz)\npwm.Value = 0.25\nvar i = new Gpio.Pin(\"sim\", 4)\ni.Input(Gpio.Pull.Up)\nvar o = new Gpio.Pin(\"sim\", 5)\no.Output(false, Gpio.Drive.OpenDrain)\nprint(\"set\")\n")
+        var link = d.Simulation
+        var runs = 0
+        var kinds = new List<string>()
+        kinds.Add("vm")
+        foreach (t in ["gcc", "tcc"]) { if (Process.Which(t) != undefined) { kinds.Add(t) } }
+        foreach (kind in kinds) {
+            var heard = new LinkHeard()
+            var id = link.Watch(func (any data, int count, float age) on heard => { this.Take(data, count) })
+            var exe = kind == "vm" ? "" : SimulationLinkTests.Build(file, kind)
+            var said = kind == "vm" ? DevRun.Vm(d, host, file, SimulationLinkTests.Vars(host, true)) : SimulationLinkTests.Native(exe, d, host, true)
+            Testing.Assert.IsTrue(said.Contains("set"), kind + ": " + said)
+            runs = runs + 1
+            Testing.Assert.AreEqual(runs, link.Runs, kind)
+            Testing.Assert.IsFalse(link.Connected)
+            Testing.Assert.AreEqual(1, heard.Ends, kind)
+            Testing.Assert.IsTrue(heard.Ordered)
+            Testing.Assert.AreEqual("1010", heard.Levels, kind)
+            Testing.Assert.AreEqual(0, heard.Halts)
+            // the last state: the pins that are given back at the end do not change it
+            Testing.Assert.AreEqual("2 False, 4 500 0.25, 1 1, 3 False", link.Lines[17].Mode + " " + link.Lines[17].Out + ", " + link.Lines[12].Mode + " " + link.Lines[12].Hz + " " + link.Lines[12].Duty + ", " + link.Lines[4].Mode + " " +
+                link.Lines[4].Pull + ", " + link.Lines[5].Mode + " " + link.Lines[5].Out, kind)
+            if (kind == "vm") { DevRun.Vm(d, host, file, SimulationLinkTests.Vars(host, false)) } else { SimulationLinkTests.Native(exe, d, host, false) }
+            Testing.Assert.AreEqual(runs, link.Runs, kind + " without the link")
+            link.Unwatch(id)
+        }
+        host.Close()
+        IO.Directory.Delete(IO.Path.GetDirectoryName(file), true)
+    }
+
+    [Test "while it runs: the state of the lines, what the device list shows; a program that is killed ends for the listeners too"]
+    undefined Killed() {
+        var d = Spark.Services.DeviceService.Default()
+        var host = new Spark.Services.DeviceHostServer(d)
+        var heard = new LinkHeard()
+        d.Simulation.Watch(func (any data, int count, float age) on heard => { this.Take(data, count) })
+        var file = SimulationLinkTests.Program("stays", "#import \"gpio\"\nvar p = new Gpio.Pin(\"sim\", 17)\np.Output(true)\nvar pwm = new Gpio.Pin(\"sim\", 12).Pwm(500Hz)\npwm.Value = 0.25\n" +
+            "var i = new Gpio.Pin(\"sim\", 4)\ni.Input(Gpio.Pull.Up)\nvar o = new Gpio.Pin(\"sim\", 5)\no.Output(false, Gpio.Drive.OpenDrain)\nwhile (true) { Sleep(20) }\n")
+        var run = new Spark.Services.RunClient()
+        foreach (pair in SimulationLinkTests.Vars(host, true)) { run.Variables[pair.Key] = pair.Value }
+        Testing.Assert.IsTrue(run.Start(file))
+        var link = d.Simulation
+        var until = Spark.Services.Clock.Ticks() + 180000
+        while (!(link.Connected && link.Lines[5].Mode == 3) && run.IsBusy && Spark.Services.Clock.Ticks() < until) {
+            run.Pump()
+            d.Pump()
+            if (!host.Pump()) { Sleep(1) }
+        }
+        Testing.Assert.IsTrue(link.Connected, run.Failure)
+        Testing.Assert.AreEqual("2 True True 0", link.Lines[17].Mode + " " + link.Lines[17].Out + " " + link.Lines[17].Level + " " + link.Lines[17].Pull)
+        Testing.Assert.AreEqual("4 500 0.25", link.Lines[12].Mode + " " + link.Lines[12].Hz + " " + link.Lines[12].Duty)
+        Testing.Assert.AreEqual("1 True 1", link.Lines[4].Mode + " " + link.Lines[4].Level + " " + link.Lines[4].Pull)
+        Testing.Assert.IsTrue(link.Text().EndsWith(" 12=25%"), link.Text())
+        run.Kill()
+        until = Spark.Services.Clock.Ticks() + 30000
+        while (link.Connected && Spark.Services.Clock.Ticks() < until) {
+            run.Pump()
+            if (!host.Pump()) { Sleep(1) }
+        }
+        Testing.Assert.IsFalse(link.Connected)
+        Testing.Assert.AreEqual(1, heard.Ends)
+        Testing.Assert.AreEqual(2, link.Lines[17].Mode)
+        host.Close()
+        IO.Directory.Delete(IO.Path.GetDirectoryName(file), true)
+    }
+
+    [Test "a program that changes a pin as fast as it can, in the VM and native: changes are left out, the last one never; nobody waits for the simulation"]
+    undefined Flood() {
+        var d = Spark.Services.DeviceService.Default()
+        var host = new Spark.Services.DeviceHostServer(d)
+        var file = SimulationLinkTests.Program("flood", "#import \"gpio\"\nvar p = new Gpio.Pin(\"sim\", 17)\np.Output(false)\nint from = DateTime.UtcNow.Ticks\nfor (var i = 1; i <= 200000; i = i + 1) { p.Write(i % 2 == 1) }\n" +
+            "int to = DateTime.UtcNow.Ticks\np.Write(true)\nprint(\"took \" + (to - from) / 10)\n")
+        // FIRE_SIM_COST=<file>: the cost of the link, for docs/spec/SIM_OUTPUT.md
+        var cost = Environment.Get("FIRE_SIM_COST") ?? ""
+        foreach (kind in ["vm", "gcc"]) {
+            if (kind != "vm" && Process.Which(kind) == undefined) { continue }
+            var heard = new LinkHeard()
+            var id = d.Simulation.Watch(func (any data, int count, float age) on heard => { this.Take(data, count) })
+            var exe = kind == "vm" ? "" : SimulationLinkTests.Build(file, kind)
+            var micros = d.Simulation.Micros
+            var a = kind == "vm" ? DevRun.Vm(d, host, file, SimulationLinkTests.Vars(host, true)) : SimulationLinkTests.Native(exe, d, host, true)
+            Testing.Assert.IsTrue(d.Simulation.Lines[17].Out, kind)
+            Testing.Assert.IsTrue(heard.Lines < 200001 && heard.Lines > 10, kind + ": " + heard.Lines)
+            Testing.Assert.IsTrue(heard.Ordered)
+            Testing.Assert.AreEqual(1, heard.Ends)
+            d.Simulation.Unwatch(id)
+            if (cost != "") {
+                var linked = heard.Lines + " records, received in " + (d.Simulation.Micros - micros) + " us"
+                var none = kind == "vm" ? DevRun.Vm(d, host, file, SimulationLinkTests.Vars(host, false)) : SimulationLinkTests.Native(exe, d, host, false)
+                IO.File.AppendAllText(cost, kind + " linked: " + a.Trim() + " us for 200000 changes, " + linked + "; not linked: " + none.Trim() + "\n")
+                if (kind != "vm") { IO.File.AppendAllText(cost, "release: " + SimulationLinkTests.Native(SimulationLinkTests.Build(file, kind, "release"), d, host, true).Trim() + "\n") }
+            }
+        }
+        host.Close()
+        IO.Directory.Delete(IO.Path.GetDirectoryName(file), true)
+    }
+}

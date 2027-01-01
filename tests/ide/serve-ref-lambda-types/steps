@@ -1,0 +1,7 @@
+title: forge serve - hover shows a type as it is written: lambda<ref int>, a ref parameter, List<defined int[]>
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"method":"open","params":{"path":"$OUT/a.fire","version":1,"text":"class C { public undefined Bump(undefined lambda<ref int> f, List<defined int[]> l) { } public undefined Up(ref int q) { } }\nvar c = new C()\nc.Bump(undefined, undefined)\nc.Up(1)\nList<undefined lambda<ref int>> z = undefined\nz.Add(undefined)"}}' '{"id":2,"method":"hover","params":{"path":"$OUT/a.fire","offset":143}}' '{"id":3,"method":"hover","params":{"path":"$OUT/a.fire","offset":172}}' '{"id":4,"method":"hover","params":{"path":"$OUT/a.fire","offset":224}}' '{"id":7,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+contains "{\"id\":2,\"result\":{\"header\":\"(method) C.Bump(undefined lambda<ref int> f, List<defined int[]> l)\""
+contains "{\"id\":3,\"result\":{\"header\":\"(method) C.Up(ref int q)\""
+contains "{\"id\":4,\"result\":{\"header\":\"(global variable) z : List<undefined lambda<ref int>>\""

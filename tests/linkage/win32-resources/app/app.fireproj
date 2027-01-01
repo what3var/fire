@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "resapp",
+  "type": "exe",
+  "entry": "main.fire"
+  // no entry in "buildActions": the .rc and .res files of a project are built like its sources - res/app.rc (compiled with the toolchain's resource compiler)
+  // and res/version.res (linked as it is); res/strings.rc comes with app.rc, which includes it
+}

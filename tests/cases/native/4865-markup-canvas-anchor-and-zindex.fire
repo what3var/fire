@@ -1,0 +1,36 @@
+#include "markup/Absolute4865.fxml"
+#import "ui"
+// A Canvas as the absolute container: Anchor (a flag enum - several members with commas or |, any case) keeps the children at their distances to the edges
+// when the canvas changes its size; ZIndex orders the drawing (and the hit test) without changing the children.
+class Window1 : Absolute4865Base { }
+
+class Show {
+    public static string Where(UI.Element e) { return e.Name + " " + e.Rx + "," + e.Ry + " " + e.ActualWidth + "x" + e.ActualHeight }
+}
+
+var w = new Window1()
+// (Name in the markup is the field of the window; the elements get it here for the print)
+w.fill.Name = "fill"
+w.corner.Name = "corner"
+w.middle.Name = "middle"
+w.plain.Name = "plain"
+print("anchors: " + w.fill.Anchor + " / " + w.corner.Anchor + " / " + w.middle.Anchor + " / " + w.plain.Anchor)
+w.UIRoot.Draw()
+print(Show.Where(w.fill) + " | " + Show.Where(w.corner) + " | " + Show.Where(w.middle))
+w.area.Width = 300
+w.area.Height = 160
+w.area.Invalidate()
+w.UIRoot.Draw()
+print(Show.Where(w.fill) + " | " + Show.Where(w.corner) + " | " + Show.Where(w.middle) + " | " + Show.Where(w.plain))
+var order = w.area.ZOrder()
+var names = ""
+for (var i = 0; i < order.Count; i = i + 1) { names = names + order[i].Name + " " }
+print("drawn: " + names)
+w.plain.BringToFront()
+w.middle.BringForward()
+order = w.area.ZOrder()
+names = ""
+for (var i = 0; i < order.Count; i = i + 1) { names = names + order[i].Name + "=" + order[i].ZIndex + " " }
+print("after: " + names)
+print("children: " + w.area.Children[0].Name + " " + w.area.Children[3].Name)
+//# name: Markup: Canvas mit Anchor und ZIndex

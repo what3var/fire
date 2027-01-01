@@ -2,19 +2,19 @@
 #import "ui"
 [Page "/menu"]
 class MenuPage {
-    UI.Panel view
+    public UI.Panel View
     UI.Label status
     UI.Button go
     construct() {
-        this.view = new UI.Panel(0, 0, 300, 200)
+        this.View = new UI.Panel(0, 0, 300, 200)
         var stack = new UI.StackPanel(0, 0, -1, -1)
         var label = new UI.Label("ready", 0, 0)
-        var menu = new List()
+        var menu = new List<UI.MenuItem>()
         menu.Add(new UI.MenuItem("Copy", func () on this => { this.status.Text = "copied" }))
         var more = new UI.MenuItem("More")
-        more.items.Add(new UI.MenuItem("Deep", func () on this => { this.status.Text = "deep" }))
+        more.Items.Add(new UI.MenuItem("Deep", func () on this => { this.status.Text = "deep" }))
         menu.Add(take more)
-        label.contextMenu = take menu
+        label.ContextMenu = take menu
         stack.Add(label)
         this.status = label
         var button = new UI.Button("Go", 0, 0)
@@ -25,7 +25,7 @@ class MenuPage {
         button.Style = take style
         stack.Add(button)
         this.go = button
-        this.view.Add(stack)
+        this.View.Add(stack)
     }
 }
 var server = new Http.AppServer("127.0.0.1", 0)

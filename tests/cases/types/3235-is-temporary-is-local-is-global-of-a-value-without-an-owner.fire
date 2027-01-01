@@ -1,0 +1,20 @@
+// `x is temporary`, `x is local`, `x is global` of a value that has no owner - a number, a bool, a char, a text, an enum value - is an
+// error where the type is known (TC060); behind `any` the test is false at run time. `is from local` keeps its answer (false).
+enum Mode { Slow, Fast }
+class Dog { }
+int n = 5
+string s = "x"
+bool b = true
+char c = 'c'
+Mode m = Mode.Slow
+any a = n
+var d = new Dog()
+print(n is temporary)
+print(s is local)
+print(b is global)
+print(c is temporary)
+print(m is local)
+print(1.5 is temporary)
+print(a is temporary)
+print(d is temporary)
+print(n is from local)

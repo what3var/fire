@@ -1,6 +1,6 @@
 #import "json"
 enum Mode { Off, On, Auto }
-class Lamp { Mode mode = Mode.Off }
+class Lamp { public Mode mode = Mode.Off }
 Lamp l = Json.Deserialize<Lamp>("{\"mode\": \"Auto\"}")
 print(l.mode)
 //# modes: Release

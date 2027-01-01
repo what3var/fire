@@ -1,0 +1,6 @@
+write: Field 'y' does not exist on an instance of 'Point' (and there is no 'set_y' property either).
+call: Method 'Nope' not found on 'Point'.
+sum: Type Undefined is not numeric.
+0
+resume: resume() takes no argument - what the handler has to say goes into a field of the exception.
+c => c.orders.Any(o => (o.total > 10))

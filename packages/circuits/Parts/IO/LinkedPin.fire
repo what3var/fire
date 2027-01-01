@@ -1,0 +1,208 @@
+namespace Circuits {
+    /// <summary>The lines of the simulated GPIO chip of another program, as pins of a circuit that runs in real time (docs/circuits/README.md, "The pins of a program in
+    /// another process"): spark's simulation feeds it with what a program under the debugger does with its pins. The circuit then runs on the time of that program, `Lag` seconds
+    /// behind it, puts every change at its own moment and stands still while the program does.</summary>
+    class PinLink {
+        public defined int Handle
+
+        construct(defined float lag : any = 0.02) { this.Handle = __CirLinkNew(Circuits.Units.Seconds(lag)) }
+        destruct() { __CirLinkFree(this.Handle) }
+
+        /// <summary>The clock of the records, in seconds: the monotonic one of the machine, the same in every process.</summary>
+        public static defined float Clock() { return __CirLinkClock() }
+
+        /// <summary>Records of the program (`count` bytes of `data`; undefined: none) and up to which moment of Clock() every record is here: the circuit runs no further than
+        /// that. Returns how many are still to come.</summary>
+        public defined int Feed(any data, defined int count, defined float known) { return __CirLinkFeed(this.Handle, data, 0, count, known) }
+
+        /// <summary>What the circuit did with the pins since the last call, for the program (records of native/abi/fire_pkg_abi.h: FIRE_SIM_INPUT, FIRE_SIM_VALUE): how many bytes of
+        /// `buffer` they fill - the rest waits for the next call.</summary>
+        public defined int Fetch(byte buffer[]) { return __CirLinkFetch(this.Handle, buffer) }
+
+        /// <summary>A program is connected.</summary>
+        public bool IsOn { get { return __CirLinkInfo(this.Handle, 0) == 1.0 } }
+        /// <summary>The circuit stands because the program does.</summary>
+        public bool IsHalted { get { return __CirLinkInfo(this.Handle, 1) == 1.0 } }
+        /// <summary>The time of the program the circuit has reached, in seconds: how long it has run, without the time it stood in the debugger.</summary>
+        public defined float ProgramTime { get { return __CirLinkInfo(this.Handle, 2) } }
+        /// <summary>How many changes were put to the circuit.</summary>
+        public defined int Changes { get { return __CirLinkInfo(this.Handle, 3)!int } }
+        /// <summary>... how many of them came more than 1 ms after their moment had passed.</summary>
+        public defined int LateChanges { get { return __CirLinkInfo(this.Handle, 4)!int } }
+        /// <summary>... and by how much at most, in seconds.</summary>
+        public defined float Latest { get { return __CirLinkInfo(this.Handle, 5) } }
+
+        /// <summary>true: the circuit runs on while the program stands.</summary>
+        public undefined RunOn(bool value) { __CirLinkSet(this.Handle, 0, value ? 1.0 : 0.0) }
+        /// <summary>A switch was moved while the program stands: the circuit goes on for `seconds`, so the change can be seen.</summary>
+        public undefined Nudge(defined float seconds = 0.005) { __CirLinkSet(this.Handle, 1, seconds) }
+        /// <summary>The program is gone; the pins stay as they were last.</summary>
+        public undefined End() { __CirLinkSet(this.Handle, 2, 0.0) }
+        /// <summary>The pins are as at the start of a program: nothing but the resistors of the board.</summary>
+        public undefined Open() { __CirLinkSet(this.Handle, 3, 0.0) }
+        /// <summary>As a new one: no program, no records; the pins stay in the circuit.</summary>
+        public undefined Restart() { __CirLinkSet(this.Handle, 4, 0.0) }
+    }
+
+    /// <summary>A pin of a PinLink: an output of the program is 0 V or the supply through 25 ohms, PWM switches it with its frequency and duty, an open drain only pulls low, and the
+    /// pull resistors - those of the program and those of the board - are resistors in the circuit. An input hears the circuit: high above 55 % of the supply, low below 45 %.</summary>
+    class LinkedPin : Part {
+        Circuits.PinLink link
+        defined int index = -1
+        defined int line
+        defined float supply
+        defined float pull
+        defined float fixedUp
+        defined float fixedDown
+
+        /// <summary>`supply`: the voltage of high. `pull`: the resistors the chip has built in. `fixedUp`, `fixedDown`: a resistor of the board (0: none).</summary>
+        construct(Circuits.PinLink link, defined int line, defined float supply : any = 3.3, defined float pull : any = 45000, defined float fixedUp : any = 0, defined float fixedDown : any = 0) : base("GPIO" + line) {
+            this.link = link
+            this.line = line
+            this.supply = Circuits.Units.Volts(supply)
+            this.pull = Circuits.Units.Ohms(pull)
+            var up = Circuits.Units.Ohms(fixedUp)
+            var down = Circuits.Units.Ohms(fixedDown)
+            this.fixedUp = up > 0.0 ? 1.0 / up : 0.0
+            this.fixedDown = down > 0.0 ? 1.0 / down : 0.0
+            this.AddPort("p")
+            this.index = __CirLinkPin(link.Handle, -1, 0, line, this.supply, 25.0, this.pull, this.fixedUp, this.fixedDown)
+            if (this.index < 0) { throw new ArgumentException("The pin " + line + " needs a pull resistance above 0.") }
+            this.handle = link.Handle
+        }
+        // (the number of the link: it may be gone before its parts)
+        defined int handle
+        destruct() { __CirLinkDrop(this.handle, this.index) }
+
+        /// <summary>The numbers of the board anew: the supply, the pull resistors in the chip, a resistor of the board up or down (0: none).</summary>
+        public undefined SetBoard(defined float supply : any, defined float pull : any, defined float fixedUp : any = 0, defined float fixedDown : any = 0) {
+            this.supply = Circuits.Units.Volts(supply)
+            this.pull = Circuits.Units.Ohms(pull)
+            var up = Circuits.Units.Ohms(fixedUp)
+            var down = Circuits.Units.Ohms(fixedDown)
+            this.fixedUp = up > 0.0 ? 1.0 / up : 0.0
+            this.fixedDown = down > 0.0 ? 1.0 / down : 0.0
+            __CirLinkPin(this.link.Handle, this.index, 0, this.line, this.supply, 25.0, this.pull, this.fixedUp, this.fixedDown)
+        }
+
+        public defined int Line { get { return this.line } }
+        public Port P { get { return this.ports[0] } }
+        /// <summary>The voltage at the pin.</summary>
+        public defined float VoltsNow { get { return this.ports[0].Raw() } }
+
+        /// <summary>What the circuit does with the pin, as the program hears it: 1 or 0; undefined while no program is there or the circuit has not run yet.</summary>
+        public int Sensed { get {
+            var s = __CirLinkSensed(this.link.Handle, this.index)
+            if (s < 0) { return undefined }
+            return s & 1
+        } }
+        /// <summary>Nothing in the circuit holds the pin, nor does a resistor of the board: only the pull resistor of the program decides, and without one the input floats.</summary>
+        public bool IsOpen { get {
+            var s = __CirLinkSensed(this.link.Handle, this.index)
+            return s >= 0 && (s & 2) != 0
+        } }
+        /// <summary>The pin is an output and the circuit holds it at the other level: a short circuit.</summary>
+        public bool IsOverpowered { get {
+            var s = __CirLinkSensed(this.link.Handle, this.index)
+            return s >= 0 && (s & 4) != 0
+        } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            __CirLinkBind(solver.Handle, this.link.Handle, this.index, solver.Node(this.ports[0]))
+            return true
+        }
+    }
+
+    /// <summary>An analog input of the program: a channel of a converter on its simulated I2C bus, which appears there at `address` with the registers of Circuits.I2cAdc - 0 V is 0,
+    /// `reference` the largest number.</summary>
+    class LinkedAdc : Part {
+        Circuits.PinLink link
+        defined int index = -1
+        defined int channel
+
+        construct(Circuits.PinLink link, defined int address, defined int channel, defined float reference : any = 3.3, defined int bits = 8) : base("ADC" + channel) {
+            this.link = link
+            this.channel = channel
+            this.AddPort("p")
+            this.index = __CirLinkConverter(link.Handle, address, channel, Circuits.Units.Volts(reference), bits, 0.0)
+            if (this.index < 0) { throw new ArgumentException("A converter has an address of 0 to 127, a reference above 0 V and 1 to 16 bits.") }
+            this.handle = link.Handle
+        }
+        defined int handle
+        destruct() { __CirLinkDrop(this.handle, this.index) }
+
+        public defined int Channel { get { return this.channel } }
+        public Port P { get { return this.ports[0] } }
+        public defined float VoltsNow { get { return this.ports[0].Raw() } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            __CirLinkBind(solver.Handle, this.link.Handle, this.index, solver.Node(this.ports[0]))
+            return true
+        }
+    }
+
+    /// <summary>A chip at a simulated bus of the program, a port for every channel or bit that was added: the inputs (`AddInput`, registers as Circuits.I2cAdc) and outputs
+    /// (`AddOutput`, as Circuits.I2cDac) of converters on the I2C bus, the outputs (`AddSent`) and inputs (`AddAnswer`) of shift registers at the SPI device. The drawn
+    /// I2cAdc, I2cDac, SpiShiftOut and SpiShiftIn of a circuit with a `Program` are such chips.</summary>
+    class LinkedChip : Part {
+        Circuits.PinLink link
+        // (the number of the link: it may be gone before its parts)
+        defined int handle
+        List<int> pins
+
+        construct(Circuits.PinLink link, string name = "Chip") : base(name) {
+            this.link = link
+            this.handle = link.Handle
+            this.pins = new List<int>()
+        }
+        destruct() { foreach (p in this.pins) { __CirLinkDrop(this.handle, p) } }
+
+        Port Put(string name, defined int index) {
+            if (index < 0) { throw new ArgumentException("A converter has an address of 0 to 127, a reference above 0 V and 1 to 16 bits; a chain of shift registers has the bits 0 to 31.") }
+            this.pins.Add(index)
+            return this.AddPort(name)
+        }
+        /// <summary>A channel that measures: 0 V is 0, `reference` the largest number of its `bits`.</summary>
+        public Port AddInput(defined int address, defined int channel, defined float reference : any = 3.3, defined int bits = 8) {
+            return this.Put("in" + channel, __CirLinkConverter(this.link.Handle, address, channel, Circuits.Units.Volts(reference), bits, 0.0))
+        }
+        /// <summary>A channel that gives a voltage: the number in register `channel` (more than 8 bits: 2 * channel, the high byte, and the one after it) of `reference`.</summary>
+        public Port AddOutput(defined int address, defined int channel, defined float reference : any = 3.3, defined int bits = 8, defined float outputResistance : any = 10) {
+            return this.Put("out" + channel, __CirLinkConverter(this.link.Handle, address, channel, Circuits.Units.Volts(reference), bits, Circuits.Units.Ohms(outputResistance)))
+        }
+        /// <summary>A bit of the bytes the program sent: 0 to 7 the last one, 8 to 15 the one before (a second register behind the first), up to 31.</summary>
+        public Port AddSent(defined int bit, defined float supply : any = 3.3, defined float outputResistance : any = 25) {
+            return this.Put("q" + bit, __CirLinkBit(this.link.Handle, bit, Circuits.Units.Volts(supply), Circuits.Units.Ohms(outputResistance)))
+        }
+        /// <summary>A bit of what the program receives: 0 to 7 the first byte of every transfer, 8 to 15 the second one, up to 31.</summary>
+        public Port AddAnswer(defined int bit, defined float supply : any = 3.3) { return this.Put("d" + bit, __CirLinkBit(this.link.Handle, bit, Circuits.Units.Volts(supply), 0.0)) }
+
+        public defined int Count { get { return this.pins.Count } }
+        public Port Pin(defined int index) { return this.ports[index] }
+        /// <summary>The voltage at a port.</summary>
+        public defined float VoltsAt(defined int index) { return this.ports[index].Raw() }
+        /// <summary>The number an output of a converter gives now (-1: the port is none).</summary>
+        public defined int NumberAt(defined int index) { return __CirLinkNumber(this.link.Handle, trust this.pins[index]) }
+        /// <summary>The level of a shift register at a port, 1 or 0 (an input: as the program reads it); undefined while no program is there or the circuit has not run yet.</summary>
+        public int LevelAt(defined int index) {
+            var s = __CirLinkSensed(this.link.Handle, trust this.pins[index])
+            if (s < 0) { return undefined }
+            return s & 1
+        }
+        /// <summary>An input of a shift register that nothing in the circuit holds.</summary>
+        public bool IsOpenAt(defined int index) {
+            var s = __CirLinkSensed(this.link.Handle, trust this.pins[index])
+            return s >= 0 && (s & 2) != 0
+        }
+        /// <summary>An output of a shift register that the circuit holds at the other level: a short circuit.</summary>
+        public bool IsOverpoweredAt(defined int index) {
+            var s = __CirLinkSensed(this.link.Handle, trust this.pins[index])
+            return s >= 0 && (s & 4) != 0
+        }
+
+        public override bool Compile(Circuits.Solver solver) {
+            for (var i = 0; i < this.pins.Count; i = i + 1) { __CirLinkBind(solver.Handle, this.link.Handle, trust this.pins[i], solver.Node(this.ports[i])) }
+            return true
+        }
+    }
+}

@@ -1,0 +1,39 @@
+#nosync
+class Job { public int lambda<int, int> op
+    construct() { this.op = func (int a, int b) => { return a + b } }
+    public int Run(int n) { int acc = 0; for (int i = 0; i < n; i = i + 1) { acc = this.op(acc, i) } return acc } }
+class Adder { public int base_
+    construct(int b) { this.base_ = b }
+    public any Lambda() { return func (int k) on this => { return this.base_ + k } } }
+var add = func (a, b) => { return a + b }
+var done = 0
+var sum = 0
+var job = new Job()
+fire taking job {
+    int acc = 0
+    for (int i = 0; i < 1000; i = i + 1) { acc = acc + job.Run(3) }
+    sync global { sum = sum + acc; done = done + 1 }
+}
+fire {
+    var own = func (a, b) => { return a * b }
+    int acc = 1
+    for (int i = 1; i < 10; i = i + 1) { acc = own(acc, i) }
+    var l = new List<any>()
+    for (int i = 0; i < 1000; i = i + 1) { l.Add(i) }
+    foreach (v in l) { acc = acc + v }
+    sync global { sum = sum + acc; done = done + 1 }
+}
+fire {
+    int acc = 0
+    for (int i = 0; i < 10; i = i + 1) { acc = add(acc, i) }
+    sync global { sum = sum + acc; done = done + 1 }
+}
+var here = 0
+for (var i = 0; i < 1000; i = i + 1) { here = add(here, i) }
+while (done < 3) { sync globals }
+print(here + " " + sum)
+var adder = new Adder(5)
+var bound = adder.Lambda()
+print(bound(1) + bound(2))
+print("end")
+//# name: Threads: a lambda known from its literal and numbers in a List<any>, called and filled in the thread, a lambda of a global from another thread

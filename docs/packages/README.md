@@ -6,6 +6,9 @@
 | [Building a package](building.md) | a package in fire only - from a library project or from a description |
 | [Packages with natives](natives.md) | C or C++ code in a package: how to write it and connect it to fire |
 | [forge](forge.md) and [script](script.md) | the compiler in your program, and fire scripts run in your program |
+| [Generators](generators.md) | source generators and resource converters a package brings (`generators`, the `spark` entry) |
+| [Build scripts: `automation`](automation.md) | what a build or publish script of a project can use: `Script`, `Project`, `Solution` |
+| [The system and installations: `platform`](platform.md) | folders, shortcuts, file types, installed programs, PATH, and `Platform.Installation` with a test mode |
 
 fire can import more than the libraries that come with the compiler (`graphics`, `io`, `time`, ...): a **package** brings one or more imports of its own, for example the
 interface to a sensor, a protocol or an operating system API. `#import "name"` finds the imports of the installed packages like the built-in ones.
@@ -136,8 +139,7 @@ passing it on; package names starting with `fire-` and the import names of fire 
 
 ## The standard libraries (`packages/`, `Source/`)
 
-The libraries of fire - `graphics`, `windows`, `devices`, `io`, `filesystem`, `dialogs`, `ui`, `ui.docking`, `linq`, `reflection`, `time`, `random`, `json`, `circuits`, `circuits.ui`, `testing`, `net`, `tls`, `http`, `gpio`, `i2c`, `spi`, `wifi`, `audio`,
-`tracker`, `scene3d`, `scene3d.terrain`, `scene3d.effects`, `scene3d.physics` - are ordinary **library projects** ([Projects and solutions](../tools/projects.md)) that you can open, change and test like your own: the folder `packages/` of the repository holds the solution
+The libraries of fire - `io`, `time`, `json`, `linq`, `ui`, `graphics`, `net`, `http` and the others ([the documentation](../README.md) has a page for each area) - are ordinary **library projects** ([Projects and solutions](../tools/projects.md)) that you can open, change and test like your own: the folder `packages/` of the repository holds the solution
 `Packages.firesln` with one project per import:
 
 ```
@@ -153,20 +155,29 @@ packages/
   ...
 ```
 
-The build copies the folder next to the programs as **`Source/`** (`src/StandardSources.targets`, imported by the compiler, the editor and the tests) and builds the libraries of the C++ for this
+The build copies the folder next to the programs as **`Source/`** (`forge package-dist` makes it, next to forge and spark) and builds the libraries of the C++ for this
 machine into `Prebuilt/` (`forge prebuild-standard Source Prebuilt`). When **spark** or **forge** start (ember asks forge: `forge install-standard`), every project of `Source/Packages.firesln` that
 is not installed yet, or whose folder changed since it was installed, is packed (without its tests) and installed - the ones it imports first. A fingerprint of every project folder in
 `Packages/.source-stamps.json` keeps the check quick. A prebuilt library goes along when it was built from the same C++, so that the virtual machine needs no C++ compiler for the libraries
-as shipped; after a change of the C++ the library is built on first use like that of any package. The VM also takes a library from `Prebuilt/` directly when the one next to the installed
-package is missing or outdated (a package that did not change is not installed again after a new build of fire). The library of `graphics` and `windows` for the VM (`fire_gfx`) is
-prebuilt the same way (`Prebuilt/fire-gfx/`).
+as shipped; after a change of the C++ the library is built on first use like that of any package. The VM also takes a library from `Prebuilt/` directly when there is none next to the installed
+package (a package that did not change is not installed again after a new build of fire). The library of `graphics` and `windows` for the VM (`fire_gfx`) is prebuilt the same way
+(`Prebuilt/fire-gfx/`).
+
+**After an update of fire** the store must not keep a library that an earlier forge built: the VM looks for a library by its file name, `Packages/<package>/lib/<rid>/` before
+`Prebuilt/`, and would load an old one that lacks the natives that came since (`... does not export the native function '__GRPHWinClass'`). So the store remembers the runtime it
+was checked with (`Packages/.runtime-stamp`: the fingerprint of `fire_rt.h`, the ABI and the platform package for this machine). When forge brings another runtime, or
+`install-standard` installed a package, forge checks every library in `Packages/*/lib/<rid>/` the way it checks a library before it uses one: not older than the C of its package
+(for `fire_gfx`: of `graphics` and `windows`) and built for this runtime (its `.runtime`). One that does not fit is removed - `Removed the outdated library ...` - and replaced by
+the one of `Prebuilt/` when that one fits; the others are built again when a program needs them. Where the library in `Prebuilt/` does not fit the installed package, forge leaves a mark
+in the store, `<library>.unfit` with the keys of that library (its `.hash` and `.runtime`), and the VM leaves the library alone: `fire program.fbc` says that the library is missing
+(`forge run` of a program that imports the package or `forge pkglib --all` builds it) instead of running the C of another version. A library with other keys in its place makes the mark void. A store of an older forge has no stamp: the first start of the new forge checks it.
+The identity is the content (the C and the runtime), not the version number: the standard packages all say `1.0.0`, and a version that nobody raised must not keep an old library.
 
 A library is built against the runtime (`fire_rt.h`, the ABI, the platform package) and a generated wrapper: a hash of both is kept next to it (`<library>.runtime`). Only when that
-changes is the library built again - not with every new build of fire whose runtime stayed the same (before, the time stamp of the fire.Native assembly decided, and every change of
-the generator needed a C compiler on the next start).
+changes is the library built again - not with every new build of fire whose runtime stayed the same.
 
-**Changing a standard library**: *Tools > Open the Standard Libraries (Source)* opens the solution in spark. Change a file, run its tests (`forge test`, or the tests of the project), then
-*Install* the project (context menu of the project, or *Project > Install Library*): it is packed and installed at once; an installed package of the same version is replaced after a question.
+**Changing a standard library**: *Tools > Open the Package Sources Folder* shows the sources in the file manager; open the project of the library in spark. Change a file, run its tests (`forge test`, or the tests of the project), then
+*Project > Install Library*: it is packed and installed at once, in place of the installed package.
 The next start of spark or forge would install it, too.
 
 What makes these projects special is small: `"standard": true` lets a project have the import name of a library of the compiler (`time`, `graphics`, ...), `"serializable": false` (in `ui`)
@@ -184,7 +195,8 @@ Inside its own project a library is the program: `#import "time"` in the tests o
 
 A library with drivers of the device framework names them in its project file, `"drivers": ["MyDriver", "Kit.OtherDriver"]` (classes made with `new Class()`).
 `forge` writes them to the import in `package.json` (`"drivers": [...]`). spark loads the drivers of the installed packages and shows their devices in its device
-manager ([Devices](../devices/README.md)).
+manager ([Devices](../devices/README.md)). A program that imports the package adds the drivers itself (`DeviceManager.AddDriver(new MyDriver())`); one that makes
+nothing of the package gets the warning `E6004` at its `#import` ([errors](../tools/errors.md#device-drivers-that-are-imported-not-added-e6004)).
 
 ### Plugins
 
@@ -208,12 +220,11 @@ ember cache clean    empty it
 
 * `tools/ember/` (fire): the manifest, the package file, the installed packages, the sources, install/remove/update, packages straight from GitHub and the lock
   file ([ember on the command line](../tools/ember.md)). What forge needs of packages to build (the manifest, the store, `.fpk`) is C in `native/forge/project`;
-  what spark reads (the manifest, the natives, the store, the manifest of an `.fpk`) is `src/fire.Project/PackageModel`. The C# ember (`src/fire.Ember`,
-  `src/fire.Package.Manager`) is gone with milestone M3 of [ROADMAP_C_PORT.md](../ROADMAP_C_PORT.md).
-* The compiler keeps the imports of packages in its set of imports under the key `pkg:name` (`PackageStore.KeyPrefix`): `ImportedPreludes` resolves `#import`, inserts the prelude
-  and registers the names of the natives; `LinkedProgram.PackageNatives` carries those names so that a run in the virtual machine (also of a packed program) keeps the
+  spark reads the store itself (`tools/spark/services/68_packages.fire`) and runs ember for the rest (`69_ember.fire`).
+* The compiler (`native/forge/linker.c`) keeps the imports of packages in its set of imports under the key `pkg:name`: it resolves `#import`, inserts the prelude
+  and registers the names of the natives; the program file carries those names, so that a run in the virtual machine (also of a packed program) keeps the
   indexes of the native calls right.
-* The native generator (`CppGenerator.CollectPackages`) checks the platforms, puts the C++ sources of the target into the generated file and calls the functions.
-* For the virtual machine `PackageLibrary` (fire.Compiler) builds the shared library of an import (generated wrapper + `native/abi/` + the runtime in library mode, `FIRE_LIBRARY`) or
-  finds the prebuilt one; `fire`, the VM in C, loads it and marshals the values (`native/vm/vm_pkg.c`). `LinkedProgram.PackageNativeLibraries` names the library of each native; a packed program carries
-  the libraries in its payload (`CVm.Pack`).
+* The native generator (`native/forge/gen/`) checks the platforms, puts the C sources of the target into the generated program and the C++ sources into a file next to it, and calls the functions.
+* For the virtual machine `native/forge/build/pkglib.c` builds the shared library of an import (generated wrapper + `native/abi/` + the runtime in library mode, `FIRE_LIBRARY`) or
+  finds the prebuilt one; `fire`, the VM in C, loads it and marshals the values (`native/vm/vm_pkg.c`). The program file names the library of each native; a packed program carries
+  the libraries in its payload (`native/forge/build/cvm.c`).

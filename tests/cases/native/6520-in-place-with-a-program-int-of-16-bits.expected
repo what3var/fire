@@ -1,0 +1,5 @@
+32767 + 1 does not fit 'int' (-32768 to 32767) - 'x$ += y' cuts it.
+32767 + 5 does not fit 'int' (-32768 to 32767) - 'x$ += y' cuts it.
+-32764
+32768
+2147483648 does not fit 'int[32]' (-2147483648 to 2147483647) - '!' checks the value; 'x$int[32]' cuts it.

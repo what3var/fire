@@ -1,0 +1,17 @@
+#import "FApi"
+namespace Kit {
+    class Quiet : FApi.Bag<int> { public defined int more = 7 }
+    class Shifted : FApi.Bag<int> { public int operator[](int i) { return 100 + i } }
+    class Maker : FApi.IMaker {
+        construct() { }
+        public FApi.Bag<int> Make() {
+            var q = new Quiet(); FApi.Loops.Fill(q)
+            foreach (v in q) print("plugin " + v)
+            var s = new Shifted(); FApi.Loops.Fill(s)
+            FApi.Loops.Sum("index of its own", s)
+            return q
+        }
+        public int Sum(List<int> l) { int s = 0; foreach (v in l) s += v; return s }
+        public int SumBag(FApi.Bag<int> b) { int s = 0; foreach (v in b) s += v; return s }
+    }
+}

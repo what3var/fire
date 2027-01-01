@@ -1,0 +1,4 @@
+// a program that imports gpio and adds no driver
+#import "devices"
+#import "gpio"
+print("plain")

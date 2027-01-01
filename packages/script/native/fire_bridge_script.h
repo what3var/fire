@@ -181,11 +181,11 @@ static int fire_script_ready(void) {
 
 /* a fire string as UTF-8 (malloc'd; "" for anything else) */
 static char* fire_script_utf8(Value v) {
-    uint32_t n = v.kind == K_String ? strOf(v)->length : 0;
-    char* out = (char*)malloc((size_t)n * 3 + 5);
+    FireLen n = v.kind == K_String ? strOf(v)->length : 0;
+    char* out = (char*)malloc(blockSize(5, n, 3));
     if (!out) return NULL;
     out[0] = 0;
-    if (v.kind == K_String) strToUtf8(v, out, n * 3 + 5);
+    if (v.kind == K_String) strToUtf8(v, out, blockSize(5, n, 3));
     return out;
 }
 
@@ -215,7 +215,8 @@ static Value fire_script_Run(Value program, Value packagePath, Value name, Value
     FireRun* r;
     if (!bytesArg(program, "Scripting.Script.Run", &bytes)) return Undef();
     if (!fire_script_ready()) return Int(0);
-    n = args.kind == K_Array ? arrOf(args)->length : 0;
+    if (args.kind == K_Array && arrOf(args)->length > 0x7FFFFFFF) allocFailed();
+    n = args.kind == K_Array ? (uint32_t)arrOf(args)->length : 0;
     argv = (char**)calloc((size_t)n + 1, sizeof(char*));
     path = fire_script_utf8(packagePath);
     title = fire_script_utf8(name);

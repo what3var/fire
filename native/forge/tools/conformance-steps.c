@@ -9,6 +9,7 @@
  *   title: <text>                  the title of the case          needs: <need>...    what the machine must have (cfUnmet), else not run (with the reason)
  *   timeout <seconds>              for the processes that follow (default: 1200 for forge, 120 for a program)
  *   env NAME=VALUE / unenv NAME    the environment of the processes that follow (and the variable $NAME)
+ *   line NAME                      the first line of the output of the last process as the variable $NAME (and for the processes that follow)
  *   cd <folder>                    the folder of the processes that follow (default: the folder of the case)
  *   input <text>                   the standard input of the next process (default: empty)
  *   forge <arguments>              this forge-c                    run <program> <arguments>    a program
@@ -66,7 +67,7 @@ static void cfMingwAll(CfMingwJob* jobs, int count, int threads) {
     for (i = 0; i < threads; i++) pthread_join(t[i], NULL);
     pthread_mutex_destroy(&pool.lock);
 }
-/* fire.exe and its five variants of other widths (fire-i32.exe, ...) from native/vm with MinGW - what CVm.WriteSources for Windows was: vm/fire.c with the
+/* fire.exe and its five variants of other widths (fire-i32.exe, ...) from native/vm with MinGW - what nvWriteSources for Windows was: vm/fire.c with the
  * defines of the widths, ws2_32 */
 static bool cfWinBuildVm(CfRunner* R, const char* dir, int threads, FcBuf* log) {
     static const char* const variants[6][2] = { { "fire", "" }, { "fire-i32", "-DFIRE_INT32=1" }, { "fire-i16", "-DFIRE_INT16=1" }, { "fire-f32", "-DFIRE_FLOAT32=1" },
@@ -90,7 +91,7 @@ static bool cfWinBuildVm(CfRunner* R, const char* dir, int threads, FcBuf* log) 
     }
     return ok;
 }
-/* the libraries of the packages for Windows (PackageLibrary.Ensure for windows with MinGW): every import whose natives have functions for a library, and
+/* the libraries of the packages for Windows (nlEnsure for windows with MinGW): every import whose natives have functions for a library, and
  * graphics with windows (fire_gfx.dll); an import that cannot be built for Windows is left out (fire.exe then says what is missing) */
 static void cfWinBuildLibs(CfRunner* R, const char* dir, int threads, FcBuf* notes) {
     FcCtx ctx;
@@ -462,6 +463,13 @@ static void cfStepProcess(CfSteps* S, const char* cmd, char** words, int count) 
     else if (cmd[cl] == '=') { want = atoi(cmd + cl + 1); anyCode = false; }
     if (strncmp(cmd, "forge", cl) == 0 && cl == 5) { exe = R->self; argv[a++] = (char*)R->self; if (!timeout) timeout = 1200; }
     else if (strncmp(cmd, "vm", cl) == 0 && cl == 2) { exe = R->fire; argv[a++] = (char*)R->fire; }
+    else if (strncmp(cmd, "spark", cl) == 0 && cl == 5) {
+        /* spark <spark.fbc> <arguments>: spark's bytecode in the VM (`fire run <fbc> -- <arguments>`), with --spark that native spark */
+        if (count < 2) { cfStepFail(S, "spark: which bytecode?", NULL, 0); S->stop = true; return; }
+        if (R->spark) { exe = R->spark; argv[a++] = (char*)R->spark; }
+        else { exe = R->fire; argv[a++] = (char*)R->fire; argv[a++] = "run"; argv[a++] = words[1]; argv[a++] = "--"; }
+        words++; count--;
+    }
     else if (strncmp(cmd, "run", cl) == 0 && cl == 3) {
         if (count < 2) { cfStepFail(S, "run: which program?", NULL, 0); S->stop = true; return; }
         resolved = words[1][0] == '/' ? cfDup(words[1]) : cfPrintf("%s/%s", S->cwd, words[1]);
@@ -585,7 +593,7 @@ static void cfStepsCase(CfRunner* R, CfJob* j) {
                 for (i = 1; i < count; i++) { if (i > 1) fcBufChar(&jb, ' '); fcBufStr(&jb, words[i]); }
                 joined = jb.p;
             }
-            if ((cl == 5 && strncmp(cmd, "forge", 5) == 0) || (cl == 3 && strncmp(cmd, "run", 3) == 0) || (cl == 2 && strncmp(cmd, "vm", 2) == 0)
+            if ((cl == 5 && (strncmp(cmd, "forge", 5) == 0 || strncmp(cmd, "spark", 5) == 0)) || (cl == 3 && strncmp(cmd, "run", 3) == 0) || (cl == 2 && strncmp(cmd, "vm", 2) == 0)
                 || (cl == 4 && strncmp(cmd, "wine", 4) == 0) || (cl == 2 && strncmp(cmd, "sh", 2) == 0)) cfStepProcess(&S, cmd, words, count);
             else if (streq0(cmd, "timeout")) S.timeout = count > 1 ? atoi(words[1]) : 0;
             else if (streq0(cmd, "cd")) {
@@ -658,6 +666,12 @@ static void cfStepsCase(CfRunner* R, CfJob* j) {
                 FILE* f = fopen(path, "wb");
                 if (f) { fwrite(S.last.out.p, 1, S.last.out.len, f); fclose(f); }
                 free(path);
+            }
+            else if (streq0(cmd, "line")) {
+                size_t n = 0;
+                while (n < S.last.out.len && S.last.out.p[n] != '\n' && S.last.out.p[n] != '\r') n++;
+                if (count < 2 || S.envCount >= 63) cfStepFail(&S, "line NAME", NULL, 0);
+                else S.env[S.envCount++] = cfPrintf("%s=%.*s", words[1], (int)n, S.last.out.p ? S.last.out.p : "");
             }
             else if (streq0(cmd, "contains") || streq0(cmd, "lacks") || streq0(cmd, "err-contains")) {
                 bool has;

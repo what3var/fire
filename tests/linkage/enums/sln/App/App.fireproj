@@ -1,0 +1,1 @@
+{ "name": "App", "references": [ { "project": "../Names/Names.fireproj" }, { "project": "../Shapes/Shapes.fireproj" } ] }

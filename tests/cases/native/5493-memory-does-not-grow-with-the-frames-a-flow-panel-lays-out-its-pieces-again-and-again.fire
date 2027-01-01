@@ -1,0 +1,25 @@
+#import "ui"
+#import "process"
+// Every measure and every arrange of a FlowPanel breaks its children into lines again (Flow). It made a new list of pieces in the field `Pieces` each time and kept every
+// old list with all its pieces until the panel went - twice a frame, in spark (a flow panel in the middle of the window) 15 KB a frame.
+// 100 frames to warm up, then 1000 frames of a window with a wrapped text: the resident memory may not grow by more than 512 KB (with the old Flow it was 3 MB).
+class Frames {
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+}
+var fb = new Framebuffer(400, 300)
+var ui = new UI.Root(fb, systemScale: false)
+var flow = new UI.FlowPanel(0, 40, 300, -1)
+flow.AddText("A text that is long enough to be broken into several lines at the spaces, part by part, so that every frame has a lot of pieces to make again and again. ")
+flow.Add(new UI.Button("click"))
+flow.AddText(" and some more words after the button to fill one more line of the panel.")
+var label = new UI.Label("frame 0")
+ui.Add(label)
+ui.Add(take flow)
+ui.Draw()
+for (var f = 1; f <= 100; f++) { label.Text = "frame " + f; ui.Invalidate(); ui.Update() }
+var before = Frames.Rss()
+for (var f = 101; f <= 1100; f++) { label.Text = "frame " + f; ui.Invalidate(); ui.Update() }
+var after = Frames.Rss()
+if (before < 0 || after - before < 512 * 1024) { print("ok: no growth with the frames") }
+else { print("grew by " + ((after - before) / 1024) + " KB in 1000 frames") }
+//# name: Memory does not grow with the frames: a flow panel that lays out its pieces again and again (VM and native)

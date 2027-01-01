@@ -1,0 +1,93 @@
+title: Absturzbericht eines Programms mit Fenster (#noconsole): eine unbehandelte Ausnahme und ein Absturz (SIGSEGV) schreiben wie bisher nach stderr und dazu crash-<Datum>_<Zeit>.txt (Kopf mit Programm, Zeit, Fire, dann der Text von stderr); FIRE_CRASH_DIALOG=save ohne Frage, =0 nichts, ein Konsolenprogramm nichts; der Ordner FIRE_CRASH_DIR, sonst der des Programms; mit Dialog (ein zenity des Tests): "Save" behaelt die Datei, "Don't save" loescht sie; Linkage static ebenso
+# (docs/spec/STACKTRACE.md Abschnitt 15, native/runtime/fire_rt.h "The crash report of a program with a window", gen/cppgenerator2.c fire_crashWindowed)
+needs: gcc linux nosanitize
+env FIRE_NATIVE_CACHE=$OUT/cache
+unenv DISPLAY
+unenv WAYLAND_DISPLAY
+sh mkdir -p $OUT/bin $OUT/save $OUT/off $OUT/console $OUT/segv $OUT/static $OUT/ask-yes $OUT/ask-no $OUT/own/bin
+forge build gui.fire --engine native --toolchain gcc -o $OUT/bin/gui
+forge build console.fire --engine native --toolchain gcc -o $OUT/bin/console
+forge build segv.fire --engine native --toolchain gcc -o $OUT/bin/segv
+# save: die Datei ohne Frage, stderr wie bisher und wohin sie ging
+env FIRE_CRASH_DIALOG=save
+env FIRE_CRASH_DIR=$OUT/save
+run=1 $OUT/bin/gui
+contains "before the end"
+err-contains "Unhandled exception of type 'IndexOutOfBoundsException': Array index 5 out of range (length 2)."
+err-contains "   at Store.Find (gui.fire:5)"
+err-contains "The crash report was saved to $OUT/save/crash-"
+sh test "$(ls $OUT/save | wc -l)" = 1 && ls $OUT/save | grep -Eqx 'crash-[0-9]{4}-[0-1][0-9]-[0-3][0-9]_[0-2][0-9]-[0-5][0-9]-[0-6][0-9]\.txt'
+sh cat $OUT/save/crash-*.txt > $OUT/save.txt
+sh test "$(head -1 $OUT/save.txt)" = 'Crash report of Crash App'
+sh grep -qxF "Program: $OUT/bin/gui" $OUT/save.txt
+sh grep -Eqx 'Time: [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}' $OUT/save.txt
+sh grep -qxF 'Fire: native, target linux, version 1.2.3.4' $OUT/save.txt
+sh grep -qF "Unhandled exception of type 'IndexOutOfBoundsException': Array index 5 out of range (length 2)." $OUT/save.txt
+sh grep -qxF '   at Store.Find (gui.fire:5)' $OUT/save.txt && grep -qxF '   at Store.Look (gui.fire:6)' $OUT/save.txt && grep -qxF '   at <main> (gui.fire:9)' $OUT/save.txt
+# der Text nach dem Kopf ist der von stderr
+sh mkdir -p $OUT/cmp && FIRE_CRASH_DIR=$OUT/cmp $OUT/bin/gui > /dev/null 2> $OUT/cmp-err.txt; test $? = 1 && sed '1,5d' $OUT/cmp/crash-*.txt > $OUT/cmp-body.txt && grep -v '^The crash report was saved to ' $OUT/cmp-err.txt | cmp - $OUT/cmp-body.txt
+run=1 $OUT/bin/gui
+# (ein zweiter Lauf in derselben Sekunde: crash-...-2.txt; in jedem Fall zwei Dateien)
+sh test "$(ls $OUT/save | wc -l)" = 2
+# 0: nichts (wie ein Konsolenprogramm)
+env FIRE_CRASH_DIALOG=0
+env FIRE_CRASH_DIR=$OUT/off
+run=1 $OUT/bin/gui
+err-contains "Unhandled exception of type 'IndexOutOfBoundsException': Array index 5 out of range (length 2)."
+lacks "crash report"
+sh test -z "$(ls -A $OUT/off)"
+# ein Programm ohne #noconsole: nichts, auch mit save
+env FIRE_CRASH_DIALOG=save
+env FIRE_CRASH_DIR=$OUT/console
+run=1 $OUT/bin/console
+err-contains "Unhandled exception of type 'IndexOutOfBoundsException': Array index 5 out of range (length 2)."
+lacks "crash report"
+sh test -z "$(ls -A $OUT/console)"
+# ein Absturz (der Handler der Signale): exit code 70, die Datei mit 'Fatal error:' und dem Trace
+env FIRE_CRASH_DIR=$OUT/segv
+run=70 $OUT/bin/segv
+err-contains "Fatal error: Segmentation fault (SIGSEGV) at address 0x10"
+err-contains "The crash report was saved to $OUT/segv/crash-"
+sh cat $OUT/segv/crash-*.txt > $OUT/segv.txt
+sh grep -qxF 'Crash report of segv' $OUT/segv.txt && grep -qxF 'Fire: native, target linux' $OUT/segv.txt
+sh grep -qxF 'Fatal error: Segmentation fault (SIGSEGV) at address 0x10' $OUT/segv.txt && grep -qxF '   at Crash.Now (segv.fire:8)' $OUT/segv.txt && grep -qxF '   at <main> (segv.fire:12)' $OUT/segv.txt
+# der Ordner: FIRE_CRASH_DIR, den es nicht gibt - der des Programms
+sh cp $OUT/bin/gui $OUT/own/bin/gui
+env FIRE_CRASH_DIR=$OUT/missing
+run=1 $OUT/own/bin/gui
+err-contains "The crash report was saved to $OUT/own/bin/crash-"
+sh ls $OUT/own/bin/crash-*.txt
+# Linkage static: die Runtime in einer Bibliothek
+env FIRE_CRASH_DIR=$OUT/static
+forge build gui.fire --engine native --toolchain gcc --linkage static -o $OUT/bin/gui-static
+run=1 $OUT/bin/gui-static
+err-contains "The crash report was saved to $OUT/static/crash-"
+sh grep -qxF '   at Store.Find (gui.fire:5)' $OUT/static/crash-*.txt
+# mit Dialog: stderr kein Terminal, eine Anzeige, zenity (des Tests) - die Datei ist geschrieben, der Dialog laeuft fuer sich, nach dem Ende des Programms
+env FIRE_CRASH_DIALOG=ask
+env DISPLAY=:fire-test
+env XDG_CURRENT_DESKTOP=GNOME
+env PATH=$CASE/fakebin:/usr/bin:/bin
+env FAKE_ZENITY_LOG=$OUT/zenity-yes.log
+env FAKE_ZENITY_ANSWER=0
+env FIRE_CRASH_DIR=$OUT/ask-yes
+run=1 $OUT/bin/gui
+err-contains "A dialog asks whether to keep the crash report $OUT/ask-yes/crash-"
+sh for i in $(seq 100); do test "$(grep -c -- --end-- $OUT/zenity-yes.log 2>/dev/null)" = 2 && break; sleep 0.1; done; test "$(grep -c -- --end-- $OUT/zenity-yes.log)" = 2
+sh grep -qx -- '--question' $OUT/zenity-yes.log && grep -qx -- '--title=Crash App - error' $OUT/zenity-yes.log && grep -qx -- '--text=Crash App stopped because of an error:' $OUT/zenity-yes.log
+sh grep -qxF "Unhandled exception of type 'IndexOutOfBoundsException': Array index 5 out of range (length 2)." $OUT/zenity-yes.log && grep -qx 'Save the crash report?' $OUT/zenity-yes.log
+sh grep -qx -- '--info' $OUT/zenity-yes.log && grep -q -- "--text=The crash report was saved to $OUT/ask-yes/crash-" $OUT/zenity-yes.log
+sh ls $OUT/ask-yes/crash-*.txt
+# "Don't save": die Datei geht wieder
+env FAKE_ZENITY_LOG=$OUT/zenity-no.log
+env FAKE_ZENITY_ANSWER=1
+env FIRE_CRASH_DIR=$OUT/ask-no
+run=1 $OUT/bin/gui
+err-contains "A dialog asks whether to keep the crash report $OUT/ask-no/crash-"
+sh for i in $(seq 100); do test -z "$(ls -A $OUT/ask-no)" && break; sleep 0.1; done; test -z "$(ls -A $OUT/ask-no)"
+sh test "$(grep -c -- --end-- $OUT/zenity-no.log)" = 1 && ! grep -qx -- '--info' $OUT/zenity-no.log
+# ohne Anzeige: kein Dialog, die Datei bleibt
+unenv DISPLAY
+env FIRE_CRASH_DIR=$OUT/ask-no
+run=1 $OUT/bin/gui
+err-contains "The crash report was saved to $OUT/ask-no/crash-"

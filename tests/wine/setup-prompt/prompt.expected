@@ -1,0 +1,59 @@
+== User
+False Done 
+installed: menu True, Terminal True, PATH False
+{
+  "profiles": [
+    {
+      "guid": "{c0202043-eae8-5b0f-ae7d-d3834b817135}",
+      "name": "forge Command Prompt",
+      "commandline": "\u0022C:\\windows\\system32\\cmd.exe\u0022 /k \u0022\u0022C:\\Program Files (x86)\\a \u0026 b \u00FC\\spark\\forge-prompt.cmd\u0022\u0022",
+      "startingDirectory": "%USERPROFILE%",
+      "icon": "C:\\Program Files (x86)\\a \u0026 b \u00FC\\spark\\spark.exe"
+    }
+  ]
+}
+
+fire and spark alpha-2612
+forge is ready: "forge --help" lists its commands.
+folder=<home>\spark
+PATH begins with the folder: True, once: True, keeps the rest: True
+fire and spark alpha-2612
+forge is ready: "forge --help" lists its commands.
+folder=C:\my (work) & more
+PATH begins with the folder: True, once: True, keeps the rest: True, the same as before: True
+made: True True
+Update Done 
+with PATH: menu True, Terminal True, PATH True
+True Done 
+updated: menu True, Terminal True, PATH True
+Done 
+without PATH: menu True, Terminal True, PATH False
+with PATH: menu True, Terminal True, PATH True
+remove: Done  
+removed: menu False, Terminal False, PATH False
+folder of the fragment: False
+== Machine
+False Done 
+installed: menu True, Terminal True, PATH False
+{
+  "profiles": [
+    {
+      "guid": "{c0202043-eae8-5b0f-ae7d-d3834b817135}",
+      "name": "forge Command Prompt",
+      "commandline": "\u0022C:\\windows\\system32\\cmd.exe\u0022 /k \u0022\u0022C:\\Program Files (x86)\\a \u0026 b \u00FC\\spark\\forge-prompt.cmd\u0022\u0022",
+      "startingDirectory": "%USERPROFILE%",
+      "icon": "C:\\Program Files (x86)\\a \u0026 b \u00FC\\spark\\spark.exe"
+    }
+  ]
+}
+
+Update Done 
+with PATH: menu True, Terminal True, PATH True
+True Done 
+updated: menu True, Terminal True, PATH True
+Done 
+without PATH: menu True, Terminal True, PATH False
+with PATH: menu True, Terminal True, PATH True
+remove: Done  
+removed: menu False, Terminal False, PATH False
+folder of the fragment: False

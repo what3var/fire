@@ -1,0 +1,40 @@
+// An override that spells a parameter type differently - `Point` in its namespace, `Geo.Point` outside, the same fully qualified type - is the
+// method it overrides, not another overload (SPEC 5.4.3): a call through the base class reaches it virtually, a call on the derived class finds
+// one method (so a lambda argument takes its parameter types from it, which strict mode needs), in either direction.
+namespace Geo {
+    class Point {
+        public int x
+        construct(int x) { this.x = x }
+    }
+    class Shape {
+        public string Move(Point p) { return "shape to " + p.x }
+        public int Each(Point p, int lambda<int> f) { return f(p.x) }
+    }
+}
+class Square : Geo.Shape {
+    public override string Move(Geo.Point p) { return "square to " + p.x }
+    public override int Each(Geo.Point p, int lambda<int> f) { return f(p.x) * 10 }
+}
+class Plane {
+    public string Place(Geo.Point p) { return "plane at " + p.x }
+}
+namespace Geo {
+    class Grid : Plane {
+        public override string Place(Point p) { return "grid at " + p.x }
+    }
+}
+var p = new Geo.Point(1)
+Geo.Shape shape = new Square()
+var square = new Square()
+print(shape.Move(p))
+print(square.Move(p))
+int n = square.Each(p, x => x + 1)
+int m = shape.Each(p, x => x + 2)
+print(n + " " + m)
+Plane plane = new Geo.Grid()
+var grid = new Geo.Grid()
+print(plane.Place(p) + ", " + grid.Place(p))
+any loose = square
+print(loose.Move(p))
+//# types: strict
+//# name: overrides: a parameter type spelled differently (Point / Geo.Point) is the same method

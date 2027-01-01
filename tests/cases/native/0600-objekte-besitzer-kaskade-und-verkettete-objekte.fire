@@ -1,13 +1,13 @@
 class Node {
-    int value
-    Node next
+    public int value
+    public Node next
     construct(int value) { this.value = value }
     destruct() { print(0 - this.value) }
-    Add(int v) {
+    public Add(int v) {
         if (this.next == undefined) { this.next = new Node(v) }
         else { this.next.Add(v) }
     }
-    int Sum() {
+    public int Sum() {
         if (this.next == undefined) { return this.value }
         return this.value + this.next.Sum()
     }

@@ -1,0 +1,17 @@
+class Dog { public string Name = "?"; public static defined Dog Any; }
+class A { public defined Dog D }
+class B { public defined Dog D; construct() { print("x"); this.D = new Dog() } }
+class C { public defined Dog D; public defined Dog E; construct() { this.D = new Dog(); this.E = this.D } }
+class D { public defined Dog X = this.Make(); public defined Dog Make() { return new Dog() } }
+class E { public defined Dog X = Make(); public defined Dog Make() { return new Dog() } }
+class F { public defined Dog P { get; set; }
+ construct(bool b) { if (b) { this.P = new Dog() } } }
+class G { public defined Dog D; construct(Dog d) { this.D = d }
+ construct() { } }
+class H<T> { public T v; construct(T x) { print("late"); this.v = x } }
+class I<T> { public T v; construct(T x) { this.v = x } }
+var h = new H<defined Dog>(new Dog())
+var i = new I<defined Dog>(new Dog())
+var j = new H<defined int>(3)
+defined Dog q
+//# name: where a defined object gets its value: an initializer or the first statements of every constructor

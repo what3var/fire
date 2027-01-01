@@ -1,0 +1,9 @@
+class C { public byte b; public int[16] w; public word o; public float[32] f }
+class H { public static undefined P(any o, any v) { try { o.b = v; print(o.b) } catch (Exception e) { print(e.ToString()) } try { o.w = v; print(o.w) } catch (Exception e) { print(e.ToString()) } try { o.o = v; print(o.o) } catch (Exception e) { print(e.ToString()) } try { o.f = v; print(o.f) } catch (Exception e) { print(e.ToString()) } } }
+class D { public int b; public int o; public int w; public float f }
+var c = new C()
+H.P(c, 300)
+H.P(c, -1)
+H.P(c, 70000)
+H.P(c, 16777217)
+//# name: a store through any checks the width of the field that gets it, also where classes have fields of one name and different widths

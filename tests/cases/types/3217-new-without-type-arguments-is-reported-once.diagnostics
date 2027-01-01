@@ -1,0 +1,2 @@
+error TC045: 'new List()': 'List' is a generic class - an object is made with its type arguments: write 'new List<int>()' ('new List<any>()' takes values of every type) (line 2)
+error TC045: 'new Dictionary()': 'Dictionary' is a generic class - an object is made with its type arguments: write 'new Dictionary<int, int>()' ('new Dictionary<any, any>()' takes values of every type) (line 3)

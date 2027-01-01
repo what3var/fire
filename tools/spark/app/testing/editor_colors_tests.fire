@@ -1,0 +1,163 @@
+// The colours of the editors that paint themselves (tools/spark/ext: image, pixel, blocks, mesh, circuit): surfaces, grids and marks come from the theme and are
+// painted again when it changes between light and dark; the user's pixels, colours and faces stay. FIRE_SPARK_SHOTS=<folder> writes a picture of each in both looks.
+#import "testing"
+
+class EditorColors {
+    public static string Shots() {
+        var f = Environment.Get("FIRE_SPARK_SHOTS")
+        return f == undefined ? "" : f
+    }
+
+    public static SparkApp.MainWindow Window(string name) {
+        var w = Ext.Window(name)
+        if (EditorColors.Shots() != "") {
+            w.UIRoot.Theme.Font = "DejaVu Sans"
+            w.UIRoot.Theme.FontSize = 13
+        }
+        return w
+    }
+
+    // The window in this look.
+    public static UI.Theme Show(SparkApp.MainWindow w, string look) {
+        w.SetTheme(look)
+        SparkShots.Settle(w)
+        return w.UIRoot.Theme
+    }
+
+    // The pictures <name>-dark.png and <name>-light.png (only with FIRE_SPARK_SHOTS).
+    public static undefined Pictures(SparkApp.MainWindow w, string name) {
+        if (EditorColors.Shots() == "") { return }
+        foreach (look in ["light", "dark"]) {
+            EditorColors.Show(w, look)
+            IO.File.WriteAllBytes(IO.Path.Combine(EditorColors.Shots(), name + "-" + look + ".png"), w.UIRoot.Framebuffer.ToPng())
+        }
+    }
+
+    // 0xRRGGBB of a brush, and of a pixel of the window (`x`, `y` in the element).
+    public static defined int[32] Rgb(Brush b) { return UI.Theme.RgbOf(UI.Theme.ColorOf(b, 0)) }
+    public static defined int[32] At(SparkApp.MainWindow w, UI.Element e, defined int x, defined int y) {
+        return UI.Theme.RgbOf(new Renderer(w.UIRoot.Framebuffer).GetPixel(e.Ax + x, e.Ay + y)) & 0xFFFFFF
+    }
+
+    // Round a picture: 47 % of the way from the ground of the theme to its lines.
+    public static defined int Round(UI.Theme theme) {
+        return UI.Theme.RgbOf(UI.Theme.Mix(EditorColors.Rgb(theme.Back), UI.Theme.RgbOf(theme.Border.Color), 0.47)) & 0xFFFFFF
+    }
+}
+
+class EditorColorsTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static string Symbol() { return IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "tools/spark/app/Assets/spark-64.png") }
+
+    [Test "the image viewer and the pixel editor: the ground round the picture is that of the theme, painted again when it changes; the checkerboard stays the same"]
+    undefined Pictures() {
+        var w = EditorColors.Window("colorsimage")
+        Testing.Assert.IsTrue(w.OpenWith(EditorColorsTests.Symbol(), "spark.image:image", false))
+        SparkImage.ImageViewer v = w.ActiveDocument.Editor!SparkImage.ImageViewer
+        v.SetZoom(400)
+        EditorColors.Pictures(w, "image")
+        var checker = 0
+        foreach (look in ["dark", "light", "dark"]) {
+            var theme = EditorColors.Show(w, look)
+            Testing.Assert.AreEqual(EditorColors.Round(theme), EditorColors.At(w, v.Canvas, 2, 2), "image " + look)
+            var p = v.Place(v.Canvas.ActualWidth, v.Canvas.ActualHeight)
+            var here = EditorColors.At(w, v.Canvas, (p[0] ?? 0) + 2, (p[1] ?? 0) + 2)
+            if (checker != 0) { Testing.Assert.AreEqual(checker, here, "the checkerboard, " + look) }
+            checker = here
+        }
+        Testing.Assert.IsTrue(w.OpenWith(EditorColorsTests.Symbol(), "spark.pixel:pixel", false))
+        SparkPixel.PixelEditor e = w.ActiveDocument.Editor!SparkPixel.PixelEditor
+        EditorColors.Pictures(w, "pixel")
+        foreach (look in ["dark", "light", "dark"]) {
+            var theme = EditorColors.Show(w, look)
+            Testing.Assert.AreEqual(EditorColors.Round(theme), EditorColors.At(w, e.Canvas, e.Canvas.ActualWidth - 2, e.Canvas.ActualHeight - 2), "pixel " + look)
+        }
+        w.Services.Shutdown()
+    }
+
+    [Test "the block and the CAD editor: the views, the layer and the preview lie on the ground of the theme, also after it changed; a colour of the model stays"]
+    undefined Models() {
+        var w = EditorColors.Window("colorsmodels")
+        var dir = F4Blocks.Folder("colorsmodels")
+        var blocks = IO.Path.Combine(dir, "figure.fblocks")
+        IO.File.WriteAllText(blocks, IO.File.ReadAllText(F4Blocks.Sample("figure.fblocks")))
+        Testing.Assert.IsTrue(w.OpenPath(blocks))
+        SparkBlocks.BlockEditor b = w.ActiveDocument.Editor!SparkBlocks.BlockEditor
+        b.SetLayer(2)
+        b.ShowPreview(true)
+        Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
+        EditorColors.Pictures(w, "blocks")
+        foreach (look in ["dark", "light", "dark"]) {
+            var theme = EditorColors.Show(w, look)
+            var ground = EditorColors.Rgb(theme.Back)
+            Testing.Assert.AreEqual(ground, EditorColors.At(w, b.BlockView, 2, 2), "the 3D view, " + look)
+            Testing.Assert.AreEqual(ground, EditorColors.At(w, b.LayerView, 5, 5), "round the layer, " + look)
+            Testing.Assert.AreEqual(ground, EditorColors.At(w, b.Preview, 2, 2), "the preview, " + look)
+            // (the first colour of the palette)
+            Testing.Assert.AreEqual(b.Palette.Model.Palette[0], EditorColors.At(w, b.Palette, 12, 12), "the palette, " + look)
+        }
+        var mesh = IO.Path.Combine(dir, "house.fmesh")
+        IO.File.WriteAllText(mesh, IO.File.ReadAllText(F4Blocks.Sample("house.fmesh")))
+        Testing.Assert.IsTrue(w.OpenPath(mesh))
+        SparkMesh.MeshEditor m = w.ActiveDocument.Editor!SparkMesh.MeshEditor
+        // (the side of the roof that is seen)
+        SparkShots.Settle(w)
+        m.Clicked(m.MeshView.Pick(m.MeshView.ActualWidth * 4 / 10, m.MeshView.ActualHeight * 4 / 10), false)
+        m.ShowPreview(true)
+        Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
+        EditorColors.Pictures(w, "mesh")
+        foreach (look in ["dark", "light", "dark"]) {
+            var theme = EditorColors.Show(w, look)
+            Testing.Assert.AreEqual(EditorColors.Rgb(theme.Back), EditorColors.At(w, m.MeshView, 2, 2), "the CAD view, " + look)
+            Testing.Assert.AreEqual(EditorColors.Rgb(theme.Back), EditorColors.At(w, m.Preview, 2, 2), "its preview, " + look)
+        }
+        w.Services.Shutdown()
+    }
+
+    [Test "the circuit editor: the schematic lies on the ground of the theme, painted again when it changes; its texts are dark on the light one; the colour boxes of the inputs and outputs show the colour they say"]
+    undefined Circuit() {
+        var w = EditorColors.Window("colorscircuit")
+        var path = IO.Path.Combine(F4Circuit.Folder(), "Blinker.biscuit")
+        IO.File.WriteAllText(path, IO.File.ReadAllText(IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "docs/images/src/circuit/Blinker.biscuit")))
+        var m = F4Circuit.Open(w, path)
+        SparkShots.Settle(w)
+        m.Schematic.FitToView()
+        F4Circuit.Simulated(w, 0.05)
+        m.Schematic.Running = false
+        Testing.Assert.IsTrue(m.Schematic.FindNext("47k"))
+        m.Schematic.FitToView()
+        EditorColors.Pictures(w, "circuit")
+        foreach (look in ["dark", "light", "dark"]) {
+            var theme = EditorColors.Show(w, look)
+            Testing.Assert.AreEqual(EditorColors.Rgb(theme.Back), EditorColors.At(w, m.Schematic, 1, 1), look)
+            // (the line of the state at the lower left: "paused", its strongest pixel)
+            var most = 1.0
+            for (var y = m.Schematic.ActualHeight - 26; y < m.Schematic.ActualHeight; y = y + 1) {
+                for (var x = 6; x < 60; x = x + 1) { most = Math.Max(most, UI.Theme.Contrast(EditorColors.At(w, m.Schematic, x, y), EditorColors.Rgb(theme.Back))) }
+            }
+            Testing.Assert.IsTrue(most >= 3.5, look + ": the contrast of the text is " + most)
+        }
+        // "#E03030" is red: its box is painted red, not blue
+        var box = new SparkCircuit.Swatch("#E03030", 22)
+        w.UIRoot.Add(box)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(0xE03030, EditorColors.At(w, box, 11, 11))
+        if (EditorColors.Shots() != "") {
+            // (chips and a display, with the panel of the inputs and outputs)
+            box.Visible = false
+            var other = IO.Path.Combine(IO.Path.GetDirectoryName(path), "Counter.biscuit")
+            IO.File.WriteAllText(other, SparkCircuit.Samples.Text(8))
+            var c = F4Circuit.Open(w, other)
+            c.PortsBar.Visible = true
+            c.AddPort("input")
+            c.AddPort("output")
+            SparkShots.Settle(w)
+            c.Schematic.FitToView()
+            F4Circuit.Simulated(w, 0.05)
+            EditorColors.Pictures(w, "circuit-display")
+        }
+        w.Services.Shutdown()
+    }
+}

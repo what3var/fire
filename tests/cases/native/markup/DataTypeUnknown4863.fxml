@@ -1,0 +1,4 @@
+<!-- DataType names a class: one that does not exist is an error (a class of the script is local:Name). -->
+<Window Class="DataTypeUnknown4863" DataType="local:Nothing" Title="Unknown" Width="200" Height="100">
+  <Label Text="{Binding Name}"/>
+</Window>

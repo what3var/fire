@@ -1,0 +1,44 @@
+#import "ui"
+#import "process"
+// What a closed menu or dialog window leaves behind in the graphics bridge is its slot in the table of framebuffers (8 bytes, and one in the table of renderers), never
+// its pixels: 1000 dialogs of 640 x 480 pixels (1.2 MB each) would be 1.2 GB. The slots are never reused (docs/graphics/README.md), the ids go up with each opening - and only then.
+// 100 rounds to warm up, then 1000: the resident memory may not grow by more than 2 MB, the framebuffer ids by at most 3 for each round, and not at all with a frame.
+class Frames {
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+    public static int FbId() { var probe = new Framebuffer(1, 1); var id = probe.Id; delete probe; return id }
+}
+var fb = new Framebuffer(800, 600)
+var ui = new UI.Root(fb, systemScale: false)
+var host = new UI.StackPanel(0, 0, 400, 300)
+ui.Add(host)
+var rows = new List<UI.MenuItem>()
+for (var k = 0; k < 6; k++) {
+    var row = new UI.MenuItem("row " + k)
+    if (k == 2) { row.Add(new UI.MenuItem("sub 1")); row.Add(new UI.MenuItem("sub 2")) }
+    rows.Add(take row)
+}
+ui.Draw()
+var before = 0
+var idsBefore = 0
+for (var f = 1; f <= 1100; f++) {
+    if (f == 101) { before = Frames.Rss(); idsBefore = Frames.FbId() }
+    ui.ShowMenu(rows, 30, 30)
+    ui.Update()
+    ui.CloseAllPopups()
+    ui.Update()
+    var d = new UI.DialogWindow("Dialog", 640, 480)
+    d.Root.Draw()
+    delete d
+}
+var after = Frames.Rss()
+var idsAfter = Frames.FbId()
+if (before < 0 || after - before < 2 * 1024 * 1024) { print("ok: no growth with the menus and dialogs") }
+else { print("grew by " + ((after - before) / 1024) + " KB in 1000 rounds") }
+if (idsAfter - idsBefore <= 3 * 1000 + 1) { print("ok: at most 3 ids for a menu and a dialog") }
+else { print("WRONG: " + (idsAfter - idsBefore) + " ids in 1000 rounds") }
+// a frame takes no id
+var ids = Frames.FbId()
+for (var f = 0; f < 300; f++) { host.Invalidate(); ui.Draw() }
+if (Frames.FbId() - ids == 1) { print("ok: a frame takes no id") }
+else { print("WRONG: " + (Frames.FbId() - ids) + " ids for 300 frames") }
+//# name: Menus and dialogs that are opened and closed leave only their id slots, not their pixels (VM and native)

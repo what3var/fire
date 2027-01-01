@@ -1,19 +1,19 @@
-class Item { string n
+class Item { public string n
   construct(string n) { this.n = n }
   destruct() { print("~" + this.n) } }
-class Box { string n
-  any held
-  any items = [undefined, undefined]
+class Box { public string n
+  public any held
+  public any items = [undefined, undefined]
   construct(string n) { this.n = n }
   destruct() { print("~box " + this.n) }
-  undefined Keep(Item i) { this.held = try take i }
-  undefined KeepAt(Item i, int k) { this.items[k] = try take i }
-  undefined Own() { var mine = new Item("own"); this.held = try take mine; print("own kept") }
-  undefined Swap(Item i) { var local = try take i; print("local " + local.n) }
+  public undefined Keep(Item i) { this.held = try take i }
+  public undefined KeepAt(Item i, int k) { this.items[k] = try take i }
+  public undefined Own() { var mine = new Item("own"); this.held = try take mine; print("own kept") }
+  public undefined Swap(Item i) { var local = try take i; print("local " + local.n) }
 }
 class T {
-  static undefined Store(Item i) { print("store " + i.n) }
-  static undefined Forward(Item i, Box b) { b.Keep(try take i) }
+  public static undefined Store(Item i) { print("store " + i.n) }
+  public static undefined Forward(Item i, Box b) { b.Keep(try take i) }
 }
 var b = new Box("b")
 b.Keep(new Item("fresh"))

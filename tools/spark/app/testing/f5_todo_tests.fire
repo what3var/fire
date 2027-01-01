@@ -1,0 +1,452 @@
+// F5: the Todo window (Todo.fire; the list and the file are tested in spark.services: NotesTests). Headless, against the real forge: a solution with two
+// projects, the notes of one of them, the window shown by Project > Todo List and View > Todo, a click on a box, the box at the bottom, changes from
+// outside, a todo.md with unsaved changes, the list of the solution.
+#import "testing"
+#import "filesystem"
+
+class F5Todo {
+    public static string Text() {
+        return "# Todo\n\n- [ ] first free task\n\n## Build\n\n- [x] set up CI\n- [/] write the docs\n  - [ ] chapter one\n- [#] fix the crash\n- [ ] later\n\n## Release\n\n- [ ] tag it\n"
+    }
+
+    // S.firesln with App (its notes: todo.md) and Lib (none)
+    public static string Make(string name, string todo = undefined) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-f5-todo-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\"], \"startup\": \"App\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "Lib.fireproj"), "{ \"format\": 1, \"name\": \"Lib\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "lib.fire"), "class L { }\n")
+        if (todo != undefined) {
+            IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "notes"))
+            IO.File.WriteAllText(F5Todo.TodoOf(dir, "App"), todo)
+        }
+        return IO.Path.Combine(dir, "S.firesln")
+    }
+
+    public static string TodoOf(string dir, string project) { return IO.Path.Combine(IO.Path.Combine(dir, project), IO.Path.Combine("notes", "todo.md")) }
+
+    public static string Dir(string sln) { return IO.Path.GetDirectoryName(sln) }
+
+    // the rows of the window as text: "Build 1/5", "[ ] task", "[#] blocked", indented by depth
+    public static string Rows(SparkApp.MainWindow w) {
+        var out = new List<string>()
+        foreach (r in w.Todo.View.Entries) {
+            if (r.Kind == "group") { out.Add(r.Text + " " + r.Count) }
+            else {
+                var pad = ""
+                for (var i = 0; i < r.Depth; i = i + 1) { pad = pad + "  " }
+                out.Add(pad + "[" + Spark.Services.ProjectNotes.Mark(r.State) + "] " + r.Text)
+            }
+        }
+        return "|".Join(out)
+    }
+
+    public static undefined Click(SparkApp.MainWindow w, defined int x, defined int y) {
+        var root = w.UIRoot
+        root.Dispatch([9, x, y])
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+    }
+
+    // A click on the box of the row `index` (the window is shown and drawn).
+    public static undefined ClickBox(SparkApp.MainWindow w, defined int index) {
+        SparkShots.Settle(w)
+        var v = w.Todo.View
+        var r = v.Entries[index]
+        var rh = v.RowHeight(w.UIRoot)
+        F5Todo.Click(w, v.Ax + 1 + SparkApp.TodoView.BoxX(r.Depth) + 6, v.Ay + 1 + index * rh + rh / 2)
+        SparkShots.Settle(w)
+    }
+
+    public static string Read(string sln) { return IO.File.ReadAllText(F5Todo.TodoOf(F5Todo.Dir(sln), "App")) }
+}
+
+class F5TodoTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "Project > Todo List shows the window with the tasks of the startup project: the ones before the first group, then the groups with their counts, blocked tasks first, subtasks below their task"]
+    undefined ShowsTheList() {
+        var sln = F5Todo.Make("show", F5Todo.Text())
+        var w = Fixture.Opened("f5-show", sln)
+        Testing.Assert.IsTrue(w.panelTodo.IsHidden)
+        w.ProjectTodo(w)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(w.panelTodo.IsHidden)
+        Testing.Assert.IsTrue(w.menuViewTodo.IsChecked)
+        Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
+        Testing.Assert.AreEqual("[ ] first free task|Build 1/5|[#] fix the crash|[x] set up CI|[/] write the docs|  [ ] chapter one|[ ] later|Release 0/1|[ ] tag it", F5Todo.Rows(w))
+        Testing.Assert.IsFalse(w.Todo.Notice.Visible)
+        Testing.Assert.IsFalse(w.Todo.Empty.Visible)
+        // the strip: the selector, new, edit, move on, blocked, delete, open - nothing chosen: only new and open
+        var tools = w.Todo.Tools
+        Testing.Assert.IsTrue(tools.Find("todo.new").Enabled)
+        Testing.Assert.IsFalse(tools.Find("todo.delete").Enabled)
+        Testing.Assert.IsTrue(tools.Find("todo.open").Enabled)
+    }
+
+    [Test "View > Todo shows and hides the window; a project without notes shows no tasks and says where they are written"]
+    undefined ViewMenuAndEmptyList() {
+        var sln = F5Todo.Make("view")
+        var w = Fixture.Opened("f5-view", sln)
+        w.menuViewTodo.IsChecked = true
+        w.ViewTodo(w)
+        Testing.Assert.IsFalse(w.panelTodo.IsHidden)
+        Testing.Assert.AreEqual("", F5Todo.Rows(w))
+        Testing.Assert.IsTrue(w.Todo.Empty.Visible)
+        Testing.Assert.IsTrue(w.Todo.Empty.Text.IndexOf("notes/todo.md") >= 0)
+        Testing.Assert.IsFalse(w.Todo.Tools.Find("todo.open").Enabled)
+        w.menuViewTodo.IsChecked = false
+        w.ViewTodo(w)
+        Testing.Assert.IsTrue(w.panelTodo.IsHidden)
+    }
+
+    [Test "a click on the box moves a task on (open, in progress, done, open), only the mark changes in the file; Blocked marks and opens again"]
+    undefined BoxAndStates() {
+        var sln = F5Todo.Make("box", F5Todo.Text())
+        var w = Fixture.Opened("f5-box", sln)
+        w.ProjectTodo(w)
+        SparkShots.Settle(w)
+        // row 0: "first free task"
+        F5Todo.ClickBox(w, 0)
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [/] first free task") >= 0)
+        Testing.Assert.AreEqual("[/] first free task", F5Todo.Rows(w).Split("|")[0])
+        F5Todo.ClickBox(w, 0)
+        F5Todo.ClickBox(w, 0)
+        Testing.Assert.AreEqual(F5Todo.Text(), F5Todo.Read(sln), "open, in progress, done, open: the file is as it was")
+        // the chosen task is blocked by the strip, and opened again
+        Testing.Assert.AreEqual(0, w.Todo.View.SelectedIndex)
+        w.Todo.Block()
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [#] first free task") >= 0)
+        Testing.Assert.IsTrue(w.Todo.Tools.Find("todo.delete").Enabled)
+        w.Todo.Block()
+        Testing.Assert.AreEqual(F5Todo.Text(), F5Todo.Read(sln))
+        // a blocked task of the group is first and opens with a click
+        F5Todo.ClickBox(w, 2)
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [ ] fix the crash") >= 0)
+    }
+
+    [Test "the box at the bottom: a new task goes into the group of the chosen one, Edit puts the text in the box, Delete takes a task with its subtasks away"]
+    undefined AddEditDelete() {
+        var sln = F5Todo.Make("edit", F5Todo.Text())
+        var w = Fixture.Opened("f5-edit", sln)
+        w.ProjectTodo(w)
+        SparkShots.Settle(w)
+        // choose "later" (row 6: in Build) and add
+        w.Todo.View.Select(6)
+        Testing.Assert.AreEqual("later", w.Todo.SelectedText)
+        w.Todo.Input.Text = "ship the beta"
+        w.Todo.Commit()
+        Testing.Assert.AreEqual("", w.Todo.Input.Text)
+        var text = F5Todo.Read(sln)
+        Testing.Assert.IsTrue(text.IndexOf("- [ ] later\n- [ ] ship the beta\n") >= 0, text)
+        Testing.Assert.AreEqual("ship the beta", w.Todo.SelectedText, "the new task is chosen")
+        // edit it (in place: the field lies over the row)
+        w.Todo.Edit()
+        Testing.Assert.IsTrue(w.Todo.View.IsEditing)
+        Testing.Assert.AreEqual("ship the beta", w.Todo.View.Editor.Text)
+        w.Todo.View.Editor.Text = "ship the first beta"
+        w.UIRoot.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [ ] ship the first beta\n") >= 0)
+        Testing.Assert.IsFalse(w.Todo.View.IsEditing)
+        // the double click of the list (Activate) edits as well; an empty text changes nothing
+        var activate = w.Todo.View.OnActivate
+        activate()
+        Testing.Assert.AreEqual("ship the first beta", w.Todo.View.Editor.Text)
+        w.Todo.View.Editor.Text = ""
+        w.UIRoot.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(w.Todo.View.IsEditing, "Enter ends the edit")
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [ ] ship the first beta\n") >= 0, "an empty text changes nothing")
+        // delete "write the docs" with its subtask
+        var rows = F5Todo.Rows(w).Split("|")
+        var at = -1
+        for (var i = 0; i < rows.length; i = i + 1) { if (rows[i] == "[/] write the docs") { at = i } }
+        w.Todo.View.Select(at)
+        w.Todo.Delete()
+        text = F5Todo.Read(sln)
+        Testing.Assert.IsTrue(text.IndexOf("write the docs") < 0 && text.IndexOf("chapter one") < 0, text)
+        Testing.Assert.IsTrue(text.IndexOf("- [#] fix the crash\n") >= 0)
+        Testing.Assert.AreEqual(-1, w.Todo.SelectedLine)
+        Testing.Assert.IsFalse(w.Todo.Tools.Find("todo.delete").Enabled)
+    }
+
+    [Test "F2 edits the text of the chosen task in a field over its row (typed text replaces it), Enter writes only that line, Escape drops the change; Enter in the last task of its group goes on to the box for a new one; the keys Space and Delete work on the chosen task"]
+    undefined EditInPlaceAndKeys() {
+        var sln = F5Todo.Make("inplace", F5Todo.Text())
+        var w = Fixture.Opened("f5-inplace", sln)
+        w.ProjectTodo(w)
+        SparkShots.Settle(w)
+        var root = w.UIRoot
+        // "later" (row 6)
+        w.Todo.View.Select(6)
+        root.SetFocus(w.Todo.View)
+        root.KeyDown(UI.Keys.F2)
+        Testing.Assert.IsTrue(w.Todo.View.IsEditing)
+        Testing.Assert.AreEqual(6, w.Todo.View.EditIndex())
+        Testing.Assert.AreEqual("later", w.Todo.View.Editor.Text)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(root.FocusedElement == w.Todo.View.Editor, "the field has the keyboard")
+        // the field lies on the row of the task
+        var v = w.Todo.View
+        var rh = v.RowHeight(root)
+        Testing.Assert.IsTrue(v.Editor.Ay >= v.Ay + 1 + 6 * rh && v.Editor.Ay < v.Ay + 1 + 7 * rh, "the field is on the row: " + v.Editor.Ay)
+        Fixture.Type(root, "much later")
+        Testing.Assert.AreEqual("much later", v.Editor.Text, "typing replaces the selected text")
+        root.KeyDown(UI.Keys.Escape)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(v.IsEditing)
+        Testing.Assert.AreEqual(F5Todo.Text(), F5Todo.Read(sln), "Escape drops the change")
+        root.SetFocus(v)
+        root.KeyDown(UI.Keys.F2)
+        SparkShots.Settle(w)
+        Fixture.Type(root, "much later")
+        root.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(v.IsEditing)
+        Testing.Assert.AreEqual(F5Todo.Text().Replace("- [ ] later\n", "- [ ] much later\n"), F5Todo.Read(sln), "only the line of that task changed")
+        Testing.Assert.AreEqual("much later", w.Todo.SelectedText)
+        // Space moves it on, Delete deletes it
+        root.SetFocus(v)
+        root.KeyDown(UI.Keys.Space)
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [/] much later\n") >= 0)
+        root.KeyDown(UI.Keys.Delete)
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("much later") < 0)
+        // Enter in the last task of the list: the box for a new task has the keyboard
+        var last = v.Entries.Count - 1
+        v.Select(last)
+        root.SetFocus(v)
+        root.KeyDown(UI.Keys.F2)
+        SparkShots.Settle(w)
+        Fixture.Type(root, "!")
+        root.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [ ] !\n") >= 0, F5Todo.Read(sln))
+        Testing.Assert.IsTrue(root.FocusedElement == w.Todo.Input, "the box for a new task has the keyboard")
+    }
+
+    [Test "an edit is dropped when the file changes under it (the task is not at its line any more): nothing is written over the change from outside; a read only list cannot be edited"]
+    undefined EditAndOutsideChange() {
+        var sln = F5Todo.Make("stale", F5Todo.Text())
+        var dir = F5Todo.Dir(sln)
+        var w = Fixture.Opened("f5-stale", sln)
+        w.ProjectTodo(w)
+        SparkShots.Settle(w)
+        w.Todo.View.Select(6)
+        w.Todo.Edit()
+        Testing.Assert.IsTrue(w.Todo.View.IsEditing)
+        w.Todo.View.Editor.Text = "typed"
+        // a line is added at the top of the file: every task moves down
+        var moved = "- [ ] new first\n" + F5Todo.Text()
+        IO.File.WriteAllText(F5Todo.TodoOf(dir, "App"), moved)
+        for (var i = 0; i < 20; i = i + 1) { w.Cycle() }
+        Testing.Assert.IsFalse(w.Todo.View.IsEditing, "the field is gone")
+        Testing.Assert.AreEqual(moved, F5Todo.Read(sln), "nothing was written over the change")
+        // a stale Edited call (the line holds another task now) is refused, the list is read again
+        w.Todo.View.Select(0)
+        w.Todo.View.OnEdited(6, "later", "typed", true)
+        Testing.Assert.AreEqual(moved, F5Todo.Read(sln))
+        // read only: todo.md is open with unsaved changes
+        var path = F5Todo.TodoOf(dir, "App")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        w.OpenOfPath(path).Doc.SetText("- [ ] changed in the editor\n")
+        w.OpenOfPath(path).Doc.MarkChanged()
+        w.Todo.Refresh(false)
+        w.Todo.View.Select(0)
+        w.Todo.Edit()
+        Testing.Assert.IsFalse(w.Todo.View.IsEditing)
+    }
+
+    [Test "the context menu of the list: Edit Text, Move On, Blocked, Delete, Open todo.md - on the chosen task; a right click chooses the task under it; the rows follow what can be done"]
+    undefined ContextMenu() {
+        var sln = F5Todo.Make("menu", F5Todo.Text())
+        var w = Fixture.Opened("f5-ctx", sln)
+        w.ProjectTodo(w)
+        SparkShots.Settle(w)
+        var v = w.Todo.View
+        Testing.Assert.IsTrue(v.ContextMenu != undefined)
+        var rows = new List<string>()
+        foreach (r in v.ContextMenu) { rows.Add(r.IsSeparator ? "-" : r.Header) }
+        Testing.Assert.AreEqual("Edit Text|Move On|Blocked|Delete|-|Open todo.md", "|".Join(rows))
+        // nothing chosen: only Open todo.md
+        Testing.Assert.IsFalse(v.ContextMenu[0].Enabled)
+        Testing.Assert.IsTrue(v.ContextMenu[5].Enabled)
+        // a right click on the row of "later" chooses it
+        var rh = v.RowHeight(w.UIRoot)
+        var x = v.Ax + 1 + 80
+        var y = v.Ay + 1 + 6 * rh + rh / 2
+        v.MouseDown(w.UIRoot, 2, x, y)
+        Testing.Assert.AreEqual("later", w.Todo.SelectedText)
+        Testing.Assert.IsTrue(v.ContextMenu[0].Enabled && v.ContextMenu[3].Enabled)
+        v.ContextMenu[0].OnClick()
+        Testing.Assert.IsTrue(v.IsEditing)
+        v.EndEdit(false, false)
+        v.ContextMenu[2].OnClick()
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [#] later\n") >= 0)
+        v.ContextMenu[1].OnClick()
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [ ] later\n") >= 0)
+        v.ContextMenu[3].OnClick()
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("later") < 0)
+    }
+
+    [Test "a change from outside (git, another editor) comes in the next cycles, the chosen task stays chosen; the window follows the project of the active document"]
+    undefined OutsideChanges() {
+        var sln = F5Todo.Make("outside", F5Todo.Text())
+        var dir = F5Todo.Dir(sln)
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib", "notes"))
+        IO.File.WriteAllText(F5Todo.TodoOf(dir, "Lib"), "- [ ] lib task\n")
+        var w = Fixture.Opened("f5-outside", sln)
+        w.ProjectTodo(w)
+        SparkShots.Settle(w)
+        w.Todo.View.Select(6)
+        Testing.Assert.AreEqual("later", w.Todo.SelectedText)
+        var fills = w.Todo.Fills
+        for (var i = 0; i < 20; i = i + 1) { w.Cycle() }
+        Testing.Assert.AreEqual(fills, w.Todo.Fills, "nothing changed: the window is not made anew")
+        IO.File.WriteAllText(F5Todo.TodoOf(dir, "App"), F5Todo.Text().Replace("- [ ] tag it", "- [ ] tag it\n- [ ] announce it"))
+        for (var i = 0; i < 20; i = i + 1) { w.Cycle() }
+        Testing.Assert.IsTrue(F5Todo.Rows(w).IndexOf("[ ] announce it") >= 0, F5Todo.Rows(w))
+        Testing.Assert.AreEqual("later", w.Todo.SelectedText)
+        Testing.Assert.AreEqual("later", w.Todo.View.Entries[w.Todo.View.SelectedIndex].Text)
+        // a document of Lib is active: its list
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "Lib", "lib.fire")))
+        w.Todo.Refresh(false)
+        Testing.Assert.AreEqual("Project: Lib", w.Todo.TargetLabel.Text)
+        Testing.Assert.AreEqual("[ ] lib task", F5Todo.Rows(w))
+        // the file is removed: the list is empty
+        IO.File.Delete(F5Todo.TodoOf(dir, "Lib"))
+        w.Todo.Refresh(false)
+        Testing.Assert.AreEqual("", F5Todo.Rows(w))
+    }
+
+    [Test "todo.md open with unsaved changes: the window shows it and does not write; the list of the solution is notes/todo.md next to the solution file and is made at the first task"]
+    undefined DirtyAndSolution() {
+        var sln = F5Todo.Make("scope", F5Todo.Text())
+        var dir = F5Todo.Dir(sln)
+        var w = Fixture.Opened("f5-scope", sln)
+        w.ProjectTodo(w)
+        var path = F5Todo.TodoOf(dir, "App")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        w.OpenOfPath(path).Doc.SetText("- [ ] changed in the editor\n")
+        w.OpenOfPath(path).Doc.MarkChanged()
+        w.Todo.Refresh(false)
+        Testing.Assert.IsTrue(w.Todo.Notice.Visible)
+        Testing.Assert.IsFalse(w.Todo.Input.Enabled)
+        Testing.Assert.IsFalse(w.Todo.Tools.Find("todo.new").Enabled)
+        w.Todo.Input.Text = "must not be written"
+        w.Todo.Commit()
+        Testing.Assert.AreEqual(F5Todo.Text(), F5Todo.Read(sln))
+        // the solution
+        w.Todo.SetScope("solution")
+        Testing.Assert.AreEqual("Solution: S", w.Todo.TargetLabel.Text)
+        Testing.Assert.IsFalse(w.Todo.Notice.Visible)
+        Testing.Assert.IsTrue(w.Todo.Empty.Visible)
+        var slnTodo = IO.Path.Combine(dir, IO.Path.Combine("notes", "todo.md"))
+        Testing.Assert.IsFalse(IO.File.Exists(slnTodo))
+        w.Todo.Input.Text = "release 1.0"
+        w.Todo.Commit()
+        Testing.Assert.AreEqual("# Todo\n\n- [ ] release 1.0\n", IO.File.ReadAllText(slnTodo))
+        Testing.Assert.AreEqual("[ ] release 1.0", F5Todo.Rows(w))
+        w.Todo.SetScope("project")
+        Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
+    }
+
+    [Test "the chooser of the window: Active project (follows the active document), the solution, the projects by name; a chosen project stays until Active project is chosen again; Project > Todo List follows the active document again"]
+    undefined Chooser() {
+        var sln = F5Todo.Make("chooser", F5Todo.Text())
+        var dir = F5Todo.Dir(sln)
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib", "notes"))
+        IO.File.WriteAllText(F5Todo.TodoOf(dir, "Lib"), "- [ ] lib task\n")
+        var w = Fixture.Opened("f5-chooser", sln)
+        w.ProjectTodo(w)
+        SparkShots.Settle(w)
+        var sel = w.Todo.Tools.Find("todo.scope")
+        var names = new List<string>()
+        foreach (c in sel.Choices) { names.Add(c) }
+        Testing.Assert.AreEqual("Active project|Solution|App|Lib", "|".Join(names))
+        Testing.Assert.AreEqual("Active project", sel.SelectedText())
+        Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
+        // a project that is not the active one
+        sel.Choose(3)
+        Testing.Assert.AreEqual("Project: Lib", w.Todo.TargetLabel.Text)
+        Testing.Assert.AreEqual("[ ] lib task", F5Todo.Rows(w))
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "App", "main.fire")))
+        w.Todo.Refresh(false)
+        Testing.Assert.AreEqual("Project: Lib", w.Todo.TargetLabel.Text, "chosen: stays")
+        Testing.Assert.AreEqual("Lib", sel.SelectedText())
+        // the solution
+        sel.Choose(1)
+        Testing.Assert.AreEqual("Solution: S", w.Todo.TargetLabel.Text)
+        Testing.Assert.AreEqual("solution", w.Todo.Scope)
+        // back: the active one
+        sel.Choose(0)
+        Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
+        Testing.Assert.AreEqual("project", w.Todo.Scope)
+        Testing.Assert.AreEqual("", w.Todo.Chosen)
+        // Project > Todo List follows the active document again
+        sel.Choose(3)
+        w.ProjectTodo(w)
+        Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
+        Testing.Assert.AreEqual("Active project", sel.SelectedText())
+    }
+
+    [Test "without a project the window says so and does not write; a solution without notes setting uses the notes setting of the project file"]
+    undefined NoWorkspaceAndNotesSetting() {
+        var w = SparkShots.Make("f5-none")
+        SparkShots.BeginFull(w)
+        w.ProjectTodo(w)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.Todo.Empty.Visible)
+        Testing.Assert.IsTrue(w.Todo.Empty.Text.IndexOf("Open a project") >= 0)
+        Testing.Assert.IsFalse(w.Todo.Input.Enabled)
+        Testing.Assert.IsTrue(w.Todo.Path == undefined)
+        // the "notes" setting of the project file: the list is in that folder
+        var sln = F5Todo.Make("setting")
+        var dir = F5Todo.Dir(sln)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\", \"notes\": \"docs/plan\" }\n")
+        IO.Directory.CreateDirectory(IO.Path.Combine(IO.Path.Combine(dir, "App", "docs"), "plan"))
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(dir, "App", "docs"), IO.Path.Combine("plan", "todo.md")), "- [ ] from the setting\n")
+        var w2 = Fixture.Opened("f5-setting", sln)
+        w2.ProjectTodo(w2)
+        SparkShots.Settle(w2)
+        Testing.Assert.AreEqual("[ ] from the setting", F5Todo.Rows(w2))
+    }
+
+    [Test "todo.md in the Markdown preview: all four marks are tasks (the boxes of the todo list, Markdown.MarkdownView.TaskMarks), the other Markdown lists stay as they are"]
+    undefined PreviewHasTheBoxes() {
+        var sln = F5Todo.Make("preview", F5Todo.Text())
+        var w = Fixture.Opened("f5-preview", sln)
+        var path = F5Todo.TodoOf(F5Todo.Dir(sln), "App")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkShots.Settle(w)
+        SparkMarkdown.MarkdownEditor e = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.IsTrue(e.Preview.TaskMarks)
+        e.SetMode(2)
+        SparkShots.Settle(w)
+        var marks = ""
+        foreach (b in e.Preview.Document.Children) {
+            if (b.Kind == Markdown.NodeKind.List) { foreach (item in b.Children) { marks = marks + item.Task + " " } }
+        }
+        // first free task, set up CI, write the docs, fix the crash, later, tag it (the sub task is nested)
+        Testing.Assert.AreEqual("0 1 2 3 0 0 ", marks)
+        // a plain Markdown file with such an item shows the same boxes: the option belongs to the preview of spark
+        var md = SparkShots.Sample("f5-preview-plain.md", "- [/] half\n- [ ] open\n")
+        Testing.Assert.IsTrue(w.OpenPath(md))
+        SparkMarkdown.MarkdownEditor p = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual(2, p.Preview.Document.Children[0].Children[0].Task)
+    }
+
+    [Test "the picture of the Todo window (open, in progress, blocked first and red, done struck through, the groups with their counts)"]
+    undefined Picture() {
+        var sln = F5Todo.Make("picture", F5Todo.Text())
+        var w = Fixture.Opened("f5-picture", sln)
+        w.ProjectTodo(w)
+        w.Todo.View.Select(3)
+        SparkShots.Check(w, "f5-todo")
+    }
+}

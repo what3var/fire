@@ -1,0 +1,219 @@
+// F4 (ROADMAP_IDE "Designer"): spark.mesh - the CAD editor (.fmesh): the model read and written (the sample of the
+// repository byte for byte), the primitives and the operations of the model (ext/mesh/model.fire), faces chosen in the view and changed through the tools and spark's
+// dialogs (with undo), the preview and the export of the model file forge makes of it. Headless, against the real forge.
+#import "testing"
+
+class F4MeshTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the mesh model: the sample read and written byte for byte; the primitives, extrude, mirror, flip, delete, the ray - and the text of a changed model read back the same"]
+    undefined Model() {
+        var text = IO.File.ReadAllText(F4Blocks.Sample("house.fmesh"))
+        var m = SparkMesh.MeshModel.Parse(text)
+        Testing.Assert.AreEqual(10, m.VertexCount)
+        Testing.Assert.AreEqual(7, m.Faces.Count)
+        Testing.Assert.AreEqual("roof", m.Parts[1].Name)
+        Testing.Assert.AreEqual(1, m.Animations.Count)
+        Testing.Assert.AreEqual(text, m.ToJson())
+        // a new model: a box of a meter on the floor
+        var box = SparkMesh.MeshModel.Parse("")
+        Testing.Assert.AreEqual(8, box.VertexCount)
+        Testing.Assert.AreEqual(6, box.Faces.Count)
+        Testing.Assert.AreEqual(12, box.TriangleCount())
+        var b = box.Bounds()
+        Testing.Assert.AreEqual(-0.5, b[0])
+        Testing.Assert.AreEqual(1.0, b[4])
+        // the top face (+y) has its normal up
+        var n = box.Normal(2)
+        Testing.Assert.AreEqual(1.0, n[1])
+        // extrude the top: its corners move up, four walls join it - a closed body still
+        var top = new List<int>()
+        top.Add(2)
+        var faces = box.Extrude(top, 0.5)
+        Testing.Assert.AreEqual(5, faces.Count)
+        Testing.Assert.AreEqual(10, box.Faces.Count)
+        Testing.Assert.AreEqual(12, box.VertexCount)
+        Testing.Assert.AreEqual(1.5, box.Bounds()[4])
+        // mirror the box at x = 2: copies of its faces (none lies in the plane)
+        var all = new List<int>()
+        for (var f = 0; f < box.Faces.Count; f = f + 1) { all.Add(f) }
+        var copies = box.Mirror(all, 0, 2.0)
+        Testing.Assert.AreEqual(10, copies.Count)
+        Testing.Assert.AreEqual(4.5, box.Bounds()[3])
+        // delete the copies: the corners only they used go too
+        box.DeleteFaces(copies)
+        Testing.Assert.AreEqual(10, box.Faces.Count)
+        Testing.Assert.AreEqual(12, box.VertexCount)
+        // flip turns a face round
+        var one = new List<int>()
+        one.Add(0)
+        var before = box.Normal(0)
+        box.Flip(one)
+        Testing.Assert.AreEqual(0.0 - before[0], box.Normal(0)[0])
+        // the primitives
+        var shapes = SparkMesh.MeshModel.CreateEmpty()
+        Testing.Assert.AreEqual(18, shapes.AddCylinder(SparkMesh.MeshModel.P(0.0, 0.0, 0.0), 0.5, 1.0, 16, 1, 0).Count)
+        Testing.Assert.AreEqual(16 * 8, shapes.AddSphere(SparkMesh.MeshModel.P(3.0, 0.5, 0.0), 0.5, 16, 8, 2, 0).Count)
+        Testing.Assert.AreEqual(1, shapes.AddPlane(SparkMesh.MeshModel.P(-3.0, 0.0, 0.0), 1.0, 2.0, 3, 0).Count)
+        var written = shapes.ToJson()
+        Testing.Assert.AreEqual(written, SparkMesh.MeshModel.Parse(written).ToJson())
+        // a ray from above hits the top of the cylinder (face 16)
+        var o = SparkMesh.MeshModel.P(0.0, 10.0, 0.0)
+        var d = SparkMesh.MeshModel.P(0.0, -1.0, 0.0)
+        Testing.Assert.AreEqual(16, shapes.Raycast(o, d))
+        Testing.Assert.AreEqual(-1, shapes.Raycast(SparkMesh.MeshModel.P(10.0, 10.0, 10.0), d))
+        // what is no mesh
+        Testing.Assert.Throws(func () => { SparkMesh.MeshModel.Parse("{ \"fmesh\": 1, \"faces\": [[0, 0, 0, 1, 2]] }") })
+    }
+
+    [Test "the CAD editor with an animation chosen: the view shows the pose at the time chosen, a click finds the face where it is seen; the part deleted gives its faces to its parent"]
+    undefined Posed() {
+        var w = Ext.Window("f4posed")
+        var path = IO.Path.Combine(F4Blocks.Folder("f4posed"), "house.fmesh")
+        IO.File.WriteAllText(path, IO.File.ReadAllText(F4Blocks.Sample("house.fmesh")))
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkMesh.MeshEditor m = w.ActiveDocument.Editor!SparkMesh.MeshEditor
+        SparkShots.Settle(w)
+        // the roof (part 1) lifted by three meters: a ray above the house meets it there, one between them nothing of it
+        m.ChoosePart(1)
+        m.AddAnimation("lift")
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Move"), "0 3 0")
+        var o = SparkMesh.MeshModel.P(0.1, 50.0, 0.1)
+        var d = SparkMesh.MeshModel.P(0.0, -1.0, 0.0)
+        var rest = m.Model.Raycast(o, d)
+        var restAt = m.Model.HitDistance
+        Testing.Assert.AreEqual(1, m.Model.Faces[rest].Part)
+        Testing.Assert.AreEqual(rest, m.Model.Raycast(o, d, m.Pose()))
+        Testing.Assert.IsTrue(Math.Abs(restAt - 3.0 - m.Model.HitDistance) < 0.0001, "the ray meets the roof where it was")
+        // seen in the view: the middle of the view shows the roof no more, or another face of the house
+        SparkShots.Settle(w)
+        var posed = F4Blocks.Pixels(w, m.MeshView)
+        m.ChooseAnimation(-1)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(F4Blocks.Pixels(w, m.MeshView) != posed, "the view shows no pose")
+        var text = m.Text()
+        m.Tools().Find("blocks.deletePart").Run()
+        Testing.Assert.AreEqual(1, m.Model.Parts.Count)
+        foreach (f in m.Model.Faces) { Testing.Assert.AreEqual(0, f.Part) }
+        m.Undo()
+        Testing.Assert.AreEqual(text, m.Text())
+    }
+
+    [Test "the CAD editor: a .fmesh in its editor - a face chosen in the view, a box added, extruded, moved and coloured through the tools and spark's dialogs, with undo, saved; the preview of forge's model file of it, and the export the same model file as forge makes of the original"]
+    undefined Editor() {
+        var w = Ext.Window("f4mesh")
+        var dir = F4Blocks.Folder("f4mesh")
+        var path = IO.Path.Combine(dir, "house.fmesh")
+        var original = IO.File.ReadAllText(F4Blocks.Sample("house.fmesh"))
+        IO.File.WriteAllText(path, original)
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        Testing.Assert.AreEqual("spark.mesh", w.ActiveDocument.Extension, w.Loader.Named("spark.mesh").Message + w.output.Text)
+        SparkMesh.MeshEditor m = w.ActiveDocument.Editor!SparkMesh.MeshEditor
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(original, m.Text())
+        // the palette under the editor: an outer vertical StackPanel - the editor on top, the colours underneath across its width, in one row
+        Testing.Assert.IsTrue(m.Panel is of UI.StackPanel)
+        Testing.Assert.IsFalse(m.Panel.Horizontal)
+        Testing.Assert.IsTrue(m.Palette.Ay >= m.MeshView.Ay + m.MeshView.ActualHeight, "the palette is not under the view")
+        Testing.Assert.IsTrue(m.Palette.Ay + m.Palette.ActualHeight <= m.Panel.Ay + m.Panel.ActualHeight, "the palette is cut off")
+        Testing.Assert.IsTrue(m.Palette.ActualWidth >= m.Panel.ActualWidth - 20, "the palette is not as wide as the editor")
+        Testing.Assert.IsTrue(m.Palette.ActualHeight < 40, "the palette has more than one row")
+        Testing.Assert.IsTrue(m.MeshView.ActualHeight > m.Panel.ActualHeight / 2, "the view has not the height the palette leaves")
+        Testing.Assert.AreEqual(7, m.MeshView.Drawn)
+        Testing.Assert.AreEqual("Mesh model", w.ShownSet.Title)
+        Testing.Assert.AreEqual("7", w.ShownSet.Find("Faces").Value)
+        // a click in the middle of the view chooses the face there
+        var v = m.MeshView
+        var root = w.UIRoot
+        var face = v.Pick(v.ActualWidth / 2, v.ActualHeight / 2)
+        Testing.Assert.IsTrue(face >= 0, "the middle of the view shows the house")
+        v.MouseDown(root, 1, v.Ax + v.ActualWidth / 2, v.Ay + v.ActualHeight / 2)
+        v.MouseUp(root, 1, v.Ax + v.ActualWidth / 2, v.Ay + v.ActualHeight / 2)
+        Testing.Assert.AreEqual(1, m.Selection.Count)
+        Testing.Assert.AreEqual(face, m.Selection[0])
+        Testing.Assert.AreEqual("1", w.ShownSet.Find("Chosen").Value)
+        // the colour of the palette colours it - and undo
+        var was = m.Model.Faces[face].Color
+        m.ChooseColor(7)
+        Testing.Assert.AreEqual(7, m.Model.Faces[face].Color)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        m.Undo()
+        Testing.Assert.AreEqual(was, m.Model.Faces[face].Color)
+        // a box beside the house: it becomes the selection
+        m.Tools().Find("mesh.add").Choose(1)
+        Testing.Assert.AreEqual(0, m.Tools().Find("mesh.add").Selected)
+        Testing.Assert.AreEqual(13, m.Model.Faces.Count)
+        Testing.Assert.AreEqual(6, m.Selection.Count)
+        Testing.Assert.AreEqual(2.25, m.Model.Bounds()[3])
+        // extrude its faces through spark's dialog (a wrong number is refused under the field)
+        m.Tools().Find("mesh.extrude").Run()
+        SparkApp.ExtensionDialog ask = w.OpenDialog!SparkApp.ExtensionDialog
+        Testing.Assert.IsTrue(ask != undefined, "no dialog for the distance")
+        ask.Field.Text = "far"
+        ask.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog != undefined, "a wrong distance closed the dialog")
+        ask.Field.Text = "0.25"
+        ask.Press("ok")
+        // (a closed box: every corner moves out along all three of its faces)
+        Testing.Assert.AreEqual(2.5, m.Model.Bounds()[3])
+        Testing.Assert.AreEqual(6, m.Selection.Count)
+        // (chosen whole it has no border: no walls, no bottom inside it)
+        Testing.Assert.AreEqual(13, m.Model.Faces.Count)
+        // move it up by half a meter
+        m.Tools().Find("mesh.move").Run()
+        SparkApp.ExtensionDialog move = w.OpenDialog!SparkApp.ExtensionDialog
+        move.Field.Text = "0 0.5 0"
+        move.Press("ok")
+        // the middle of the faces chosen in the Properties panel
+        Testing.Assert.AreEqual("1.75 1 0", w.ShownSet.Find("Middle").Value)
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Middle"), "3 1 0")
+        Testing.Assert.AreEqual("3 1 0", w.ShownSet.Find("Middle").Value)
+        // delete it (the Edit menu): the house again; undo brings the box back
+        Testing.Assert.IsTrue(m.CanEdit("delete"))
+        m.Edit("delete")
+        Testing.Assert.AreEqual(7, m.Model.Faces.Count)
+        Testing.Assert.AreEqual(10, m.Model.VertexCount)
+        m.Undo()
+        Testing.Assert.AreEqual(13, m.Model.Faces.Count)
+        // saved, read back the same
+        Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
+        var saved = IO.File.ReadAllText(path)
+        Testing.Assert.AreEqual(saved, SparkMesh.MeshModel.Parse(saved).ToJson())
+        Testing.Assert.AreEqual(13, SparkMesh.MeshModel.Parse(saved).Faces.Count)
+        // the preview: forge's model file of the text, drawn by scene3d
+        m.Tools().Find("model.preview").Run()
+        Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
+        Testing.Assert.AreEqual("", m.Preview.Problem, ", ".Join(m.Problems))
+        Testing.Assert.IsTrue(m.Preview.HasModel)
+        Testing.Assert.AreEqual("nod", ",".Join(m.Preview.Clips))
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(m.Preview.Frames > 0, "the preview drew no picture")
+        // the export of the sample: the same model file as forge makes of the original file
+        w.ActiveDocument.Doc.SetText(original)
+        m.Reload(w.ActiveDocument.Doc)
+        var target = IO.Path.Combine(dir, "house.f3d")
+        m.Export(target)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on m => { return ExportResult != "" }, 120000), "the export did not end")
+        Testing.Assert.AreEqual("ok", m.ExportResult, ", ".Join(m.ExportLines))
+        Testing.Assert.IsTrue(F4Blocks.Same(IO.File.ReadAllBytes(target), F4Blocks.Generated(w, F4Blocks.Sample("house.fmesh"), IO.File.ReadAllText(F4Blocks.Sample("house.fmesh")))), "the export is another model file")
+    }
+
+    [Test "the CAD editor as it looks: the sample turned, a face chosen, the palette and the preview"]
+    undefined Picture() {
+        var w = Ext.Window("f4meshshot")
+        var dir = F4Blocks.Folder("f4meshshot")
+        var path = IO.Path.Combine(dir, "house.fmesh")
+        IO.File.WriteAllText(path, IO.File.ReadAllText(F4Blocks.Sample("house.fmesh")))
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkMesh.MeshEditor m = w.ActiveDocument.Editor!SparkMesh.MeshEditor
+        m.Clicked(2, false)
+        // (the part of the face chosen becomes the editor's, and the selector of the strip shows it)
+        Testing.Assert.AreEqual("roof", m.Model.Parts[m.Part].Name)
+        Testing.Assert.AreEqual(m.Part, m.Tools().Find("blocks.part").Selected)
+        m.ShowPreview(true)
+        Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
+        Testing.Assert.IsTrue(m.Preview.HasModel, m.Preview.Problem)
+        SparkShots.Check(w, "f4-mesh")
+    }
+}

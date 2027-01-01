@@ -1,0 +1,209 @@
+namespace Spark {
+    // A toolbar as data (the rule of the toolbars, docs/ROADMAP_IDE.md): an editor or a panel describes its tools, spark shows them - in full mode in
+    // the editor's own strip (or the panel's), in the small mode commands in the document area of the title bar and selectors in the pill next to the
+    // file name. What does not fit goes into an overflow menu. An editor never builds its toolbar only as a fixed UI.Element.
+    enum ToolKind { Command, Selector, Separator }
+
+    // One tool: a command (an icon, a tooltip, enabled, checked, run) or a selector (a drop-down with the current value and its choices).
+    class ToolItem {
+        public Spark.ToolKind Kind = Spark.ToolKind.Command
+        // stable within its toolbar ("run.start", "sim.speed")
+        public string Id = ""
+        // the text: shown next to the icon when ShowText (Start), in the overflow menu and for selectors in the menu
+        public string Text = ""
+        // the hint when the pointer rests on it ("Start (F5)"); the key is part of the text
+        public string ToolTip = ""
+        // a symbol of spark by name (SparkApp.Icons: the Material Design Icons of spark's icon font - "Forward", "Folder", "FlipHorizontal"), or path
+        // data ("M 0 0 L 8 4 L 0 8 Z"); a name spark does not know shows the text. A selector's symbol stands before its value.
+        public string Icon = ""
+        // a colour for the icon (0xRRGGBB; -1: the text colour) - Start is green
+        public defined int[32] IconColor = -1
+        public bool ShowText = false
+        public bool Enabled = true
+        // (1.5) false: spark does not show the tool at all (not even in the overflow menu) - for a tool that has no meaning in the editor's present view,
+        // as opposed to Enabled = false, which shows it grayed out. Toolbar.SetVisible changes it and tells spark.
+        public bool Visible = true
+        public bool Checkable = false
+        public bool IsChecked = false
+        // where it goes when there is little room: higher stays longer (0 goes first into the overflow menu)
+        public defined int Priority = 0
+        // a command: what runs (bound: func () on this => ...) - or, instead, the id of a command of spark or of an extension ("run.start",
+        // "edit.find"; Spark.CommandIds names spark's own) that spark runs
+        public undefined lambda OnRun
+        public string Command = ""
+        // a selector: the choices (texts shown) and the one chosen; OnSelect(index) when the user chooses
+        public List<string> Choices
+        public defined int Selected = -1
+        public undefined lambda<int> OnSelect
+        // (1.10) a selector as a tree - the box of the build target: the indent of each choice (0 at the left edge, 1 a step to the right ...), so the
+        // choices show who belongs to whom (the classes of a file with their members); empty: a plain selector. And the width of its box (0: spark's).
+        public List<int> Levels
+        public defined int Width = 0
+        // (1.12) where the small mode shows the tool: "" in the title bar (a command right of the file name, a selector in the pill); "editor" in a
+        // strip of its own at the top of the editor - the tools one edits with (the format tools of Markdown, the colours of a canvas). The full mode
+        // shows every tool in the editor's strip, as before.
+        public string Place = ""
+        // (1.12) a selector with a symbol per choice (as Icon: a name of spark or path data) is shown as a row of symbol buttons, the chosen one
+        // pressed, instead of a drop-down - the tools of a canvas. In the small mode they stand with the commands, not in the pill.
+        public List<string> ChoiceIcons
+        // (1.12) a selector that shows its symbol only (in IconColor), not the text of its value - the value is in its tooltip and its menu
+        public bool IconOnly = false
+
+        construct(Spark.ToolKind kind = Spark.ToolKind.Command, string id = "", string text = "") {
+            this.Kind = kind
+            this.Id = id
+            this.Text = text
+            this.Choices = new List<string>()
+            this.Levels = new List<int>()
+            this.ChoiceIcons = new List<string>()
+        }
+
+        // The text of the chosen value of a selector ("" none).
+        public string SelectedText() {
+            if (this.Selected < 0 || this.Selected >= this.Choices.Count) { return "" }
+            return this.Choices[this.Selected]
+        }
+
+        // What a click does: a checkable command toggles first; true when something ran.
+        public bool Run() {
+            if (!this.Enabled || this.Kind != Spark.ToolKind.Command) { return false }
+            if (this.Checkable) { this.IsChecked = !this.IsChecked }
+            var f = this.OnRun
+            if (f != undefined) { f() }
+            return true
+        }
+
+        // A selector chooses a value (and tells its OnSelect); true when it changed.
+        public bool Choose(defined int index) {
+            if (!this.Enabled || this.Kind != Spark.ToolKind.Selector || index < 0 || index >= this.Choices.Count) { return false }
+            var changed = index != this.Selected
+            this.Selected = index
+            var f = this.OnSelect
+            if (f != undefined) { f(index) }
+            return changed
+        }
+    }
+
+    // The ids of spark's own commands that a toolbar may name (ToolItem.Command).
+    class CommandIds {
+        public static string Start() { return "run.start" }
+        public static string Restart() { return "run.restart" }
+        public static string Stop() { return "run.stop" }
+        public static string StepOver() { return "run.stepOver" }
+        public static string StepInto() { return "run.stepInto" }
+        public static string StepOut() { return "run.stepOut" }
+        public static string Breakpoint() { return "run.breakpoint" }
+        public static string Continue() { return "run.continue" }
+        public static string Pause() { return "run.pause" }
+        public static string Build() { return "build.build" }
+        public static string Find() { return "edit.find" }
+        public static string Save() { return "file.save" }
+    }
+
+    // The tools of an editor or a panel. It belongs to them; spark reads it and watches `Version` (Changed() after Enabled, IsChecked, Selected,
+    // the choices or the items changed - spark updates what it shows at its next cycle).
+    class Toolbar {
+        public List<Spark.ToolItem> Items
+        public defined int Version = 0
+
+        construct() {
+            this.Items = new List<Spark.ToolItem>(Owns.Values)
+        }
+
+        // A command; the item belongs to the toolbar and is returned to set more of it.
+        public Spark.ToolItem AddCommand(string id, string text, string icon, string toolTip, undefined lambda onRun) {
+            var item = new Spark.ToolItem(Spark.ToolKind.Command, id, text)
+            item.Icon = icon
+            item.ToolTip = toolTip
+            item.OnRun = try take onRun
+            this.Items.Add(item)
+            this.Version = this.Version + 1
+            return this.Items[this.Items.Count - 1]
+        }
+
+        // A command of spark (or of an extension) as a tool of this editor: Start, Stop, the steps of the debugger in the tools of a script.
+        public Spark.ToolItem AddSparkCommand(string command, string text, string icon, string toolTip) {
+            var item = new Spark.ToolItem(Spark.ToolKind.Command, command, text)
+            item.Command = command
+            item.Icon = icon
+            item.ToolTip = toolTip
+            this.Items.Add(item)
+            this.Version = this.Version + 1
+            return this.Items[this.Items.Count - 1]
+        }
+
+        // A selector with its choices ("Debug|Release|Performance" or a List) and the one chosen.
+        public Spark.ToolItem AddSelector(string id, string toolTip, any choices, defined int selected, undefined lambda<int> onSelect) {
+            var item = new Spark.ToolItem(Spark.ToolKind.Selector, id, "")
+            item.ToolTip = toolTip
+            if (choices is of string) {
+                var parts = choices.Split("|")
+                for (var i = 0; i < parts.length; i = i + 1) { item.Choices.Add(parts[i]) }
+            } else if (choices != undefined) {
+                foreach (c in choices) { item.Choices.Add("" + c) }
+            }
+            item.Selected = selected
+            item.OnSelect = try take onSelect
+            this.Items.Add(item)
+            this.Version = this.Version + 1
+            return this.Items[this.Items.Count - 1]
+        }
+
+        public undefined AddSeparator() {
+            this.Items.Add(new Spark.ToolItem(Spark.ToolKind.Separator))
+            this.Version = this.Version + 1
+        }
+
+        public Spark.ToolItem Find(string id) {
+            foreach (item in this.Items) {
+                if (item.Id == id) { return item }
+            }
+            return undefined
+        }
+
+        // Something of the items changed: spark shows it anew.
+        public undefined Changed() { this.Version = this.Version + 1 }
+
+        public undefined SetEnabled(string id, bool value) {
+            var item = this.Find(id)
+            if (item != undefined && item.Enabled != value) {
+                item.Enabled = value
+                this.Changed()
+            }
+        }
+
+        // (1.5) Shows or hides a tool (a separator has no id: spark leaves out the separators that would stand first, last or twice in a row).
+        public undefined SetVisible(string id, bool value) {
+            var item = this.Find(id)
+            if (item != undefined && item.Visible != value) {
+                item.Visible = value
+                this.Changed()
+            }
+        }
+
+        public undefined SetChecked(string id, bool value) {
+            var item = this.Find(id)
+            if (item != undefined && item.IsChecked != value) {
+                item.IsChecked = value
+                this.Changed()
+            }
+        }
+
+        // The commands and the selectors of the toolbar (spark puts the selectors into the pill of the small mode, the commands right of it).
+        public List<Spark.ToolItem> Commands() {
+            var out = new List<Spark.ToolItem>()
+            foreach (item in this.Items) {
+                if (item.Kind != Spark.ToolKind.Selector) { out.Add(item) }
+            }
+            return out
+        }
+
+        public List<Spark.ToolItem> Selectors() {
+            var out = new List<Spark.ToolItem>()
+            foreach (item in this.Items) {
+                if (item.Kind == Spark.ToolKind.Selector) { out.Add(item) }
+            }
+            return out
+        }
+    }
+}

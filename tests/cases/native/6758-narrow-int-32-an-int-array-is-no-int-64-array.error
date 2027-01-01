@@ -1,0 +1,1 @@
+an array of int cannot be stored where an array of int[64] is declared - an array keeps the element type it was made with

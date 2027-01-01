@@ -1,0 +1,11 @@
+#import "time"
+var t0 = DateTime.UtcNow.Ticks
+var n = @N@
+var add = func (a, b) => { return a + b }
+var acc = 0
+for (var i = 0; i < n; i = i + 1) {
+    acc = add(acc, i)
+}
+print(acc)
+var us = (DateTime.UtcNow.Ticks - t0) / 10
+print("kernel_us=" + us)

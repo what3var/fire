@@ -1,0 +1,3 @@
+interface IAdd { int operator+(int x) }
+//# modes: Release
+//# name: types: an interface declares only operator[] (E3186)

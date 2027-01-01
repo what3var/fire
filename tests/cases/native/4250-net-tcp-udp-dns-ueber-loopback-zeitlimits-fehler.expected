@@ -4,19 +4,19 @@ got 5 hello
 remote 127.0.0.1 True True
 iconnection True 127.0.0.1 True True 127.0.0.1 700 700 2000 True
 reply pong!
-timeout 4
+timeout TimedOut
 big 40000 True
 eof 0
 waitReadable True
 closed True
-closed 2
+closed InvalidHandle
 accept timeout True
-refused 3
+refused Refused
 udp avail 0
 udp 8 datagram from 127.0.0.1 True
 udp back 3
 udp timeout
 dns 1 127.0.0.1 True
-resolve 10
-port 1
-in use 6
+resolve ResolveFailed
+port InvalidArgument
+in use AddressInUse

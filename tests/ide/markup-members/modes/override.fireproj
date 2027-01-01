@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "name": "override",
+  "type": "exe",
+  "entry": "main.fire",
+  "settings": { "typeChecking": "strict", "markupBinding": "lax" }
+}

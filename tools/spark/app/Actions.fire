@@ -1,0 +1,167 @@
+#import "spark.api"
+#import "spark.services"
+#import "i18n"
+
+namespace SparkApp {
+    // A "choice" that always has a value (the Properties panel shows no empty choice for it).
+    class OneOf : Spark.Property {
+        construct(string name, string value, string category) : base(name, "choice", value, category) { }
+    }
+
+    // The build actions of the explorer (the logic: Spark.Services.BuildActions): changes them, shows that of the selected file or folder in the Properties
+    // panel, takes the entries of the project files along with what is renamed, moved, copied or deleted, and lists the entries that name nothing any more in
+    // the Error List, where they can be deleted or given to the file that moved.
+    class ExplorerActions {
+        Workbench bench
+        Explorer explorer
+        // what the Properties panel shows, and the path it is about
+        Spark.PropertySet shown
+        string shownPath = ""
+
+        construct(Workbench bench, Explorer explorer) {
+            this.bench = bench
+            this.explorer = explorer
+        }
+
+        // "build" -> "Build" (the names of the project file, in every language)
+        public static string NameOf(string action) { return action == "" ? "" : action.Substring(0, 1).ToUpper() + action.Substring(1) }
+
+        // Where an action comes from: "from the folder data/".
+        public static string Origin(Spark.Services.ActionState s) {
+            var entry = s.Entry == undefined ? "" : s.Entry
+            var by = s.By == "fixed" && entry == "" ? "output" : (s.By == "folder" && s.IsOwn ? "entry" : s.By)
+            return I18n.Format("spark", "explorer.by." + by, "entry", entry)
+        }
+
+        bool Told(Spark.Services.ActionEdit r) {
+            if (r.Ok) { return true }
+            this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", r.Error))
+            return false
+        }
+
+        // Gives the files and folders the action ("": like the folder); the plan is read again.
+        public undefined Change(List<string> paths, string action, bool always) {
+            var plan = this.explorer.Plan
+            if (plan == undefined || paths.Count == 0) { return }
+            if (this.Told(Spark.Services.BuildActions.Set(plan, paths, action, always))) {
+                var what = paths.Count == 1 ? IO.Path.GetFileName(paths[0]) : I18n.Format("spark", "explorer.dragMany", "count", paths.Count)
+                this.bench.Status(I18n.Format("spark", "explorer.actionSet", "file", what, "action", action == "" ? I18n.Text("spark", "explorer.menu.actionLike") : ExplorerActions.NameOf(action)))
+            }
+            this.explorer.Refresh()
+        }
+
+        public undefined Follow(string from, string to, bool copied) {
+            if (this.explorer.Plan != undefined) { this.Told(Spark.Services.BuildActions.Follow(this.explorer.Plan, from, to, copied)) }
+        }
+
+        public undefined Forget(string path) {
+            if (this.explorer.Plan != undefined) { this.Told(Spark.Services.BuildActions.Forget(this.explorer.Plan, path)) }
+        }
+
+        // ---- the Properties panel ----
+
+        // The selection of the tree changed: while the tree has the focus, the panel shows what is selected (else it stays what an editor showed there).
+        public undefined Selected() {
+            if (!this.bench.solutionTree.Focused) { return }
+            if (!this.ShowSelected() && this.IsShown) { this.bench.ShowProperties(undefined) }
+        }
+
+        bool IsShown { get { return this.shown != undefined && this.bench.ShownSet == this.shown } }
+
+        // Shows the selected file or folder with its build action. false: it has none (a project, a reference, what is in no project).
+        public bool ShowSelected() {
+            var v = this.explorer.Selected
+            var kind = SparkApp.ExplorerMenu.KindOf(v)
+            var plan = this.explorer.Plan
+            if (plan == undefined || (kind != "file" && kind != "folder")) { return false }
+            var path = SparkApp.Explorer.PathOf(v)
+            var project = Spark.Services.BuildActions.Holding(plan, path)
+            if (project == undefined) { return false }
+            var s = Spark.Services.BuildActions.Of(project, path, kind == "folder")
+            if (s.Action == "") { return false }
+            var set = new Spark.PropertySet(IO.Path.GetFileName(path))
+            set.Note = ExplorerActions.NameOf(s.Action) + " - " + ExplorerActions.Origin(s)
+            var category = I18n.Text("spark", kind == "folder" ? "explorer.property.folder" : "explorer.property.file")
+            var row = set.Add(I18n.Text("spark", "explorer.property.path"), "text", Spark.Services.BuildActions.Relative(project, path), category)
+            row.ReadOnly = true
+            if (s.CanChange) {
+                // the first choice: what holds without an entry of its own
+                var like = I18n.Text("spark", "explorer.menu.actionLike")
+                var choice = new SparkApp.OneOf(I18n.Text("spark", "explorer.menu.buildAction"), s.IsOwn ? ExplorerActions.NameOf(s.Action) : like, category)
+                choice.Choices.Add(like)
+                foreach (a in Spark.Services.BuildActions.Names()) {
+                    if (Spark.Services.BuildActions.CanHave(plan, path, a)) { choice.Choices.Add(ExplorerActions.NameOf(a)) }
+                }
+                choice.Description = I18n.Text("spark", "explorer.menu.buildAction.tip")
+                choice.OnSet = func (string value) on this => { this.Chosen(value) }
+                set.Items.Add(take choice)
+                if (kind == "file" && s.Action == "asset") {
+                    var always = set.Add(I18n.Text("spark", "explorer.menu.actionAlways"), "bool", s.Always ? "true" : "false", category)
+                    always.Description = I18n.Text("spark", "explorer.menu.actionAlways.tip")
+                    always.OnSet = func (string value) on this => { this.Change(new List<string>([this.shownPath]), "asset", value == "true") }
+                }
+            } else {
+                var fixedRow = set.Add(I18n.Text("spark", "explorer.menu.buildAction"), "text", ExplorerActions.NameOf(s.Action), category)
+                fixedRow.ReadOnly = true
+            }
+            if (s.IncludedBy != undefined) {
+                var by = set.Add(I18n.Text("spark", "explorer.property.includedBy"), "text", s.IncludedBy, category)
+                by.ReadOnly = true
+            }
+            this.shownPath = path
+            // (the rows of the panel refer to the set before: they go first)
+            if (this.IsShown) { this.bench.ShowProperties(undefined) }
+            this.shown = take set
+            this.bench.ShowProperties(this.shown)
+            return true
+        }
+
+        undefined Chosen(string value) {
+            var action = ""
+            foreach (a in Spark.Services.BuildActions.Names()) { if (ExplorerActions.NameOf(a) == value) { action = a } }
+            this.Change(new List<string>([this.shownPath]), action, false)
+        }
+
+        // ---- a new plan: the panel, the entries that name nothing any more ----
+
+        public undefined PlanCame(Spark.Services.SolutionPlan plan) {
+            if (this.IsShown && !this.ShowSelected()) { this.bench.ShowProperties(undefined) }
+            this.bench.ClearDiagnostics("actions")
+            foreach (p in Spark.Services.BuildActions.Owners(plan)) {
+                var found = Spark.Services.BuildActions.Orphans(p, this.explorer.Beside)
+                if (found.Count == 0) { continue }
+                var list = new List<Spark.Diagnostic>(Owns.Values)
+                foreach (o in found) {
+                    var text = o.Moved == "" ? I18n.Format("spark", "explorer.orphan.gone", "entry", o.Key) : I18n.Format("spark", "explorer.orphan.moved", "entry", o.Key, "file", o.Moved)
+                    list.Add(new Spark.Diagnostic(p.Path, o.Line, 1, text, Spark.Severity.Information))
+                }
+                this.bench.Publish(p.Path, "actions", list)
+            }
+        }
+
+        // The menu of a row of the Error List: for an entry that names nothing any more to delete it or to give it to the file that moved.
+        public undefined ErrorMenu(ErrorRow row, UI.MenuItem holder) {
+            var plan = this.explorer.Plan
+            if (row.Source != "actions" || plan == undefined) { return }
+            foreach (p in Spark.Services.BuildActions.Owners(plan)) {
+                if (p.Path != row.Path) { continue }
+                foreach (o in Spark.Services.BuildActions.Orphans(p, this.explorer.Beside)) {
+                    if (o.Line != row.Line) { continue }
+                    string file = p.Path
+                    string key = o.Key
+                    string to = o.Moved
+                    if (to != "") { holder.Add(new UI.MenuItem(I18n.Format("spark", "explorer.orphan.transfer", "file", to), func () on this => { this.Settle((taking file), (taking key), (taking to)) })) }
+                    holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.orphan.delete"), func () on this => { this.Settle((taking file), (taking key), "") }))
+                    return
+                }
+            }
+        }
+
+        public undefined Settle(string project, string key, string to) {
+            var plan = this.explorer.Plan
+            if (plan == undefined) { return }
+            foreach (p in Spark.Services.BuildActions.Owners(plan)) { if (p.Path == project) { this.Told(Spark.Services.BuildActions.Settle(p, key, to)) } }
+            this.explorer.Refresh()
+        }
+    }
+}

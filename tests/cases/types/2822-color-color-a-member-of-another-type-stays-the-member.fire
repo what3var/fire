@@ -1,0 +1,18 @@
+// SPEC 4.1.1 "Color Color" holds only when the member's type IS the type of that name (as in C#): a field Color of the class Shade - `Color.Name` is the
+// field's Shade, and `Color.Count()` is not looked up in the class Color (TC: Shade has no Count).
+class Color {
+    public static int Count() { return 3 }
+}
+class Shade {
+    public string Name = "teal"
+}
+class Paint {
+    public Shade Color = new Shade()
+    public undefined Show() {
+        print(Color.Name)
+        try { print(Color.Count()) } catch (MissingMemberException e) { print("Shade has no Count") }
+    }
+}
+new Paint().Show()
+//# modes: Release
+//# name: types: Color Color - a member of another type than its name stays the member (no lookup in the type)

@@ -1,9 +1,7 @@
-/* native/forge/gen/misc.c - the smaller parts of the generator (commit 808e9788): from CppGenerator.cs the constants (UnitId, Constant, DoubleLiteral,
- * CString); from CppGenerator.Modules.cs FunctionPrototypes; from CppGenerator.Debug.cs Nested; from CppGenerator.Json.cs ProgramEnum;
- * from CppGenerator.Split.cs the marks; the parts of CppGenerator.PointerCalls.cs, CppGenerator.Json.cs, CppGenerator.Debug.cs and ProgramSplit.cs
- * that are not ported yet refuse (FG_UNPORTED). The reflection is gen/reflection.c. */
+/* native/forge/gen/misc.c - the smaller parts of the generator: the constants (UnitId, Constant, DoubleLiteral,
+ * CString), FunctionPrototypes, Nested, ProgramEnum, the marks of a split program, and the calls through pointers of Open Watcom (PC targets). */
 
-/* ---- Constants (CppGenerator.cs) ---- */
+/* ---- Constants ---- */
 static int UnitId(FgGen* g, const FcU* unit) {
     int i;
     if (!unit || fcUIsUnitless(unit)) return 0;
@@ -11,12 +9,28 @@ static int UnitId(FgGen* g, const FcU* unit) {
         const FcU* u = (const FcU*)g->units->items[i];
         if (fcUEquals(u, unit) && streq0(u->display, unit->display)) return i;
     }
-    fcListAdd(g->c, g->units, (void*)unit);
+    {
+        /* (the units of the program live for the whole generation: a copy, its texts too - the unit may come from the scratch of a chunk) */
+        FcU* copy;
+        int k;
+        fgNewEntry(g, FGT_Units, unit->display);
+        fgPermIn(g);
+        copy = (FcU*)fcAlloc(g->c, sizeof *copy);
+        *copy = *unit;
+        for (k = 0; k < copy->u.dimCount; k++) copy->u.dimSym[k] = fcStr(g->c, unit->u.dimSym[k]);
+        copy->u.converter = fcStr(g->c, unit->u.converter); copy->u.unitlessConverter = fcStr(g->c, unit->u.unitlessConverter);
+        copy->display = fcStr(g->c, unit->display);
+        copy->terms = unit->termsKnown && unit->terms ? fcTermsCopy(g->c, unit->terms) : NULL;
+        if (copy->terms) for (k = 0; k < copy->terms->count; k++) copy->terms->items[k].sym = fcStr(g->c, copy->terms->items[k].sym);
+        fcListAdd(g->c, g->units, copy);
+        fgPermOut(g);
+        unit = copy;
+    }
     {
         const char* converter = unit->u.converter ? unit->u.converter : unit->u.unitlessConverter;
         if (converter && !fcDictHas(g->unitConverters, converter)) {
             FcRtClass* rc = FindClass(g, converter);
-            FgUnitConv* cv = (FgUnitConv*)fcAlloc(g->c, sizeof *cv);
+            FgUnitConv* cv = FG_PERM(FgUnitConv*, fcAlloc(g->c, sizeof(FgUnitConv)));
             FcProto* to = FG_FIND(rc, "To", 1).proto;
             FcProto* from = FG_FIND(rc, "From", 1).proto;
             if (!to) FG_NOTSUP("the conversion function %s.To is missing", converter);
@@ -30,8 +44,8 @@ static int UnitId(FgGen* g, const FcU* unit) {
     return g->units->count - 1;
 }
 
-/* double.ToString("R", InvariantCulture) of .NET (Core 3.0 on): the shortest text that reads back as the number; `E+XX` when the digits before the
- * point are more than those of the number and more than 15 (a float: 9), `E-XX` below 0.0001 (Number.Formatting: FormatGeneral) */
+/* the text of a double in the C of the program: the shortest text that reads back as the number; `E+XX` when the digits before the
+ * point are more than those of the number and more than 15 (a float: 9), `E-XX` below 0.0001 */
 static const char* fgRoundTrip(FgGen* g, double d, bool single) {
     char buf[64], digits[40];
     int p, exp, nd = 0, i;
@@ -89,6 +103,22 @@ static const char* CString(FgGen* g, const char* s) {
     fcBufFree(&out);
     return fcBufDone(g->c, &b);
 }
+/* The C of a string of the program as a `const Str*` */
+static const char* StringConstant(FgGen* g, const char* text) {
+    void* at;
+    int index;
+    if (fcDictTry(g->stringIndex, text, &at)) index = FC_VALI(at) - 1;
+    else {
+        const char* s;
+        fgNewEntry(g, FGT_Strings, text);
+        s = fcStrBeside(g->c, g->strings, text);
+        index = g->strings->count;
+        fcListAdd(g->c, g->strings, (void*)s);
+        fcDictPut(g->stringIndex, s, FC_IVAL(index + 1));
+        g->version++;
+    }
+    return fcFmt(g->c, "&%sK%d", Px, index);
+}
 static const char* Constant(FgGen* g, const FcConst* v) {
     switch (v->kind) {
         case CK_Int: {
@@ -106,23 +136,28 @@ static const char* Constant(FgGen* g, const FcConst* v) {
         }
         case CK_Bool: return v->i ? "Bool(true)" : "Bool(false)";
         case CK_Char: return fcFmt(g->c, "Char(%d)", (int)v->i);
-        case CK_Undefined: { int unit = UnitId(g, v->unit); return unit == 0 ? "Undef()" : fcFmt(g->c, "Undef(%s)", UnitC(g, unit)); }
-        case CK_String: {
-            void* at;
-            int index;
-            if (fcDictTry(g->stringIndex, v->s, &at)) index = FC_VALI(at) - 1;
-            else { index = g->strings->count; fcListAdd(g->c, g->strings, (void*)v->s); fcDictPut(g->stringIndex, v->s, FC_IVAL(index + 1)); g->version++; }
-            return fcFmt(g->c, "StrV(&%sK%d)", Px, index);
-        }
+        case CK_Undefined: { int unit = UnitId(g, v->unit); return unit == 0 ? "Undef()" : fcFmt(g->c, "UndefU(%s)", UnitC(g, unit)); }
+        case CK_String: return fcFmt(g->c, "StrV(%s)", StringConstant(g, v->s));
+        case CK_Word: return fcFmt(g->c, "WordV(%" PRIu64 "ULL)", v->w);
         default:
-            FG_NOTSUP("constant of kind %s", v->kind == CK_Word ? "Word" : "?");
+            FG_NOTSUP("constant of kind %s", "?");
     }
 }
 
-/* ---- CppGenerator.Modules.cs: FunctionPrototypes ---- */
+/* ---- the prototypes of the functions of a module ---- */
+static const char* HostDecl(FgGen* g, const char* name, const char* decl);
 static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
     int i, k;
-    for (i = 0; i < g->funcs->count; i++) fcBufFmt(sb, "%s;\n", fgSignature(g, (FgFunc*)g->funcs->items[i]));
+    fgTableWritten(g, FGT_Functions);
+    for (i = 0; i < g->funcs->count; i++) {
+        FgFunc* f = (FgFunc*)g->funcs->items[i];
+        if (f->numberCopy) continue;
+        /* (a DLL is linked before the modules it does not need: what one of them adds to a type - linq's `string.Where`, a case of core's dispatcher of `Where` - is
+         * a pointer the program fills) */
+        if (f->external && f->proto && g->dll && !g->plugin && LibraryRole && !NeedsModuleOf(g, f->proto)) fcBufStr(sb, HostDecl(g, f->name, fcFmt(g->c, "%s;", fgSignature(g, f))));
+        else fcBufFmt(sb, "%s;\n", fgSignature(g, f));
+        { const char* x = CExportSignature(g, f); if (x) fcBufFmt(sb, "%s;\n", x); }
+    }
     for (i = 0; i < g->funcs->count; i++) { FgFunc* f = (FgFunc*)g->funcs->items[i]; if (f->csig) fcBufFmt(sb, "%s;\n", f->csig); }
     {
         FcList* keys = fgSortedKeys(g->c, g->catchCallbacks, true);
@@ -132,7 +167,7 @@ static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
         for (i = 0; i < g->funcs->count; i++) { FgFunc* f = (FgFunc*)g->funcs->items[i]; if (f->kind != FK_Main && !f->external) fcBufFmt(sb, "%s;\n", fgSignatureOf(g, f, fcFmt(g->c, "%s_b", f->name), "")); }
     for (i = 0; i < g->funcs->count; i++) {
         FgFunc* f = (FgFunc*)g->funcs->items[i];
-        if (f->kind != FK_Lambda) continue;
+        if (f->kind != FK_Lambda || f->numberCopy) continue;
         fcBufFmt(sb, "%s { %sreturn %s(lam", fgThunkSignature(g, f), fgParamCount(f) == 0 ? "(void)a; " : "", f->name);
         for (k = 0; k < fgParamCount(f); k++) fcBufFmt(sb, ", a[%d]", k);
         fcBufStr(sb, "); }\n");
@@ -151,7 +186,7 @@ static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
     }
 }
 
-/* ---- CppGenerator.Debug.cs ---- */
+/* ---- debug builds: a statement run nested ---- */
 static const char* Nested(FgGen* g, const char* statement) {
     if (!DebugBuild) return statement;
     {
@@ -161,12 +196,13 @@ static const char* Nested(FgGen* g, const char* statement) {
     }
 }
 
-/* ---- CppGenerator.Json.cs ---- */
+/* ---- the enums of the program ---- */
 /* ProgramEnum: the enum of this name in the program; false: none */
 static bool ProgramEnumKnown(FgGen* g, const char* name, const FcEnumType** type) {
     FcList* enums = g->program->program->enums;
     int i;
     for (i = 0; i < enums->count; i++) if (streq0(((const FcEnumType*)enums->items[i])->name, name)) { *type = (const FcEnumType*)enums->items[i]; return true; }
+    if (fgClassOf(g, name) != NULL || fgIsInterfaceName(g, name)) return false;   /* (a class of this name goes before an enum `App.Name`: EnumIndexNamed) */
     for (i = 0; i < enums->count; i++) if (fgEnumMatches((const FcEnumType*)enums->items[i], name)) { *type = (const FcEnumType*)enums->items[i]; return true; }
     return false;
 }
@@ -301,8 +337,8 @@ static const char* LibraryThunks(FgGen* g) {
         call = fcFmt(g->c, "((%s (*)(%s))fn_)(%s)", retC, ctypes->count == 0 ? "void" : fgJoin(g->c, ctypes, ", "), fgJoin(g->c, args, ", "));
         if (!ret) body = fcFmt(g->c, "%s; %sreturn Undef();", call, fgJoin(g->c, frees, ""));
         else {
-            const char* conv = ret->pointerDepth > 0 ? "Int((int64_t)(intptr_t)r_)" : streq0(ret->baseName, "bool") ? "Bool(r_ != 0)" : streq0(ret->baseName, "float") ? "Float((Real)r_)"
-                : streq0(ret->baseName, "char") ? "Char((uint32_t)r_)" : streq0(ret->baseName, "string") ? "externResultString(r_, list); if (release_ && r_) ((void (*)(void*))release_)((void*)(uintptr_t)r_)" : "Int((int64_t)r_)";
+            const char* conv = ret->pointerDepth > 0 ? "IntNative((int64_t)(intptr_t)r_)" : streq0(ret->baseName, "bool") ? "Bool(r_ != 0)" : streq0(ret->baseName, "float") ? "Float((Real)r_)"
+                : streq0(ret->baseName, "char") ? "Char((uint32_t)r_)" : streq0(ret->baseName, "string") ? "externResultString(r_, list); if (release_ && r_) ((void (*)(void*))release_)((void*)(uintptr_t)r_)" : "IntNative((int64_t)r_)";
             body = fcFmt(g->c, "%s r_ = %s; Value v_; %sv_ = %s; return v_;", retC, call, fgJoin(g->c, frees, ""), conv);
         }
         fcBufFmt(&sb, "static Value fire_lt_%d(void* fn_, const Value* a, void* release_, OwnList* list) { (void)a; (void)release_; (void)list; %s%s }   /* %s */\n", k, fcBufDone(g->c, &locs), body, sig);
@@ -317,7 +353,7 @@ static const char* LibraryThunks(FgGen* g) {
     return fcBufDone(g->c, &sb);
 }
 
-/* ---- CppGenerator.PointerCalls.cs (only the PC targets of Open Watcom): the Values of a fire function by address; the regular expressions written out ---- */
+/* ---- calls through pointers (only the PC targets of Open Watcom): the Values of a fire function by address ---- */
 static bool PointerCallsOnOf(FgGen* g) { return g->target->pointerCalls && !DebugBuild && !Wrapped && !Modular && !g->openWorld; }
 typedef struct FgPDecl { const char* decl; const char* name; bool isValue; } FgPDecl;
 typedef struct FgPFunc { FcList* names; bool* byAddress; int count; } FgPFunc;
@@ -448,11 +484,13 @@ static const char* PointerFunction(FgGen* g, const char* name, const char* code,
     fcBufFmt(&sb, "%s\n%s", newSignature, body);
     for (i = 0; i < ps->count; i++) if (!fcDictHas(written, ps->items[i])) fcBufFmt(&sb, "#undef %s\n", (const char*)ps->items[i]);
     fcBufStr(&sb, rest);
+    fgPermIn(g);   /* (read by the calls of other functions) */
     pf = (FgPFunc*)fcAlloc(g->c, sizeof *pf);
     pf->names = fcListNew(g->c); pf->count = decls->count;
     pf->byAddress = (bool*)fcAlloc(g->c, sizeof(bool) * (size_t)(decls->count + 1));
-    for (i = 0; i < decls->count; i++) { fcListAdd(g->c, pf->names, (void*)((FgPDecl*)decls->items[i])->name); pf->byAddress[i] = ((FgPDecl*)decls->items[i])->isValue; }
+    for (i = 0; i < decls->count; i++) { fcListAdd(g->c, pf->names, (void*)fcStr(g->c, ((FgPDecl*)decls->items[i])->name)); pf->byAddress[i] = ((FgPDecl*)decls->items[i])->isValue; }
     fcDictPut(g->pointerFuncs, name, pf);
+    fgPermOut(g);
     return fcBufDone(g->c, &sb);
 }
 /* AddressableArg: `^(?!(?:G|SF)\d+$)(?!g_)[A-Za-z_]\w*(?:\[\d+\])?$` */
@@ -622,7 +660,7 @@ static const char* PointerCallsPass(FgGen* g, const char* text) {
     return fgJoin(g->c, lines, "\n");
 }
 
-/* ---- CppGenerator.Split.cs ---- */
+/* ---- the marks of a split program (gen/split.c reads them) ---- */
 #define SplitMarkPrefix "//@@fire-split "
 static const char* ProgramSplitMarker(FgGen* g, const char* what) { return fcFmt(g->c, SplitMarkPrefix "%s@@", what); }
 static const char* WithoutSplitMarks(FgGen* g, const char* text) {

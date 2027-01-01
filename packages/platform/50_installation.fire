@@ -1,0 +1,819 @@
+#import "io"
+#import "time"
+#import "filesystem"
+#import "process"
+#import "setup"
+#import "hash"
+
+namespace Platform {
+    /// <summary>What an installation is going to do. Older: a newer version is installed than the one this installer brings (see Installation.AllowOlder).</summary>
+    enum Operation { New, Update, Repair, Older, Remove }
+
+    /// <summary>Where an installation stands. Start leads from Ready to Running; it ends in Done, Failed or Cancelled - the last two after RollingBack, when everything is as it was.</summary>
+    enum State { Ready, Running, RollingBack, Done, Failed, Cancelled }
+
+    /// <summary>What an installation is doing now.</summary>
+    enum Step { Prepare, Unpack, ClosePrograms, Files, Register, Finish, RollBack }
+
+    /// <summary>How an installation ended; the number is the exit code of a silent one. Usage: called wrongly. RestartNeeded: done, a file in use is replaced or deleted when the
+    /// system starts the next time. NoRights: they were refused. ProgramRunning: a program uses the files and may not be closed.</summary>
+    enum Result { Done = 0, Failed = 1, Usage = 2, Cancelled = 3, RestartNeeded = 4, NoRights = 5, ProgramRunning = 6 }
+
+    /// <summary>What speaks against a folder. ForeignFiles is only a hint: files that belong to nobody's installation are in it; they stay untouched. WeakRights: for everybody,
+    /// but others than an administrator can change the folder, or rename or delete one above it - they could exchange the programs; choose another one.</summary>
+    enum FolderProblem { None, NotAbsolute, NotAllowed, NotWritable, NoSpace, ForeignFiles, WeakRights }
+
+    /// <summary>What the test mode plays: a new installation, an update, a repair, an installed version that is newer, an update while the program runs, an error in the middle,
+    /// the version of another installer that is taken over (Product.Predecessor).</summary>
+    enum Scenario { New, Update, Repair, Older, RunningProgram, Error, Predecessor }
+
+    /// <summary>Something the user can choose ("desktop", "filetypes", "path"). The text for it belongs to the installer's own language files.</summary>
+    class Option {
+        public string Id
+        /// Chosen when the user says nothing.
+        public bool Default
+        construct(string id, bool default_) {
+            this.Id = id
+            this.Default = default_
+        }
+    }
+
+    /// <summary>What is installed: the values an installer sets once.
+    ///
+    ///     var product = new Platform.Product("com.example.shop", "Shop", "1.4.0")
+    ///     product.Program = "Shop"
+    ///     product.Shared.Add("Packages")
+    ///     product.KeepExisting.Add("settings.ini")
+    ///     product.Offer("desktop", true)
+    ///     product.Register = (Platform.Installation i) => {
+    ///         var shortcut = new Platform.Shortcut("Shop", i.ProgramPath)
+    ///         shortcut.Create(Platform.Place.Menu, i.Scope)
+    ///         if (i.Has("desktop")) { shortcut.Create(Platform.Place.Desktop, i.Scope) }
+    ///     }
+    /// </summary>
+    class Product {
+        /// The fixed id: a new version finds the old one by it. It must never change.
+        public string Id
+        public string Name
+        /// "1.4.0": numbers with dots.
+        public string Version
+        /// The program that a terminal finds with the option "path", for the text of that option ("": Program). Product.Register makes it so, with SearchPath.
+        public string Command = ""
+        public string Publisher = ""
+        /// The page of the program in the Internet, for the list of installed programs ("": none).
+        public string Url = ""
+        /// The program that is started, relative to the folder and without ".exe".
+        public string Program = ""
+        /// The program that removes the installation, relative to the folder and without ".exe" ("": the list of installed programs offers no removal).
+        public string Uninstaller = "Uninstall"
+        /// Folders that belong to the user's files: an update adds and replaces files there but never deletes one.
+        public List<string> Shared = new List<string>()
+        /// Files that are only created when they do not exist; an update never replaces them, and they are removed only with Installation.RemoveSettings.
+        public List<string> KeepExisting = new List<string>()
+        /// Empty folders that are created (they stay while something is in them).
+        public List<string> Folders = new List<string>()
+        /// The same, but when the program is installed for everybody, everybody may write into them (Folders.AllowUsersWrite) - for things that all users of the machine share. A folder that is there
+        /// already keeps its rights. An installer cannot bring files for them.
+        public List<string> OpenFolders = new List<string>()
+        /// The same program from another installer, which this one takes over (undefined: there never was one).
+        public Predecessor Predecessor = undefined
+        /// What the user can choose.
+        public List<Option> Options = new List<Option>()
+        /// Sets up everything besides the files: shortcuts, file types, PATH, with the classes of this package only. Every change made in here is noted in the manifest, so
+        /// that an update and the removal take back exactly these; in test mode they are only logged. The entry in the list of installed programs comes by itself.
+        public undefined lambda<Installation> Register = undefined
+
+        /// An uninstaller needs no version: it takes the one that is installed.
+        construct(string id, string name, string version = "") {
+            this.Id = id
+            this.Name = name
+            this.Version = version
+        }
+        /// Adds something the user can choose.
+        public Product Offer(string id, bool default_ = true) {
+            this.Options.Add(new Option(id, default_))
+            return this
+        }
+    }
+
+    /// <summary>How far an installation is (Installation.Progress: one object that changes while it works).</summary>
+    class Progress {
+        public Step Step = Step.Prepare
+        /// The file or the change that is being worked on, relative to the folder ("": none).
+        public string File = ""
+        /// Files: done and altogether, in this step.
+        public int Done = 0
+        public int Total = 0
+        /// Everything, from 0 to 1. While it rolls back it goes down again.
+        public float Fraction = 0.0
+    }
+
+    /// <summary>The command line of an installer: `setup --silent [--scope user|machine] [--folder <path>] [--options desktop,path] [--close-apps] [--older] [--remove-settings]
+    /// [--log <file>] [--from <folder>]`. What does not belong to it is an Error, not ignored.</summary>
+    class CommandLine {
+        public bool Silent = false
+        /// --scope was given; which one is in Scope.
+        public bool HasScope = false
+        public Scope Scope = Scope.User
+        /// "": not given.
+        public string Folder = ""
+        /// undefined: not given (then as last time, or the defaults).
+        public List<string> Options = undefined
+        public bool CloseApps = false
+        public bool Older = false
+        public bool RemoveSettings = false
+        public string Log = ""
+        /// A folder that is installed in place of the payload in the program.
+        public string From = ""
+        /// Another process of this installer asks for its part with the rights of an administrator: Installation.Apply does it, no window may open.
+        public bool IsApply { get { return this.Plan != "" } }
+        public string Plan = ""
+        public string Hash = ""
+        /// What is wrong with it ("": nothing).
+        public string Error = ""
+
+        public static CommandLine Parse(string args[]) {
+            var r = new CommandLine()
+            for (int i = 0; i < args.length && r.Error == ""; i++) {
+                var name = args[i]
+                switch (name) {
+                    case "--silent": r.Silent = true
+                    case "--close-apps": r.CloseApps = true
+                    case "--older": r.Older = true
+                    case "--remove-settings": r.RemoveSettings = true
+                    case "--scope", "--folder", "--options", "--log", "--from", "--apply", "--hash": {
+                        if (i + 1 >= args.length || args[i + 1].StartsWith("--")) {
+                            r.Error = "a value is missing after " + name
+                            break
+                        }
+                        i = i + 1
+                        r.Take(name, args[i])
+                    }
+                    case default: r.Error = "unknown: " + name
+                }
+            }
+            if (r.Error == "" && (r.Plan == "") != (r.Hash == "")) { r.Error = "--apply and --hash belong together" }
+            return r
+        }
+        undefined Take(string name, string value) {
+            if (name == "--folder") { this.Folder = value }
+            else if (name == "--log") { this.Log = value }
+            else if (name == "--from") { this.From = value }
+            else if (name == "--apply") { this.Plan = value }
+            else if (name == "--hash") { this.Hash = value }
+            else if (name == "--scope") {
+                this.HasScope = true
+                this.Scope = value == "machine" ? Scope.Machine : Scope.User
+                if (value != "machine" && value != "user") { this.Error = "--scope is user or machine, not " + value }
+            } else {
+                this.Options = new List<string>()
+                foreach (o in value.Split(",")) { if (o.Trim() != "") { this.Options.Add(o.Trim()) } }
+            }
+        }
+    }
+
+    /// <summary>Installs, updates, repairs or removes a program (docs/packages/platform.md). It works in slices on the thread that calls it, so a window stays alive without threads:
+    ///
+    ///     var installation = new Platform.Installation(product, payload)      // no payload: test mode, nothing on the system changes
+    ///     installation.Options.Add("desktop")
+    ///     installation.Start()
+    ///     while (installation.Work()) { Show(installation.Progress) }         // a window calls Work from a timer
+    ///     print(installation.Result)                                          // Done, Failed, Cancelled, ...
+    ///
+    /// After an error or Cancel it takes back what it did; then the old state is there completely. Without a payload it is in TEST MODE: it plays a small invented list of files, asks
+    /// for no rights and writes nothing but the log in memory.</summary>
+    class Installation {
+        public Product Product
+        /// undefined: test mode.
+        public Payload Payload
+        bool removing = false
+        bool testMode
+        Scenario scenario = Scenario.New
+        InstalledProgram found = undefined
+        bool takesOver = false
+        Operation operation = Operation.New
+        Scope scope = Scope.User
+        string folder = ""
+        bool ownFolder = false                       // the caller chose the folder
+        List<RunningProgram> running = undefined     // (test mode: invented ones)
+        State state = State.Ready
+        Result result = Result.Done
+        string error = ""
+        Reason reason = Reason.None
+        string failedFile = ""
+        bool cancelled = false
+        Run run = undefined
+        News news = undefined                        // (Apply: where the other process reads how far it is)
+        string logTo = ""
+        string logFile = ""
+        // (a file in use is deleted when the system starts the next time)
+        public bool NeedsRestart = false
+        // how long programs that were asked to close get for it
+        public static defined int CloseSeconds = 60
+        StringBuilder log = new StringBuilder()
+
+        /// The options that are chosen (Option.Id). At the beginning those of the installed version, else the defaults of the product.
+        public List<string> Options = new List<string>()
+        /// Installs also when a newer version is there.
+        public bool AllowOlder = false
+        /// Programs that use the files are asked to close when the installation comes to them. Otherwise it ends with Result.ProgramRunning before it changes anything.
+        public bool ClosePrograms = false
+        /// Removal: also the files of Product.KeepExisting.
+        public bool RemoveSettings = false
+        /// Test mode: how long the played installation takes. Zero: one step with every call of Work (for tests).
+        public defined int[64]:ms TestDuration = 6000ms
+        /// Called with every line of the log.
+        public undefined lambda<string> OnLog = undefined
+        /// What stayed in the folder after a removal because it did not come from the installation (relative; at most the first 100).
+        public List<string> LeftOver = new List<string>()
+
+        /// Installs `payload`: new, or as an update or a repair of the version that is found by Product.Id. No payload: test mode.
+        construct(Product product, Payload payload = undefined) {
+            this.Product = try take product
+            this.Payload = try take payload
+            this.testMode = payload == undefined
+            this.Look()
+        }
+
+        /// The removal of the version installed in `folder` (the one the uninstaller lies in). Without a manifest there: test mode.
+        public static Installation ToRemove(Product product, string folder) {
+            var r = new Installation(product, undefined)
+            r.removing = true
+            r.testMode = !Installation.HasManifest(folder) && !r.IsNoted(folder)
+            if (!r.testMode) {
+                r.folder = IO.Path.GetFullPath(folder)
+                r.ownFolder = true
+            }
+            r.Look()
+            return r
+        }
+        /// For an uninstaller, as its first call: Windows holds the file of a program that runs, so it could not remove its own folder. Copies the program to a folder for temporary files,
+        /// starts it there with the same arguments and `--folder <its folder>` and returns true: end now. false: go on (not Windows, --folder or --apply is given, nothing installed here).
+        /// The copy cannot delete itself: Windows does it at the next start when an administrator ran it, else the next installation or removal of the same product.
+        public static bool RunAside(string args[]) {
+            var folder = IO.Path.GetDirectoryName(Environment.ProgramPath)
+            if (Environment.Platform != "windows" || !Installation.HasManifest(folder)) { return false }
+            foreach (a in args) { if (a == "--folder" || a == "--apply") { return false } }
+            var id = ""
+            try {
+                var m = Manifest.Read(folder)
+                if (m != undefined) { id = m.Id }
+            } catch (PlatformException e) { }      // (the copy says what is wrong with it)
+            var name = IO.Path.GetFileName(Environment.ProgramPath)
+            if (id != "") { Aside.Collect(id, name) }
+            var program = IO.Path.Combine(Aside.Make(id), name)
+            IO.File.Copy(Environment.ProgramPath, program)
+            Aside.ForRestart(program)
+            var all = new string[args.length + 2]
+            for (int i = 0; i < args.length; i++) { all[i] = args[i] }
+            all[args.length] = "--folder"
+            all[args.length + 1] = folder
+            Process.Start(program, all)
+            return true
+        }
+        /// Whether `folder` holds an installation (its .install/manifest.json).
+        public static bool HasManifest(string folder) { return IO.File.Exists(IO.Path.Combine(folder, ".install", "manifest.json")) }
+
+        // ---- before the start ----
+
+        /// Nothing on the system is changed: there is no payload (removal: no manifest).
+        public bool TestMode { get { return this.testMode } }
+        /// Test mode: what is played. Setting it finds out everything below anew.
+        public Scenario Scenario {
+            get { return this.scenario }
+            set {
+                if (!this.testMode || this.state == State.Running || this.state == State.RollingBack) { throw new PlatformException("A scenario can only be chosen in test mode, before the start.") }
+                this.scenario = value
+                this.Look()
+            }
+        }
+        /// What is going to happen.
+        public Operation Operation { get { return this.operation } }
+        /// The installed version (undefined: none).
+        public InstalledProgram Found { get { return this.found } }
+        /// For whom. An installed version keeps its own. Setting it moves Folder along as long as that was not chosen.
+        public Scope Scope {
+            get { return this.scope }
+            set {
+                if (this.found != undefined) { return }
+                this.scope = value
+                if (!this.ownFolder) { this.folder = Folders.ForProgram(this.Product.Name, value) }
+            }
+        }
+        /// Where to. An installed version stays where it is.
+        public string Folder {
+            get { return this.folder }
+            set {
+                if (this.found != undefined) { return }
+                this.folder = value
+                this.ownFolder = true
+            }
+        }
+        /// The full path of the program that was or will be installed, with ".exe" on Windows.
+        public string ProgramPath {
+            get { return IO.Path.Combine(this.folder, this.Product.Program) + (Environment.Platform == "windows" && !this.Product.Program.ToLower().EndsWith(".exe") ? ".exe" : "") }
+        }
+        /// The installed version is Product.Predecessor, the one of another installer; it is taken over.
+        public bool TakesOver { get { return this.takesOver } }
+        /// What will be deleted, relative to Folder and sorted: the uninstaller of the other installer, and what Predecessor.Discard and DotNet name. Empty unless TakesOver.
+        public List<string> Obsolete() {
+            var r = new List<string>()
+            if (!this.takesOver) { return r }
+            if (this.testMode) { return new List<string>(["unins000.dat", "unins000.exe"]) }
+            var brought = new Dictionary<string, bool>()
+            foreach (f in this.Payload.Files()) { brought[Paths.Key(f.Path)] = true }
+            foreach (f in this.Product.Predecessor.Read(this.Product, this.found).Files) { if (!f.Left && !brought.ContainsKey(Paths.Key(f.Path))) { r.Add(f.Path) } }
+            r.Sort()
+            return r
+        }
+        /// What makes way for the new version and is kept in .install/changed below Folder: the files it does not have, and the replaced ones the user may have changed. Sorted; empty unless TakesOver.
+        public List<string> SetAside() {
+            var r = new List<string>()
+            if (!this.takesOver) { return r }
+            if (this.testMode) { return new List<string>(["help/old.html", "libraries/sound.so", "samples/hello.txt", "samples/mine.txt"]) }
+            var before = this.Product.Predecessor.Read(this.Product, this.found)
+            var brought = new Dictionary<string, bool>()
+            foreach (f in this.Payload.Files()) {
+                brought[Paths.Key(f.Path)] = true
+                var file = Paths.Full(this.folder, f.Path)
+                var known = before.Find(f.Path)
+                if (this.Product.KeepExisting.Contains(f.Path) || (known != undefined && !known.Later) || !Primitives.IsThere(file)) { continue }
+                // (the same file stays as it is)
+                if (Paths.IsLink(file) || IO.File.Size(file) * 1B != f.Size || f.Sha256 == "" || Installation.HashOf(file) != f.Sha256.ToLower()) { r.Add(f.Path) }
+            }
+            foreach (f in before.Files) { if (f.Left && !brought.ContainsKey(Paths.Key(f.Path))) { r.Add(f.Path) } }
+            r.Sort()
+            return r
+        }
+        static string HashOf(string file) {
+            var stream = IO.File.OpenRead(file)
+            try { return new Hash.Hasher(Hash.Algorithm.Sha256).UpdateStream(stream).FinishHex().ToLower() } finally { stream.Close() }
+        }
+        // (what was there before, for the run: a manifest made of what another installer left; undefined: nothing of one)
+        public Manifest Before() {
+            var there = this.removing || this.Product.Predecessor == undefined ? undefined : this.Product.Predecessor.Find()
+            return there == undefined || there.Scope != this.scope || !Primitives.SamePath(there.Folder, this.folder) ? undefined : this.Product.Predecessor.Read(this.Product, there)
+        }
+        /// Whether an option is chosen.
+        public bool Has(string option) { return this.Options.Contains(option) }
+        /// Chooses an option or not.
+        public undefined Choose(string option, bool chosen) {
+            if (chosen && !this.Options.Contains(option)) { this.Options.Add(option) }
+            if (!chosen) { this.Options.Remove(option) }
+        }
+
+        /// What speaks against the folder. Reads only.
+        public FolderProblem CheckFolder() {
+            if (!IO.Path.IsPathFullyQualified(this.folder)) { return FolderProblem.NotAbsolute }
+            var full = IO.Path.GetFullPath(this.folder)
+            // (where it is installed already it stays, wherever that is)
+            var chosen = this.found == undefined && !this.removing
+            if (chosen && (full == IO.Path.GetPathRoot(full) || full == IO.Path.GetFullPath(IO.Directory.GetHomeDirectory()))) { return FolderProblem.NotAllowed }
+            var free = this.FreeSpace
+            if (Primitives.HasControl(full) || IO.File.Exists(full) || chosen && IO.Path.GetFullPath(IO.Directory.GetHomeDirectory()).StartsWith(full + IO.Path.DirectorySeparatorChar)) { return FolderProblem.NotAllowed }
+            if (!this.testMode) {
+                var there = full
+                while (!IO.Directory.Exists(there) && IO.Path.GetDirectoryName(there) != there) { there = IO.Path.GetDirectoryName(there) }
+                if (this.scope == Scope.Machine) { if (!Folders.IsPrivate(full)) { return FolderProblem.WeakRights } }
+                else if (!__PlatCanWrite(there)) { return FolderProblem.NotWritable }
+            }
+            if (free >= 0B && free < this.NeededSpace) { return FolderProblem.NoSpace }
+            if (this.found == undefined && !this.testMode && IO.Directory.Exists(full) && IO.Directory.GetFileSystemEntries(full).Count > 0) { return FolderProblem.ForeignFiles }
+            return FolderProblem.None
+        }
+        /// The space the installation needs while it works (the new files stand beside the old ones for a moment).
+        public int[64]:B NeededSpace {
+            get {
+                int[64]:B r = 0B
+                if (this.removing && !this.testMode) { return r }
+                foreach (f in this.Files()) { r = r + f.Size }
+                return r
+            }
+        }
+        /// The free space at Folder; -1: not known. In test mode an invented number.
+        public int[64]:B FreeSpace { get { return this.testMode ? 52428800000B : Folders.FreeSpace(this.folder) } }
+        /// Start will ask the system for the rights of an administrator.
+        public bool NeedsElevation { get { return !this.testMode && this.scope == Scope.Machine && !Elevation.IsElevated } }
+        /// The programs that use the files of the installed version now (looks anew each time, which can take a moment). Without a found version: none.
+        public List<RunningProgram> ProgramsInUse() {
+            var r = new List<RunningProgram>()
+            if (this.testMode) {
+                foreach (p in this.running) { if (p.IsRunning) { r.Add(p) } }
+                return r
+            }
+            if (this.found == undefined) { return r }
+            if (this.own == undefined) { this.own = this.OwnFiles() }
+            return RunningProgram.Using(this.folder, this.own)
+        }
+        /// The same for a window: a thread asks the system meanwhile. undefined while it does - call it again in the next cycle; then the answer, once: the next call asks anew. A failure is an empty list.
+        public List<RunningProgram> TryProgramsInUse() {
+            if (this.testMode || this.found == undefined) { return this.ProgramsInUse() }
+            if (this.asking != undefined) {
+                var r = this.asking.TryReceive()
+                if (r != undefined) { this.asking = undefined }
+                return r
+            }
+            if (this.own == undefined) { this.own = this.OwnFiles() }
+            var answer = new Channel<List<RunningProgram>>()
+            var folder = this.folder
+            var files = copy this.own
+            // (the channel may be gone when the answer comes: nobody waits for it any more)
+            fire with answer handover files taking folder { try { answer.Send(RunningProgram.TryUsing(folder, files)) } catch (Exception e) { } }
+            this.asking = take answer
+            return undefined
+        }
+        Channel<List<RunningProgram>> asking = undefined
+        // (asked again and again while programs close: the list is made once)
+        List<string> own = undefined
+        // The files of the installed version and of the new one: what else is in the folder may run.
+        List<string> OwnFiles() {
+            var r = new List<string>()
+            var known = new Dictionary<string, bool>()
+            Manifest there = undefined
+            try { there = Manifest.Read(this.folder) } catch (PlatformException e) { }
+            if (there == undefined) { there = this.Before() }
+            if (there != undefined) {
+                foreach (f in there.Files) {
+                    known[Paths.Key(f.Path)] = true
+                    r.Add(f.Path)
+                }
+            }
+            if (this.Payload != undefined) { foreach (f in this.Payload.Files()) { if (!known.ContainsKey(Paths.Key(f.Path))) { r.Add(f.Path) } } }
+            return r
+        }
+
+        /// Takes scope, folder, options and the rest from a command line. "" when it fits, else what does not.
+        public string Use(CommandLine line) {
+            // (first: also what is wrong with the rest is in the log)
+            this.logTo = line.Log == "" ? "" : IO.Path.GetFullPath(line.Log)
+            if (this.logTo != "") {
+                try { IO.File.WriteAllText(this.logTo, "") } catch (IO.IOException e) {
+                    this.logTo = ""
+                    return "--log: " + e.Message
+                }
+            }
+            if (line.Error != "") { return line.Error }
+            if (line.HasScope) {
+                if (this.found != undefined && this.found.Scope != line.Scope) { return "--scope: it is installed for '" + this.found.Scope + "' already" }
+                this.Scope = line.Scope
+            }
+            if (line.Folder != "") {
+                if (this.found != undefined && IO.Path.GetFullPath(line.Folder) != IO.Path.GetFullPath(this.folder)) { return "--folder: it is installed in " + this.folder + " already" }
+                this.Folder = line.Folder
+            }
+            if (line.Options != undefined) {
+                this.Options.Clear()
+                foreach (o in line.Options) {
+                    if (!this.Offers(o)) { return "--options: there is no '" + o + "'" }
+                    this.Choose(o, true)
+                }
+            }
+            this.ClosePrograms = line.CloseApps
+            this.AllowOlder = line.Older
+            this.RemoveSettings = line.RemoveSettings
+            return ""
+        }
+        bool Offers(string option) {
+            foreach (o in this.Product.Options) { if (o.Id == option) { return true } }
+            return false
+        }
+
+        // ---- the work ----
+
+        /// Begins. Then Work does a slice at a time. Without the rights it needs it starts this program once more with them (the system asks the user) and shows its progress as its own.
+        public undefined Start() {
+            if (this.state != State.Ready) { throw new PlatformException("This installation has been started already.") }
+            this.OpenLog()
+            this.Log((this.removing ? "remove " : "install ") + this.Product.Name + " " + this.Product.Version + " (" + this.operation + ", " + this.scope + ") in " + this.folder)
+            if (this.testMode) { this.Log("TEST MODE: nothing on the system is changed") }
+            if (this.takesOver) { this.Log("take over '" + this.found.Name + "' (" + this.Product.Predecessor.Id + ") from another installer") }
+            if (this.operation == Operation.Older && !this.AllowOlder) {
+                this.End(State.Failed, Result.Failed, "Version " + this.found.Version + " is installed, which is newer than " + this.Product.Version + ".")
+                return
+            }
+            if (!this.testMode) {
+                var problem = this.CheckFolder()
+                if (problem != FolderProblem.None && problem != FolderProblem.ForeignFiles) {
+                    this.Explain(problem == FolderProblem.NoSpace ? Reason.NoSpace : problem == FolderProblem.NotWritable ? Reason.NotWritable : problem == FolderProblem.WeakRights ? Reason.WeakRights : Reason.Other, "")
+                    this.End(State.Failed, Result.Failed, "The folder '" + this.folder + "' cannot be used (" + problem + ").")
+                    return
+                }
+            }
+            if (this.testMode) {
+                if (!this.ClosePrograms && this.ProgramsInUse().Count > 0) {
+                    this.RefuseFor(this.ProgramsInUse()[0])
+                    return
+                }
+                this.state = State.Running
+                this.run = new TestRun(this, this.Files())
+                return
+            }
+            this.asking = undefined
+            this.state = State.Running
+            this.run = new CheckRun(this)
+        }
+        /// After Start: it still looks whether the programs are closed, or the system still asks the user for the rights of an administrator. Nothing has been changed yet; a window stays on its page
+        /// and shows that it is busy. (Linux asks with a window of pkexec, Windows with the one of its user account control.)
+        public bool Starting { get { return this.state == State.Running && this.run.Starting } }
+        // (CheckRun: no program is in the way)
+        public undefined Begin() {
+            if (this.NeedsElevation) { this.run = new ElevatedRun(this) } else { this.run = new FileRun(this) }
+        }
+        public undefined RefuseFor(RunningProgram program) {
+            this.Explain(Reason.FileInUse, program.File)
+            this.End(State.Failed, Result.ProgramRunning, "A program uses the files of the installation.")
+        }
+        // (the name of the uninstaller when what earlier ones left in the folder for temporary files is to be removed; "": nothing)
+        public string Leftover { get { return this.news == undefined && Environment.Platform == "windows" && this.Product.Uninstaller != "" ? IO.Path.GetFileName(Primitives.ProgramFile(this.Product.Uninstaller)) : "" } }
+        /// Works for about `budget` and returns true while there is more to do. A single file is copied in pieces, so a call hardly takes longer; a window calls it from a timer.
+        public bool Work(defined int[64]:ms budget = 20ms) {
+            if (this.state != State.Running && this.state != State.RollingBack) { return false }
+            this.run.Work(budget)
+            return this.state == State.Running || this.state == State.RollingBack
+        }
+        /// Start and Work to the end.
+        public Result Run() {
+            this.Start()
+            while (this.Work()) { if (this.testMode ? this.TestDuration > 0ms : this.run.Waiting) { Sleep(5ms) } }
+            return this.result
+        }
+        /// What `--silent` does: takes the command line, then runs. Test mode is Result.Usage, so that an installer without content does not pass for a good one.
+        public Result RunSilent(CommandLine line) {
+            var wrong = this.Use(line)
+            if (wrong == "" && this.testMode) { wrong = "there is nothing to install in this program (use publish, or --from <folder>)" }
+            if (wrong == "") { return this.Run() }
+            this.End(State.Failed, Result.Usage, wrong)
+            return this.result
+        }
+        /// The part with the rights of an administrator (CommandLine.IsApply): does what the plan says when it is the one the user agreed to. Gives the exit code.
+        public Result Apply(CommandLine line) { return Elevation.Apply(this, line) }
+
+        /// Whether an earlier run in Folder was cut off (a crash, no power). Start first puts back what was there before, or tidies up when it had come to its end.
+        public bool Interrupted { get { return !this.testMode && this.IsNoted(this.folder) } }
+        /// Only this, without installing or removing anything; then Found, Operation and the rest are found out anew.
+        public Result Recover() {
+            if (!this.Interrupted) { return Result.Done }
+            if (this.NeedsElevation) { throw new PlatformException("That needs the rights of an administrator; Start asks for them.") }
+            this.state = State.Running
+            this.run = new FileRun(this, true)
+            while (this.Work()) { }
+            var result = this.result
+            if (result == Result.Done) { this.LookAgain() }
+            return result
+        }
+
+        /// Whether Cancel still does something (not at the very end, when the new version is there).
+        public bool CanCancel { get { return this.state == State.Running && !this.run.AtEnd } }
+        /// Stops and takes back what was done: Work goes on until State is Cancelled.
+        public undefined Cancel() { if (this.CanCancel) { this.cancelled = true } }
+
+        public State State { get { return this.state } }
+        Progress progress = new Progress()
+        public Progress Progress { get { return this.progress } }
+        /// How it ended; meaningful when State is Done, Failed or Cancelled.
+        public Result Result { get { return this.result } }
+        /// What went wrong, in English for the log ("": nothing).
+        public string Error { get { return this.error } }
+        /// Why it failed, for a page that explains it: known as soon as the way back begins. None: it did not fail. Result.NoRights and Result.Usage say enough themselves (Other).
+        public Reason Reason { get { return this.reason } }
+        /// The file it failed at, as in Progress.File (relative to Folder); a full path for one outside of it, and for a value of the registry. "": it was no file, or it is not known.
+        public string FailedFile { get { return this.failedFile } }
+        public undefined Explain(Reason reason, string file) {
+            this.reason = reason
+            this.failedFile = file
+        }
+
+        /// Starts the installed program - as the user, also when the installation had the rights of an administrator. Test mode: only logs.
+        public undefined StartProgram() {
+            if (this.testMode) {
+                this.Log("would start " + this.ProgramPath)
+                return
+            }
+            Process.Start(this.ProgramPath)
+        }
+
+        /// Everything that was logged so far, a line each, with the time.
+        public string LogText { get { return this.log.ToString() } }
+        /// The file of the log ("": there is none, as in test mode). With `--log` that one, from the first line on. Otherwise: while it works and after an error it is one in the folder for temporary files, then .install/log.txt.
+        public string LogFile { get { return this.logFile } }
+        /// Writes a line into the log.
+        public undefined Log(string text) {
+            this.LogLine(DateTime.Now.ToString("HH:mm:ss.fff") + "  " + text)
+        }
+        // (a line that has its time already: from the other process)
+        public undefined LogLine(string line) {
+            this.log.Append(line)
+            this.log.Append("\n")
+            if (this.logFile != "") { try { IO.File.AppendAllText(this.logFile, line + "\n") } catch (IO.IOException e) { this.logFile = "" } }
+            if (this.news != undefined) { this.news.Write(["log", line]) }
+            if (this.OnLog != undefined) { this.OnLog(line) }
+        }
+        // a new file nobody else has a name for; the process with more rights writes none (what it logs goes to the other one)
+        undefined OpenLog() {
+            if (this.news != undefined) { return }
+            // (--log: there from the first line on)
+            if (this.logTo != "") {
+                IO.File.WriteAllText(this.logTo, this.LogText)
+                this.logFile = this.logTo
+                return
+            }
+            if (this.testMode) { return }
+            var file = IO.Path.Combine(IO.Path.GetTempPath(), "fire-install-" + Primitives.Nonce().Substring(0, 12) + ".log")
+            try {
+                var stream = new IO.FileStream(file, IO.FileMode.CreateNew)
+                stream.Write(IO.Utf8.GetBytes(this.LogText))
+                stream.Close()
+                this.logFile = file
+            } catch (IO.IOException e) { }
+        }
+        public undefined WriteLog(string file) {
+            Primitives.Remove(file)
+            var stream = new IO.FileStream(file, IO.FileMode.CreateNew)
+            stream.Write(IO.Utf8.GetBytes(this.LogText))
+            stream.Close()
+        }
+
+        // ---- inside (public for the other classes of the package; not for installers) ----
+
+        // (called by Changes.Begin before a change is made)
+        public undefined Announce(Change change) {
+            this.progress.File = change.Description
+            this.Log((this.testMode ? "would make: " : "make: ") + change.Description)
+            if (this.run != undefined) { this.run.Announce(change) }
+        }
+        public undefined Touching(string kind, string target) { if (this.run != undefined && !this.testMode) { this.run.Touching(kind, target) } }
+        public undefined Touched(string kind, string target) { if (this.run != undefined && !this.testMode) { this.run.Touched(kind, target) } }
+        public bool Removing { get { return this.removing } }
+        // is `folder` where an installation of this product was at work?
+        public bool IsNoted(string folder) {
+            var noted = Pending.Find(this.Product.Id, this.scope)
+            return noted != undefined && Primitives.SamePath(IO.Path.GetFullPath(noted), IO.Path.GetFullPath(folder))
+        }
+        public undefined LookAgain() {
+            this.own = undefined
+            this.asking = undefined
+            this.takesOver = false
+            this.found = this.Installed()
+            this.Judge()
+        }
+        // (Apply: what the plan says)
+        public undefined TakePlan(bool removing, string folder, List<string> options, News news) {
+            this.removing = removing
+            this.testMode = false
+            this.news = news
+            this.scope = Scope.Machine
+            this.folder = folder
+            this.ownFolder = true
+            this.Look()
+            this.Options.Clear()
+            foreach (o in options) { this.Options.Add(o) }
+        }
+        public bool Cancelling { get { return this.cancelled } }
+        public undefined End(State state, Result result, string error) {
+            this.state = state
+            this.result = result
+            this.error = error
+            if (state != State.Failed) { this.Explain(Reason.None, "") } else if (this.reason == Reason.None) { this.reason = Reason.Other }
+            if (state == State.Failed) { this.Log("reason: " + this.reason + (this.failedFile == "" ? "" : " - " + this.failedFile)) }
+            this.Log(error == "" ? "end: " + result : "end: " + result + " - " + error)
+            if (state == State.Done && this.logFile != "" && this.logTo == "" && !this.removing) {
+                var kept = IO.Path.Combine(this.folder, ".install", "log.txt")
+                if (IO.File.Exists(kept)) {
+                    // (the other process has written its own)
+                    try {
+                        if (!(this.run is of ElevatedRun)) { this.WriteLog(kept) }
+                        IO.File.Delete(this.logFile)
+                    } catch (IO.IOException e) { }
+                    this.logFile = kept
+                }
+            }
+            // (nothing is left of a removal or of what was cancelled; --log keeps it)
+            if (this.logFile != "" && this.logTo == "" && ((state == State.Done && this.removing) || state == State.Cancelled)) {
+                try { Primitives.Remove(this.logFile) } catch (PlatformException e) { }
+                this.logFile = ""
+            }
+            if (this.logTo != "") { try { IO.File.WriteAllText(this.logTo, this.LogText) } catch (IO.IOException e) { } }
+        }
+        public undefined Turn(State state) { this.state = state }
+
+        public List<PayloadFile> Files() { return this.testMode ? TestRun.Invented(this.Product) : this.Payload.Files() }
+
+        // what is installed, and what follows from it
+        undefined Look() {
+            this.state = State.Ready
+            this.result = Result.Done
+            this.error = ""
+            this.reason = Reason.None
+            this.failedFile = ""
+            this.cancelled = false
+            this.progress = new Progress()
+            this.log = new StringBuilder()
+            this.running = new List<RunningProgram>()
+            this.LeftOver.Clear()
+            this.found = undefined
+            this.own = undefined
+            this.asking = undefined
+            this.takesOver = false
+            if (this.testMode) {
+                if (this.removing || this.scenario != Scenario.New) { this.found = this.InventFound() }
+                this.takesOver = this.scenario == Scenario.Predecessor && this.Product.Predecessor != undefined
+                if (this.scenario == Scenario.RunningProgram) { this.running.Add(new RunningProgram(4711, this.Product.Name, this.ProgramPath, true)) }
+            } else { this.found = this.Installed() }
+            // (cut off while the entry was written: the note of the installation says where it is)
+            if (this.found != undefined && this.found.Folder == "") { this.found = undefined }
+            this.Options.Clear()
+            var last = this.found == undefined || this.testMode ? undefined : this.LastOptions(this.found.Folder)
+            foreach (o in this.Product.Options) { if (last == undefined ? o.Default : last.Contains(o.Id)) { this.Options.Add(o.Id) } }
+            // (another installer left no list of options; the shortcut on the desktop says it itself)
+            if (this.takesOver && !this.testMode && this.Offers("desktop") && Predecessor.OnDesktop(this.Product, this.found) != "") { this.Choose("desktop", true) }
+            if (this.found != undefined) {
+                this.scope = this.found.Scope
+                this.folder = this.found.Folder
+                if (this.removing && this.Product.Version == "") { this.Product.Version = this.found.Version }
+            } else if (!this.ownFolder) {
+                this.folder = Folders.ForProgram(this.Product.Name, this.scope)
+                // (a new installation that was cut off somewhere else)
+                foreach (s in [Scope.User, Scope.Machine]) {
+                    var noted = this.testMode ? undefined : Pending.Find(this.Product.Id, s)
+                    if (noted != undefined) {
+                        this.scope = s
+                        this.folder = noted
+                    }
+                }
+            }
+            this.Judge()
+        }
+        // the installed version; the removal: the one in its folder, whatever the list of programs says
+        InstalledProgram Installed() {
+            if (!this.removing) {
+                var ours = InstalledProgram.Find(this.Product.Id)
+                if (ours != undefined || this.Product.Predecessor == undefined) { return ours }
+                var there = this.Product.Predecessor.Find()
+                this.takesOver = there != undefined
+                return there
+            }
+            try {
+                var m = Manifest.Read(this.folder)
+                if (m != undefined) {
+                    var p = new InstalledProgram(this.Product.Id)
+                    p.Name = m.Name
+                    p.Version = m.Version
+                    p.Scope = m.Scope
+                    p.Folder = this.folder
+                    return p
+                }
+            } catch (PlatformException e) { }
+            var listed = InstalledProgram.Find(this.Product.Id)
+            return listed != undefined && Primitives.SamePath(listed.Folder, this.folder) ? listed : undefined
+        }
+        List<string> LastOptions(string folder) {
+            try {
+                var m = Manifest.Read(folder)
+                if (m == undefined) { return undefined }
+                var r = new List<string>()
+                foreach (o in m.Options) { r.Add(o) }
+                return r
+            } catch (PlatformException e) { return undefined }
+        }
+        undefined Judge() {
+            var order = this.found == undefined ? 1 : Installation.CompareVersions(this.Product.Version, this.found.Version)
+            this.operation = this.removing ? Operation.Remove : this.found == undefined ? Operation.New : order > 0 || (order == 0 && this.takesOver) ? Operation.Update : order == 0 ? Operation.Repair : Operation.Older
+        }
+        InstalledProgram InventFound() {
+            var p = new InstalledProgram(this.Product.Id)
+            p.Name = this.Product.Name
+            p.Publisher = this.Product.Publisher
+            p.Folder = Folders.ForProgram(this.Product.Name, Scope.User)
+            p.Version = this.removing && this.Product.Version == "" ? "1.0" : this.removing || this.scenario == Scenario.Repair ? this.Product.Version : this.scenario == Scenario.Older ? "999.0" : "0.0.1"
+            return p
+        }
+
+        /// Compares two versions number by number ("1.10" is after "1.9", "1.4" equals "1.4.0"): negative, 0 or positive. What follows a "-" or "+" does not count ("1.4-beta").
+        /// A version that begins with a word comes before all others and is compared by the number behind it: "alpha-2611", "alpha-2612", "1.0".
+        public static defined int CompareVersions(string a, string b) {
+            var x = Installation.Numbers(a)
+            var y = Installation.Numbers(b)
+            for (int i = 0; i < x.Count || i < y.Count; i++) {
+                var m = i < x.Count ? x[i] : 0
+                var n = i < y.Count ? y[i] : 0
+                if (m < n) { return -1 }
+                if (m > n) { return 1 }
+            }
+            return 0
+        }
+        static List<int> Numbers(string version) {
+            var r = new List<int>()
+            var parts = version.Split("-")
+            if (parts.length > 1 && parts[0] != "" && !parts[0][0].IsDigit()) {
+                r.Add(0)
+                version = parts[1]
+            }
+            foreach (part in version.Split("-")[0].Split("+")[0].Split(".")) {
+                defined int n = 0
+                for (int i = 0; i < part.length && i < 9; i++) { if (part[i].IsDigit()) { n = n * 10 + (part[i]!int - '0'!int) } }
+                r.Add(n)
+            }
+            return r
+        }
+    }
+}

@@ -1,0 +1,19 @@
+// An enum is a type of its own for overloading (SPEC 5.4.3): `A(int)` beside `A(Side)` and `A(Side)` beside `A(Shade)` are overloads, but the same
+// enum twice - also spelled differently (`Side` and `Geo.Side` in the namespace Geo) - is the same signature: the declaration error E4000, for methods
+// and constructors (before December 2026 an enum counted as int and `A(int)` beside `A(Side)` was the internal error E5000).
+enum Shade { Light, Dark }
+namespace Geo {
+    enum Side { Left, Right }
+    class K {
+        public string A(int n) { return "int" }
+        public string A(Side s) { return "side" }
+        public string A(Shade s) { return "shade" }
+        public string A(Geo.Side s) { return "again" }
+        construct(Side s) { }
+        construct(Shade s) { }
+        construct(int n) { }
+        construct(Side other) { }
+    }
+}
+//# modes: Release
+//# name: types: enum overloads - the same enum twice is a duplicate signature (E4000)

@@ -1,0 +1,60 @@
+// UI.Root.IdleRest: after a second without anything the window rests between its cycles (Window.Rest); whatever happens brings the full speed back.
+#import "testing"
+
+class IdleRestTests {
+    static UI.Root Root() {
+        var fb = new Framebuffer(200, 100)
+        var win = new Window(fb, "idle rest")
+        win.VSync = false
+        var root = new UI.Root(fb, win, systemScale: false)
+        root.Theme.Font = ""
+        root.Transparency = false
+        return root
+    }
+
+    // The cycles until the window asked for a rest (at most 200).
+    static int Until(UI.Root root) {
+        for (var i = 1; i <= 200; i = i + 1) {
+            root.Window.Cycle()
+            if (root.Window.RestAsked > 0) { return i }
+        }
+        return -1
+    }
+
+    [Test]
+    undefined ARootRestsOnlyWhenItIsAsked() {
+        if (Environment.Get("FIRE_DISPLAY") != "headless") { return }
+        var root = IdleRestTests.Root()
+        Testing.Assert.AreEqual(-1, IdleRestTests.Until(root), "without IdleRest every cycle comes at the screen's beat")
+        root.IdleRest = 80ms
+        Testing.Assert.IsTrue(IdleRestTests.Until(root) >= 60)
+        Testing.Assert.AreEqual(80, root.Window.RestAsked)
+        root.Window.Close()
+    }
+
+    [Test]
+    undefined WhatHappensEndsTheRest() {
+        if (Environment.Get("FIRE_DISPLAY") != "headless") { return }
+        var root = IdleRestTests.Root()
+        var b = new UI.Button("a", 0, 0, 80, 24)
+        root.Add(b)
+        root.IdleRest = 80
+        Testing.Assert.IsTrue(IdleRestTests.Until(root) >= 60)
+        // something painted
+        b.Text = "b"
+        Testing.Assert.IsTrue(IdleRestTests.Until(root) >= 60, "a repaint")
+        // an event
+        root.Dispatch([9, 10, 10])
+        Testing.Assert.IsTrue(IdleRestTests.Until(root) >= 60, "an event")
+        // the program itself
+        root.Awake()
+        Testing.Assert.IsTrue(IdleRestTests.Until(root) >= 60, "Awake")
+        // a button that is held (the events stop, a scroll bar repeats)
+        root.Dispatch([8, 1, 10, 10])
+        Testing.Assert.AreEqual(-1, IdleRestTests.Until(root), "a held button")
+        root.Dispatch([11, 1, 10, 10])
+        Testing.Assert.IsTrue(IdleRestTests.Until(root) >= 60, "the button is let go")
+        Testing.Assert.AreEqual(1, IdleRestTests.Until(root), "it goes on resting")
+        root.Window.Close()
+    }
+}

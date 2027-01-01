@@ -1,0 +1,3 @@
+<local:Toolbar Class="SearchBar" namespace="App" Spacing="2">
+  <TextBox Name="query" Width="120"/>
+</local:Toolbar>

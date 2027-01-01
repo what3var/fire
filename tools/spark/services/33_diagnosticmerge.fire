@@ -1,0 +1,86 @@
+// One row per finding in the Error List (docs/tools/spark.md, "Error List"): forge serve reports a finding of an open document with the full path of
+// its file and a column, a build reports the same finding with the path as forge printed it (relative to the folder of the project) - both are in
+// the list of the workbench, each from its source. DiagnosticMerge says which of them are the same finding and which one is shown.
+namespace Spark.Services {
+    /// <summary>The same finding said twice is one row: the same file (normalised: `/`, no `./`; a relative path is the same file as a full path that
+    /// ends with it), the same line, the same column (a column of 0 - unknown - matches any), the same code and the same message. The richer one is
+    /// kept: the one with a column and a full path; it stands where the first of them stood.</summary>
+    class DiagnosticMerge {
+        /// The path with `/`, without `./` at its start, without a `/` at its end; a path with a drive letter in lower case (Windows compares so).
+        public static string CleanPath(string path) {
+            if (path == undefined) { return "" }
+            var p = path.Trim().Replace("\\", "/")
+            while (p.StartsWith("./")) { p = p.Substring(2) }
+            while (p.Length > 1 && p.EndsWith("/")) { p = p.Substring(0, p.Length - 1) }
+            if (p.Length >= 2 && p.Substring(1, 1) == ":") { p = p.ToLower() }
+            return p
+        }
+
+        /// Whether the (cleaned) path is a full one: `/...`, `c:/...`, `//server/...`.
+        public static bool IsFull(string clean) {
+            if (clean.StartsWith("/")) { return true }
+            return clean.Length >= 3 && clean.Substring(1, 2) == ":/"
+        }
+
+        /// Whether two paths name the same file: equal when cleaned, or one of them is relative and the other, a full path, ends with it
+        /// (`main.fire` and `/p/App/main.fire`; not `ain.fire`: a whole name). Two different relative paths are different files.
+        public static bool SamePath(string a, string b) {
+            var x = DiagnosticMerge.CleanPath(a)
+            var y = DiagnosticMerge.CleanPath(b)
+            if (x == y) { return true }
+            if (x == "" || y == "") { return false }
+            var fx = DiagnosticMerge.IsFull(x)
+            var fy = DiagnosticMerge.IsFull(y)
+            if (fx == fy) { return false }
+            if (fx) { return x.EndsWith("/" + DiagnosticMerge.Lowered(x, y)) }
+            return y.EndsWith("/" + DiagnosticMerge.Lowered(y, x))
+        }
+
+        // (the relative path in lower case when the full one has a drive letter and was lowered)
+        static string Lowered(string full, string relative) {
+            if (full.Length >= 2 && full.Substring(1, 1) == ":") { return relative.ToLower() }
+            return relative
+        }
+
+        /// Whether the two are the same finding (the rule of the class).
+        public static bool Same(Diagnostic a, Diagnostic b) {
+            if (a.Line != b.Line || a.Code != b.Code) { return false }
+            if (a.Column > 0 && b.Column > 0 && a.Column != b.Column) { return false }
+            if (a.Message.Trim() != b.Message.Trim()) { return false }
+            return DiagnosticMerge.SamePath(a.File, b.File)
+        }
+
+        /// How much a finding says about its place: 2 for a column, 1 for a full path.
+        public static int Richness(Diagnostic d) {
+            var n = 0
+            if (d.Column > 0) { n = n + 2 }
+            if (DiagnosticMerge.IsFull(DiagnosticMerge.CleanPath(d.File))) { n = n + 1 }
+            return n
+        }
+
+        /// The findings that are shown, as indices into `items`: one per finding, in the order in which each finding came first - the index is that of
+        /// the richest of its copies (the first of them when several are as rich).
+        public static List<int> Kept(List<Diagnostic> items) {
+            var kept = new List<int>()
+            // (the copies of a finding have the same line, code and message: only those are compared with each other)
+            var groups = new Dictionary<string, List<int>>(Owns.Values)
+            for (var i = 0; i < items.Count; i = i + 1) {
+                var d = items[i]
+                var key = d.Line + "|" + d.Code + "|" + d.Message.Trim()
+                if (!groups.ContainsKey(key)) { groups[key] = new List<int>() }
+                var slots = groups[key]
+                var found = -1
+                for (var s = 0; s < slots.Count && found < 0; s = s + 1) {
+                    if (DiagnosticMerge.Same(items[kept[slots[s]]], d)) { found = slots[s] }
+                }
+                if (found < 0) {
+                    slots.Add(kept.Count)
+                    kept.Add(i)
+                } else if (DiagnosticMerge.Richness(d) > DiagnosticMerge.Richness(items[kept[found]])) {
+                    kept[found] = i
+                }
+            }
+            return kept
+        }
+    }
+}

@@ -1,0 +1,1 @@
+6791-catch-before-a-block.fire(2): error E3216: Expected an expression after 'catch' on its line ('catch F()', 'catch IOException F()'); a block is handled with 'try { ... } catch (e) { ... }'

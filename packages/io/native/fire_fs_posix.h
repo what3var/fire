@@ -28,7 +28,7 @@ static FILE* fire_fs_open(const char* path, int mode, int access, FireFsStatus* 
     int present = fire_fs_exists(path, &isDir);
     const char* how;
     FILE* f;
-    if (present && isDir) { fire_fs_fail(status, FIRE_FS_E_PERMISSION, "Access to the path '%s' is denied.", path); return NULL; }
+    if (present && isDir) { fire_fs_fail(status, FIRE_FS_E_PERMISSION, "'%s' is a folder, not a file.", path); return NULL; }
     if (mode == 2 && present) { fire_fs_fail(status, FIRE_FS_E_EXISTS, "The file '%s' already exists.", path); return NULL; }
     switch (mode) {
         case 0: how = access == 0 ? "rb" : "r+b"; break;                 /* Open: must exist */
@@ -79,11 +79,104 @@ static int fire_fs_fileTime(const char* path, int64_t* unixSeconds, FireFsStatus
     return 1;
 }
 
+/* What there is at a path, without following a link (0 nothing, 1 a file, 2 a folder, 3 a link, 4 something else: a device, a pipe, a socket), and the rights of a
+ * file or folder (the permission bits of chmod, a link: of what it leads to). */
+#define FIRE_FS_HAS_MODES 1
+static int fire_fs_kind(const char* path) {
+    struct stat s;
+    if (lstat(path, &s) != 0) return 0;
+    if (S_ISREG(s.st_mode)) return 1;
+    if (S_ISDIR(s.st_mode)) return 2;
+#ifdef S_ISLNK
+    if (S_ISLNK(s.st_mode)) return 3;
+#endif
+    return 4;
+}
+static int fire_fs_mode(const char* path, int* mode, FireFsStatus* st) {
+    struct stat s;
+    if (stat(path, &s) != 0) return fire_fs_fromErrno(st, errno, path, 0);
+#if defined(ESP_PLATFORM) || defined(__EMSCRIPTEN__)
+    *mode = -1;   /* (the bits there say nothing) */
+#else
+    *mode = (int)(s.st_mode & 0777);
+#endif
+    return 1;
+}
+static int fire_fs_setMode(const char* path, int mode, FireFsStatus* st) {
+#if defined(ESP_PLATFORM) || defined(__EMSCRIPTEN__)
+    (void)path; (void)mode; (void)st;
+#else
+    if (chmod(path, (mode_t)(mode & 0777)) != 0) return fire_fs_fromErrno(st, errno, path, 0);
+#endif
+    return 1;
+}
+
+/* The times of a file in 100 ns since 1970 (fire_fs_c.h): t[0] the last change of its content, t[1] its creation (the birth time: Linux statx, macOS and
+ * FreeBSD st_birthtime - known[1] 0 where the system does not keep it), t[2] the last change of its status (ctime: content, rights, owner, links).
+ * Nanoseconds on Linux, macOS and the BSDs, else whole seconds. */
+#define FIRE_FS_HAS_FILETIMES 1
+#if defined(__linux__) && !defined(__EMSCRIPTEN__) && !defined(ESP_PLATFORM)
+#include <sys/syscall.h>
+#if defined(SYS_statx)
+#define FIRE_FS_STATX 1
+extern long syscall(long, ...);   /* (declared by <unistd.h> only with _GNU_SOURCE/_DEFAULT_SOURCE) */
+typedef struct FireStatxTime { int64_t sec; uint32_t nsec; int32_t reserved; } FireStatxTime;
+typedef struct FireStatx {   /* struct statx of Linux 4.11 (the headers of an older C library do not have it): 256 bytes */
+    uint32_t mask, blksize;
+    uint64_t attributes;
+    uint32_t nlink, uid, gid;
+    uint16_t mode, spare0;
+    uint64_t ino, size, blocks, attributesMask;
+    FireStatxTime atime, btime, ctime, mtime;
+    uint64_t spare[16];
+} FireStatx;
+#endif
+#endif
+static int fire_fs_fileTimes(const char* path, int64_t t[3], int known[3], FireFsStatus* st) {
+    struct stat s;
+    known[0] = 1; known[1] = 0; known[2] = 1;
+    if (stat(path, &s) != 0) return fire_fs_fromErrno(st, errno, path, 0);
+#if defined(__linux__) && !defined(__EMSCRIPTEN__) && !defined(ESP_PLATFORM)
+    t[0] = (int64_t)s.st_mtim.tv_sec * 10000000 + s.st_mtim.tv_nsec / 100;
+    t[2] = (int64_t)s.st_ctim.tv_sec * 10000000 + s.st_ctim.tv_nsec / 100;
+#if defined(FIRE_FS_STATX)
+    {
+        FireStatx x;
+        memset(&x, 0, sizeof x);
+        /* AT_FDCWD (-100), no flags, STATX_BTIME (0x800): a file system that does not keep it leaves the bit out of the mask */
+        if (syscall(SYS_statx, -100, path, 0, 0x800, &x) == 0 && (x.mask & 0x800)) {
+            t[1] = x.btime.sec * 10000000 + x.btime.nsec / 100;
+            known[1] = 1;
+        }
+    }
+#endif
+#elif defined(__APPLE__)
+#if !defined(_POSIX_C_SOURCE) || defined(_DARWIN_C_SOURCE)
+    t[0] = (int64_t)s.st_mtimespec.tv_sec * 10000000 + s.st_mtimespec.tv_nsec / 100;
+    t[1] = (int64_t)s.st_birthtimespec.tv_sec * 10000000 + s.st_birthtimespec.tv_nsec / 100;
+    t[2] = (int64_t)s.st_ctimespec.tv_sec * 10000000 + s.st_ctimespec.tv_nsec / 100;
+#else
+    t[0] = (int64_t)s.st_mtime * 10000000 + s.st_mtimensec / 100;
+    t[1] = (int64_t)s.st_birthtime * 10000000 + s.st_birthtimensec / 100;
+    t[2] = (int64_t)s.st_ctime * 10000000 + s.st_ctimensec / 100;
+#endif
+    known[1] = 1;
+#elif defined(__FreeBSD__)
+    t[0] = (int64_t)s.st_mtim.tv_sec * 10000000 + s.st_mtim.tv_nsec / 100;
+    t[2] = (int64_t)s.st_ctim.tv_sec * 10000000 + s.st_ctim.tv_nsec / 100;
+    if (s.st_birthtim.tv_sec >= 0) { t[1] = (int64_t)s.st_birthtim.tv_sec * 10000000 + s.st_birthtim.tv_nsec / 100; known[1] = 1; }
+#else
+    t[0] = (int64_t)s.st_mtime * 10000000;
+    t[2] = (int64_t)s.st_ctime * 10000000;
+#endif
+    return 1;
+}
+
 /* A file that is not there is not an error. */
 static int fire_fs_removeFile(const char* path, FireFsStatus* st) {
     int isDir = 0;
     if (!fire_fs_exists(path, &isDir)) return 1;
-    if (isDir) return fire_fs_fail(st, FIRE_FS_E_PERMISSION, "Access to the path '%s' is denied.", path);
+    if (isDir) return fire_fs_fail(st, FIRE_FS_E_PERMISSION, "'%s' is a folder, not a file.", path);
     if (unlink(path) != 0) return fire_fs_fromErrno(st, errno, path, 0);
     return 1;
 }
@@ -117,7 +210,7 @@ static int fire_fs_copyFile(const char* from, const char* to, int overwrite, Fir
 
 static int fire_fs_moveFile(const char* from, const char* to, int overwrite, FireFsStatus* st) {
     int isDir = 0;
-    if (!fire_fs_exists(from, &isDir)) return fire_fs_fail(st, FIRE_FS_E_NOFILE, "Could not find file '%s'.", from);
+    if (!fire_fs_exists(from, &isDir)) return fire_fs_fail(st, FIRE_FS_E_NOFILE, "The file '%s' does not exist.", from);
     if (overwrite && fire_fs_exists(to, &isDir) && !isDir) unlink(to);
     if (rename(from, to) != 0) {
         /* another file system: copy, then delete */
@@ -171,7 +264,13 @@ static int fire_fs_removeTree(const char* path, FireFsStatus* st) {
 
 static int fire_fs_removeDir(const char* path, int recursive, FireFsStatus* st) {
     int isDir = 0;
-    if (!fire_fs_exists(path, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "Could not find a part of the path '%s'.", path);
+    struct stat own;
+    if (!fire_fs_exists(path, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "The folder '%s' does not exist.", path);
+    /* A symbolic link to a directory: the link is removed, never what it points to (a recursive delete through the link would empty the target). */
+    if (lstat(path, &own) == 0 && S_ISLNK(own.st_mode)) {
+        if (unlink(path) != 0) return fire_fs_fromErrno(st, errno, path, 0);
+        return 1;
+    }
     if (recursive) return fire_fs_removeTree(path, st);
     if (rmdir(path) != 0) {
         if (errno == ENOTEMPTY || errno == EEXIST) return fire_fs_fail(st, FIRE_FS_E_OTHER, "The directory '%s' is not empty.", path);
@@ -204,7 +303,7 @@ static void fire_fs_listInto(const char* path, const char* pattern, int recursiv
 /* The files (or, with `directories`, the directories) of a directory with their full paths, sorted by bytes. */
 static int fire_fs_list(const char* path, const char* pattern, int recursive, int directories, FireFsList* out, FireFsStatus* st) {
     int isDir = 0;
-    if (!fire_fs_exists(path, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "Could not find a part of the path '%s'.", path);
+    if (!fire_fs_exists(path, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "The folder '%s' does not exist.", path);
     fire_fs_listInto(path, pattern, recursive, directories, out);
     fire_fs_listSort(out);
     return 1;
@@ -213,14 +312,14 @@ static int fire_fs_list(const char* path, const char* pattern, int recursive, in
 /* The time of the last change of a file or a directory. */
 static int fire_fs_entryTime(const char* path, int64_t* unixSeconds, FireFsStatus* st) {
     int isDir = 0;
-    if (!fire_fs_exists(path, &isDir)) return fire_fs_fail(st, FIRE_FS_E_NOFILE, "Could not find file '%s'.", path);
+    if (!fire_fs_exists(path, &isDir)) return fire_fs_fail(st, FIRE_FS_E_NOFILE, "There is no file or folder '%s'.", path);
     return fire_fs_fileTime(path, unixSeconds, st);
 }
 
 /* Directory.Move: the target must not exist. */
 static int fire_fs_moveDir(const char* from, const char* to, FireFsStatus* st) {
     int isDir = 0;
-    if (!fire_fs_exists(from, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "Could not find a part of the path '%s'.", from);
+    if (!fire_fs_exists(from, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "The folder '%s' does not exist.", from);
     if (fire_fs_exists(to, &isDir)) return fire_fs_fail(st, FIRE_FS_E_EXISTS, "The target '%s' already exists.", to);
     if (rename(from, to) != 0) return fire_fs_fromErrno(st, errno, to, 0);
     return 1;
@@ -228,7 +327,7 @@ static int fire_fs_moveDir(const char* from, const char* to, FireFsStatus* st) {
 
 static int fire_fs_setCurrentDir(const char* path, FireFsStatus* st) {
     int isDir = 0;
-    if (!fire_fs_exists(path, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "Could not find a part of the path '%s'.", path);
+    if (!fire_fs_exists(path, &isDir) || !isDir) return fire_fs_fail(st, FIRE_FS_E_NODIR, "The folder '%s' does not exist.", path);
     if (chdir(path) != 0) return fire_fs_fromErrno(st, errno, path, 1);
     return 1;
 }
@@ -258,7 +357,11 @@ static char* fire_fs_currentDir(void) {
     if (getcwd(buffer, sizeof buffer)) return fire_fs_dup(buffer);
     return fire_fs_dup("");
 #else
+#ifdef FIRE_TARGET_ESP8266
+    (void)buffer; /* the ESP8266 RTOS SDK newlib has no getcwd: a board has no working directory, only the root */
+#else
     if (getcwd(buffer, sizeof buffer) && buffer[0] == '/' && buffer[1]) return fire_fs_dup(buffer);
+#endif
     return fire_fs_dup(FIRE_FS_ROOT);
 #endif
 }

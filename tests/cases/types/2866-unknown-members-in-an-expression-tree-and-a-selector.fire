@@ -1,0 +1,16 @@
+// In an expression tree (`lambda expression<T>`) and in the body of a selector (`lambda field<T>`), reading a member that the type does not have is
+// an error as everywhere (TC008) - also on a string or a number; a call of a method the type does not have stays TC008/TC002 of the mode (a warning
+// in lax mode): a provider may translate it (`c.name.Like("a%")` for SQL).
+#import "reflection"
+class Customer { public string name = "Ann"; public int age = 3 }
+class Query<T> {
+    public string Show(lambda expression<T> e) { return e.ToString() }
+}
+class Picker { public static string Pick(lambda field<Customer> sel) { return "picked" } }
+var q = new Query<Customer>()
+print(q.Show(c => c.name.Like("A%")))
+print(q.Show(c => c.name.Size > 2))
+print(q.Show(c => c.age.Digits == 1))
+print(Picker.Pick(c => c.nick))
+//# modes: Release
+//# name: types: unknown members in an expression tree and a selector - a read is an error, a call stays of the mode

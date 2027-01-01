@@ -25,7 +25,7 @@ var fact = func (int n) => {
 }
 print(fact(10))
 class M {
-    static int Fib(int n) { if (n < 2) { return n } return M.Fib(n - 1) + M.Fib(n - 2) }
+    public static int Fib(int n) { if (n < 2) { return n } return M.Fib(n - 1) + M.Fib(n - 2) }
 }
 print(M.Fib(15))
 print("done " + fact(3))

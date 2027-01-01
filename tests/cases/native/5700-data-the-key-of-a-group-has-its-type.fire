@@ -1,0 +1,34 @@
+// Data.Group<K, T> (owner, 23.12.2026): the key of GroupBy has the type the lambda gives
+#strict
+#import "data.memory"
+#import "data"
+enum Status { Open, Paid }
+[Table "orders"]
+class Order {
+    [Key] public int id
+    public string customer
+    public Status status
+    public int amount
+    construct() { }
+    construct(int id, string c, Status s, int amount) { this.id = id; this.customer = c; this.status = s; this.amount = amount }
+}
+class A {
+    public static undefined Fill(Data.Connection db) {
+        db.Execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, status INTEGER, amount INTEGER)")
+        db.Insert(new Order(1, "Ada", Status.Open, 3))
+        db.Insert(new Order(2, "Bob", Status.Paid, 4))
+        db.Insert(new Order(3, "Ada", Status.Paid, 5))
+    }
+}
+var db = new Data.Connection("memory:")
+A.Fill(db)
+foreach (g in db.From<Order>().GroupBy(o => o.customer).ToList()) { string name = g.Key; print(name.ToUpper() + " " + g.Count()) }
+List<Data.Group<Status, Order>> byStatus = db.From<Order>().GroupBy(o => o.status).OrderBy(g => g.Key).ToList()
+foreach (g in byStatus) { Status s = g.Key; print($"{s == Status.Paid} {g.Items[0].customer}") }
+List<int> amounts = db.From<Order>().GroupBy(o => o.amount).OrderBy(g => g.Key).Select(g => g.Key)
+print(amounts.Count + " " + amounts[2])
+List<string> names = db.From<Order>().GroupBy(o => o.customer).OrderBy(g => g.Key).Select(g => g.Key + "!")
+print(names[0])
+any k = byStatus
+print(k is of List<Data.Group<Status, Order>>); print(k is of List<Data.Group<int, Order>>)
+//# name: Data.Group: the key has its type

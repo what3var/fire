@@ -1,0 +1,68 @@
+// An `int[64] a[]` keeps 64 bits per element where `int` has 32; `undefined` has a mark of its own
+#intwidth 32
+class T {
+    public static undefined Up(ref int[64] v) { v = v * 2 + 1 }
+    public static int[64] First(int[64] v[]) { return v[0] }
+    public static int[64][] Make(int n) { int[64] r[n]; for (int i = 0; i < n; i++) { r[i] = 1000000000!int[64] * (i + 1) } return r }
+}
+int[64] a[3]
+a[0] = 3000000000
+a[1] = -5000000000
+print(a[0] + " " + a[1] + " " + a[2])
+a[0] += 1
+a[1]--
+a[2] = 7
+int i = 2
+a[i] = a[0] * 2 + i
+print(a[0] + " " + a[1] + " " + a[2])
+int[64] b[] = [3000000000, 1, undefined, -9223372036854775807 - 1]
+print("" + b[0] + " " + b[1] + " " + b[2] + " " + b[3])
+b[3] = undefined
+print(b[3])
+b[3] = -9223372036854775807 - 1
+print(b[3])
+b[2] = -9223372036854775807 - 1
+b[3] = 5
+print(b[2] + " " + b[3])
+defined int[64] d[] = [1, 4000000000]
+d[0] = 40000
+d[1] = d[0] + d[1]
+print(d[0] + " " + d[1])
+defined int[64] z[4]
+z[1] += 70000
+print(z[0] + " " + z[1])
+int[64] sum = 0
+foreach (x in a) { sum += x }
+print(sum)
+sum = 0
+foreach (x in d) { sum += x }
+print(sum)
+for (int k = 0; k < d.Length; k++) { d[k] = d[k] * 3 }
+print(d[0] + d[1])
+int[64] m[][] = [[1, 5000000000], [6000000000]]
+print(m[0][1] + m[1][0])
+print(a is of int[64][])
+any x = a
+print(x is of int[64][])
+print(x is of int[8][])
+int[64] y[] = x!int[64][]
+y[0] = 9000000000
+print(a[0])
+x[1] = 8000000000!int[64]
+print(a[1])
+T.Up(a[0])
+print(a[0])
+print(T.First(a))
+var q = T.Make(5)
+print(q[4])
+int[64] c[] = copy a
+c[0] = 1
+print(a[0] + " " + c[0] + " " + c[1])
+int[64] e[] = flat a
+print(e[0])
+int k1 = 32767
+a[2] = k1
+print(a[2] + 1)
+print("" + (copy$int[] a)[2] + " " + (copy!int[8][] [1, 2])[1])
+try { int p[] = copy!int[] a } catch (OverflowException e) { print(e.Message) }
+//# name: #intwidth 32: int[64] arrays keep 64 bits

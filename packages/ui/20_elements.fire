@@ -6,90 +6,187 @@ namespace UI {
     //   Arrange(root, px, py, pw, ph)   gives it the space (px, py, pw, ph) in the container (with margin); afterwards rx/ry (position in the container) and
     //                           actualWidth/actualHeight (size) are fixed.
     // width/height are the REQUESTED size (-1: by the content or the space), minWidth/maxWidth/minHeight/maxHeight limit it, margin is the distance
-    // to the outside, halign/valign say where the element sits in its space (Stretch: it fills it, unless it has a fixed size - then it sits at the left/top).
-    // x/y only apply in a Canvas (and in the Panel, which arranges like a Canvas). ax/ay is the position on the screen at the last drawing
+    // to the outside, HorizontalAlign/VerticalAlign (Start, Center, End, Fill) say where the element sits in its space (Fill: it fills it, also with a Width/Height of its own; never set: it fills it unless it has one - then it sits at the start).
+    // AutoSize: the element is as big as its content (see below) instead of what Width/Height say or of the space its container gives it.
+    // x/y (Left/Top) and Anchor only apply in a Canvas (and in the Panel, which arranges like a Canvas); ZIndex in every panel. ax/ay is the position on the screen at the last drawing
     // (so that hit testing and drawing always mean the same).
+    [Markup "-"]
     class Element {
-        defined int Left
-        defined int Top
-        defined int Width = -1
-        defined int Height = -1
-        defined int MinWidth = 0
-        defined int MinHeight = 0
-        defined int MaxWidth = -1
-        defined int MaxHeight = -1
-        Thickness Margin
-        UI.HAlign HorizontalAlign = UI.HAlign.Stretch
-        UI.VAlign VerticalAlign = UI.VAlign.Stretch
+        // ([Default v]: the value a designer shows while the markup does not give the attribute - spark's Properties panel)
+        [Default 0]
+        public defined int Left
+        [Default 0]
+        public defined int Top
+        public defined int Width = -1
+        public defined int Height = -1
+        public defined int MinWidth = 0
+        public defined int MinHeight = 0
+        public defined int MaxWidth = -1
+        public defined int MaxHeight = -1
+        // false (default): the size is what Width/Height say, else what the container gives (HorizontalAlign/VerticalAlign Fill, Auto) or the content asks for. true: both
+        // dimensions follow the content - the text, the picture, the elements inside (docs/ui/containers.md, "AutoSize"): Measure asks the content what it needs with
+        // Width/Height ignored (MinWidth...MaxHeight and Margin still apply), and Arrange gives the element exactly that - it does not stretch (Fill, Auto, an Anchor that
+        // stretches, a Fill in a StackPanel: the content counts, not the room) and sits at the start of its space, or in the middle or at the end with
+        // Center and End. The content is measured without limit first; only if that does not fit the space the container offers (or MaxWidth/MaxHeight) it is measured
+        // again within it, so a text that wraps breaks there, a Grid shares the room among its stars and a ScrollViewer shows its bars. The root's content (UI.Root.AutoSize)
+        // makes the window as big as its content.
+        public bool AutoSize = false
+        public Thickness Margin
+        public UI.HAlign HorizontalAlign = UI.HAlign.Auto
+        public UI.VAlign VerticalAlign = UI.VAlign.Auto
+        /// <summary>The element fills its container: true when HorizontalAlign and VerticalAlign are both Fill. Setting true makes both Fill, false makes both Auto again
+        /// when both are Fill (else it changes nothing). (Dock is something else: the side of a DockPanel.)</summary>
+        [Default false]
+        public bool Docked {
+            get { return this.HorizontalAlign == UI.HAlign.Fill && this.VerticalAlign == UI.VAlign.Fill }
+            set {
+                if (value) {
+                    this.HorizontalAlign = UI.HAlign.Fill
+                    this.VerticalAlign = UI.VAlign.Fill
+                } else if (this.Docked) {
+                    this.HorizontalAlign = UI.HAlign.Auto
+                    this.VerticalAlign = UI.VAlign.Auto
+                }
+            }
+        }
         // Attached properties of the containers: DockPanel (Dock), Grid (GridRow, GridColumn, GridRowSpan, GridColumnSpan)
-        UI.Dock Dock = UI.Dock.Left
-        defined int GridRow = 0
-        defined int GridColumn = 0
-        defined int GridRowSpan = 1
-        defined int GridColumnSpan = 1
-        bool Visible = true
-        bool Enabled = true
+        [Markup "DockPanel.Dock"]
+        public UI.Dock Dock = UI.Dock.Left
+        [Markup "Grid.Row"]
+        public defined int GridRow = 0
+        [Markup "Grid.Column"]
+        public defined int GridColumn = 0
+        [Markup "Grid.RowSpan"]
+        public defined int GridRowSpan = 1
+        [Markup "Grid.ColumnSpan"]
+        public defined int GridColumnSpan = 1
+        // Absolute placement in a Panel or Canvas (docs/ui/containers.md, "Absolute layout and anchors"): Left/Top/Width/Height are meant for the container's
+        // designed size (or, for a child added after the container's first layout, for its size then; Anchor and the container's SetBounds set them anew);
+        // Anchor (below) says which edges it keeps its distance to when the container's size changes. anchorRefW/H: that size (-1: not taken yet);
+        // placedAbsolutely: a Panel/Canvas placed it last.
+        UI.Anchor anchorValue = UI.Anchor.Top | UI.Anchor.Left
+        defined int anchorRefW = -1
+        defined int anchorRefH = -1
+        bool placedAbsolutely = false
+        // (while the element is measured for a space it is stretched over: the axes where Width/Height do not count - MeasureInPanel, Arrange)
+        bool freeWidth = false
+        bool freeHeight = false
+        // The designed size of the element (Place, at its first layout with a size): its Width/Height as they are then (keptW/H: as the root's panel had them
+        // before the window gave it its actual size, KeepDesignSize), without them - stretched by a container that is bigger than designed - the size less what
+        // the container grew by. grownW/H: how much bigger than designed it was laid out then; sizingFirst: that layout is running.
+        defined int keptW = -1
+        defined int keptH = -1
+        defined int grownW = 0
+        defined int grownH = 0
+        bool sizedOnce = false
+        defined bool sizingFirst = false
+        // The drawing order among the children of a panel (docs/ui/containers.md, "ZIndex"): a higher one is drawn later - over the others - and gets the mouse
+        // first; equal ones keep the order of the children. In every panel (Canvas, StackPanel, Grid, ...); the layout and the Tab order do not depend on it.
+        // BringToFront, SendToBack, BringForward, SendBackward change it.
+        [Default 0]
+        public defined int ZIndex = 0
+        public bool Visible = true
+        public bool Enabled = true
         // What the element draws stays inside its own rectangle (and inside that of its parent): text that is too long is cut at the edge. false
         // only for something that is meant to reach out (Root.DrawChild).
-        bool ClipToBounds = true
-        // the mouse pointer over the element (UI.Cursor; -1: that of the element around it)
-        UI.Cursor cursor = UI.Cursor.Inherit
-        bool Hover = false
-        bool Pressed = false
-        bool Focused = false
-        Element parent
+        public bool ClipToBounds = true
+        /// <summary>The mouse pointer over the element (UI.Cursor.Arrow, IBeam, Hand, SizeWE, ...; Inherit: that of the element around it).</summary>
+        public UI.Cursor Cursor = UI.Cursor.Inherit
+        [NoMarkup]
+        public bool Hover = false
+        [NoMarkup]
+        public bool Pressed = false
+        [NoMarkup]
+        public bool Focused = false
+        // Is the look of its window the dark one (Root.Dark)? A state like Hover: a trigger of a style asks for it, so one style has the colours of both looks (false before the element is shown).
+        [NoMarkup]
+        public bool Dark { get { return this.Host != undefined && this.Host.Dark == true } }
+        // HasFocus was set before the element belongs to a root: it asks for the START focus (the root takes it when the element is first prepared, Prepare)
+        bool wantsFocus = false
+        [NoMarkup]
+        public Element Parent
         // A short text that appears under the pointer when it rests on the element (Root.toolTipDelay); "" none. A child without one shows its parent's.
-        string ToolTip = ""
+        public string ToolTip = ""
         // Appearance: undefined = the control takes the colours of the theme (states like hover then change them themselves)
-        Brush Background
-        Brush Foreground
-        Pen Pen
+        public Brush Background
+        public Brush Foreground
+        public Pen Pen
         // The font of the text of this element (and of the elements inside it, unless they choose their own): a name for Fonts.Get - a font added with Fonts.Add, a built-in one
-        // ("8x14", "8x8") or one installed on the system. "" = that of the surrounding element, in the end `theme.font` (default "": the console font of the renderer).
-        // fontSize is the height of the letters in pixels (0 = that of the surrounding element, in the end `theme.fontSize`); the bitmap fonts ignore it.
-        string Font = ""
-        defined int FontSize = 0
+        // ("8x8", "8x14", "8x16") or one installed on the system. "" = that of the surrounding element, in the end `theme.font` (default "": the console font of the renderer).
+        // fontSize is the height of the letters in pixels (0 = that of the surrounding element, in the end `theme.fontSize`). "8x8" and "8x16" keep
+        // their own 8 and 16 pixels as long as no element says a size; a bitmap font in another size is drawn in larger or fewer pixels.
+        public string Font = ""
+        public defined int FontSize = 0
+        // Ligatures of a TrueType font in the text of this element (Renderer.TextLigatures; the code editor turns them off, so that every character shows as typed).
+        public bool Ligatures = true
         // Name (for the parts of a template, see FindPart)
-        string Name = ""
+        [NoMarkup]
+        public string Name = ""
         // Own resources (undefined until you assign a ResourceDictionary) and style (undefined: the implicit style, see StyleKey)
         ResourceDictionary resources
-        Style Style
+        public Style Style
         // Template for the appearance of controls (ControlTemplate); templateRoot is the subtree built from it
-        ControlTemplate Template
+        public ControlTemplate Template
         Element templateRoot
-        Root host
+        // The subtree that stands for this control (undefined: it draws itself, or the template is not built yet)
+        [NoMarkup]
+        public Element TemplateRoot { get { return this.templateRoot } }
+        [NoMarkup]
+        public Root Host
         // State of style, template, bindings
         bool styled = false
         // the root observes the fields of this element (probe), and it has already been arranged once
-        bool watched = false
-        bool laid = false
+        [NoMarkup]
+        public bool Watched = false
+        [NoMarkup]
+        public bool Laid = false
         Style appliedStyle
-        List styleStates
-        List templateStates
-        List templateParts
-        List bindings
+        [NoMarkup]
+        public List<TriggerState> StyleStates
+        [NoMarkup]
+        public List<TriggerState> TemplateStates
+        List<Element> templateParts
+        List<Binding> bindings
 
-        // Context menu (list of MenuItem) that a right click on the element or a descendant shows (see Root.ShowMenu)
-        List contextMenu
+        // Context menu (list of MenuItem) that a right click on the element or a descendant shows (see Root.ShowMenu); SetContextMenu sets it from the rows of
+        // one MenuItem that the element keeps (the markup's <ContextMenu>)
+        [NoMarkup]
+        public List<MenuItem> ContextMenu
+        MenuItem contextHolder
+        // the rows of the last built-in context menu (BuiltInMenu)
+        MenuItem builtInHolder
         // Floating element (see Root.ShowPopup): is destroyed when closed / has opened it / wants the keys as long as it is on top
-        bool transient = false
-        Element owner
-        bool grabsKeys = false
+        [NoMarkup]
+        public bool Transient = false
+        [NoMarkup]
+        public Element Owner
+        [NoMarkup]
+        public bool GrabsKeys = false
 
         // Result of the layout
         // cw/ch: content size (without margin), dw/dh: desired size (with margin)
-        defined int cw = 0
-        defined int ch = 0
-        defined int dw = 0
-        defined int dh = 0
+        [NoMarkup]
+        public defined int Cw = 0
+        [NoMarkup]
+        public defined int Ch = 0
+        [NoMarkup]
+        public defined int Dw = 0
+        [NoMarkup]
+        public defined int Dh = 0
         // Position in the container and size after Arrange
-        defined int rx = 0
-        defined int ry = 0
-        defined int actualWidth = 0
-        defined int actualHeight = 0
+        [NoMarkup]
+        public defined int Rx = 0
+        [NoMarkup]
+        public defined int Ry = 0
+        [NoMarkup]
+        public defined int ActualWidth = 0
+        [NoMarkup]
+        public defined int ActualHeight = 0
         // Position on the screen at the last drawing
-        defined int ax = 0
-        defined int ay = 0
+        [NoMarkup]
+        public defined int Ax = 0
+        [NoMarkup]
+        public defined int Ay = 0
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) {
             this.Left = x
@@ -103,50 +200,173 @@ namespace UI {
 
         // The element around this one for inheriting the font: its parent, for a floating element (a menu) the one that opened it.
         UI.Element Outer() {
-            if (this.parent != undefined) { return this.parent }
-            return this.owner
+            if (this.Parent != undefined) { return this.Parent }
+            return this.Owner
         }
 
         // The name of the font of this element: its own `font`, else that of the nearest element around it that has one, else `theme.font`.
-        string FontName(Root root) {
+        public string FontName(Root root) {
             var e = this
             while (e != undefined) {
                 if (e.Font != "") { return e.Font }
                 e = e.Outer()
             }
-            return root.theme.font
+            return root.Theme.Font
         }
 
         // The size of the letters in pixels, in the same way.
-        defined int FontPixels(Root root) {
+        public defined int FontPixels(Root root) {
             var e = this
             while (e != undefined) {
                 if (e.FontSize > 0) { return e.FontSize }
                 e = e.Outer()
             }
-            return root.theme.fontSize
+            var name = this.FontName(root)
+            if (name == "8x8") { return 8 }
+            if (name == "8x16") { return 16 }
+            return root.Theme.FontSize
         }
 
         // The width of `text` in the font of this element, and the height of a line of text.
-        defined int TextWidth(Root root, string text) { return root.renderer.TextWidth(text, root.FontFor(this.FontName(root)), this.FontPixels(root)) }
-        defined int TextHeight(Root root) { return root.renderer.TextHeight(root.FontFor(this.FontName(root)), this.FontPixels(root)) }
+        public defined int TextWidth(Root root, string text) {
+            if (this.Ligatures) { return root.Renderer.TextWidth(text, root.FontFor(this.FontName(root)), this.FontPixels(root)) }
+            var r = root.Renderer
+            var was = r.TextLigatures
+            r.TextLigatures = false
+            var w = r.TextWidth(text, root.FontFor(this.FontName(root)), this.FontPixels(root))
+            r.TextLigatures = was
+            return w
+        }
+        public defined int TextHeight(Root root) { return root.Renderer.TextHeight(root.FontFor(this.FontName(root)), this.FontPixels(root)) }
 
         // Draws `text` in the font of this element with its upper left corner at (x, y) (brush `brush` for the letters).
-        undefined DrawString(Root root, defined int x, defined int y, string text, Brush brush) {
-            root.renderer.DrawText(x, y, text, brush, undefined, root.FontFor(this.FontName(root)), this.FontPixels(root))
+        public undefined DrawString(Root root, defined int x, defined int y, string text, Brush brush) {
+            if (this.Ligatures) {
+                root.Renderer.DrawText(x, y, text, brush, undefined, root.FontFor(this.FontName(root)), this.FontPixels(root))
+                return
+            }
+            var r = root.Renderer
+            var was = r.TextLigatures
+            r.TextLigatures = false
+            r.DrawText(x, y, text, brush, undefined, root.FontFor(this.FontName(root)), this.FontPixels(root))
+            r.TextLigatures = was
         }
 
-        // The key under which implicit styles for this kind of element are stored (ResourceDictionary.AddStyle); derived classes inherit it.
-        string StyleKey() { return "Element" }
+        // The width of `text` in bold (the bold face of the font where there is one, else the font with the synthetic bold of the renderer: a pixel wider) and
+        // `DrawBoldString`, which draws it: the one place where bold text of the controls (menu headings, bold tree nodes) is made - never the text twice, one pixel apart
+        // (the anti-aliased edges of the glyphs would be blended twice).
+        public defined int BoldTextWidth(Root root, string text) {
+            var face = root.BoldFontFor(this.FontName(root))
+            if (face != undefined) { return root.Renderer.TextWidth(text, face, this.FontPixels(root)) }
+            var r = root.Renderer
+            var was = r.TextBold
+            r.TextBold = true
+            var w = this.TextWidth(root, text)
+            r.TextBold = was
+            return w
+        }
+
+        public undefined DrawBoldString(Root root, defined int x, defined int y, string text, Brush brush) {
+            var r = root.Renderer
+            var face = root.BoldFontFor(this.FontName(root))
+            if (face != undefined) {
+                var ligatures = r.TextLigatures
+                if (!this.Ligatures) { r.TextLigatures = false }
+                r.DrawText(x, y, text, brush, undefined, face, this.FontPixels(root))
+                r.TextLigatures = ligatures
+                return
+            }
+            var was = r.TextBold
+            r.TextBold = true
+            this.DrawString(root, x, y, text, brush)
+            r.TextBold = was
+        }
+
+        // The key of this kind of element among the implicit styles (ResourceDictionary.AddStyle); a derived class inherits it. It is the key of the class itself: the whole
+        // class chain counts, see StyleKeys.
+        public string StyleKey() { return "Element" }
+
+        // The keys of the styles that apply to this element, the base class first: `Element`, `Panel`, `StackPanel`, `Stack` and then the classes of a project (`App.Toolbar`: the qualified
+        // name, so that two classes of one name in two namespaces stay apart; a class of ui is its simple name). The class of a `StyleKey()` that is none of them
+        // (`ToolTipPopup` is "ToolTip") comes last. Cached per class in the root of the
+        // element (not in a static: the pages of `http.pages` have their roots in threads of their own).
+        public List<string> StyleKeys() {
+            // (the class is told by the text of the object, `<object UI.Button>`: Type.Of costs time, the cache lives as long as the root; a class with a
+            // ToString() of its own has no such text and is looked at every time)
+            var id = "" + this
+            var cacheable = this.Host != undefined && id.StartsWith("<object ")
+            if (cacheable && this.Host.StyleChains.ContainsKey(id)) { return this.Host.StyleChains[id] }
+            var keys = new List<string>()
+            any t = Type.Of(this)
+            while (t != undefined) {
+                var n = t.Name
+                if (n.StartsWith("UI.") || n.StartsWith("Markdown.")) { n = n.Substring(n.LastIndexOf(".") + 1) }
+                keys.Insert(0, n)
+                t = t.Base
+            }
+            var own = this.StyleKey()
+            if (!keys.Contains(own)) { keys.Add(own) }
+            if (!cacheable) { return keys }
+            this.Host.StyleChains[id] = keys
+            return keys
+        }
+
+        // The implicit styles of the class chain (StyleKeys), each found from this element upwards (the nearest dictionary of that key). THE RULE where two styles set the same
+        // property: they are applied from the base class to the derived one, so the style of the more derived class is applied last and wins (a style of `Toolbar` beats one of
+        // `Stack`, which beats one of `Element`) - whichever dictionary each one is in. To make the first win instead, count the loop down instead of up (docs/ui/styling.md).
+        undefined ApplyImplicitStyles() {
+            // the dictionaries with styles from here upwards (nearest first), found once: without any, nothing is looked for
+            UI.ResourceDictionary one = undefined
+            List<UI.ResourceDictionary> several = undefined
+            var e = this
+            while (e != undefined) {
+                if (e.resources != undefined && e.resources.HasStyles()) {
+                    if (one == undefined) { one = e.resources }
+                    else {
+                        if (several == undefined) { several = new List<UI.ResourceDictionary>(); several.Add(one) }
+                        several.Add(e.resources)
+                    }
+                }
+                e = e.Parent
+            }
+            if (this.Host != undefined && this.Host.Resources.HasStyles()) {
+                if (one == undefined) { one = this.Host.Resources }
+                else {
+                    if (several == undefined) { several = new List<UI.ResourceDictionary>(); several.Add(one) }
+                    several.Add(this.Host.Resources)
+                }
+            }
+            if (one == undefined) { return }
+            if (several == undefined) {
+                // one dictionary (the usual case): what it finds for the class chain is kept in it
+                var list = one.StylesFor(this)
+                for (var i = 0; i < list.Count; i = i + 1) {
+                    this.appliedStyle = list[i]
+                    list[i].Apply(this)
+                }
+                return
+            }
+            var keys = this.StyleKeys()
+            for (var i = 0; i < keys.Count; i = i + 1) {
+                for (var k = 0; k < several.Count; k = k + 1) {
+                    var found = several[k].FindStyle(keys[i])
+                    if (found != undefined) {
+                        this.appliedStyle = found
+                        found.Apply(this)
+                        break
+                    }
+                }
+            }
+        }
 
         // The element (or a descendant) with this name, otherwise undefined.
-        UI.Element FindName(string name) {
+        public UI.Element FindName(string name) {
             if (this.Name == name) { return this }
             return undefined
         }
 
         // A part of the template of this element (or the element itself for "").
-        UI.Element FindPart(string part) {
+        public UI.Element FindPart(string part) {
             if (part == "") { return this }
             if (this.templateRoot != undefined) { return this.templateRoot.FindName(part) }
             return this.FindName(part)
@@ -160,108 +380,125 @@ namespace UI {
                     var found = e.resources.FindStyle(key)
                     if (found != undefined) { return found }
                 }
-                e = e.parent
+                e = e.Parent
             }
-            if (this.host != undefined) { return this.host.resources.FindStyle(key) }
+            if (this.Host != undefined) { return this.Host.Resources.FindStyle(key) }
             return undefined
         }
 
         // The resource for `key` from this element upwards (lastly that of the root), otherwise undefined. Before the first layout there are only those of the ancestors.
-        any FindResource(string key) {
+        public any FindResource(string key) {
             var e = this
             while (e != undefined) {
                 if (e.resources != undefined && e.resources.Has(key)) { return e.resources.Get(key) }
-                e = e.parent
+                e = e.Parent
             }
-            if (this.host != undefined) { return this.host.resources.Get(key) }
+            if (this.Host != undefined) { return this.Host.Resources.Get(key) }
             return undefined
         }
 
         // Creates the resources of this element if it has none yet, and returns them.
-        UI.ResourceDictionary Resources() {
+        public UI.ResourceDictionary Resources() {
             if (this.resources == undefined) { this.resources = new ResourceDictionary() }
             return this.resources
         }
 
         // Register a trigger of the style with this element.
-        undefined AddTrigger(Trigger trigger) {
-            if (this.styleStates == undefined) { this.styleStates = new List() }
+        public undefined AddTrigger(Trigger trigger) {
+            if (this.StyleStates == undefined) { this.StyleStates = new List<TriggerState>() }
             var state = new TriggerState(trigger)
             state.TakeTo(this)
-            this.styleStates.Add(state)
+            this.StyleStates.Add(state)
         }
 
         // Connects a property of this element with that of another object (see Binding).
-        UI.Binding Bind(string property, any source, string sourceProperty, bool twoWay = false, Converter converter = undefined, bool once = false) {
-            if (this.bindings == undefined) { this.bindings = new List() }
+        // `relation` says where the source comes from (UI.BindingSource): the object `source` (the data item of a row, a named element, the control of a template), the element
+        // itself (Self), its parent (Parent) or its nearest ancestor of the class `relClass` - `relLevel` counts the ones of that class (2: the second nearest). A source that is
+        // found from the element follows it when it is moved to another parent. The path starts at the source object itself.
+        // `strict`: a step of the path that names a member the source does not have is a MissingMemberException when the binding synchronises (lax: the binding shows nothing).
+        public UI.Binding Bind(string property, any source, string sourceProperty, bool twoWay = false, Converter converter = undefined, bool once = false, int relation = 0, string relClass = "", int relLevel = 1, bool strict = false) {
+            if (this.bindings == undefined) { this.bindings = new List<Binding>() }
             var binding = new Binding(this, property, source, sourceProperty, twoWay, converter, once)
+            binding.SetRelation(relation, relClass, relLevel)
+            binding.Strict = strict
             binding.TakeTo(this)
             this.bindings.Add(binding)
             return binding
         }
 
-        undefined ClearStyle() {
-            if (this.styleStates == undefined) { return }
-            for (var i = 0; i < this.styleStates.Count; i = i + 1) {
-                any state = this.styleStates[i]
-                if (state.active) { state.Deactivate() }
+        public undefined ClearStyle() {
+            if (this.StyleStates == undefined) { return }
+            for (var i = 0; i < this.StyleStates.Count; i = i + 1) {
+                TriggerState state = this.StyleStates[i]
+                if (state.Active) { state.Deactivate() }
                 delete state
             }
-            this.styleStates = new List()
+            this.StyleStates.Clear()   // (the list stays: `= new List<..>()` would keep the old one until the element goes)
         }
 
         // Builds the parts from the template.
         undefined BuildTemplate() {
-            var make = this.Template.factory
+            var make = this.Template.Factory
             any tree = make(this)
             tree.TakeTo(this)
-            tree.parent = this
-            this.templateRoot = tree
-            this.templateParts = new List()
-            for (var i = 0; i < this.Template.bindings.Count; i = i + 1) {
-                this.templateParts.Add(tree.FindName(this.Template.bindings[i].part))
+            tree.Parent = this
+            this.templateRoot = tree!UI.Element
+            this.templateParts = new List<Element>()
+            for (var i = 0; i < this.Template.Bindings.Count; i = i + 1) {
+                this.templateParts.Add(tree.FindName(this.Template.Bindings[i].Part))
             }
-            this.templateStates = new List()
-            for (var j = 0; j < this.Template.triggers.Count; j = j + 1) {
-                var state = new TriggerState(this.Template.triggers[j])
+            this.TemplateStates = new List<TriggerState>()
+            for (var j = 0; j < this.Template.Triggers.Count; j = j + 1) {
+                var state = new TriggerState(this.Template.Triggers[j])
                 state.TakeTo(this)
-                this.templateStates.Add(state)
+                this.TemplateStates.Add(state)
             }
         }
 
         // The element has changed: its area will be repainted at the next update (changes to the fields of the element report themselves; for changes
         // IN an object it uses - a brush, a list, a geometry - you call this yourself).
-        undefined Invalidate() {
-            var r = this.host
-            if (r != undefined) { r.InvalidateRect(this.ax, this.ay, this.actualWidth, this.actualHeight) }
+        public undefined Invalidate() {
+            var r = this.Host
+            if (r != undefined) {
+                r.Noted(this, "Invalidate")
+                r.InvalidateRect(this.Ax, this.Ay, this.ActualWidth, this.ActualHeight)
+            }
+        }
+
+        // As Invalidate, when only the picture of the element is another one: nothing is measured and arranged again, and other areas of the frame stay as they are (Root.RepaintRect) -
+        // for what moves many times a second.
+        public undefined Repaint() {
+            var r = this.Host
+            if (r != undefined) {
+                r.Noted(this, "Repaint")
+                r.RepaintRect(this.Ax, this.Ay, this.ActualWidth, this.ActualHeight)
+            }
         }
 
         // Before every arranging and painting (Root.Update): apply the style (the first time), build the template, reconcile bindings, check triggers, and poll the descendants.
         // Changes that arise in the process report themselves to the interface like any other.
-        undefined Poll(Root root) {
+        public undefined Poll(Root root) {
             this.Prepare(root)
             if (this.templateRoot != undefined) { this.templateRoot.Poll(root) }
         }
 
         // Must the element (at screen position ax, ay) be painted - does it lie in the area that is currently being repainted? Sets ax and ay while doing so.
-        bool NeedsDraw(Root root, defined int ax, defined int ay) {
-            this.ax = ax
-            this.ay = ay
-            return root.Needs(ax, ay, this.actualWidth, this.actualHeight)
+        public bool NeedsDraw(Root root, defined int ax, defined int ay) {
+            this.Ax = ax
+            this.Ay = ay
+            return root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)
         }
 
         undefined Prepare(Root root) {
-            this.host = root
+            this.Host = root
             root.Watch(this)
+            if (this.wantsFocus) {
+                this.wantsFocus = false
+                root.FocusElement(this)
+            }
             if (!this.styled) {
                 this.styled = true
-                if (this.Style == undefined) {
-                    var found = this.FindStyle(this.StyleKey())
-                    if (found != undefined) {
-                        this.appliedStyle = found
-                        found.Apply(this)
-                    }
-                }
+                if (this.Style == undefined) { this.ApplyImplicitStyles() }
             }
             if (this.Style != undefined && this.Style != this.appliedStyle) {
                 this.ClearStyle()
@@ -273,102 +510,377 @@ namespace UI {
                 for (var b = 0; b < this.bindings.Count; b = b + 1) { this.bindings[b].Sync() }
             }
             if (this.templateRoot != undefined) {
-                for (var i = 0; i < this.Template.bindings.Count; i = i + 1) {
-                    any part = this.templateParts[i]
+                for (var i = 0; i < this.Template.Bindings.Count; i = i + 1) {
+                    var part = this.templateParts[i]
                     if (part == undefined) { continue }
-                    any binding = this.Template.bindings[i]
-                    if (!Reflect.Has(this, binding.ownerProperty) || !Reflect.Has(part, binding.partProperty)) { continue }
-                    any value = Reflect.Get(this, binding.ownerProperty)
-                    if (Reflect.Get(part, binding.partProperty) != value) { Reflect.Set(part, binding.partProperty, value) }
+                    var binding = this.Template.Bindings[i]
+                    if (!Reflect.Has(this, binding.OwnerProperty) || !Reflect.Has(part, binding.PartProperty)) { continue }
+                    any value = Reflect.Get(this, binding.OwnerProperty)
+                    if (Reflect.Get(part, binding.PartProperty) != value) { UI.M.Put(part, binding.PartProperty, value) }
                 }
-                for (var k = 0; k < this.templateStates.Count; k = k + 1) { this.templateStates[k].Update(this) }
+                for (var k = 0; k < this.TemplateStates.Count; k = k + 1) { this.TemplateStates[k].Update(this) }
             }
-            if (this.styleStates != undefined) {
-                for (var j = 0; j < this.styleStates.Count; j = j + 1) { this.styleStates[j].Update(this) }
+            if (this.StyleStates != undefined) {
+                for (var j = 0; j < this.StyleStates.Count; j = j + 1) { this.StyleStates[j].Update(this) }
             }
         }
+
+        // The context menu: the rows of `holder` (a MenuItem whose submenu they are - `<ContextMenu>` in the markup); the element keeps the holder, the one
+        // before is destroyed. undefined: none.
+        public undefined SetContextMenu(MenuItem holder) {
+            var old = this.contextHolder
+            this.contextHolder = undefined
+            this.ContextMenu = undefined
+            if (old != undefined && old is from this) { delete old }   // (one that was given to somebody else stays)
+            if (holder == undefined) { return }
+            holder.TakeTo(this)
+            this.contextHolder = holder
+            this.ContextMenu = holder.Items
+        }
+
+        // The built-in context menu of the element (a text field: Cut, Copy, Paste ... in the current culture, UI.Texts.EditMenu), shown by a right click
+        // when no element from here upwards has a contextMenu; undefined: none. KeepMenu keeps the rows (the menu before goes).
+        public List<MenuItem> BuiltInMenu(Root root) { return undefined }
+
+        public List<MenuItem> KeepMenu(MenuItem holder) {
+            var old = this.builtInHolder
+            this.builtInHolder = undefined
+            if (old != undefined && old is from this) { delete old }
+            holder.TakeTo(this)
+            this.builtInHolder = holder
+            return holder.Items
+        }
+
+        // A short key for the element around the focus (a tab control: Ctrl+Tab, Ctrl+W): the root asks the focused element and then the ones around it,
+        // from the inside out, before the focused element gets the key (after Root.onKeyPreview). true uses it up.
+        public bool PreviewKey(Root root, UI.Keys key, UI.KeyMods mod) { return false }
 
         // Can the element receive keyboard focus (Tab, click)?
-        bool Focusable() { return false }
+        public bool Focusable() { return false }
 
-        // The corners of the element when it floats (a menu, a popup): its shadow follows them (Root.PopupShadow). 0: square.
-        defined int PopupRadius(Root root) { return 0 }
-
-        // The content (without margin): sets cw/ch. aw/ah: at most this much space (-1: unbounded). An element without content wants nothing.
-        undefined MeasureCore(Root root, defined int aw, defined int ah) {
-            this.cw = 0
-            this.ch = 0
+        // Has the element the keyboard focus of its window - live, the same as `Focused` (the frame, the triggers). Setting it:
+        //  - on an element that is not yet part of a window (a tree built in code or the markup's `HasFocus="true"`): it asks for the START focus - when the
+        //    window first shows the element, the root gives it the focus. If several elements of a window ask, the LATER one in the tree (the order of the
+        //    markup, of the Add calls) wins; the earlier ones lose it silently - in the end exactly one element has the focus. `false` withdraws the request.
+        //  - on an element of a window (the root knows it): `true` moves the focus here (as Root.SetFocus; an element that does not take the focus - not
+        //    Focusable, not Visible or not Enabled - stays as it is), `false` on the focused element takes the focus away (the window has it, no element:
+        //    the keys go to Root.onKeyPreview). `false` on an element without the focus changes nothing.
+        public bool HasFocus {
+            get { return this.Focused }
+            set {
+                var r = this.Host
+                if (r == undefined) {
+                    this.wantsFocus = value
+                    return
+                }
+                this.wantsFocus = false
+                if (value) { r.FocusElement(this) }
+                else if (r.FocusedElement == this) { r.SetFocus(undefined) }
+            }
         }
 
-        undefined Measure(Root root, defined int aw, defined int ah) {
+        // The edges of the Panel or Canvas the element keeps its distance to (UI.Anchor; default Top, Left - see the enum and docs/ui/containers.md). In markup
+        // `Anchor="Top, Right"` (also `Top|Right`, `None`). Setting it on an element that a Panel/Canvas has laid out already keeps it where it is now: its
+        // present place and size become its Left/Top (Width/Height where it was stretched), meant for the container's present size - as WinForms does.
+        // With an anchor other than Top, Left the alignments (HorizontalAlign, VerticalAlign) do not apply, except Fill: it wins on its axis.
+        [Default "Top, Left"]
+        public UI.Anchor Anchor {
+            get { return this.anchorValue }
+            set {
+                if (value == this.anchorValue) { return }
+                if (this.Laid && this.placedAbsolutely && this.Parent != undefined) {
+                    this.FreezePlace()
+                    this.Parent.Invalidate()
+                }
+                this.anchorValue = value
+            }
+        }
+
+        // The present place and size (of the last layout) become Left/Top (and Width/Height where the element was stretched), meant for the container's present size.
+        undefined FreezePlace() {
+            // (an axis that Fill stretches is not placed by Left and Width: they stay as they are)
+            var fw = this.StretchesWidth()
+            var fh = this.StretchesHeight()
+            if (!fw) { this.Left = this.Rx - this.Margin.Left }
+            if (!fh) { this.Top = this.Ry - this.Margin.Top }
+            if (!fw && !this.AutoSize && this.ActualWidth != this.Dw - this.Margin.Left - this.Margin.Right) { this.Width = this.ActualWidth }
+            if (!fh && !this.AutoSize && this.ActualHeight != this.Dh - this.Margin.Top - this.Margin.Bottom) { this.Height = this.ActualHeight }
+            this.anchorRefW = -1
+            this.anchorRefH = -1
+        }
+
+        // For a designer (Panel.SetBounds): Left/Top/Width/Height were set for the container's present size `w` x `h` (-1: the size at the next layout).
+        public undefined AnchorFrom(defined int w, defined int h) {
+            this.anchorRefW = w
+            this.anchorRefH = h
+        }
+
+        // Width/Height as they are now are the designed size, whatever size the element gets before its first layout: the root calls it for its panel when it
+        // is made, before a window manager, a maximized window or a restored size change it (Root.CheckSize sets the panel's Width/Height to the window's).
+        public undefined KeepDesignSize() {
+            this.keptW = this.Width
+            this.keptH = this.Height
+        }
+
+        // ---- ZIndex ----
+        // Brings the element over all other children of its panel (Panel.ZOrder), puts it under all of them, or one step up or down - by changing ZIndex: of this
+        // element, and of others only where equal values would not give the order (the order of the children, and with it the layout, stays as it is). Nothing
+        // happens outside a panel.
+        public undefined BringToFront() { this.ZMove(2) }
+        public undefined SendToBack() { this.ZMove(-2) }
+        public undefined BringForward() { this.ZMove(1) }
+        public undefined SendBackward() { this.ZMove(-1) }
+
+        undefined ZMove(defined int how) {
+            any p = this.Parent
+            if (p == undefined || !(p is of UI.Panel)) { return }
+            p.MoveInZOrder(this, how)
+        }
+
+        // Moves the focus of the window to this element (HasFocus = true); false: it does not take the focus (see HasFocus). Before the element is part of a window
+        // it asks for the start focus (true then).
+        public bool Focus() {
+            this.HasFocus = true
+            return this.Host == undefined ? this.wantsFocus : this.Focused
+        }
+
+        // The corners of the element when it floats (a menu, a popup): its shadow follows them (Root.PopupShadow). 0: square.
+        public defined int PopupRadius(Root root) { return 0 }
+
+        // The content (without margin): sets cw/ch. aw/ah: at most this much space (-1: unbounded). An element without content wants nothing.
+        public undefined MeasureCore(Root root, defined int aw, defined int ah) {
+            this.Cw = 0
+            this.Ch = 0
+        }
+
+        public undefined Measure(Root root, defined int aw, defined int ah) {
             if (!this.Visible) {
-                this.dw = 0
-                this.dh = 0
+                this.Dw = 0
+                this.Dh = 0
                 return
             }
-            var mw = this.Margin.left + this.Margin.right
-            var mh = this.Margin.top + this.Margin.bottom
+            var mw = this.Margin.Left + this.Margin.Right
+            var mh = this.Margin.Top + this.Margin.Bottom
             var iw = aw
             var ih = ah
             if (iw >= 0) { iw = UI.M.Max(0, iw - mw) }
             if (ih >= 0) { ih = UI.M.Max(0, ih - mh) }
-            // a fixed size applies, no matter how much space is available
-            if (this.Width >= 0) { iw = this.Width }
-            if (this.Height >= 0) { ih = this.Height }
+            // a fixed size applies, no matter how much space is available (AutoSize: the content decides, Width and Height are not looked at; nor are they on an axis
+            // that a Panel stretches, MeasureInPanel)
+            var auto = this.AutoSize
+            var fixedW = !auto && this.Width >= 0 && !this.freeWidth
+            var fixedH = !auto && this.Height >= 0 && !this.freeHeight
+            if (fixedW) { iw = this.Width }
+            if (fixedH) { ih = this.Height }
             if (this.MaxWidth >= 0 && (iw < 0 || iw > this.MaxWidth)) { iw = this.MaxWidth }
             if (this.MaxHeight >= 0 && (ih < 0 || ih > this.MaxHeight)) { ih = this.MaxHeight }
-            this.cw = 0
-            this.ch = 0
-            this.MeasureContent(root, iw, ih)
-            var w = this.cw
-            var h = this.ch
-            if (this.Width >= 0) { w = this.Width }
-            if (this.Height >= 0) { h = this.Height }
+            this.Cw = 0
+            this.Ch = 0
+            if (auto) { this.MeasureAuto(root, iw, ih) } else { this.MeasureContent(root, iw, ih) }
+            var w = this.Cw
+            var h = this.Ch
+            if (fixedW) { w = this.Width }
+            if (fixedH) { h = this.Height }
             w = UI.M.Clamp(w, this.MinWidth, this.MaxWidth)
             h = UI.M.Clamp(h, this.MinHeight, this.MaxHeight)
-            this.dw = w + mw
-            this.dh = h + mh
+            this.Dw = w + mw
+            this.Dh = h + mh
+        }
+
+        // AutoSize: the content as big as it wants - measured without limit - and, only if that is more than there is room for (iw x ih: -1 no limit; MaxWidth/MaxHeight
+        // are in it already), measured again within the room. The axis along which it fitted keeps the size it wanted (a Grid does not stretch its stars there, a
+        // text does not wrap), so a content that is too high only wraps/scrolls along the height.
+        undefined MeasureAuto(Root root, defined int iw, defined int ih) {
+            this.MeasureContent(root, -1, -1)
+            var nw = this.Cw
+            var nh = this.Ch
+            var fitsW = iw < 0 || nw <= iw
+            var fitsH = ih < 0 || nh <= ih
+            if (fitsW && fitsH) { return }
+            this.MeasureContent(root, fitsW ? nw : iw, fitsH ? nh : ih)
         }
 
         // Arranges the children (their space is w x h). An element without children does nothing.
-        undefined ArrangeCore(Root root, defined int w, defined int h) { }
+        public undefined ArrangeCore(Root root, defined int w, defined int h) { }
+
+        // Does the element fill the width (height) of its space? (Fill, and Auto: the default) With Auto a fixed Width (Height) wins: then it sits at the start.
+        // AutoSize wins over all of it: the content gives the size.
+        public bool FillsWidth() { return !this.AutoSize && (this.HorizontalAlign == UI.HAlign.Fill || this.HorizontalAlign == UI.HAlign.Auto) }
+        public bool FillsHeight() { return !this.AutoSize && (this.VerticalAlign == UI.VAlign.Fill || this.VerticalAlign == UI.VAlign.Auto) }
+
+        // Is the element stretched over the whole width (height) of its space, whatever its Width (Height) says? Only with an explicit Fill. The space is the Panel or
+        // Canvas (Left and Top do not count either), the inside of a Border, the cells of a Grid, ...
+        public bool StretchesWidth() { return !this.AutoSize && this.HorizontalAlign == UI.HAlign.Fill }
+        public bool StretchesHeight() { return !this.AutoSize && this.VerticalAlign == UI.VAlign.Fill }
+
+        // The Measure of a Panel or Canvas that has the room aw x ah (-1: unbounded): a child is as big as it is, wherever it lies; on an axis it stretches along it
+        // gets the room, without its Width (Height). `bounded`: also the other children get no more than what is left behind their Left/Top.
+        public undefined MeasureInPanel(Root root, defined int aw, defined int ah, bool bounded) {
+            this.freeWidth = this.StretchesWidth()
+            this.freeHeight = this.StretchesHeight()
+            var w = -1
+            var h = -1
+            if (this.freeWidth) { w = aw }
+            else if (bounded && aw >= 0) { w = UI.M.Max(0, aw - this.Left) }
+            if (this.freeHeight) { h = ah }
+            else if (bounded && ah >= 0) { h = UI.M.Max(0, ah - this.Top) }
+            this.Measure(root, w, h)
+            this.freeWidth = false
+            this.freeHeight = false
+        }
 
         // The space in the container is (px, py, pw, ph), margin included.
-        undefined Arrange(Root root, defined int px, defined int py, defined int pw, defined int ph) {
+        public undefined Arrange(Root root, defined int px, defined int py, defined int pw, defined int ph) {
             if (!this.Visible) {
-                if (this.actualWidth != 0 || this.actualHeight != 0) { root.layoutMoved = true }
-                this.actualWidth = 0
-                this.actualHeight = 0
+                if (this.ActualWidth != 0 || this.ActualHeight != 0) { root.LayoutMoved = true }
+                this.ActualWidth = 0
+                this.ActualHeight = 0
                 return
             }
-            var ml = this.Margin.left
-            var mt = this.Margin.top
-            var ew = UI.M.Max(0, pw - this.Margin.left - this.Margin.right)
-            var eh = UI.M.Max(0, ph - this.Margin.top - this.Margin.bottom)
-            var w = this.dw - this.Margin.left - this.Margin.right
-            var h = this.dh - this.Margin.top - this.Margin.bottom
-            if (this.HorizontalAlign == UI.HAlign.Stretch && this.Width < 0) { w = ew }
-            if (this.VerticalAlign == UI.VAlign.Stretch && this.Height < 0) { h = eh }
+            var ml = this.Margin.Left
+            var mt = this.Margin.Top
+            var ew = UI.M.Max(0, pw - this.Margin.Left - this.Margin.Right)
+            var eh = UI.M.Max(0, ph - this.Margin.Top - this.Margin.Bottom)
+            var w = this.Dw - this.Margin.Left - this.Margin.Right
+            var h = this.Dh - this.Margin.Top - this.Margin.Bottom
+            var freeW = this.Width >= 0 && this.StretchesWidth()
+            var freeH = this.Height >= 0 && this.StretchesHeight()
+            if ((freeW && w != ew) || (freeH && h != eh)) {
+                // (its content was measured for its own Width (Height): once more for the space it gets. What it asks its container for stays)
+                var dw = this.Dw
+                var dh = this.Dh
+                this.freeWidth = freeW
+                this.freeHeight = freeH
+                this.Measure(root, pw, ph)
+                this.freeWidth = false
+                this.freeHeight = false
+                this.Dw = dw
+                this.Dh = dh
+            }
+            if (freeW || (this.FillsWidth() && this.Width < 0)) { w = ew }
+            if (freeH || (this.FillsHeight() && this.Height < 0)) { h = eh }
             w = UI.M.Clamp(w, this.MinWidth, this.MaxWidth)
             h = UI.M.Clamp(h, this.MinHeight, this.MaxHeight)
             var ox = 0
             var oy = 0
             if (this.HorizontalAlign == UI.HAlign.Center) { ox = (ew - w) / 2 }
-            else if (this.HorizontalAlign == UI.HAlign.Right) { ox = ew - w }
+            else if (this.HorizontalAlign == UI.HAlign.End) { ox = ew - w }
             if (this.VerticalAlign == UI.VAlign.Center) { oy = (eh - h) / 2 }
-            else if (this.VerticalAlign == UI.VAlign.Bottom) { oy = eh - h }
-            var nx = px + ml + ox
-            var ny = py + mt + oy
-            // if the position or size has changed (or it is the first time), everything must be repainted: what lies next to it may have moved along
-            if (!this.laid || this.rx != nx || this.ry != ny || this.actualWidth != w || this.actualHeight != h) {
-                root.layoutMoved = true
-                this.laid = true
+            else if (this.VerticalAlign == UI.VAlign.End) { oy = eh - h }
+            this.Place(root, px + ml + ox, py + mt + oy, w, h)
+        }
+
+        // Puts the element at (px, py) in its container (the corner of its margin) with the size w x h (without margin; MinWidth...MaxHeight apply), whatever its
+        // alignment says - for containers that decide the size themselves.
+        public undefined ArrangeExact(Root root, defined int px, defined int py, defined int w, defined int h) {
+            if (!this.Visible) {
+                this.Arrange(root, px, py, 0, 0)
+                return
             }
-            this.rx = nx
-            this.ry = ny
-            this.actualWidth = w
-            this.actualHeight = h
+            this.Place(root, px + this.Margin.Left, py + this.Margin.Top, UI.M.Clamp(UI.M.Max(0, w), this.MinWidth, this.MaxWidth), UI.M.Clamp(UI.M.Max(0, h), this.MinHeight, this.MaxHeight))
+        }
+
+        // A Panel or Canvas of the size w x h places the element, each axis on its own: Fill stretches it over the whole width (height) of the panel (Left and Width,
+        // Top and Height do not count; Margin and MinWidth...MaxHeight do), whatever the Anchor says. Else, with the default Anchor (Top, Left), it lies at Left/Top
+        // with the size it asks for (Center and End: in the whole panel); with another Anchor by its distances to the edges, for the size the panel had when
+        // Left/Top/Width/Height were meant for it (taken at the first layout in it: `refW` x `refH`, the panel's designed size at its own first layout, else - and
+        // with -1 - w x h; docs/ui/containers.md, "Absolute layout and anchors").
+        public undefined ArrangeInPanel(Root root, defined int w, defined int h, defined int refW = -1, defined int refH = -1) {
+            this.placedAbsolutely = true
+            if (this.anchorRefW < 0 && w > 0 && h > 0) {
+                this.anchorRefW = refW >= 0 ? refW : w
+                this.anchorRefH = refH >= 0 ? refH : h
+            }
+            if (!this.Visible) {
+                this.Arrange(root, 0, 0, 0, 0)
+                return
+            }
+            var a = this.anchorValue
+            // (AutoSize: the content gives the size - an anchor to both edges keeps the left/top one)
+            var anchored = a != (UI.Anchor.Top | UI.Anchor.Left)
+            var sw = this.StretchesWidth()
+            var sh = this.StretchesHeight()
+            var x = this.Left + this.Margin.Left
+            var y = this.Top + this.Margin.Top
+            var cw = this.Dw - this.Margin.Left - this.Margin.Right
+            var ch = this.Dh - this.Margin.Top - this.Margin.Bottom
+            if (sw) {
+                x = this.Margin.Left
+                cw = w - this.Margin.Left - this.Margin.Right
+            } else if (anchored) {
+                // the change of the panel's size since then (0 while it was never laid out with a size)
+                var dw = this.anchorRefW < 0 ? 0 : w - this.anchorRefW
+                if (a.HasFlag(UI.Anchor.Left)) {
+                    if (a.HasFlag(UI.Anchor.Right) && !this.AutoSize) { cw = cw + dw }
+                } else if (a.HasFlag(UI.Anchor.Right)) { x = x + dw }
+                else { x = x + dw / 2 }
+            } else if (this.HorizontalAlign == UI.HAlign.Center || this.HorizontalAlign == UI.HAlign.End) {
+                x = UI.M.Max(0, w - this.Dw)
+                if (this.HorizontalAlign == UI.HAlign.Center) { x = x / 2 }
+                x = x + this.Margin.Left
+            }
+            if (sh) {
+                y = this.Margin.Top
+                ch = h - this.Margin.Top - this.Margin.Bottom
+            } else if (anchored) {
+                var dh = this.anchorRefH < 0 ? 0 : h - this.anchorRefH
+                if (a.HasFlag(UI.Anchor.Top)) {
+                    if (a.HasFlag(UI.Anchor.Bottom) && !this.AutoSize) { ch = ch + dh }
+                } else if (a.HasFlag(UI.Anchor.Bottom)) { y = y + dh }
+                else { y = y + dh / 2 }
+            } else if (this.VerticalAlign == UI.VAlign.Center || this.VerticalAlign == UI.VAlign.End) {
+                y = UI.M.Max(0, h - this.Dh)
+                if (this.VerticalAlign == UI.VAlign.Center) { y = y / 2 }
+                y = y + this.Margin.Top
+            }
+            this.Place(root, x, y, UI.M.Clamp(UI.M.Max(0, cw), this.MinWidth, this.MaxWidth), UI.M.Clamp(UI.M.Max(0, ch), this.MinHeight, this.MaxHeight), sw, sh)
+        }
+
+        // (fillW, fillH: a Panel or Canvas stretches the element over its whole width, height)
+        undefined Place(Root root, defined int nx, defined int ny, defined int w, defined int h, bool fillW = false, bool fillH = false) {
+            // if the position or size has changed (or it is the first time), everything must be repainted: what lies next to it may have moved along
+            if (!this.Laid || this.Rx != nx || this.Ry != ny || this.ActualWidth != w || this.ActualHeight != h) {
+                root.LayoutMoved = true
+                this.Laid = true
+            }
+            this.Rx = nx
+            this.Ry = ny
+            this.ActualWidth = w
+            this.ActualHeight = h
+            if (this.sizedOnce || w <= 0 || h <= 0) {
+                this.ArrangeContent(root, w, h)
+                return
+            }
+            // the first layout with a size: how much bigger than designed (the designed size: see keptW)
+            this.sizedOnce = true
+            // (stretched over a whole panel it was designed as big as that: it grew by as much)
+            var p = this.Parent
+            var first = p != undefined && p.sizingFirst
+            this.grownW = (fillW ?? false) ? (first ? p.grownW : 0) : this.Grown(w, this.keptW >= 0 ? this.keptW : this.Width, this.Dw - this.Margin.Left - this.Margin.Right, true)
+            this.grownH = (fillH ?? false) ? (first ? p.grownH : 0) : this.Grown(h, this.keptH >= 0 ? this.keptH : this.Height, this.Dh - this.Margin.Top - this.Margin.Bottom, false)
+            this.sizingFirst = true
             this.ArrangeContent(root, w, h)
+            this.sizingFirst = false
+        }
+
+        // The size the children's Left/Top/Width/Height are meant for when a panel of the size `size` (along the width or the height) lays them out for the
+        // first time now: in its own first layout its designed size, else `size`.
+        public defined int DesignedSize(defined int size, bool horizontal) {
+            if (!this.sizingFirst) { return size }
+            return UI.M.Max(0, size - (horizontal ? this.grownW : this.grownH))
+        }
+
+        // How much bigger (negative: smaller) than designed the element is at its first layout with the size `size` (along the width or the height): with a
+        // designed size (Width/Height >= 0) the difference; without one, if its container is in its own first layout and is not of its designed size, the
+        // container's difference - when the container stretched the element (it is not of the size it asks for, `wanted`), and not below that size; else 0
+        // (the size of the first layout counts as designed).
+        defined int Grown(defined int size, defined int designed, defined int wanted, bool horizontal) {
+            if (designed >= 0) { return size - designed }
+            var p = this.Parent
+            if (p == undefined || !p.sizingFirst || size == wanted) { return 0 }
+            var by = horizontal ? p.grownW : p.grownH
+            if (by == 0) { return 0 }
+            return size - UI.M.Max(UI.M.Min(wanted, size), size - by)
         }
 
         // With a template its tree determines the size, otherwise the content of the element itself.
@@ -379,8 +891,8 @@ namespace UI {
                 return
             }
             t.Measure(root, iw, ih)
-            this.cw = t.dw
-            this.ch = t.dh
+            this.Cw = t.Dw
+            this.Ch = t.Dh
         }
 
         undefined ArrangeContent(Root root, defined int w, defined int h) {
@@ -393,77 +905,199 @@ namespace UI {
         }
 
         // Draws the template; false if there is none (then the control draws itself).
-        bool DrawTemplate(Root root, defined int ax, defined int ay) {
+        public bool DrawTemplate(Root root, defined int ax, defined int ay) {
             var t = this.templateRoot
-            this.ax = ax
-            this.ay = ay
+            this.Ax = ax
+            this.Ay = ay
             if (t == undefined) { return false }
-            if (t.Visible) { root.DrawChild(t, ax + t.rx, ay + t.ry) }
+            if (t.Visible) { root.DrawChild(t, ax + t.Rx, ay + t.Ry) }
             return true
         }
 
-        undefined Draw(Root root, defined int ax, defined int ay) {
-            this.ax = ax
-            this.ay = ay
+        public undefined Draw(Root root, defined int ax, defined int ay) {
+            this.Ax = ax
+            this.Ay = ay
         }
 
         // The element (or a descendant) under the screen position (px, py), otherwise undefined.
-        UI.Element HitTest(defined int px, defined int py) {
+        public UI.Element HitTest(defined int px, defined int py) {
             if (!this.Visible) { return undefined }
-            if (px >= this.ax && px < this.ax + this.actualWidth && py >= this.ay && py < this.ay + this.actualHeight) { return this }
+            if (px >= this.Ax && px < this.Ax + this.ActualWidth && py >= this.Ay && py < this.Ay + this.ActualHeight) { return this }
             return undefined
         }
 
         // Collects all focusable elements in drawing order (for Tab).
-        undefined Collect(List list) {
+        public undefined Collect(List<Element> list) {
             if (this.Visible && this.Enabled && this.Focusable()) { list.Add(this) }
         }
 
-        bool Contains(defined int px, defined int py) {
-            return px >= this.ax && px < this.ax + this.actualWidth && py >= this.ay && py < this.ay + this.actualHeight
+        // ---- the data context (docs/ui/markup.md, "Data context") ----
+        // Every element has one: the object that the bindings of markup read from and write to. An element that was given none (SetDataContext) takes the one of its parent
+        // - when it is added to a parent that has one, and again whenever the parent's changes (the elements that took it are told, OnDataContextChanged).
+        any fxContext
+        bool fxHasContext = false
+        // the last notification was about a context that is not undefined (so that adding an element to a tree without any context costs nothing)
+        bool fxContextLive = false
+
+        /// <summary>The data context of the element: its own (SetDataContext) or, without one, that of its parent; undefined when there is none. Assigning it is SetDataContext;
+        /// in markup `DataContext="{Binding Selected}"` gives the element (and what it holds, the elements that have no context of their own) the object that the path of the parent's
+        /// context leads to - undefined gives the context of the parent back.</summary>
+        public any DataContext {
+            get {
+                if (this.fxHasContext) { return this.fxContext }
+                if (this.Parent != undefined) { return this.Parent.DataContext }
+                return undefined
+            }
+            set { this.SetDataContext(value) }
+        }
+
+        /// <summary>Gives the element its own data context (the elements below it that have none of their own follow it); undefined takes it away again (the element follows its parent's).
+        /// An object that is handed over (`SetDataContext(new Model())`, `SetDataContext(take model)`) belongs to the element from now on; a variable of the caller stays the caller's.</summary>
+        public undefined SetDataContext(any context) {
+            // (a context handed over - `new Model()`, `take model` - belongs to this element from now on)
+            this.fxContext = try take context
+            this.fxHasContext = context != undefined
+            this.fxPropagateContext()
+        }
+
+        /// <summary>Gives the element a data context of its own even when it is undefined: the element has it and does not follow its parent's then. The row of a list gets its item this way
+        /// (docs/ui/markup.md, "Data context"): a row whose item is undefined has no context. Unlike SetDataContext the object is not taken (it belongs to whoever has it: the list),
+        /// and undefined is a context as well.</summary>
+        public undefined SetOwnDataContext(any context) {
+            this.fxContext = context
+            this.fxHasContext = true
+            this.fxPropagateContext()
+        }
+
+        /// <summary>Called when the data context of the element changed (its own, or that of an ancestor that it follows): a class with bindings connects them to the new one.</summary>
+        public undefined OnDataContextChanged() { }
+
+        /// <summary>The elements below this one, as far as the data context has to reach them (a container overrides it: Panel, Border, ScrollViewer, ...); undefined: none.</summary>
+        public List<Element> ContextChildren() { return undefined }
+
+        // ---- sources found from the element: RelativeSource of the bindings (docs/ui/markup.md, "RelativeSource") ----
+        /// <summary>Counts the changes of the tree of parents (an element was added to or taken out of a container after it had been prepared): a binding with a source that is
+        /// found from its element (Parent, Ancestor) looks again when the number is not the one it saw.</summary>
+        [NoMarkup]
+        public static int TreeVersion = 0
+        static int TreeWatchers = 0
+        any lambda fxWatch
+
+        /// <summary>The element calls `watch` when its chain of parents changed (it or an element above it was added to or taken out of a container) and when its data context
+        /// changed: a generated class connects its bindings with a source of the element's surroundings again (one watcher per element).</summary>
+        public undefined WatchTree(any lambda watch) {
+            if (this.fxWatch == undefined) { UI.Element.TreeWatchers = UI.Element.TreeWatchers + 1 }
+            this.fxWatch = try take watch
+        }
+
+        undefined fxTreeChanged() {
+            if (this.fxWatch != undefined) { this.fxWatch() }
+            var kids = this.ContextChildren()
+            if (kids == undefined) { return }
+            for (var i = 0; i < kids.Count; i = i + 1) {
+                Element kid = kids[i]
+                kid.fxTreeChanged()
+            }
+        }
+
+        /// <summary>Is the element of the class with this key, or derived from it (`ListBox`, `ItemsControl`, `Element`; the key of a class of a project is its qualified name)?</summary>
+        public bool IsKind(string key) { return this.StyleKeys().Contains(key) }
+
+        /// <summary>The nearest element above this one that is of the class `key` (IsKind); `level` 2 skips the first one found, and so on. undefined when there is none.</summary>
+        public UI.Element FindAncestor(string key, int level = 1) {
+            var found = 0
+            var e = this.Parent
+            while (e != undefined) {
+                if (e.IsKind(key)) {
+                    found = found + 1
+                    if (found >= level) { return e }
+                }
+                e = e.Parent
+            }
+            return undefined
+        }
+
+        undefined fxPropagateContext() {
+            if (this.fxWatch != undefined) { this.fxWatch() }
+            this.fxContextLive = this.DataContext != undefined
+            this.OnDataContextChanged()
+            var kids = this.ContextChildren()
+            if (kids == undefined) { return }
+            for (var i = 0; i < kids.Count; i = i + 1) {
+                Element kid = kids[i]
+                if (!kid.fxHasContext) { kid.fxPropagateContext() }
+            }
+        }
+
+        /// <summary>A container calls it after it made `Parent` of the element: an element without a context of its own takes the context of the new parent (and gives it up with the parent).</summary>
+        public undefined ParentChanged() {
+            // (Left/Top/Width/Height are meant for the size of the new container)
+            this.anchorRefW = -1
+            this.anchorRefH = -1
+            this.placedAbsolutely = false
+            // (an element that has been prepared already may be the source of a binding that is found from an element below: they look again)
+            if (this.Host != undefined) { UI.Element.TreeVersion = UI.Element.TreeVersion + 1 }
+            if (UI.Element.TreeWatchers > 0) { this.fxTreeChanged() }
+            if (this.fxHasContext) { return }
+            if (this.DataContext == undefined && !this.fxContextLive) { return }
+            this.fxPropagateContext()
+        }
+
+        public bool Contains(defined int px, defined int py) {
+            return px >= this.Ax && px < this.Ax + this.ActualWidth && py >= this.Ay && py < this.Ay + this.ActualHeight
         }
 
         // The mouse wheel: dy > 0 means up. Returns true if the element consumed it (otherwise the root asks the container).
-        bool MouseWheel(Root root, defined int dx, defined int dy) { return false }
-
-        /// <summary>The mouse pointer over the element (UI.Cursor.Arrow, IBeam, Hand, SizeWE, ...; Inherit: that of the element around it).</summary>
-        UI.Cursor Cursor {
-            get { return this.cursor }
-            set { this.cursor = value }
-        }
+        public bool MouseWheel(Root root, defined int dx, defined int dy) { return false }
 
         /// <summary>The mouse pointer at (px, py) over the element (or while it holds the mouse): Cursor; an element whose parts want different ones (a
         /// splitter, a grip) overrides it. Inherit: the element around it decides.</summary>
-        UI.Cursor CursorAt(Root root, defined int px, defined int py) { return this.cursor }
+        public UI.Cursor CursorAt(Root root, defined int px, defined int py) { return this.Cursor }
 
         // For a floating element: a click outside. It closes (and consumes the click if it hit its owner `owner`).
-        bool PopupOutside(Root root, defined int px, defined int py) {
-            var consumed = this.owner != undefined && this.owner.Contains(px, py)
+        public bool PopupOutside(Root root, defined int px, defined int py) {
+            var consumed = this.Owner != undefined && this.Owner.Contains(px, py)
             root.ClosePopup(this)
             return consumed
         }
 
         // The pointer moves over the element (without a pressed mouse button on it).
-        undefined Hover(Root root, defined int px, defined int py) { }
+        public undefined Hover(Root root, defined int px, defined int py) { }
 
-        undefined MouseDown(Root root, defined int button, defined int px, defined int py) { }
-        undefined MouseUp(Root root, defined int button, defined int px, defined int py) { }
-        undefined MouseMove(Root root, defined int px, defined int py) { }
-        undefined KeyDown(Root root, defined int key, defined int mod) { }
-        undefined TextInput(Root root, string text) { }
+        public undefined MouseDown(Root root, defined int button, defined int px, defined int py) { }
+        public undefined MouseUp(Root root, defined int button, defined int px, defined int py) { }
+        public undefined MouseMove(Root root, defined int px, defined int py) { }
+        public undefined KeyDown(Root root, UI.Keys key, UI.KeyMods mod) { }
+        /// <summary>A key was let go while the element has the focus (for what holds only as long as the key does; an element that loses the focus in between
+        /// gets none).</summary>
+        public undefined KeyUp(Root root, UI.Keys key, UI.KeyMods mod) { }
+        public undefined TextInput(Root root, string text) { }
+        // The composition of an input method (IME) for the element with the focus: `text` is what is being composed ("" when it ended - the finished text
+        // comes as TextInput), `cursor` the position in it, `length` the part that is marked. An element that shows it tells the window where its caret is
+        // (Root.SetTextInputArea), so that the input method shows its candidates there.
+        public undefined TextEditing(Root root, string text, defined int cursor, defined int length) { }
 
         // Does the element want this arrow/navigation key itself (for example a text field Left/Right, a list Up/Down)? Otherwise the root uses it to move the focus to the next element in the direction
         // (keyboard, joystick operation). A list releases the key at its edge so that you can get out of it.
-        bool WantsKey(defined int key) { return false }
+        public bool WantsKey(UI.Keys key) { return false }
 
-        // Does the element take Tab itself (a TextArea with AcceptsTab)? Otherwise Tab moves the focus. Shift+Tab and Ctrl+Tab always move it.
-        bool TakesTab() { return false }
+        // Does the element take Tab itself (a TextArea with AcceptsTab)? Otherwise Tab moves the focus. Shift+Tab (unless TakesShiftTab) and Ctrl+Tab always move it.
+        public bool TakesTab() { return false }
+        // ... and Shift+Tab as well (a code editor: one level of indentation back); otherwise Shift+Tab moves the focus back
+        public bool TakesShiftTab() { return false }
 
         // Touch (finger): can the element be moved by swiping (a list, a ScrollViewer), and is one of its handles being dragged right now? PanBy moves the content by (dx, dy) pixels
         // in the direction of the finger and returns true if the element has taken over the swipe.
-        bool CanPan() { return false }
-        bool Dragging() { return false }
-        bool PanBy(Root root, defined int dx, defined int dy) { return false }
+        public bool CanPan() { return false }
+        public bool Dragging() { return false }
+        public bool PanBy(Root root, defined int dx, defined int dy) { return false }
+
+        /// <summary>Does the element take a finger of its own while another one is down somewhere else (a push button, a knob: two at once)? Everywhere else only the first
+        /// finger counts. FingerDown, FingerMove and FingerUp get the further fingers; the first one comes as the mouse, as always.</summary>
+        public bool TakesFingers() { return false }
+        public undefined FingerDown(Root root, defined int finger, defined int px, defined int py) { }
+        public undefined FingerMove(Root root, defined int finger, defined int px, defined int py) { }
+        public undefined FingerUp(Root root, defined int finger, defined int px, defined int py) { }
 
         // ---- Drag & drop (docs/ui/README.md) ----
         // A drag starts when the left mouse button is held on the element and the pointer moves a few pixels: OnDragStart (x, y of the press) gives what
@@ -471,180 +1105,287 @@ namespace UI {
         // OnDragOver (data, x, y) says what a drop would do (a UI.DropEffect; undefined: Copy), OnDrop (data, x, y) takes it, OnDragLeave when the pointer
         // leaves it. The source hears with OnDragDone (data, effect) how it ended: UI.DropEffect.None when it was cancelled (Escape) or refused, Move
         // when it should remove what it gave. A drop from another program (files, text) goes to the same targets.
-        lambda<int, int> OnDragStart
-        bool AllowDrop = false
-        lambda<UI.DragData, int, int> OnDragOver
-        lambda<UI.DragData, int, int> OnDrop
-        lambda OnDragLeave
-        lambda<UI.DragData, UI.DropEffect> OnDragDone
+        [Names "x", "y"]
+        public any lambda<int, int> OnDragStart
+        public bool AllowDrop = false
+        [Names "data", "x", "y"]
+        public any lambda<UI.DragData, int, int> OnDragOver
+        [Names "data", "x", "y"]
+        public any lambda<UI.DragData, int, int> OnDrop
+        public undefined lambda OnDragLeave
+        [Names "data", "effect"]
+        public undefined lambda<UI.DragData, UI.DropEffect> OnDragDone
 
         // The methods behind them; a control overrides them (a TextBox takes text).
-        UI.DragData DragStart(Root root, defined int px, defined int py) {
-            var callback = this.OnDragStart
+        public UI.DragData DragStart(Root root, defined int px, defined int py) {
+            var callback = Handler.Live(this.OnDragStart)
             if (callback == undefined) { return undefined }
-            return callback(px, py)
+            return callback(px, py)!UI.DragData
         }
-        bool AcceptsDrops() { return this.AllowDrop }
-        UI.DropEffect DragOver(Root root, UI.DragData data, defined int px, defined int py) {
-            var callback = this.OnDragOver
+        public bool AcceptsDrops() { return this.AllowDrop }
+        public UI.DropEffect DragOver(Root root, UI.DragData data, defined int px, defined int py) {
+            var callback = Handler.Live(this.OnDragOver)
             if (callback == undefined) { return UI.DropEffect.Copy }
             any effect = callback(data, px, py)
             if (effect == undefined) { return UI.DropEffect.Copy }
-            return effect
+            return effect!UI.DropEffect
         }
-        UI.DropEffect Drop(Root root, UI.DragData data, defined int px, defined int py) {
-            var callback = this.OnDrop
+        public UI.DropEffect Drop(Root root, UI.DragData data, defined int px, defined int py) {
+            var callback = Handler.Live(this.OnDrop)
             if (callback == undefined) { return UI.DropEffect.None }
             any effect = callback(data, px, py)
             if (effect == undefined) { return UI.DropEffect.Copy }
-            return effect
+            return effect!UI.DropEffect
         }
-        undefined DragLeave(Root root) {
-            var callback = this.OnDragLeave
+        public undefined DragLeave(Root root) {
+            var callback = Handler.Live(this.OnDragLeave)
             if (callback != undefined) { callback() }
         }
-        undefined DragDone(Root root, UI.DragData data, UI.DropEffect effect) {
-            var callback = this.OnDragDone
+        public undefined DragDone(Root root, UI.DragData data, UI.DropEffect effect) {
+            var callback = Handler.Live(this.OnDragDone)
             if (callback != undefined) { callback(data, effect) }
         }
         // Does the element use a held mouse button itself (a text field selects with it)? Then no drag starts from the elements around it.
-        bool KeepsMouseDrag() { return false }
+        public bool KeepsMouseDrag() { return false }
         // Does a drag from here show a see-through snapshot of the element at the pointer (true), or the label with the text (false: a text field, a list, a tree
         // - a picture of all of it would not show what is dragged)? See Root.PrepareDragImage.
-        bool DragSnapshot() { return true }
+        public bool DragSnapshot() { return true }
     }
 
     // Container with children. This panel arranges them at their x/y (like a Canvas) and can draw background and frame; the other containers
     // (StackPanel, DockPanel, WrapPanel, Grid) derive from it and arrange differently.
+    [Markup]
+    [MarkupCreate 0, 0, 100, 100]
     class Panel : Element {
-        List children
-        bool ShowBorder = false
+        [NoMarkup]
+        public List<Element> Children
+        public bool ShowBorder = false
         // Background (`background`, see Element): undefined = the brush `panel` of the theme; with filled = false there is none (transparent)
         // Frame (showBorder, `pen`): undefined = the pen `border` of the theme
-        bool Filled = true
+        public bool Filled = true
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
-            this.children = new List()
+            this.Children = new List<Element>()
         }
 
         // The child belongs to this panel from now on (it lives as long as this one).
-        undefined Add(Element child) {
+        [Content]
+        public undefined Add(Element child) {
             child.TakeTo(this)
-            child.parent = this
-            this.children.Add(child)
+            child.Parent = this
+            this.Children.Add(child)
+            child.ParentChanged()
             this.Invalidate()
         }
 
         // Takes the child out of the panel (it is not destroyed, but still belongs to the panel).
-        undefined Remove(Element child) {
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                if (this.children[i] == child) {
-                    if (this.host != undefined) { this.host.Forget(child) }
-                    this.children.RemoveAt(i)
-                    child.parent = undefined
+        public undefined Remove(Element child) {
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                if (this.Children[i] == child) {
+                    if (this.Host != undefined) { this.Host.Forget(child) }
+                    this.Children.RemoveAt(i)
+                    child.Parent = undefined
+                    child.ParentChanged()
                     this.Invalidate()
                     return
                 }
             }
         }
 
-        // Destroy all children.
-        undefined Clear() {
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                Element child = this.children[i]
-                if (this.host != undefined) { this.host.Forget(child) }
-                child.parent = undefined
-                delete child
+        // Takes all children out. The ones that belong to this panel (`Add` gave them) are destroyed, the others - a child that was given to somebody else with `TakeTo`
+        // after it was added - stay alive and are only taken out, like with `Remove`.
+        public undefined Clear() {
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                Element child = this.Children[i]
+                if (this.Host != undefined) { this.Host.Forget(child) }
+                child.Parent = undefined
+                if (child is from this) { delete child }
+                else { child.ParentChanged() }
             }
-            this.children = new List()
+            this.Children.Clear()   // (the list stays: `= new List<..>()` would keep the old one until the panel goes)
             this.Invalidate()
         }
 
-        override undefined Poll(Root root) {
+        public override List<Element> ContextChildren() { return this.Children }
+
+        public override undefined Poll(Root root) {
             base.Poll(root)
-            for (var i = 0; i < this.children.Count; i = i + 1) { this.children[i].Poll(root) }
+            for (var i = 0; i < this.Children.Count; i = i + 1) { this.Children[i].Poll(root) }
         }
 
-        // Canvas arrangement: every child wants to be as big as it is; the size of the panel is that of the children, as far as it has no fixed one.
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        // Canvas arrangement: every child wants to be as big as it is (unless it says Fill, Center or End: see ArrangeCore); the size of the panel is that of the children, as far as it has no fixed one.
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var w = 0
             var h = 0
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                Element child = this.children[i]
-                child.Measure(root, -1, -1)
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                Element child = this.Children[i]
+                // (a child with AutoSize is bounded by the room: what is left of it behind its Left/Top - a label with WordWrap breaks there, a ScrollViewer scrolls. So is every
+                // child of a canvas with AutoSize and a limit - the second round of MeasureAuto: the content did not fit. The other children of a canvas are not limited,
+                // except along an axis they fill)
+                child.MeasureInPanel(root, aw, ah, child.AutoSize || this.AutoSize)
                 if (!child.Visible) { continue }
-                w = UI.M.Max(w, child.Left + child.dw)
-                h = UI.M.Max(h, child.Top + child.dh)
+                w = UI.M.Max(w, (child.StretchesWidth() ?? false) ? child.Dw : child.Left + child.Dw)
+                h = UI.M.Max(h, (child.StretchesHeight() ?? false) ? child.Dh : child.Top + child.Dh)
             }
-            this.cw = w
-            this.ch = h
+            this.Cw = w
+            this.Ch = h
         }
 
-        override undefined ArrangeCore(Root root, defined int w, defined int h) {
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                Element child = this.children[i]
-                child.Arrange(root, child.Left, child.Top, child.dw, child.dh)
+        // Every child at its Left/Top (Auto and Start: with the size it asks for; Center and End: in the whole panel; Fill: over the whole panel), or by its Anchor: Element.ArrangeInPanel.
+        // The children laid out for the first time in the panel's own first layout count from its designed size (Element.Place: its Width/Height, see
+        // KeepDesignSize), the others from its present size.
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
+            var rw = this.DesignedSize(w, true)
+            var rh = this.DesignedSize(h, false)
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                Element child = this.Children[i]
+                child.ArrangeInPanel(root, w, h, rw, rh)
             }
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        // ---- for a designer: the place of a child (docs/ui/containers.md, "Absolute layout and anchors") ----
+
+        // Puts the child at (x, y) in the panel - the corner of the element itself, its margin is outside - with the size w x h (-1: the size it asks for), in
+        // the panel's present coordinates: Left/Top/Width/Height are set, and the anchors count from the panel's present size on. (Center and End place a child with
+        // the default anchor themselves, see ArrangeInPanel.) An axis that Fill stretches cannot be moved or sized: its Left and Width (Top and Height) stay.
+        public undefined SetBounds(Element child, defined int x, defined int y, defined int w, defined int h) {
+            if (!child.StretchesWidth()) {
+                child.Left = x - child.Margin.Left
+                child.Width = w
+            }
+            if (!child.StretchesHeight()) {
+                child.Top = y - child.Margin.Top
+                child.Height = h
+            }
+            if (this.Laid) { child.AnchorFrom(this.ActualWidth, this.ActualHeight) } else { child.AnchorFrom(-1, -1) }
+            this.Invalidate()
+        }
+
+        // Where the child is after the last layout: the corner of the element itself (without its margin) in the panel's coordinates, and its size - what
+        // SetBounds takes.
+        public UI.Rect BoundsOf(Element child) { return new UI.Rect(child.Rx, child.Ry, child.ActualWidth, child.ActualHeight) }
+
+        // ---- ZIndex ----
+
+        // The children in the order they are drawn: by ZIndex, equal ones in the order of Children (the last one on top). Children itself while that is the order.
+        public List<Element> ZOrder() {
+            var kids = this.Children
+            var sorted = true
+            for (var i = 1; i < kids.Count && sorted; i = i + 1) {
+                if (kids[i].ZIndex < kids[i - 1].ZIndex) { sorted = false }
+            }
+            if (sorted) { return kids }
+            var order = new List<Element>()
+            for (var i = 0; i < kids.Count; i = i + 1) {
+                Element child = kids[i]
+                // (stable: in after the last one that is not higher)
+                var k = order.Count
+                while (k > 0 && order[k - 1].ZIndex > child.ZIndex) { k = k - 1 }
+                order.Insert(k, child)
+            }
+            return order
+        }
+
+        // Element.BringToFront ... SendBackward: `how` 2 to the front, -2 to the back, 1 one step up, -1 one step down (in ZOrder). The child gets the ZIndex that
+        // puts it there; the others keep theirs where they can (only where equal values in the order of the children would not give the new order do they move).
+        public undefined MoveInZOrder(Element child, defined int how) {
+            var now = this.ZOrder()
+            var order = new List<Element>()
+            for (var i = 0; i < now.Count; i = i + 1) { order.Add(now[i]) }
+            var at = order.IndexOf(child)
+            if (at < 0) { return }
+            var to = at
+            if (how >= 2) { to = order.Count - 1 }
+            else if (how <= -2) { to = 0 }
+            else { to = UI.M.Clamp(at + how, 0, order.Count - 1) }
+            if (to == at) { return }
+            order.RemoveAt(at)
+            order.Insert(to, child)
+            if (to > at) {
+                // upwards: from the bottom, each at least as high as the one before (higher where it comes earlier among the children)
+                for (var i = 1; i < order.Count; i = i + 1) {
+                    var low = order[i - 1].ZIndex
+                    if (this.Children.IndexOf(order[i]) < this.Children.IndexOf(order[i - 1])) { low = low + 1 }
+                    if (order[i] == child || order[i].ZIndex < low) { order[i].ZIndex = low }
+                }
+            } else {
+                // downwards: from the top, each at most as high as the one after it
+                var i = order.Count - 2
+                while (i >= 0) {
+                    var high = order[i + 1].ZIndex
+                    if (this.Children.IndexOf(order[i]) > this.Children.IndexOf(order[i + 1])) { high = high - 1 }
+                    if (order[i] == child || order[i].ZIndex > high) { order[i].ZIndex = high }
+                    i = i - 1
+                }
+            }
+            this.Invalidate()
+        }
+
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             base.Draw(root, ax, ay)
-            if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
+            if (root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)) {
                 if (this.Filled) {
                     var brush = this.Background
-                    if (brush == undefined) { brush = root.theme.panel }
-                    root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, brush)
+                    if (brush == undefined) { brush = root.Theme.Panel }
+                    root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, brush)
                 }
                 if (this.ShowBorder) {
                     var pen = this.Pen
-                    if (pen == undefined) { pen = root.theme.border }
-                    root.renderer.DrawRect(ax, ay, this.actualWidth, this.actualHeight, pen)
+                    if (pen == undefined) { pen = root.Theme.Border }
+                    // (over the children: they never cover it)
+                    root.Frame(ax, ay, this.ActualWidth, this.ActualHeight, pen, 0)
                 }
             }
             this.DrawChildren(root, ax, ay)
         }
 
+        // (in ZOrder: the last one on top)
         undefined DrawChildren(Root root, defined int ax, defined int ay) {
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                Element child = this.children[i]
-                if (child.Visible) { root.DrawChild(child, ax + child.rx, ay + child.ry) }
+            var order = this.ZOrder()
+            for (var i = 0; i < order.Count; i = i + 1) {
+                Element child = order[i]
+                if (child.Visible) { root.DrawChild(child, ax + child.Rx, ay + child.Ry) }
             }
         }
 
-        override UI.Element HitTest(defined int px, defined int py) {
+        // (the child on top first: ZOrder from the end)
+        public override UI.Element HitTest(defined int px, defined int py) {
             if (!this.Visible) { return undefined }
             if (!this.Contains(px, py)) { return undefined }
-            var i = this.children.Count - 1
+            var order = this.ZOrder()
+            var i = order.Count - 1
             while (i >= 0) {
-                any hit = this.children[i].HitTest(px, py)
+                var hit = order[i].HitTest(px, py)
                 if (hit != undefined) { return hit }
                 i = i - 1
             }
             return this
         }
 
-        override undefined Collect(List list) {
+        public override undefined Collect(List<Element> list) {
             if (!this.Visible || !this.Enabled) { return }
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                this.children[i].Collect(list)
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                this.Children[i].Collect(list)
             }
         }
 
-        override string StyleKey() { return "Panel" }
+        public override string StyleKey() { return "Panel" }
 
-        override UI.Element FindName(string name) {
+        public override UI.Element FindName(string name) {
             if (this.Name == name) { return this }
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                any found = this.children[i].FindName(name)
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                var found = this.Children[i].FindName(name)
                 if (found != undefined) { return found }
             }
             return undefined
         }
     }
 
-    // Like Panel, but transparent and without a frame: children at fixed positions (x/y).
+    // Like Panel, but transparent and without a frame: the absolute container - children at Left/Top with Width/Height, kept at their distances to the
+    // edges named by their Anchor when the canvas changes its size (like WinForms), drawn by ZIndex (docs/ui/containers.md, "Absolute layout and anchors").
+    [Markup]
     class Canvas : Panel {
-        override string StyleKey() { return "Canvas" }
+        public override string StyleKey() { return "Canvas" }
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Filled = false
@@ -652,14 +1393,15 @@ namespace UI {
     }
 
     // Arranges the children one after the other (below one another or, with horizontal, side by side): each gets its
-    // desired size in the running direction, the whole space across it (halign/valign act there). `spacing` is the distance between the children, `padding` the
+    // desired size in the running direction, the whole space across it (HorizontalAlign/VerticalAlign act there; a child with Fill in the running direction takes its share of the space the others leave, see docs/ui/containers.md). `spacing` is the distance between the children, `padding` the
     // inner margin.
+    [Markup]
     class StackPanel : Panel {
-        override string StyleKey() { return "StackPanel" }
+        public override string StyleKey() { return "StackPanel" }
 
-        bool Horizontal
-        defined int Spacing
-        defined int Padding
+        public bool Horizontal
+        public defined int Spacing
+        public defined int Padding
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1, bool horizontal = false, defined int spacing = 0, defined int padding = 0) : base(x, y, width, height) {
             this.Horizontal = horizontal
@@ -668,7 +1410,7 @@ namespace UI {
             this.Filled = false
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var pad2 = this.Padding * 2
             var iw = aw
             var ih = ah
@@ -677,48 +1419,154 @@ namespace UI {
             var along = 0
             var across = 0
             var count = 0
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                Element child = this.children[i]
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                Element child = this.Children[i]
                 if (this.Horizontal) { child.Measure(root, -1, ih) } else { child.Measure(root, iw, -1) }
                 if (!child.Visible) { continue }
                 if (this.Horizontal) {
-                    along = along + child.dw
-                    across = UI.M.Max(across, child.dh)
+                    along = along + child.Dw
+                    across = UI.M.Max(across, child.Dh)
                 } else {
-                    along = along + child.dh
-                    across = UI.M.Max(across, child.dw)
+                    along = along + child.Dh
+                    across = UI.M.Max(across, child.Dw)
                 }
                 count = count + 1
             }
             if (count > 1) { along = along + this.Spacing * (count - 1) }
             if (this.Horizontal) {
-                this.cw = along + pad2
-                this.ch = across + pad2
+                this.Cw = along + pad2
+                this.Ch = across + pad2
             } else {
-                this.cw = across + pad2
-                this.ch = along + pad2
+                this.Cw = across + pad2
+                this.Ch = along + pad2
             }
         }
 
-        override undefined ArrangeCore(Root root, defined int w, defined int h) {
-            var pos = this.Padding
-            var iw = w - this.Padding * 2
-            var ih = h - this.Padding * 2
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                Element child = this.children[i]
-                if (!child.Visible) { continue }
-                if (this.Horizontal) {
-                    child.Arrange(root, pos, this.Padding, child.dw, ih)
-                    pos = pos + child.dw + this.Spacing
-                } else {
-                    child.Arrange(root, this.Padding, pos, iw, child.dh)
-                    pos = pos + child.dh + this.Spacing
+        // Fill in the running direction (HorizontalAlign of a horizontal stack, VerticalAlign of a vertical one): the child takes a share of the space the
+        // others leave, on top of the size it asks for (its Width or Height, when it has one). Not with Auto (the default).
+        bool Flexible(Element child) {
+            if (child.AutoSize) { return false }
+            if (this.Horizontal) { return child.HorizontalAlign == UI.HAlign.Fill }
+            return child.VerticalAlign == UI.VAlign.Fill
+        }
+
+        // The largest slot (with margin) the child may have in the running direction; -1: no limit.
+        defined int MaxSlot(Element child) {
+            if (this.Horizontal) {
+                if (child.MaxWidth < 0) { return -1 }
+                return child.MaxWidth + child.Margin.Left + child.Margin.Right
+            }
+            if (child.MaxHeight < 0) { return -1 }
+            return child.MaxHeight + child.Margin.Top + child.Margin.Bottom
+        }
+
+        // 1: at the start (Start, Fill, Auto), 2: Center, 3: End - in the running direction.
+        defined int AlongKind(Element child) {
+            var a = child.VerticalAlign!int
+            if (this.Horizontal) { a = child.HorizontalAlign!int }
+            if (a == 3) { return 3 }
+            if (a == 2) { return 2 }
+            return 1
+        }
+
+        // Shares `free` pixels equally among the children with Fill (added to their size in `size`), none beyond its MaxWidth/MaxHeight (the others take
+        // what it leaves). Returns what could not be given away.
+        defined int Distribute(defined int size[], defined int free) {
+            defined int state[] = new int[this.Children.Count]
+            var left = free
+            var open = 0
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                Element child = this.Children[i]
+                if (child.Visible && this.Flexible(child)) { open = open + 1 } else { state[i] = 1 }
+            }
+            while (open > 0 && left > 0) {
+                var share = left / open
+                var rest = left - share * open
+                var capped = false
+                var index = 0
+                for (var i = 0; i < this.Children.Count; i = i + 1) {
+                    if (state[i] != 0) { continue }
+                    var add = share
+                    if (index < rest) { add = add + 1 }
+                    index = index + 1
+                    var max = this.MaxSlot(this.Children[i])
+                    if (max >= 0 && size[i] + add > max) {
+                        // it takes what it can; the others share the rest in the next round
+                        var given = UI.M.Max(0, max - size[i])
+                        size[i] = size[i] + given
+                        left = left - given
+                        state[i] = 1
+                        open = open - 1
+                        capped = true
+                        break
+                    }
                 }
+                if (capped) { continue }
+                index = 0
+                for (var i = 0; i < this.Children.Count; i = i + 1) {
+                    if (state[i] != 0) { continue }
+                    var add = share
+                    if (index < rest) { add = add + 1 }
+                    index = index + 1
+                    size[i] = size[i] + add
+                    left = left - add
+                }
+                open = 0
+            }
+            return left
+        }
+
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
+            var inner = w - this.Padding * 2
+            var iw = inner
+            var ih = h - this.Padding * 2
+            if (!this.Horizontal) { inner = ih }
+            // the size of every child in the running direction: what it asks for ...
+            defined int size[] = new int[this.Children.Count]
+            var total = 0
+            var count = 0
+            var flex = 0
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                Element child = this.Children[i]
+                if (!child.Visible) { continue }
+                if (this.Horizontal) { size[i] = child.Dw } else { size[i] = child.Dh }
+                total = total + size[i]
+                count = count + 1
+                if (this.Flexible(child)) { flex = flex + 1 }
+            }
+            if (count > 1) { total = total + this.Spacing * (count - 1) }
+            // ... plus a share of the free space for those with Fill; what is still left goes before the children with Center and End
+            var free = UI.M.Max(0, inner - total)
+            if (flex > 0 && free > 0) { free = this.Distribute(size, free) }
+            var pos = this.Padding
+            var kind = 0
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                Element child = this.Children[i]
+                if (!child.Visible) { continue }
+                var k = this.AlongKind(child)
+                if (k != kind) {
+                    if (k == 3) {
+                        pos = pos + free
+                        free = 0
+                    } else if (k == 2) {
+                        pos = pos + free / 2
+                        free = free - free / 2
+                    }
+                }
+                kind = k
+                if (this.Horizontal) {
+                    child.Arrange(root, pos, this.Padding, size[i], ih)
+                } else {
+                    child.Arrange(root, this.Padding, pos, iw, size[i])
+                }
+                pos = pos + size[i] + this.Spacing
             }
         }
     }
 
-    // Like StackPanel, but like the elements used to be: with background and the old defaults (spacing and padding 4).
+    // A StackPanel with a background and defaults of its own (spacing and padding 4).
+    [Markup]
+    [MarkupCreate 0, 0, 100, 100]
     class Stack : StackPanel {
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1, bool horizontal = false, defined int spacing = 4, defined int padding = 4) : base(x, y, width, height, horizontal, spacing, padding) {
             this.Filled = true
@@ -727,30 +1575,31 @@ namespace UI {
 
     // The children lie at the edges (`Dock`: Left, Top, Right, Bottom) in the order in which they were added; what is left over fills the
     // last child (lastChildFill).
+    [Markup]
     class DockPanel : Panel {
-        override string StyleKey() { return "DockPanel" }
+        public override string StyleKey() { return "DockPanel" }
 
-        bool LastChildFill = true
+        public bool LastChildFill = true
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Filled = false
         }
 
         // A child with the side it lies on: `dock.AddDocked(element, UI.Dock.Top)`.
-        undefined AddDocked(Element child, UI.Dock side) {
+        public undefined AddDocked(Element child, UI.Dock side) {
             child.Dock = side
             this.Add(child)
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             // From the inside out: what lies left/right takes width, what lies top/bottom takes height; the rest remains for the other children.
             var usedW = 0
             var usedH = 0
             var maxW = 0
             var maxH = 0
             var last = this.LastVisible()
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                Element child = this.children[i]
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                Element child = this.Children[i]
                 if (!child.Visible) { continue }
                 var availW = -1
                 var availH = -1
@@ -759,52 +1608,52 @@ namespace UI {
                 child.Measure(root, availW, availH)
                 var fills = this.LastChildFill && i == last
                 if (fills) {
-                    maxW = UI.M.Max(maxW, usedW + child.dw)
-                    maxH = UI.M.Max(maxH, usedH + child.dh)
+                    maxW = UI.M.Max(maxW, usedW + child.Dw)
+                    maxH = UI.M.Max(maxH, usedH + child.Dh)
                 } else if (child.Dock == UI.Dock.Left || child.Dock == UI.Dock.Right) {
-                    maxH = UI.M.Max(maxH, usedH + child.dh)
-                    usedW = usedW + child.dw
+                    maxH = UI.M.Max(maxH, usedH + child.Dh)
+                    usedW = usedW + child.Dw
                 } else {
-                    maxW = UI.M.Max(maxW, usedW + child.dw)
-                    usedH = usedH + child.dh
+                    maxW = UI.M.Max(maxW, usedW + child.Dw)
+                    usedH = usedH + child.Dh
                 }
             }
-            this.cw = UI.M.Max(maxW, usedW)
-            this.ch = UI.M.Max(maxH, usedH)
+            this.Cw = UI.M.Max(maxW, usedW)
+            this.Ch = UI.M.Max(maxH, usedH)
         }
 
         defined int LastVisible() {
             var last = -1
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                if (this.children[i].Visible) { last = i }
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                if (this.Children[i].Visible) { last = i }
             }
             return last
         }
 
-        override undefined ArrangeCore(Root root, defined int w, defined int h) {
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
             var left = 0
             var top = 0
             var right = w
             var bottom = h
             var last = this.LastVisible()
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                Element child = this.children[i]
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                Element child = this.Children[i]
                 if (!child.Visible) { continue }
                 var fills = this.LastChildFill && i == last
                 if (fills) {
                     child.Arrange(root, left, top, UI.M.Max(0, right - left), UI.M.Max(0, bottom - top))
                 } else if (child.Dock == UI.Dock.Left) {
-                    child.Arrange(root, left, top, child.dw, UI.M.Max(0, bottom - top))
-                    left = left + child.dw
+                    child.Arrange(root, left, top, child.Dw, UI.M.Max(0, bottom - top))
+                    left = left + child.Dw
                 } else if (child.Dock == UI.Dock.Right) {
-                    child.Arrange(root, UI.M.Max(left, right - child.dw), top, child.dw, UI.M.Max(0, bottom - top))
-                    right = UI.M.Max(left, right - child.dw)
+                    child.Arrange(root, UI.M.Max(left, right - child.Dw), top, child.Dw, UI.M.Max(0, bottom - top))
+                    right = UI.M.Max(left, right - child.Dw)
                 } else if (child.Dock == UI.Dock.Top) {
-                    child.Arrange(root, left, top, UI.M.Max(0, right - left), child.dh)
-                    top = top + child.dh
+                    child.Arrange(root, left, top, UI.M.Max(0, right - left), child.Dh)
+                    top = top + child.Dh
                 } else {
-                    child.Arrange(root, left, UI.M.Max(top, bottom - child.dh), UI.M.Max(0, right - left), child.dh)
-                    bottom = UI.M.Max(top, bottom - child.dh)
+                    child.Arrange(root, left, UI.M.Max(top, bottom - child.Dh), UI.M.Max(0, right - left), child.Dh)
+                    bottom = UI.M.Max(top, bottom - child.Dh)
                 }
             }
         }
@@ -812,30 +1661,31 @@ namespace UI {
 
     // Lines up the children and starts a new row (column, if vertical) when the space is not enough. itemWidth/itemHeight (>= 0) give every child
     // this size.
+    [Markup]
     class WrapPanel : Panel {
-        override string StyleKey() { return "WrapPanel" }
+        public override string StyleKey() { return "WrapPanel" }
 
-        bool Vertical = false
-        defined int ItemWidth = -1
-        defined int ItemHeight = -1
+        public bool Vertical = false
+        public defined int ItemWidth = -1
+        public defined int ItemHeight = -1
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Filled = false
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var lineLen = 0
             var lineThick = 0
             var total = 0
             var longest = 0
             var limit = aw
             if (this.Vertical) { limit = ah }
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                Element child = this.children[i]
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                Element child = this.Children[i]
                 child.Measure(root, this.ItemWidth, this.ItemHeight)
                 if (!child.Visible) { continue }
-                var w = child.dw
-                var h = child.dh
+                var w = child.Dw
+                var h = child.Dh
                 if (this.ItemWidth >= 0) { w = this.ItemWidth }
                 if (this.ItemHeight >= 0) { h = this.ItemHeight }
                 var along = w
@@ -856,15 +1706,15 @@ namespace UI {
             total = total + lineThick
             longest = UI.M.Max(longest, lineLen)
             if (this.Vertical) {
-                this.cw = total
-                this.ch = longest
+                this.Cw = total
+                this.Ch = longest
             } else {
-                this.cw = longest
-                this.ch = total
+                this.Cw = longest
+                this.Ch = total
             }
         }
 
-        override undefined ArrangeCore(Root root, defined int w, defined int h) {
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
             var limit = w
             if (this.Vertical) { limit = h }
             var lineLen = 0
@@ -872,16 +1722,16 @@ namespace UI {
             var offset = 0
             // a row is only arranged when it is full (its thickness is not known beforehand)
             var start = 0
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                Element child = this.children[i]
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                Element child = this.Children[i]
                 if (!child.Visible) { continue }
-                var along = child.dw
-                var thick = child.dh
+                var along = child.Dw
+                var thick = child.Dh
                 if (this.ItemWidth >= 0) { along = this.ItemWidth }
                 if (this.ItemHeight >= 0) { thick = this.ItemHeight }
                 if (this.Vertical) {
-                    along = child.dh
-                    thick = child.dw
+                    along = child.Dh
+                    thick = child.Dw
                     if (this.ItemHeight >= 0) { along = this.ItemHeight }
                     if (this.ItemWidth >= 0) { thick = this.ItemWidth }
                 }
@@ -895,17 +1745,17 @@ namespace UI {
                 lineLen = lineLen + along
                 lineThick = UI.M.Max(lineThick, thick)
             }
-            this.ArrangeLine(root, start, this.children.Count, offset, lineThick)
+            this.ArrangeLine(root, start, this.Children.Count, offset, lineThick)
         }
 
         // The children first..last-1 lie in a row (column) that begins at `offset` and is `thick` thick.
         undefined ArrangeLine(Root root, defined int first, defined int last, defined int offset, defined int thick) {
             var pos = 0
             for (var i = first; i < last; i = i + 1) {
-                Element child = this.children[i]
+                Element child = this.Children[i]
                 if (!child.Visible) { continue }
-                var cwid = child.dw
-                var chei = child.dh
+                var cwid = child.Dw
+                var chei = child.Dh
                 if (this.ItemWidth >= 0) { cwid = this.ItemWidth }
                 if (this.ItemHeight >= 0) { chei = this.ItemHeight }
                 if (this.Vertical) {
@@ -921,24 +1771,24 @@ namespace UI {
 
     // A row or column of a Grid: mode 0 = Auto (as big as the content), 1 = fixed pixels, 2 = star (a share of the rest, `value` is the weight).
     class Track {
-        defined int mode
-        defined int value
-        defined int min = 0
-        defined int max = -1
+        public defined int Mode
+        public defined int Value
+        public defined int Min = 0
+        public defined int Max = -1
         // resolved size
-        defined int size
+        public defined int Size
 
         construct(defined int mode, defined int value) {
-            this.mode = mode
-            this.value = value
+            this.Mode = mode
+            this.Value = value
             // a fixed track already has its size before the layout needs the tracks of the other axis
-            this.size = 0
-            if (mode == 1) { this.size = value }
+            this.Size = 0
+            if (mode == 1) { this.Size = value }
         }
 
         // "auto", "*", "2*" or a number (pixels)
-        static Track Parse(string text) {
-            any t = text.Trim().ToLower()
+        public static Track Parse(string text) {
+            var t = text.Trim().ToLower()
             if (t == "auto" || t == "") { return new Track(0, 0) }
             if (t.EndsWith("*")) {
                 var w = 1
@@ -951,24 +1801,29 @@ namespace UI {
 
     // Rows and columns: `grid.SetColumns("100, auto, *, 2*")`, `grid.SetRows("auto, *")`; a child sits in the cell (gridRow, gridColumn) and can occupy several via
     // gridRowSpan/gridColumnSpan. Without any specification there is one row and one column with `*`.
+    [Markup]
     class Grid : Panel {
-        override string StyleKey() { return "Grid" }
+        public override string StyleKey() { return "Grid" }
 
-        List rows
-        List columns
+        [NoMarkup]
+        public List<Track> Rows
+        [NoMarkup]
+        public List<Track> Columns
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Filled = false
-            this.rows = new List()
-            this.columns = new List()
+            this.Rows = new List<Track>()
+            this.Columns = new List<Track>()
         }
 
-        undefined SetRows(string spec) { this.Fill(this.rows, spec) }
-        undefined SetColumns(string spec) { this.Fill(this.columns, spec) }
+        [Markup "Rows"]
+        public undefined SetRows(string spec) { this.Fill(this.Rows, spec) }
+        [Markup "Columns"]
+        public undefined SetColumns(string spec) { this.Fill(this.Columns, spec) }
 
-        undefined Fill(List list, string spec) {
+        undefined Fill(List<Track> list, string spec) {
             list.Clear()
-            any parts = spec.Split(",")
+            var parts = spec.Split(",")
             for (var i = 0; i < parts.length; i = i + 1) {
                 var track = UI.Track.Parse(parts[i])
                 track.TakeTo(this)
@@ -976,18 +1831,18 @@ namespace UI {
             }
         }
 
-        undefined AddRow(Track track) {
+        public undefined AddRow(Track track) {
             track.TakeTo(this)
-            this.rows.Add(track)
+            this.Rows.Add(track)
         }
 
-        undefined AddColumn(Track track) {
+        public undefined AddColumn(Track track) {
             track.TakeTo(this)
-            this.columns.Add(track)
+            this.Columns.Add(track)
         }
 
         // Put a child into a cell.
-        undefined AddAt(Element child, defined int row, defined int column, defined int rowSpan = 1, defined int columnSpan = 1) {
+        public undefined AddAt(Element child, defined int row, defined int column, defined int rowSpan = 1, defined int columnSpan = 1) {
             child.GridRow = row
             child.GridColumn = column
             child.GridRowSpan = rowSpan
@@ -996,54 +1851,57 @@ namespace UI {
         }
 
         // The tracks (without specification: one star track) whose sizes are not yet fixed.
-        List Tracks(List list) {
+        List<Track> Tracks(List<Track> list) {
             if (list.Count == 0) { list.Add(new Track(2, 1)) }
             return list
         }
 
         // The sum of the sizes of the tracks start..start+span-1
-        defined int SpanSize(List list, defined int start, defined int span) {
+        defined int SpanSize(List<Track> list, defined int start, defined int span) {
             var total = 0
-            for (var i = start; i < start + span && i < list.Count; i = i + 1) { Track track = list[i]; total = total + track.size }
+            for (var i = start; i < start + span && i < list.Count; i = i + 1) { Track track = list[i]; total = total + track.Size }
             return total
         }
 
         // The track `index` (clamped to the bounds of the grid)
-        defined int Fit(List list, defined int index) {
+        defined int Fit(List<Track> list, defined int index) {
             if (index < 0) { return 0 }
             if (index >= list.Count) { return list.Count - 1 }
             return index
         }
 
         // Distributes `avail` (or, for -1, as much as the content wants) to the star tracks.
-        undefined ResolveStars(List list, defined int avail, defined int used) {
+        undefined ResolveStars(List<Track> list, defined int avail, defined int used) {
             var weights = 0
             for (var i = 0; i < list.Count; i = i + 1) {
-                if (list[i].mode == 2) { weights = weights + list[i].value }
+                if (list[i].Mode == 2) { weights = weights + list[i].Value }
             }
             if (weights == 0 || avail < 0) { return }
             var rest = UI.M.Max(0, avail - used)
             var given = 0
             var seen = 0
             for (var i = 0; i < list.Count; i = i + 1) {
-                any t = list[i]
-                if (t.mode != 2) { continue }
-                seen = seen + t.value
+                var t = list[i]
+                if (t.Mode != 2) { continue }
+                seen = seen + t.Value
                 // the remainder is used up: the sum of the shares so far, rounded, minus what has already been given out
                 var upto = rest * seen / weights
-                t.size = UI.M.Clamp(upto - given, t.min, t.max)
-                given = given + t.size
+                t.Size = UI.M.Clamp(upto - given, t.Min, t.Max)
+                given = given + t.Size
             }
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
-            var rows = this.Tracks(this.rows)
-            var cols = this.Tracks(this.columns)
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+            var rows = this.Tracks(this.Rows)
+            var cols = this.Tracks(this.Columns)
             this.ResolveAxis(root, rows, cols, ah, false)
             this.ResolveAxis(root, cols, rows, aw, true)
+            // (the widths of the columns are known now: a row as high as its content is measured again with them - a text that breaks needs more lines in
+            // a narrow column than alone; without a limit in height, as in a ScrollViewer, the star rows are as high as their content too)
+            if ((this.HasAuto(rows) || ah < 0) && this.HasOpen(cols)) { this.ResolveAxis(root, rows, cols, ah, false, true) }
             // measure every child with the final size of its cell (also those that did not determine a track)
-            for (var c = 0; c < this.children.Count; c = c + 1) {
-                Element child = this.children[c]
+            for (var c = 0; c < this.Children.Count; c = c + 1) {
+                Element child = this.Children[c]
                 if (!child.Visible) {
                     child.Measure(root, 0, 0)
                     continue
@@ -1056,26 +1914,27 @@ namespace UI {
             }
             var w = 0
             var h = 0
-            for (var i = 0; i < rows.Count; i = i + 1) { Track track = rows[i]; h = h + track.size }
-            for (var i = 0; i < cols.Count; i = i + 1) { Track track = cols[i]; w = w + track.size }
-            this.cw = w
-            this.ch = h
+            for (var i = 0; i < rows.Count; i = i + 1) { Track track = rows[i]; h = h + track.Size }
+            for (var i = 0; i < cols.Count; i = i + 1) { Track track = cols[i]; w = w + track.Size }
+            this.Cw = w
+            this.Ch = h
         }
 
         // Determines the sizes of the tracks of one axis: first fixed ones, then those from the content (Auto), then the stars.
         // along: the tracks of this axis, other: those of the other axis; avail: the space in this axis; isColumn: along are the columns.
-        undefined ResolveAxis(Root root, any along, any other, defined int avail, bool isColumn) {
+        // known: the sizes of the other axis are final.
+        undefined ResolveAxis(Root root, any along, any other, defined int avail, bool isColumn, bool known = false) {
             var used = 0
             for (var i = 0; i < along.Count; i = i + 1) {
                 any t = along[i]
-                t.size = 0
-                if (t.mode == 1) { t.size = UI.M.Clamp(t.value, t.min, t.max) }
+                t.Size = 0
+                if (t.Mode == 1) { t.Size = UI.M.Clamp(t.Value, t.Min, t.Max) }
             }
             // Auto tracks (and, if the space is unbounded, stars) depend on the content of the children that occupy exactly one track
             var starsByContent = avail < 0
             for (var pass = 0; pass < 2; pass = pass + 1) {
-                for (var c = 0; c < this.children.Count; c = c + 1) {
-                    Element child = this.children[c]
+                for (var c = 0; c < this.Children.Count; c = c + 1) {
+                    Element child = this.Children[c]
                     if (!child.Visible) { continue }
                     var begin = 0
                     var span = 1
@@ -1090,8 +1949,8 @@ namespace UI {
                     var contentTracks = 0
                     var hasStar = false
                     for (var k = begin; k < begin + span && k < along.Count; k = k + 1) {
-                        if (along[k].mode == 0 || (along[k].mode == 2 && starsByContent)) { contentTracks = contentTracks + 1 }
-                        if (along[k].mode == 2 && !starsByContent) { hasStar = true }
+                        if (along[k].Mode == 0 || (along[k].Mode == 2 && starsByContent)) { contentTracks = contentTracks + 1 }
+                        if (along[k].Mode == 2 && !starsByContent) { hasStar = true }
                     }
                     // a cell that includes a star track gets its space from there and does not make an auto track wider
                     if (contentTracks == 0 || (span > 1 && hasStar)) { continue }
@@ -1103,23 +1962,23 @@ namespace UI {
                     if (isColumn) {
                         cellH = this.CellSizeOther(other, child, false)
                     } else {
-                        cellW = this.CellSizeOther(other, child, true)
+                        cellW = known ? this.SpanSize(other, this.Fit(other, child.GridColumn), UI.M.Max(1, child.GridColumnSpan)) : this.CellSizeOther(other, child, true)
                     }
                     child.Measure(root, cellW, cellH)
-                    var want = child.dh
-                    if (isColumn) { want = child.dw }
+                    var want = child.Dh
+                    if (isColumn) { want = child.Dw }
                     // what is already fixed (fixed tracks in the range) does not have to be carried by the content any more
                     var have = 0
-                    for (var k = begin; k < begin + span && k < along.Count; k = k + 1) { Track track = along[k]; have = have + track.size }
+                    for (var k = begin; k < begin + span && k < along.Count; k = k + 1) { Track track = along[k]; have = have + track.Size }
                     var missing = want - have
                     if (missing > 0) {
                         var each = missing / contentTracks
                         var extra = missing - each * contentTracks
                         for (var k = begin; k < begin + span && k < along.Count; k = k + 1) {
-                            if (along[k].mode == 0 || (along[k].mode == 2 && starsByContent)) {
-                                along[k].size = along[k].size + each
+                            if (along[k].Mode == 0 || (along[k].Mode == 2 && starsByContent)) {
+                                along[k].Size = along[k].Size + each
                                 if (extra > 0) {
-                                    along[k].size = along[k].size + 1
+                                    along[k].Size = along[k].Size + 1
                                     extra = extra - 1
                                 }
                             }
@@ -1128,12 +1987,23 @@ namespace UI {
                 }
             }
             for (var i = 0; i < along.Count; i = i + 1) {
-                Track t = along[i]
-                if (t.mode == 0) { t.size = UI.M.Clamp(t.size, t.min, t.max) }
-                if (t.mode == 2 && starsByContent) { t.size = UI.M.Clamp(t.size, t.min, t.max) }
-                if (t.mode != 2 || starsByContent) { used = used + t.size }
+                Track t = along[i]!UI.Track
+                if (t.Mode == 0) { t.Size = UI.M.Clamp(t.Size, t.Min, t.Max) }
+                if (t.Mode == 2 && starsByContent) { t.Size = UI.M.Clamp(t.Size, t.Min, t.Max) }
+                if (t.Mode != 2 || starsByContent) { used = used + t.Size }
             }
             if (!starsByContent) { this.ResolveStars(along, avail, used) }
+        }
+
+        // Is a track sized by its content / not of a fixed size?
+        bool HasAuto(List<Track> list) {
+            foreach (t in list) { if (t.Mode == 0) { return true } }
+            return false
+        }
+
+        bool HasOpen(List<Track> list) {
+            foreach (t in list) { if (t.Mode != 1) { return true } }
+            return false
         }
 
         // The size of the child's cell in the other axis, as far as already known (fixed tracks), otherwise -1.
@@ -1150,19 +2020,20 @@ namespace UI {
             if (span < 1) { span = 1 }
             var total = 0
             for (var k = begin; k < begin + span && k < other.Count; k = k + 1) {
-                if (other[k].mode == 1) { Track track = other[k]; total = total + track.size } else { return -1 }
+                if (other[k].Mode == 1) { Track track = other[k]; total = total + track.Size } else { return -1 }
             }
             return total
         }
 
-        override undefined ArrangeCore(Root root, defined int w, defined int h) {
-            var rows = this.Tracks(this.rows)
-            var cols = this.Tracks(this.columns)
-            // with the final size: redistribute the stars
-            this.Restar(rows, h)
-            this.Restar(cols, w)
-            for (var c = 0; c < this.children.Count; c = c + 1) {
-                Element child = this.children[c]
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
+            var rows = this.Tracks(this.Rows)
+            var cols = this.Tracks(this.Columns)
+            // with the final size: redistribute the stars (AutoSize and the size it measured: the stars keep what their content asked for - the weights would
+            // give a star less than its content needs)
+            if (!(this.AutoSize && h == this.Ch)) { this.Restar(rows, h) }
+            if (!(this.AutoSize && w == this.Cw)) { this.Restar(cols, w) }
+            for (var c = 0; c < this.Children.Count; c = c + 1) {
+                Element child = this.Children[c]
                 if (!child.Visible) { continue }
                 var r = this.Fit(rows, child.GridRow)
                 var k = this.Fit(cols, child.GridColumn)
@@ -1171,109 +2042,130 @@ namespace UI {
                 if (rs < 1) { rs = 1 }
                 if (cs < 1) { cs = 1 }
                 var px = 0
-                for (var i = 0; i < k; i = i + 1) { Track track = cols[i]; px = px + track.size }
+                for (var i = 0; i < k; i = i + 1) { Track track = cols[i]; px = px + track.Size }
                 var py = 0
-                for (var i = 0; i < r; i = i + 1) { Track track = rows[i]; py = py + track.size }
+                for (var i = 0; i < r; i = i + 1) { Track track = rows[i]; py = py + track.Size }
                 child.Arrange(root, px, py, this.SpanSize(cols, k, cs), this.SpanSize(rows, r, rs))
             }
         }
 
         // Redistributes the space to the stars of the axis (the other tracks keep their size).
-        undefined Restar(List list, defined int avail) {
+        undefined Restar(List<Track> list, defined int avail) {
             var used = 0
             var stars = 0
             for (var i = 0; i < list.Count; i = i + 1) {
-                if (list[i].mode == 2) { stars = stars + 1 } else { Track track = list[i]; used = used + track.size }
+                if (list[i].Mode == 2) { stars = stars + 1 } else { Track track = list[i]; used = used + track.Size }
             }
             if (stars > 0) { this.ResolveStars(list, avail, used) }
         }
     }
 
     // A child with frame, background and inner margin (padding). thickness is the width of the frame in pixels (0: none).
+    [Markup]
     class Border : Element {
-        Element child
-        defined int Thickness = 1
-        Thickness Padding
+        [NoMarkup]
+        public Element Child
+        public defined int Thickness = 1
+        public Thickness Padding
+        // rounded corners (pixels; 0: square) - a pill with CornerRadius at half the height
+        public defined int CornerRadius = 0
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Padding = new Thickness(0)
         }
 
         // The child belongs to the Border from now on.
-        undefined SetChild(Element element) {
-            if (this.child != undefined) { this.child.parent = undefined }
-            this.child = element
+        [Content 1]
+        public undefined SetChild(Element element) {
+            if (this.Child != undefined) { this.Child.Parent = undefined }
+            this.Child = element
             element.TakeTo(this)
-            element.parent = this
+            element.Parent = this
+            element.ParentChanged()
             this.Invalidate()
         }
 
-        override undefined Poll(Root root) {
-            base.Poll(root)
-            if (this.child != undefined) { this.child.Poll(root) }
+        public override List<Element> ContextChildren() {
+            var list = new List<Element>()
+            if (this.Child != undefined) { list.Add(this.Child) }
+            return list
         }
 
-        override undefined MeasureCore(Root root, defined int aw, defined int ah) {
+        public override undefined Poll(Root root) {
+            base.Poll(root)
+            if (this.Child != undefined) { this.Child.Poll(root) }
+        }
+
+        public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var inset = this.Thickness * 2
-            var padW = this.Padding.left + this.Padding.right + inset
-            var padH = this.Padding.top + this.Padding.bottom + inset
+            var padW = this.Padding.Left + this.Padding.Right + inset
+            var padH = this.Padding.Top + this.Padding.Bottom + inset
             var iw = aw
             var ih = ah
             if (iw >= 0) { iw = UI.M.Max(0, iw - padW) }
             if (ih >= 0) { ih = UI.M.Max(0, ih - padH) }
             var w = 0
             var h = 0
-            if (this.child != undefined) {
-                this.child.Measure(root, iw, ih)
-                w = this.child.dw
-                h = this.child.dh
+            if (this.Child != undefined) {
+                this.Child.Measure(root, iw, ih)
+                w = this.Child.Dw
+                h = this.Child.Dh
             }
-            this.cw = w + padW
-            this.ch = h + padH
+            this.Cw = w + padW
+            this.Ch = h + padH
         }
 
-        override undefined ArrangeCore(Root root, defined int w, defined int h) {
-            if (this.child == undefined) { return }
-            var l = this.Padding.left + this.Thickness
-            var t = this.Padding.top + this.Thickness
-            var iw = UI.M.Max(0, w - l - this.Padding.right - this.Thickness)
-            var ih = UI.M.Max(0, h - t - this.Padding.bottom - this.Thickness)
-            this.child.Arrange(root, l, t, iw, ih)
+        public override undefined ArrangeCore(Root root, defined int w, defined int h) {
+            if (this.Child == undefined) { return }
+            var l = this.Padding.Left + this.Thickness
+            var t = this.Padding.Top + this.Thickness
+            var iw = UI.M.Max(0, w - l - this.Padding.Right - this.Thickness)
+            var ih = UI.M.Max(0, h - t - this.Padding.Bottom - this.Thickness)
+            this.Child.Arrange(root, l, t, iw, ih)
         }
 
-        override undefined Draw(Root root, defined int ax, defined int ay) {
+        public override undefined Draw(Root root, defined int ax, defined int ay) {
             base.Draw(root, ax, ay)
-            if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
-                if (this.Background != undefined) { root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, this.Background) }
+            if (root.Needs(ax, ay, this.ActualWidth, this.ActualHeight) && this.CornerRadius > 0) {
+                Pen frame = undefined
+                if (this.Thickness > 0) {
+                    frame = this.Pen
+                    if (frame == undefined) { frame = root.Theme.Border }
+                }
+                root.Box(ax, ay, this.ActualWidth, this.ActualHeight, this.Background, undefined, this.CornerRadius)
+                // (the frame over the child: it never covers it)
+                root.Frame(ax, ay, this.ActualWidth, this.ActualHeight, frame, this.CornerRadius)
+            } else if (root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)) {
+                if (this.Background != undefined) { root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, this.Background) }
                 if (this.Thickness > 0) {
                     var pen = this.Pen
-                    if (pen == undefined) { pen = root.theme.border }
-                    root.renderer.DrawRect(ax, ay, this.actualWidth, this.actualHeight, pen)
+                    if (pen == undefined) { pen = root.Theme.Border }
+                    root.Frame(ax, ay, this.ActualWidth, this.ActualHeight, pen, 0)
                 }
             }
-            if (this.child != undefined && this.child.Visible) { root.DrawChild(this.child, ax + this.child.rx, ay + this.child.ry) }
+            if (this.Child != undefined && this.Child.Visible) { root.DrawChild(this.Child, ax + this.Child.Rx, ay + this.Child.Ry) }
         }
 
-        override UI.Element HitTest(defined int px, defined int py) {
+        public override UI.Element HitTest(defined int px, defined int py) {
             if (!this.Visible) { return undefined }
             if (!this.Contains(px, py)) { return undefined }
-            if (this.child != undefined) {
-                var hit = this.child.HitTest(px, py)
+            if (this.Child != undefined) {
+                var hit = this.Child.HitTest(px, py)
                 if (hit != undefined) { return hit }
             }
             return this
         }
 
-        override undefined Collect(List list) {
+        public override undefined Collect(List<Element> list) {
             if (!this.Visible || !this.Enabled) { return }
-            if (this.child != undefined) { this.child.Collect(list) }
+            if (this.Child != undefined) { this.Child.Collect(list) }
         }
 
-        override string StyleKey() { return "Border" }
+        public override string StyleKey() { return "Border" }
 
-        override UI.Element FindName(string name) {
+        public override UI.Element FindName(string name) {
             if (this.Name == name) { return this }
-            if (this.child != undefined) { return this.child.FindName(name) }
+            if (this.Child != undefined) { return this.Child.FindName(name) }
             return undefined
         }
     }

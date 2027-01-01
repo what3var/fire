@@ -1,7 +1,7 @@
 class Reg {
-    static List items = new List()
-    static int arr[] = new int[3]
-    static string names[] = new string[2]
+    public static List<any> items = new List<any>()
+    public static int arr[] = new int[3]
+    public static string names[] = new string[2]
 }
 // a global object: its destructor runs at the end of the program, after the static List (created before it) was destroyed - its elements are still there
 class Holder {
@@ -17,17 +17,17 @@ class Holder {
 }
 // an ordinary block: the list, the array and the buffer of the block are destroyed with it, the destructor of the object created after them still reads them
 class Reader {
-    List list
+    generic List list
     int nums[]
     byte bytes[]
-    construct(List list, int nums[], byte bytes[]) { this.list = list; this.nums = nums; this.bytes = bytes }
+    construct(generic List list, int nums[], byte bytes[]) { this.list = list; this.nums = nums; this.bytes = bytes }
     destruct() {
         print("reader " + this.list.Count + " " + this.list[1] + " " + this.nums[2] + " " + this.bytes[0])
     }
 }
 // an object whose array dies with it: a later object of the same batch reads it
 class Box {
-    int data[]
+    public int data[]
     construct() { this.data = new int[2]; this.data[0] = 7 }
     destruct() { print("~box") }
 }
@@ -42,10 +42,10 @@ Reg.items.Add("six")
 Reg.arr[1] = 42
 Reg.names[0] = "a" + Reg.arr[1]
 Reg.names[1] = "b"
-class Ref { any list; any nums }
+class Ref { public any list; public any nums }
 var ref = new Ref()
 {
-    var list = new List()
+    var list = new List<any>()
     list.Add(1)
     list.Add("two")
     int nums[] = new int[3]
@@ -58,7 +58,7 @@ var ref = new Ref()
 }
 // after the block: dead
 try { print(ref.list.Count) } catch (DestroyedException e) { print("list dead") }
-try { print(ref.nums[0]) } catch (DestroyedException e) { print("array dead: " + e.message) }
+try { print(ref.nums[0]) } catch (DestroyedException e) { print("array dead: " + e.Message) }
 {
     var b = new Box()
     var p = new Peek(b)

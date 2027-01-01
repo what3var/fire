@@ -70,3 +70,6 @@ native/tables/** text eol=lf
 #*.RTF   diff=astextplain
 # libforge as one C file (forge amalgamate, docs/packages/forge.md): generated from native/forge, compared byte for byte by `forge amalgamate --check`.
 packages/forge/native/libforge.c text eol=lf linguist-generated=true
+# cmd.exe needs CRLF (with LF alone, goto and call :label can miss their label)
+*.bat text eol=crlf
+*.cmd text eol=crlf

@@ -1,0 +1,2 @@
+error E4052: 'G.fixed' is 'static readonly', so it cannot be passed to the 'ref' parameter 'x' of 'Take': the method may write the variable - copy the value to a variable (line 6)
+error E4052: 'G.fixed' is 'static readonly', so it cannot be passed to the 'ref' parameter 'x' of 'Take': the method may write the variable - copy the value to a variable (line 8)

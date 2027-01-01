@@ -1,0 +1,195 @@
+// The window of the assistant (SetupWindow.fxml): it leads through the pages, in the order they have in the markup.
+#import "ui"
+#import "i18n"
+#import "platform"
+
+namespace Uninstaller {
+    [Markup]
+    class SetupWindow : SetupWindowBase {
+        public SetupState State
+        // The page that is in front, and the ones before it that Back returns to.
+        public SetupPage Page
+        List<SetupPage> before = new List<SetupPage>()
+        // All pages in the order of the markup.
+        List<SetupPage> all = new List<SetupPage>()
+        defined int language = 0
+
+        construct(SetupState state) {
+            this.State = try take state
+            // (Windows takes the icon of the program, images/icon.ico, which has a picture for each size)
+            if (Environment.Platform != "windows") { this.Window.SetIcon(Framebuffer.FromResource(new Resource("images/icon.png"))) }
+            foreach (element in this.pages.Children) {
+                var page = element!SetupPage
+                page.State = this.State
+                page.Window = this
+                this.all.Add(page)
+            }
+            this.testStrip.Visible = this.State.Installation.TestMode
+            this.language = I18n.Subscribe(func () on this => { this.Refresh() })
+            this.Go(this.Following(undefined))
+        }
+
+        // How it went, for the exit code of the program (Platform.Result): closed before the start is cancelled.
+        public defined int ExitCode {
+            get {
+                if (this.State.Succeeded || this.State.TakenBack) { return trust this.State.Installation.Result!int }
+                return Platform.Result.Cancelled!int
+            }
+        }
+
+        // ---- the pages ----
+
+        // The page that comes after `page` (undefined: the first one).
+        SetupPage Following(SetupPage page) {
+            var found = page == undefined
+            foreach (next in this.all) {
+                if (found && next.IsShown()) { return next }
+                if (next == page) { found = true }
+            }
+            return undefined
+        }
+
+        public undefined Go(SetupPage page) {
+            if (this.Page != undefined) { this.Page.Visible = false }
+            this.Page = page
+            page.Visible = true
+            page.Enter()
+            this.scroll.Vbar.Set(0)
+            this.next.Focus()
+            this.Refresh()
+        }
+
+        // The heading, the buttons and the texts of the page.
+        public undefined Refresh() {
+            var installation = this.State.Installation
+            this.Page.Refresh()
+            this.heading.Text = Texts.Text(this.Page.Title())
+            this.Window.Title = Texts.Text("window.title") + (installation.TestMode ? " - " + Texts.Text("test.strip") : "")
+            this.UpdateButtons()
+            this.UpdateSteps()
+        }
+
+        undefined UpdateButtons() {
+            var following = this.Following(this.Page)
+            var working = this.Page == this.progress
+            var ended = following == undefined
+            this.next.Text = ended ? Texts.Text(this.State.Succeeded ? "button.finish" : "button.close") : following == this.progress ? Texts.Text("button.Remove") : Texts.Text("button.next")
+            this.next.Visible = !working
+            this.next.Enabled = this.Page.CanGoNext() && !this.beginning
+            this.back.Enabled = !this.beginning
+            if (!this.next.Enabled && !this.beginning && this.next.Focused && this.Page.First() is of UI.Element first) { first.Focus() }
+            this.back.Visible = !working && !ended && this.before.Count > 0
+            this.cancel.Visible = !ended
+            this.cancel.Enabled = (!working && !this.beginning) || this.State.Installation.CanCancel
+        }
+
+        // "Step 2 of 6" and the bar below it.
+        undefined UpdateSteps() {
+            if (!this.Page.IsStep()) { return }
+            var number = 1
+            foreach (page in this.before) { if (page.IsStep()) { number = number + 1 } }
+            var count = number
+            for (var p = this.Following(this.Page); p != undefined; p = this.Following(p)) { if (p.IsStep()) { count = count + 1 } }
+            this.steps.Maximum = count
+            this.steps.Value = number
+            this.counter.Text = I18n.Format("setup", "step", "number", number, "count", count)
+        }
+
+        // ---- the buttons and the keys ----
+
+        public override undefined NextClicked(any sender) {
+            var following = this.Following(this.Page)
+            if (following == undefined) {
+                this.Window.Close()
+                return
+            }
+            if (following == this.progress) {
+                this.Begin()
+                return
+            }
+            this.before.Add(this.Page)
+            this.Go(following)
+        }
+
+        // The button that starts the work: nothing can be clicked any more and the pointer is busy, until the work has really begun - the programs that use the files are closed, and the system
+        // has given the rights of an administrator where they are needed. Only then the progress page comes.
+        bool beginning = false
+        bool looked = false
+        undefined Begin() {
+            this.beginning = true
+            this.looked = this.State.Installation.ClosePrograms      // (then they are closed on the way)
+            this.UIRoot.BeginBusy(UI.Cursor.Wait)
+            this.pages.Enabled = false
+            this.UpdateButtons()
+            this.GoOnBeginning()
+        }
+        undefined GoOnBeginning() {
+            var installation = this.State.Installation
+            if (!this.looked) {
+                if (!this.State.LookForPrograms()) { return }
+                this.looked = true
+            }
+            if (installation.State == Platform.State.Ready) {
+                // (one was started since the page before)
+                if (this.State.Programs.Count > 0 && !installation.ClosePrograms) {
+                    this.EndBeginning(this.inUse)
+                    return
+                }
+                installation.Start()
+            }
+            installation.Work()
+            if (!installation.Starting) { this.EndBeginning(this.progress) }
+            else if (this.cancel.Enabled != installation.CanCancel) { this.UpdateButtons() }
+        }
+        undefined EndBeginning(SetupPage page) {
+            this.beginning = false
+            this.pages.Enabled = true
+            this.UIRoot.EndBusy()
+            if (page != this.Page) { this.before.Add(this.Page) }
+            this.Go(page)
+        }
+
+        public override undefined BackClicked(any sender) {
+            var page = this.before[this.before.Count - 1]
+            this.before.RemoveAt(this.before.Count - 1)
+            this.Go(page)
+        }
+
+        // While files are removed Cancel puts everything back; before that there is nothing to take back.
+        public override undefined CancelClicked(any sender) {
+            if (this.Page == this.progress || this.beginning) { this.State.Installation.Cancel() } else { this.Window.Close() }
+        }
+
+        // Enter is Next wherever it does nothing of its own (a button, an open list), Escape is Cancel - but not by accident in the middle of the work.
+        public override bool KeyPressed(any sender, UI.Keys key, UI.KeyMods mods) {
+            if (key == UI.Keys.Enter && !(this.UIRoot.FocusedElement is of UI.Button) && !(this.UIRoot.FocusedElement is of UI.ComboBox) && this.next.Visible && this.next.Enabled) {
+                this.NextClicked(this.next)
+                return true
+            }
+            if (key == UI.Keys.Escape && this.cancel.Visible && this.Page != this.progress && !this.beginning) {
+                this.CancelClicked(this.cancel)
+                return true
+            }
+            return false
+        }
+
+        // The cross of the window is Cancel, too: it stays open until everything is put back.
+        public override bool Closing(any sender) {
+            if (this.Page != this.progress && !this.beginning) { return true }
+            this.State.Installation.Cancel()
+            return false
+        }
+        public override undefined Closed(any sender) { I18n.Unsubscribe(this.language) }
+
+        // The page works; when what it says about Next changes, the buttons follow.
+        public override undefined OnTick() {
+            if (this.beginning) {
+                this.GoOnBeginning()
+                return
+            }
+            this.Page.Tick()
+            if (this.Page == this.progress && (this.State.Succeeded || this.State.TakenBack)) { this.NextClicked(this.next) }
+            else if (this.next.Enabled != this.Page.CanGoNext() || this.Page == this.progress) { this.UpdateButtons() }
+        }
+    }
+}

@@ -1,0 +1,18 @@
+// A destructor that throws while the program is torn down - after an exception that nothing caught - cannot be caught any more: the exception is dropped, the rest of
+// the destruction goes on. In the mode Release nothing is said about it (the first exception is reported as always, in every mode).
+class Boom : Exception {
+    public string tag
+    construct(string tag) : base("boom " + tag) { this.tag = tag }
+    destruct() { print("~Boom " + this.tag) }
+}
+class Shaky {
+    public string name
+    construct(string name) { this.name = name }
+    destruct() { print("~Shaky " + this.name); throw new Boom("from " + this.name) }
+}
+var a = new Shaky("a")
+var b = new Shaky("b")
+print("start")
+throw new Boom("first")
+//# modes: Release
+//# name: Release: eine Ausnahme eines Destruktors beim Abbau nach einer nicht gefangenen Ausnahme wird still verworfen (nur die erste wird gemeldet)

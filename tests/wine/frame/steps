@@ -1,0 +1,52 @@
+title: Der Rahmen eines Skripts unter Windows (Wine): Laufwerk, `\\?\`, Streams, Punkt am Ende, Gross- und Kleinschreibung, ein anderer Rechner, `C:name`, Kurznamen; Programme mit und ohne .exe, nie runas
+needs: wine mingw
+sh mkdir -p $OUT/sln/App/automation $OUT/sln/.git $OUT/out $OUT/bin && cd $OUT && echo secret > out/secret && echo '{}' > sln/App/App.fireproj && echo a > sln/a.txt && echo c > sln/.git/config && echo b > sln/App/automation/build.fire && printf '#include <stdio.h>\nint main(int c, char** v) { printf("tool %%s", c > 1 ? v[1] : ""); return 0; }\n' > tool.c && $MINGW -o bin/tool.exe tool.c && cp bin/tool.exe bin/runas.exe && cp bin/tool.exe sln/tool.exe
+sh printf 'fire-frame 1\nsolution Z:%s\nprotect Z:%s\nrun Z:%s\nrun Z:%s\nenv CI_COMMIT\n' $OUT/sln $OUT/sln/App/automation $OUT/bin/tool.exe $OUT/bin/runas.exe > $OUT/frame && for n in io filesystem process time; do echo "native Z:$WINLIBS/fire_pkg_fire_${n}_$n.dll" >> $OUT/frame; done
+forge bytecode ../../ide/frame-files/probe.fire -o $OUT/files.fbc
+forge bytecode run.fire -o $OUT/run.fbc
+cd $OUT/sln
+env MY_SECRET=geheim
+env CI_COMMIT=abc123
+
+# inside, by every way of writing it
+wine $WINFIRE run --frame=Z:$OUT/frame win:$OUT/files.fbc -- write=b.txt read=a.txt "write=Z:$OUT/sln/c.txt" "read=z:$OUT/sln/A.TXT" write=App\\..\\d.txt mkdir=pub/win-x64 write=pub/win-x64/App.exe mvdir=pub=pub2 rmtree=pub2 delete=d.txt read=App/App.fireproj
+lacks "denied"
+lacks "error"
+
+# outside
+wine $WINFIRE run --frame=Z:$OUT/frame win:$OUT/files.fbc -- write=../w write=..\\w "write=Z:$OUT/w" "write=$OUT/w" read=../out/secret "read=\\\\?\\Z:$OUT/out/secret" "read=\\\\.\\Z:$OUT/out/secret" write=C:/w write=C:w read=C:/windows/win.ini list=C:/ write=//server/share/w read=\\\\server\\share\\r write=//127.0.0.1/c$/w write=\\\\.\\pipe\\x mkdir=../m copy=a.txt=../out/a move=../out/secret=s cd=..
+lacks ": ok"
+# (Windows drops the blank and the dots: a file in the solution)
+wine $WINFIRE run --frame=Z:$OUT/frame win:$OUT/files.fbc -- "write=App/.. /../w" "write=App/.../w"
+# links (of the system below Wine, which Windows programs see as what they point to; symbolic links and junctions of Windows are not to be had here)
+sh cd $OUT/sln && ln -s ../out link && ln -s ../out/secret file && ln -s App/automation sneak
+wine $WINFIRE run --frame=Z:$OUT/frame win:$OUT/files.fbc -- write=link/w read=link/secret read=file write=file append=file delete=file move=file=s list=link write=sneak/new.fire delete=sneak/build.fire
+lacks ": ok"
+lacks "error"
+sh test ! -e $OUT/w && test ! -e $OUT/out/w && test ! -e $OUT/out/a && test -e $OUT/out/secret && test ! -e $OUT/m
+
+# protected, however it is written: another case, a dot or a blank at the end, a stream, wildcards
+wine $WINFIRE run --frame=Z:$OUT/frame win:$OUT/files.fbc -- write=App/App.fireproj write=App/APP.FIREPROJ write=App/App.fireproj. "write=App/App.fireproj " write=App/App.fireproj::\$DATA write=App/New.fireproj:x write=App/automation/build.fire write=APP/AUTOMATION/build.fire write=App/automation./new.fire "write=App/automation /new.fire" write=App/automation::\$INDEX_ALLOCATION/new.fire write=.GIT/config write=.git./config write=.git::\$INDEX_ALLOCATION/config move=a.txt=App/App.fireproj mvdir=App/automation=auto rmtree=App rmtree=.git delete=App/App.fireproj write=a.txt:stream write=App\\automation\\new.fire
+lacks ": ok"
+lacks "error"
+# a short name: it is not there, or it is the protected folder
+wine $WINFIRE run --frame=Z:$OUT/frame win:$OUT/files.fbc -- write=App/AUTOMA~1/new.fire write=App/APP~1.FIR write=GIT~1/config
+sh test "$(cat $OUT/sln/App/App.fireproj)" = "{}" && test "$(cat $OUT/sln/.git/config)" = c && test "$(ls $OUT/sln/App/automation)" = build.fire && test "$(cat $OUT/sln/App/automation/build.fire)" = b
+
+# a folder made outside of the solution does not come in with a hook, a project or a script
+sh mkdir $OUT/w2 && echo "write Z:$OUT/w2" >> $OUT/frame
+wine $WINFIRE run --frame=Z:$OUT/frame win:$OUT/files.fbc -- mkdir=../w2/evil/.git/hooks write=../w2/evil/.git/hooks/x mkdir=../w2/proj/deep write=../w2/proj/deep/New.fireproj mkdir=../w2/good/a write=../w2/good/a/b.txt mvdir=../w2/good=good
+lacks "denied"
+lacks "error"
+wine $WINFIRE run --frame=Z:$OUT/frame win:$OUT/files.fbc -- mvdir=../w2/evil=sub mvdir=../w2/proj=App/sub move=../w2/evil=sub mvdir=..\\w2\\proj=App\\sub
+lacks ": ok"
+count "denied file-write" =4
+
+# programs: the listed one with and without .exe; not the one of the same name in the folder, no cmd, never runas
+wine $WINFIRE run --frame=Z:$OUT/frame win:$OUT/run.fbc -- run=tool=a run=tool.exe=b run=TOOL=c "run=Z:$OUT/bin/tool.exe=d" get=CI_COMMIT
+count "ok tool" =4
+contains "get=CI_COMMIT: ok abc123"
+wine $WINFIRE run --frame=Z:$OUT/frame win:$OUT/run.fbc -- "run=Z:$OUT/sln/tool.exe=x" run=./tool.exe=x run=cmd=x run=cmd.exe=x run=C:/windows/system32/cmd.exe=x run=runas=x run=runas.exe=x "run=Z:$OUT/bin/runas.exe=x" elevated=tool get=MY_SECRET set=PATH=x load=kernel32.dll
+lacks ": ok"
+lacks ": error"
+count ": denied" =12

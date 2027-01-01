@@ -1,0 +1,8 @@
+flag set: Edit False
+flag clear: Edit True
+mode 2
+size 3
+pad pad11
+count 1
+base 16
+kind shape

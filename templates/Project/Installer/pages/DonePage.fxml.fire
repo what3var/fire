@@ -1,0 +1,19 @@
+#import "ui"
+#import "platform"
+
+namespace Installer {
+    [Markup]
+    class DonePage : DonePageBase {
+        public override string Title() { return "done.title" }
+        public override bool IsShown() { return !this.State.TakenBack }
+
+        public override undefined Refresh() {
+            var installation = this.State.Installation
+            this.folder.Text = installation.Folder
+            this.restart.Visible = installation.Result == Platform.Result.RestartNeeded
+            this.start.Visible = installation.Product.Program != ""
+        }
+
+        public override undefined StartChanged(any sender) { this.State.StartProgram = this.start.IsChecked }
+    }
+}

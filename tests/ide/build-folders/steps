@@ -1,0 +1,72 @@
+title: die Ordner eines Baus (docs/spec/AUTOMATION.md 2): out/<tag>, obj/<tag>/<Buildtyp>, pub/<tag> - Hin- und Herwechseln uebersetzt nichts neu, gleiche Namen in pub/, clean, Quelltext in out/, Name eines eigenen Targets
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh cp -r $CASE/ws $OUT/ws
+cd $OUT/ws
+# release, performance, quick und Debug: jeder Buildtyp hat seine Objekte; das Programm und seine Assets liegen in out/<tag>
+forge build App/App.fireproj
+forge build App/App.fireproj -m performance
+forge build App/App.fireproj --quick
+forge build App/App.fireproj -m debug --split on
+sh ls App/out/linux-*/App App/out/linux-*/data.txt App/out/debug/App App/out/debug/data.txt
+sh for t in release performance quick; do ls App/obj/linux-*/$t/*.program > /dev/null || exit 1; done; ls App/obj/debug/native/*.program
+sh ls App/obj/linux-*/quick/*.o App/obj/debug/native/*.o
+# ein anderer Buildtyp hat nichts weggenommen: auch ohne den Cache des Benutzers wird nichts mehr uebersetzt
+sh rm -rf $OUT/cache/linux/objects $OUT/cache/linux/programs
+forge build App/App.fireproj
+lacks " -c "
+lacks " -o "
+forge build App/App.fireproj --quick
+lacks " -c "
+lacks " -o "
+forge build App/App.fireproj -m debug --split on
+lacks " -c "
+# die virtuelle Maschine: dasselbe Ziel, ihr eigener Buildtyp; mit -o bleibt der Projektordner, wie er war
+forge build App2/App2.fireproj
+sh ls App2/out/linux-*/App2 && ! ls App2/out/debug 2> /dev/null
+forge build App2/App2.fireproj -o $OUT/other/App2
+sh test -f $OUT/other/data.txt
+# ein Quelltext in out/ wird nicht gebaut, und das wird gesagt
+sh mkdir -p App2/out/tools && echo 'x' > App2/out/tools/x.fire
+forge build App2/App2.fireproj
+contains "'out/tools/x.fire' is not compiled: the folder 'out' is for what forge builds, never for sources (rename the folder)."
+forge plan --json S.firesln --relative
+contains "'out/tools/x.fire' is not compiled"
+sh rm -r App2/out/tools
+# Publish: alle Programme eines Ziels in einem Ordner; zwei verschiedene Dateien eines Namens sind ein Fehler
+forge! publish S.firesln
+contains "data.txt: App already publishes another file of this name there (publish.targets of the project file names a folder of its own)."
+sh ls pub/linux-*/App pub/packages/Lib-1.0.0.fpk
+sh cp App/data.txt App2/data.txt && echo rest > pub/$(basename App/out/linux-*)/rest.txt
+forge publish S.firesln
+contains "Publish: 3 projects published"
+sh ls pub/linux-*/App pub/linux-*/App2 pub/linux-*/data.txt && ! ls pub/linux-*/rest.txt 2> /dev/null
+sh ls App/obj/linux-*/release/publish.json App2/obj/linux-*/vm/publish.json Lib/obj/package.json Lib/out/Lib-1.0.0.fpk
+forge publish S.firesln
+contains "3 up to date, not built again"
+# mit einem Projekt allein wuerde das Leeren die Programme der anderen loeschen
+forge publish S.firesln -p App
+contains "is not emptied: App2 publishes to it too"
+sh ls pub/linux-*/App2
+# eine einzelne Datei: mit --project-folders dieselben Ordner neben ihr (VM, Debug, nativ, mit Bericht), -o geht vor
+sh mkdir -p $OUT/loose && echo 'print("loose")' > $OUT/loose/tool.fire
+forge build $OUT/loose/tool.fire --project-folders
+forge build $OUT/loose/tool.fire --project-folders -m debug --report json
+contains "out/debug/tool"
+sh $OUT/loose/out/debug/tool && $OUT/loose/out/linux-*/tool && rm -r $OUT/loose/out
+forge build $OUT/loose/tool.fire --project-folders --engine native --toolchain gcc --quick
+sh $OUT/loose/out/linux-*/tool && ! ls $OUT/loose/bin 2> /dev/null && rm -r $OUT/loose/out
+forge build $OUT/loose/tool.fire --project-folders -o $OUT/loose/mine
+sh ls $OUT/loose/mine && ! ls $OUT/loose/out 2> /dev/null
+forge! run $OUT/loose/tool.fire --project-folders
+contains "only available with build"
+# ein eigenes Target darf nicht heissen wie ein Ordner, den forge selbst braucht
+sh printf '{ "targets": { "debug": { "language": "c", "platform": "linux", "toolchain": "gcc" } } }' > $OUT/t.json
+forge! build App/App.fireproj -t debug --config $OUT/t.json
+contains "debug"
+# ein anderes Betriebssystem: ein anderer Ordner
+when x86_64-w64-mingw32-gcc
+forge build App/App.fireproj -t windows --config $CASE/../../linkage/win32-resources/mingw-c.json --toolchain mingw-c
+sh ls App/out/windows-x64/App.exe App/out/windows-x64/data.txt App/obj/windows-x64/release/*.program App/out/linux-*/App
+end
+end

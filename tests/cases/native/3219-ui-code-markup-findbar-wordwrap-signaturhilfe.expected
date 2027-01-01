@@ -1,0 +1,6 @@
+the bar of the editor: True True match case True
+wrap: True 80 True
+signature: asked 1, open True, active 'any b'
+Ctrl+F: the focus in the bar True
+found: 2 (2 of 2)
+Escape: visible False, closed 1, places 0, the focus back True

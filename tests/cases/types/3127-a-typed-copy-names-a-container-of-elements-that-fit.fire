@@ -1,0 +1,11 @@
+class Dog { }
+List<int> l = new List<int>()
+Dictionary<int, int> d = new Dictionary<int, int>()
+var a = copy!Dog l
+var b = copy$List<string> l
+var c = copy!List<int> d
+var e = copy!int l
+var f = copy! l
+any g = flat! l
+//# modes: Release
+//# name: types: a typed copy makes a List, a Dictionary or an array of the kind of its source - TC050

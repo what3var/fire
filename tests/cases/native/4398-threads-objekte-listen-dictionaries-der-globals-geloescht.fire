@@ -2,23 +2,23 @@
 // methods of the list and the dictionary run on the thread) while the main program replaces and deletes them. A method whose `self` the main
 // program destroys at the safe point of its entry throws the DestroyedException instead of reading freed memory.
 class P {
-    int x
-    string name
-    int vals[]
+    public int x
+    public string name
+    public int vals[]
     construct(int n) { x = n; name = "p" + n; vals = new int[64]; for (int i = 0; i < 64; i++) { vals[i] = 1 } }
 }
 class U {
-    static int ReadObj(P p) {
+    public static int ReadObj(P p) {
         int s = 0
         for (int k = 0; k < 400; k++) { s = s + p.x % 2 + p.name.length % 2 + p.vals[k % 64] }
         return s
     }
-    static int ReadList(List<string> l) {
+    public static int ReadList(List<string> l) {
         int s = 0
         for (int k = 0; k < 200; k++) { s = s + l[k % l.Count].length % 3 + l.Count % 2 }
         return s
     }
-    static int ReadDict(Dictionary<string, string> d) {
+    public static int ReadDict(Dictionary<string, string> d) {
         int s = 0
         for (int k = 0; k < 200; k++) { s = s + d["k" + (k % 8)].length % 3 }
         return s

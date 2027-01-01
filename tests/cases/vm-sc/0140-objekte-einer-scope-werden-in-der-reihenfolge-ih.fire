@@ -1,5 +1,5 @@
 class D {
-    string n
+    public string n
     construct(string n) { this.n = n }
     destruct() { print("~" + this.n) }
 }class P {
@@ -9,7 +9,7 @@ class D {
     destruct() { print("~P") }
 }
 class T {
-    static Run() {
+    public static Run() {
         var x = new D("1")
         var y = new D("2")
         var p = new P()

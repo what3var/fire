@@ -1,0 +1,47 @@
+#lax
+class V { public static string K(any v) { return (v is of int) + " " + (v is of float) + " " + (v is of string) } }
+class H { public float f
+  public string s
+  public float:m m
+  public static float sf
+  public static string ss
+  public float af[] = new float[2]
+  public string as_[] = new string[2]
+  public float P { get { return this.f } set { this.f = value } }
+}
+class R { public static undefined Go(any x) {
+  H h = new H()
+  any r = (h.f = x)
+  print("f " + r + V.K(r))
+  r = (h.s = x)
+  print("s " + r + V.K(r))
+  r = (H.sf = x)
+  print("sf " + r + V.K(r))
+  r = (H.ss = x)
+  print("ss " + r + V.K(r))
+  float lf = 0
+  r = (lf = x)
+  print("lf " + r + V.K(r))
+  r = (h.af[1] = x)
+  print("af " + r + V.K(r))
+  r = (h.as_[1] = x)
+  print("as " + r + V.K(r))
+  r = (h.P = x)
+  print("P " + r + V.K(r))
+} }
+R.Go(3)
+any y = 4
+R.Go(y)
+H h2 = new H()
+any r2 = (h2.f = 5)
+print("lit " + r2 + V.K(r2))
+class E { public static undefined Again(any x) {
+  H h = new H()
+  any r = (H.ss = x)
+  print(r)
+  r = (h.as_[1] = x)
+  print(r)
+} }
+E.Again(3)
+E.Again(4)
+//# name: the value of an assignment into a string or a float is what the place holds then, a text it made is counted

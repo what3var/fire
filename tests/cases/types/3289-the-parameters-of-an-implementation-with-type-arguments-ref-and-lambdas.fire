@@ -1,0 +1,23 @@
+// TC041: what the interface passes must fit the parameter of the class's method as a variable of that type (SPEC 8.5): with its type arguments, the
+// signature of a lambda, the elements of an array - and the type of a `ref` parameter is the same, the method writes the caller's variable.
+class Animal { construct() { } }
+class Dog : Animal { construct() : base() { } }
+interface I { undefined L(List<int> v); undefined E(IEnumerable<Dog> v); undefined F(undefined lambda<int> f); undefined A(int v[]); undefined R(ref int v); undefined D(Dog v[]) }
+class Wrong : I { construct() { }
+    public undefined L(List<string> v) { }
+    public undefined E(IEnumerable<int> v) { }
+    public undefined F(undefined lambda<string> f) { }
+    public undefined A(byte v[]) { }
+    public undefined R(ref string v) { v = "no" }
+    public undefined D(Animal v[]) { } }
+class Right : I { construct() { }
+    public undefined L(IEnumerable<int> v) { }
+    public undefined E(IEnumerable<Animal> v) { }
+    public undefined F(any f) { }
+    public undefined A(int v[]) { }
+    public undefined R(ref int v) { v = 2 }
+    public undefined D(Dog v[]) { } }
+interface IBox<T> { undefined Put(List<T> v) }
+class B1 : IBox<int> { construct() { } public undefined Put(List<string> v) { } }
+class B2 : IBox<int> { construct() { } public undefined Put(List<int> v) { } }
+class B3<U> : IBox<U> { construct() { } public undefined Put(List<U> v) { } }

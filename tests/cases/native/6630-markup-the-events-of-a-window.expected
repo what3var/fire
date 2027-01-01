@@ -1,0 +1,15 @@
+front window
+loaded: True, the button has a size: True
+name=from Ready
+front button
+key 1073741886
+closing? 1
+still open: True
+size 1920 x 1080
+closing? 2
+still open: True
+closing? 3
+still open: False
+closed: True
+after Run, asked 3
+closed already: nobody is asked, 3

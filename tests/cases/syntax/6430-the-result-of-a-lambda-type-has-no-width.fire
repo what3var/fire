@@ -1,0 +1,4 @@
+int[16] lambda = 3
+print(lambda)
+class C { public undefined Run(int[32]:m lambda<int> g) { } }
+//# name: the result of a lambda type has no width: the message says where to write it; a variable may be named lambda

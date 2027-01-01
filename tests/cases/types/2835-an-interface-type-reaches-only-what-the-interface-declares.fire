@@ -1,0 +1,30 @@
+// A receiver typed by an interface reaches only what the interface and the interfaces it extends declare - anything else is a compile error in
+// lax mode too (TC008), read, assigned or called; a method of it with a number of arguments it does not take is TC002. `(s!IShape).Radius` is
+// an error, `(s!Circle).Radius` is fine, `(s!any).Radius` is looked up at run time.
+interface INamed { string Name { get; set; } }
+interface IShape : INamed {
+    float Area()
+    float Scaled(float by, float extra = 0.0)
+}
+class Circle : IShape {
+    public string Name { get; set; }
+    public float Radius = 1.0
+    public float Area() { return 3.0 * this.Radius * this.Radius }
+    public float Scaled(float by, float extra = 0.0) { return this.Area() * by + extra }
+    public undefined Grow() { this.Radius = this.Radius + 1.0 }
+}
+IShape s = new Circle()
+s.Name = "c"
+print(s.Name + s.Area() + s.Scaled(2.0) + s.Scaled(2.0, 1.0))
+print(s.Radius)
+print((s!IShape).Radius)
+print((s!Circle).Radius)
+print((s!any).Radius)
+s.Radius = 2.0
+s.Grow()
+s.Area(1.0)
+s.Scaled()
+INamed n = s
+print(n.Area())
+//# modes: Release
+//# name: types: an interface type reaches only what the interface (and its bases) declares - other members are errors (TC008, TC002)

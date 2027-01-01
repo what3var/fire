@@ -1,0 +1,4 @@
+12 2147483647 2147483647
+A List holds at most 2147483647 elements in this program: its 'int' has 32 bits (#intwidth 32).
+1000
+1000

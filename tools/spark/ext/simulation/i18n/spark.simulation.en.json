@@ -1,0 +1,261 @@
+{
+  "title": "Simulation",
+  "editor": "Simulation",
+  "empty": "Nothing is shown here yet. Add the switches, knobs, LEDs and instruments of your circuits: they look like the real things and can be operated.",
+  "mode": {
+    "operate": "Operate",
+    "edit": "Edit"
+  },
+  "tool": {
+    "mode": "Operate the parts, or arrange them (Alt+drag moves a part while operating)",
+    "add": "Add",
+    "add.tip": "Add parts of the circuits of the project",
+    "run": "Run",
+    "run.tip": "Run or pause the circuits",
+    "reset": "Reset",
+    "reset.tip": "Start the circuits again at 0 (switches and knobs stay)",
+    "fit": "Fit",
+    "fit.tip": "Show everything (Ctrl+wheel zooms, the middle button moves the page)",
+    "beside": "Beside the Code",
+    "beside.tip": "Put this tab into a group of its own next to the code",
+    "align.tip": "Align the chosen objects",
+    "links": "Links",
+    "links.tip": "Show which pin of the program belongs to which input or output of a circuit",
+    "halt.tip": "What the circuits do while the program stands at a breakpoint",
+    "step": "Lockstep",
+    "step.tip": "Lockstep: reading an input waits for the circuits; the program runs slower",
+    "use": "Use When Debugging",
+    "use.tip": "The project has several simulations: this one is connected to the program that is debugged"
+  },
+  "align": {
+    "title": "Align...",
+    "left": "Left Edges",
+    "center": "Centers",
+    "right": "Right Edges",
+    "top": "Top Edges",
+    "middle": "Middles",
+    "bottom": "Bottom Edges",
+    "across": "Spread Across",
+    "down": "Spread Down"
+  },
+  "menu": {
+    "add": "Add...",
+    "circuit": "Show in the Circuit",
+    "front": "Bring to Front",
+    "back": "Send to Back",
+    "remove": "Remove from the Simulation",
+    "link": "Connect...",
+    "editLink": "Change...",
+    "removeLink": "Disconnect",
+    "removeLinks": "Disconnect All Pins of the Device",
+    "openCircuit": "Open the Circuit"
+  },
+  "undo": {
+    "move": "Move",
+    "size": "Resize",
+    "align": "Align",
+    "add": "Add",
+    "remove": "Remove",
+    "order": "Order",
+    "look": "Appearance",
+    "link": "Connect",
+    "relink": "Change a Link",
+    "unlink": "Disconnect",
+    "rename": "Rename"
+  },
+  "add": {
+    "title": "Add to the Simulation",
+    "search": "Search for a part or a circuit",
+    "cancel": "Cancel",
+    "count": "{count} chosen",
+    "unnamed": "Not offered: {count} part(s) without a name. Name them in the circuit.",
+    "nothing": "This circuit has no visible parts.",
+    "noCircuits": "The project has no circuit yet. Add a biscuit in the Solution Explorer.",
+    "devices": "Devices"
+  },
+  "prop": {
+    "caption": "Caption",
+    "caption.tip": "The text below the object (empty: the name of the element)",
+    "color": "Color",
+    "color.tip": "red, yellow, green, blue, white or #RRGGBB (empty: as the part has it)",
+    "key": "Key",
+    "key.tip": "A letter or digit that operates it while the simulation has the focus",
+    "x": "X",
+    "x.tip": "The left edge, in pixels at 100 %",
+    "y": "Y",
+    "y.tip": "The top edge, in pixels at 100 %",
+    "width": "Width",
+    "width.tip": "In pixels at 100 %",
+    "height": "Height",
+    "height.tip": "In pixels at 100 %, with the texts below",
+    "circuit": "Circuit",
+    "part": "Part",
+    "as": "Shows",
+    "as.tip": "The state of the device, or a log of its last messages",
+    "link.pin": "Pin",
+    "link.pin.tip": "The pin of the program: gpio:sim/17, or gpio:sim/0-3 for four",
+    "link.port": "Port",
+    "link.port.tip": "The input or output of the circuit",
+    "link.supply": "Voltage",
+    "link.supply.tip": "The voltage of high at this port, for example 5V (empty: the supply of the device)",
+    "link.fixed": "Resistor of the board",
+    "link.fixed.tip": "A pull resistor the board has at this pin: up 10kOhm, down 10kOhm, or none",
+    "device.board": "Board",
+    "device.board.tip": "A board whose pull resistors are known",
+    "device.supply": "Supply",
+    "device.supply.tip": "The voltage of high at its pins (empty: 3.3V)",
+    "device.pull": "Built-in pulls",
+    "device.pull.tip": "The pull resistors in the chip (empty: 45kOhm)",
+    "badValue": "A value above 0 with its unit, for example 3.3V or 45kOhm.",
+    "badFixed": "Write up 10kOhm, down 10kOhm or none.",
+    "device.reference": "Reference",
+    "device.reference.tip": "The voltage at which the converter gives its largest number (empty: 3.3V)",
+    "device.bits": "Bits",
+    "device.bits.tip": "How many bits its numbers have: up to 8 one register per input, up to 16 two (empty: 8)"
+  },
+  "category": {
+    "look": "Appearance",
+    "place": "Place",
+    "part": "Element",
+    "circuits": "Circuits",
+    "link": "Link",
+    "device": "Device"
+  },
+  "props": {
+    "many": "{count} objects",
+    "manyNote": "Move them together, or align them with the toolbar.",
+    "edit": "Choose an object to change it.",
+    "operate": "Switch to Edit in the toolbar to arrange the objects."
+  },
+  "status": {
+    "objects": "{count} objects, {zoom} %",
+    "chosen": "{chosen} of {count} objects, {zoom} %",
+    "added": "Added to the simulation: {count}"
+  },
+  "circuit": {
+    "missing": "The circuit '{file}' cannot be read.",
+    "broken": "The circuit '{file}' is broken: {reason}"
+  },
+  "object": {
+    "noCircuit": "The simulation has no circuit for '{name}'.",
+    "noElement": "'{file}' has no element named '{name}'."
+  },
+  "file": {
+    "object": "A simulation is a JSON object.",
+    "newer": "The file was made by a newer spark.",
+    "list": "'{name}' is not a list of objects.",
+    "broken": "This file cannot be shown as a simulation, and it stays as it is: {reason}"
+  },
+  "halt": {
+    "stop": "Stop with the Program",
+    "run": "Run On at a Breakpoint"
+  },
+  "table": {
+    "pin": "Device and pin",
+    "port": "Circuit and port",
+    "kind": "Kind",
+    "level": "Level",
+    "state": "State",
+    "empty": "Nothing is connected yet. Drag a pin from the Devices panel to this table, or right-click it."
+  },
+  "kind": {
+    "level": "Level",
+    "group": "Group",
+    "pwm": "PWM",
+    "text": "text",
+    "picture": "picture",
+    "analog": "Analog",
+    "sent": "SPI out",
+    "answer": "SPI in"
+  },
+  "level": {
+    "pwm": "{duty} % at {hz}"
+  },
+  "pin": {
+    "unset": "not set up by the program",
+    "input": "input",
+    "output": "output",
+    "drain": "open drain",
+    "up": "pull-up",
+    "down": "pull-down"
+  },
+  "state": {
+    "noPort": "The circuit has no input or output '{port}'.",
+    "noPortSuggest": "'{port}' is gone. '{other}' is free: F2 changes the link.",
+    "noDevice": "The device '{name}' is not there.",
+    "otherDevice": "Only the devices of the simulation can be connected so far: gpio:sim, i2c:sim and spi:sim.",
+    "waits": "connected only while debugging",
+    "bothDrive": "The program drives this pin, and the circuit has an output here.",
+    "pulls": "The pull of the program works against the resistor of the board ({board}).",
+    "short": "Short circuit: pin {pin} and {port}",
+    "volts": "{volts} V at the pin: more than its supply",
+    "floating": "Floating: a pull or a resistor is missing (the program reads 0)",
+    "bothListen": "The program and the circuit both only listen here.",
+    "buttonDown": "The button leads to ground, the pin has a pull-down: it always reads 0.",
+    "buttonUp": "The button leads to the supply, the pin has a pull-up: it always reads 1.",
+    "text": "display with {columns} x {rows} characters",
+    "picture": "display with {columns} x {rows} dots",
+    "lit": "{count} lit",
+    "noPump": "dark: the program has not switched on its charge pump",
+    "step": "in lockstep",
+    "stepMissed": "not in lockstep: the circuits were too slow, the program went on without them",
+    "noSupply": "has no supply",
+    "analog": "{bits} bits, up to {volts} V",
+    "range": "Outside of what the converter measures (0 to {volts} V)",
+    "sent": "the bytes the program sends; high is {volts} V",
+    "answer": "the program reads them with every transfer; high above {volts} V / 2",
+    "open": "Floating: nothing holds this input.",
+    "loaded": "The circuit draws more than the output can give."
+  },
+  "program": {
+    "none": "Connected only while debugging",
+    "other": "Another simulation is connected to the program",
+    "runs": "Connected to the program",
+    "stands": "The program stands, and so do the circuits",
+    "standsRunOn": "The program stands, the circuits run on",
+    "ended": "The program has ended: its last state",
+    "rate": "{count} changes per second",
+    "merged": "combined: the pin changes faster than it can be shown"
+  },
+  "link": {
+    "title": "Connect a Pin",
+    "pin": "Pin of the program",
+    "port": "Input or output of a circuit",
+    "supply": "Voltage of high (empty: the supply of the device)",
+    "ok": "Connect",
+    "needPin": "Which pin? For example gpio:sim/17, or gpio:sim/0-3 for four.",
+    "badPin": "A pin is gpio:sim/17, several are gpio:sim/0-3 (the chip has 0 to 31). On a bus: i2c:sim/0x48/In0 (measured), i2c:sim/0x60/Out0 (given), spi:sim/Q0-7 (sent), spi:sim/D0-7 (read).",
+    "needPort": "Choose an input or output.",
+    "noPorts": "No circuit of the project has inputs or outputs. In the circuit, right-click a pin and make it one.",
+    "count": "{pins} pins do not fit {ports} inputs or outputs.",
+    "badSupply": "The voltage is a number above 0, for example 5V.",
+    "drawn": "{name} stands in the circuit itself: change it there."
+  },
+  "port": {
+    "input": "input",
+    "output": "output",
+    "group": "together",
+    "missing": "gone"
+  },
+  "card": {
+    "state": "State",
+    "log": "Log",
+    "missing": "This device is not there.",
+    "noPins": "No program has set up a pin.",
+    "noMessages": "No messages",
+    "noChannels": "Nothing of the circuits is connected to it."
+  },
+  "quick": {
+    "led": "Connect an LED",
+    "button": "Connect a Button",
+    "ledCaption": "LED",
+    "buttonCaption": "Button",
+    "input": "Pin {pin} is an input: an LED there would show nothing.",
+    "output": "The program drives pin {pin}. A button to ground there is a short circuit when it is pressed. Connect it all the same?",
+    "ledDone": "LED at pin {pin}: 220 Ohm to ground ({file})",
+    "ledLow": "LED at pin {pin}: from the supply, it shines at 0 ({file})",
+    "buttonLow": "Button at pin {pin}: to ground, pressed the program reads 0 ({file})",
+    "buttonHigh": "Button at pin {pin}: to the supply, pressed the program reads 1 ({file})",
+    "buttonResistor": "Button at pin {pin}: to ground, with 10 kOhm to the supply, because no pull is known. In the code, Input(Gpio.Pull.Up) does the same ({file})"
+  }
+}

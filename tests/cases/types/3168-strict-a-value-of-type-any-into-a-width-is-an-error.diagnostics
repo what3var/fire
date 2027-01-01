@@ -1,0 +1,2 @@
+error TC001: Cannot assign a value of type 'any' to 'b' of type 'byte' without a cast - 'v!byte' converts it (it throws if the value does not fit), or test that it is one: 'if (v is of byte b)' (line 3)
+error TC001: Cannot assign a value of type 'any' to an element of type 'byte' without a cast - 'v!byte' converts it (it throws if the value does not fit), or test that it is one: 'if (v is of byte b)' (line 5)

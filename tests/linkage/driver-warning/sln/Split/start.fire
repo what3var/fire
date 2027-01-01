@@ -1,0 +1,4 @@
+// the driver is added in another file of the program
+class Start {
+    public static undefined Usb() { DeviceManager.AddDriver(new UsbDriver()) }
+}

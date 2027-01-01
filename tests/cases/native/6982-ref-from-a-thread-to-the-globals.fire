@@ -1,0 +1,38 @@
+// `ref` from a fire thread to what belongs to the main program - a field, an element, a global variable: read and written like by name, while other threads and
+// the main program replace it. (ThreadSanitizer and AddressSanitizer have nothing to say.)
+#import "time"
+class O { public string t; public any k = 1; public defined int n = 1; construct(string s) { this.t = s } }
+class G { public static O o = new O("o" + 0); public static string s = "s" + 0; public static string arr[] = ["a" + 0, "b" + 0]; public static List<string> l = new List<string>(); public static bool stop = false }
+class U {
+    public static undefined Take(ref string r, int i) { string x = r; r = "w" + i; string y = r; if (x.Length > 12 || y.Length > 12 || x.Length < 2) { print("?" + x + y) } }
+    public static undefined Num(ref defined int r) { r = r + 1; int q = r; if (q < 0) { print("?") } }
+    public static int Two(string a, string b, string c) { return a.Length + b.Length + c.Length }
+    public static string Pause() { Sleep(0ms); return "p" + 1 }
+}
+string top = "g" + 0
+int done = 0
+for (int n = 0; n < 3; n++) {
+    fire taking n {
+        for (int i = 0; i < 300; i++) {
+            sync global { G.o.t = "x" + i; G.s = "y" + i; G.arr[0] = "z" + i; top = "v" + i; G.arr = ["c" + i, "d" + i]; G.l = new List<string>(); G.l.Add("m" + i); G.l.Add("n" + i) }
+            if (G.o.t.Length > 12 || G.s.Length > 12 || G.arr[0].Length > 12 || top.Length > 12) { print("bad") }
+            if (n == 1) { U.Take(G.o.t, i); U.Num(G.o.n); U.Take(G.arr[1], i); U.Take(top, i) }
+        }
+        sync global { done += 1 }
+    }
+}
+int sum = 0
+while (done < 3) {
+    sum += U.Two(G.s, U.Pause(), G.o.t)
+    sum += U.Two(top, U.Pause(), G.arr[0])
+    sum += U.Two(G.arr[1], U.Pause(), top)
+    foreach (var e in G.l) { sum += e.Length; Sleep(0ms); sum += e.Length }
+    foreach (var e in G.arr) { sum += e.Length; Sleep(0ms); sum += e.Length }
+    G.l.Sort((string a, string b) => { Sleep(0ms); return a.Length - b.Length })
+    U.Take(G.o.t, 1)
+    U.Take(G.arr[0], 2)
+    U.Take(top, 4)
+    U.Num(G.o.n)
+}
+print(sum >= 0)
+print("end")

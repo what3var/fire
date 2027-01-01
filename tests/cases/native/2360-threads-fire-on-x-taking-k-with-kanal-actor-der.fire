@@ -1,8 +1,8 @@
     #import "time"
-    class Store { int v = 40 }
+    class Store { public int v = 40 }
     actor Log {
-        string text = ""
-        undefined Put(string s) { this.text = this.text + s }
+        public string text = ""
+        public undefined Put(string s) { this.text = this.text + s }
     }
     var store = new Store()
     var log = new Log()

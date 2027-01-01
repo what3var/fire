@@ -24,8 +24,13 @@ var r2 = bus.WriteRead(0x3C, command, 4)          // the general form: write, re
 * **Pins on the ESP32:** bus 0 uses GPIO 21 (SDA) and 22 (SCL), bus 1 uses 18 and 19; set `FIRE_I2C0_SDA`, `FIRE_I2C0_SCL`, `FIRE_I2C1_SDA`, `FIRE_I2C1_SCL` in the defines of the target to change them. The internal pull-ups are switched on (weak: use external ones for anything but short wires).
 * **The simulated bus:** `I2c.Sim.Add(address)` puts a device on it with 256 registers (all 0) that behaves like a typical sensor chip - the first byte of a write is the register, more bytes are stored from there on (the register counts up), a read returns bytes from the current register on
   (counting up). `I2c.Sim.SetRegister(address, register, value)` changes what it "measures", `GetRegister` shows what the program wrote, `Remove(address)` / `Reset()` take devices off. An address without a device does not answer (`NoAckException`), as on a real bus.
-  Converters of a circuit can sit on the bus (`Circuits.I2cAdc`/`I2cDac`, [Circuits](../circuits/README.md)).
-* Errors are `I2c.I2cException` (with a `code`): `NotFoundException` (3: no such bus), `BusyException` (4), `PermissionException` (5: on Linux the user must be in the group `i2c`), `UnsupportedException` (6), `NoAckException` (8: nobody answered - no device, no power, wrong wiring) and
+  `I2c.Sim.AddPort(address)` adds a device without registers, like the port expander PCF8574: every byte written is a new state of its eight lines, a read gives the last one. `I2c.Sim.Fetch(address, buffer)` takes what was written since the last call
+  (how many bytes; the newest 4096 are kept), `FetchTransfer(address, buffer)` only the bytes of the next transfer - for a display whose first byte says what the others are.
+  Converters and displays of a circuit can sit on the bus (`Circuits.I2cAdc`/`I2cDac`/`TextDisplay`/`GraphicDisplay`, [Circuits](../circuits/README.md)).
+* **In spark** the bus `sim` of a program under the debugger also has the converters of the project's [simulation](../tools/spark.md#the-pins-of-a-program): a link `i2c:sim/0x48/In0` puts the voltage of a circuit into register 0 of the
+  device 0x48 (up to 8 bits), or into the registers 0 and 1, the high byte first (up to 16 bits).
+  `i2c:sim/0x60/Out0` turns the number the program writes there into a voltage. The first use of an address nobody added waits until the simulation has told its devices, at most 3 seconds in all.
+* Errors are `I2c.I2cException` (with a `Code`): `NotFoundException` (3: no such bus), `BusyException` (4), `PermissionException` (5: on Linux the user must be in the group `i2c`), `UnsupportedException` (6), `NoAckException` (8: nobody answered - no device, no power, wrong wiring) and
   `TimeoutException` (9). Bad arguments (address, buffer range) are code 1.
 * Not tried on hardware yet: the Linux backend is written against the i2c-dev interface and compiles against the kernel headers; the ESP32 file compiles against a stand-in of the driver header (the mapping of the driver's error codes to NoAck is a best guess until it runs on a board).
 
@@ -49,5 +54,8 @@ try {
 ```
 
 **Byte buffers:** the methods that take `byte[]` need a byte buffer (`new byte[n]`, `"text".ToBytes()`, `IO.Utf8.GetBytes(text)`, what `Read` and
-the other methods return). An array literal (`[1, 2, 3]`) or a declared `byte a[] = [...]` is not a buffer - passing one is a known bug that can
-crash the program; see the [roadmap](../ROADMAP.md).
+the other methods return). A declared `byte a[] = [1, 2, 3]` is a buffer as well, and a method that sends takes an array literal of numbers
+from 0 to 255. A method that fills its argument needs a real buffer: an array is copied into a new one, and what is written there does not come back
+(the warning `TC032`).
+
+* **ESP8266** ([target](../targets/esp8266.md)): a **software** bus `"i2c-0"` of the legacy driver (SDA GPIO 4, SCL GPIO 5, `FIRE_I2C0_SDA`/`FIRE_I2C0_SCL`); one bus, the speed is fixed by the driver, interrupts are off during a transfer. Compiles with the ESP8266_RTOS_SDK, not tried on a chip.

@@ -12,7 +12,7 @@ while (i < 6) {
 }
 print("after loop " + i)
 class F {
-    static int G(int n) {
+    public static int G(int n) {
         for (var k = 0; k < 10; k = k + 1) {
             try {
                 if (k == n) { return k * 10 }
@@ -22,7 +22,7 @@ class F {
         }
         return -1
     }
-    static int H() {
+    public static int H() {
         try {
             try {
                 throw new E1()

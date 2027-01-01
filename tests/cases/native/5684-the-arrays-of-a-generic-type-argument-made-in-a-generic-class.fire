@@ -1,0 +1,22 @@
+// SPEC 5.8, 8.4: 'new List<Group<T>>()' in a generic class - the arrays inside hold a Group<P> of the object's T, natively as in the VM (they wanted a Group<any>)
+class Group<T> { public any k }
+class Holder<T> { public any Make() { return new T[1] } }
+class G1<T> {
+  public List<Group<T>> H() { var l = new List<Group<T>>(); l.Add(new Group<T>()); return l }
+  public any Arr() { var h = new Holder<Group<T>>(); return h.Make() }
+}
+class P { }
+var h = new G1<P>().H()
+print(h.Count)
+any b = h
+try { b.Add(new Group<P>()); print("fits") } catch (Exception e) { print(e.Message) }
+try { b.Add(new Group<int>()); print("bad") } catch (Exception e) { print(e.Message) }
+any arr = new G1<P>().Arr()
+print(arr.length)
+try { arr[0] = new Group<P>(); print("fits") } catch (Exception e) { print(e.Message) }
+try { arr[0] = new Group<int>(); print("other") } catch (Exception e) { print(e.Message) }
+class U { }
+any un = new G1<U>().Arr()
+try { un[0] = new Group<U>(); print("fits") } catch (Exception e) { print(e.Message) }
+any d = new G1<int>().H()
+try { d.Add(new Group<int>()); print("fits " + d.Count) } catch (Exception e) { print(e.Message) }

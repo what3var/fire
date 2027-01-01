@@ -11,6 +11,7 @@
     "description": "The standard library 'tls' of fire: prelude and C sources."
   },
   "native": {
+    "capability": "none",
     "sources": [
       "native/fire_bridge_tls.h"
     ],
@@ -86,7 +87,7 @@
       },
       {
         "name": "__TlsWrite",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 5,
         "c": "fire_tls_Write"
       },
@@ -138,7 +139,7 @@
       },
       {
         "name": "__TlsMemWrite",
-        "returns": "int",
+        "returns": "int[64]",
         "arguments": 4,
         "c": "fire_tls_MemWrite"
       }
@@ -159,6 +160,9 @@
         "native/fire_tls_none.h"
       ],
       "esp32": [
+        "native/fire_tls_mbedtls.h"
+      ],
+      "esp8266": [
         "native/fire_tls_mbedtls.h"
       ],
       "freertos": [

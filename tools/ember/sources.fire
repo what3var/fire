@@ -1,43 +1,43 @@
-// ember: where packages come from - a folder or an index (PackageSources.cs of the C# ember) - and ember.json (EmberSettings).
+// ember: where packages come from - a folder or an index - and ember.json (EmberSettings).
 
 /// <summary>One version of a package that a source offers.</summary>
 class PackageVersion {
-    string version
-    string url
-    string sha256
-    bool yanked
-    any size
+    public string Version
+    public string Url
+    public string Sha256
+    public bool Yanked
+    public any Size
     construct(string version, string url, string sha256 = undefined, bool yanked = false, any size = undefined) {
-        this.version = version
-        this.url = url
-        this.sha256 = sha256
-        this.yanked = yanked
-        this.size = size
+        this.Version = version
+        this.Url = url
+        this.Sha256 = sha256
+        this.Yanked = yanked
+        this.Size = size
     }
-    PackageVersion Copy() { return new PackageVersion(this.version, this.url, this.sha256, this.yanked, this.size) }
+    public PackageVersion Copy() { return new PackageVersion(this.Version, this.Url, this.Sha256, this.Yanked, this.Size) }
 }
 
 /// <summary>What a source says about a package.</summary>
 class PackageListing {
-    string name
-    string author = ""
-    string description = ""
-    List<PackageVersion> versions = new List<PackageVersion>(Owns.Values)
-    string source = ""
-    string license = ""
-    string homepage = ""
+    public string Name
+    public string Author = ""
+    public string Description = ""
+    public List<PackageVersion> Versions = new List<PackageVersion>(Owns.Values)
+    public string Source = ""
+    public string License = ""
+    public string Homepage = ""
 
-    construct(string name) { this.name = name }
+    construct(string name) { this.Name = name }
 
     /// <summary>The newest version that is not yanked (undefined: there is none).</summary>
-    PackageVersion Latest() {
+    public PackageVersion Latest() {
         PackageVersion best = undefined
         PackageVersion last = undefined
-        foreach (v in this.versions) {
-            if (v.yanked) { continue }
+        foreach (v in this.Versions) {
+            if (v.Yanked) { continue }
             last = v
-            if (!SemanticVersion.IsValid(v.version)) { continue }
-            if (best == undefined || SemanticVersion.Compare(v.version, best.version) > 0) { best = v }
+            if (!SemanticVersion.IsValid(v.Version)) { continue }
+            if (best == undefined || SemanticVersion.Compare(v.Version, best.Version) > 0) { best = v }
         }
         if (best != undefined) { return best }
         return last
@@ -51,12 +51,12 @@ interface IPackageSource {
     List<PackageListing> List()
 }
 
-/// <summary>Addresses and paths: `file:` addresses, https, the checks of the C# ember.</summary>
+/// <summary>Addresses and paths: `file:` addresses, https, what they are checked for.</summary>
 class Web {
-    static bool IsWeb(string location) { return Ci.StartsWith(location, "http://") || Ci.StartsWith(location, "https://") }
+    public static bool IsWeb(string location) { return Ci.StartsWith(location, "http://") || Ci.StartsWith(location, "https://") }
 
     /// <summary>The path of a `file:` address (Uri.LocalPath).</summary>
-    static string LocalPath(string url) {
+    public static string LocalPath(string url) {
         string rest = url.Substring(5)
         if (rest.StartsWith("//")) {
             rest = rest.Substring(2)
@@ -72,7 +72,7 @@ class Web {
     }
 
     /// <summary>An address of the web must be https; plain http only for this machine.</summary>
-    static undefined CheckSecure(string url) {
+    public static undefined CheckSecure(string url) {
         Http.Url u = undefined
         try {
             u = Http.Url.Parse(url)
@@ -80,43 +80,43 @@ class Web {
             if (Ci.StartsWith(url, "http://") || Ci.StartsWith(url, "https://")) { throw new PackageException("'" + url + "' is not an address.") }
             return
         }
-        if (u.scheme == "http" && !Web.IsLoopback(u.host)) {
+        if (u.Scheme == "http" && !Web.IsLoopback(u.Host)) {
             throw new PackageException("'" + url + "' is plain http: ember reads packages and indexes from the web only over https (http only from this machine, localhost).")
         }
     }
 
     /// <summary>A GET with the headers; `follow`: redirects are followed. The body is limited to `limit` bytes (Http.HttpException code 4 beyond).</summary>
-    static Http.Response Get(string url, Http.Headers headers, bool follow, defined int timeout, defined int limit) {
+    public static Http.Response Get(string url, Http.Headers headers, bool follow, defined int timeout, defined int limit) {
         var client = new Http.Client()
-        client.timeout = timeout
-        client.followRedirects = follow
-        client.maxBodyBytes = limit
-        client.userAgent = "ember/1"
+        client.Timeout = timeout
+        client.FollowRedirects = follow
+        client.MaxBodyBytes = limit
+        client.UserAgent = "ember/1"
         return client.Request("GET", url, undefined, headers)
     }
 
     /// <summary>A GET whose body is streamed (`response.stream`): read it with Downloads.SaveLimited or `response.ReadBody()`, or Close the response.</summary>
-    static Http.Response Send(string url, Http.Headers headers, bool follow, defined int timeout) {
+    public static Http.Response Send(string url, Http.Headers headers, bool follow, defined int timeout) {
         var client = new Http.Client()
-        client.timeout = timeout
-        client.followRedirects = follow
-        // (the limit is the caller's: SaveLimited checks the Content-Length and counts what comes, as the C# ember does)
-        client.maxBodyBytes = 1099511627776
-        client.userAgent = "ember/1"
+        client.Timeout = timeout
+        client.FollowRedirects = follow
+        // (the limit is the caller's: SaveLimited checks the Content-Length and counts what comes)
+        client.MaxBodyBytes = 1099511627776
+        client.UserAgent = "ember/1"
         return client.Send("GET", url, undefined, headers)
     }
 
     /// <summary>The Content-Length of an answer (undefined when it has none).</summary>
-    static any ContentLength(Http.Response response) {
+    public static any ContentLength(Http.Response response) {
         string cl = response.Header("Content-Length")
         if (cl == undefined) { return undefined }
         return cl.Trim().TryToInt()
     }
 
-    /// <summary>The message .NET's EnsureSuccessStatusCode gives.</summary>
-    static string StatusText(Http.Response r) { return "Response status code does not indicate success: " + r.status + " (" + r.reason + ")." }
+    /// <summary>The message for an answer that is no success.</summary>
+    public static string StatusText(Http.Response r) { return "Response status code does not indicate success: " + r.Status + " (" + r.Reason + ")." }
 
-    static string Message(Exception e) { return e.message }
+    static string Message(Exception e) { return e.Message }
 }
 
 /// <summary>The index of a source: `{ "format": 1, "packages": [ { "name", "author", ..., "versions": [ { "version", "url", "sha256", "size", "yanked" } ] } ] }`.</summary>
@@ -124,52 +124,52 @@ class PackageIndex {
     static int Format = 1
 
     /// <summary>`resolveBase`: the folder (a local index) or the address (a web index) a relative url is relative to.</summary>
-    static List<PackageListing> Parse(string json, string sourceName, string resolveBase, bool remote) {
+    public static List<PackageListing> Parse(string json, string sourceName, string resolveBase, bool remote) {
         var result = new List<PackageListing>(Owns.Values)
         JsonNode root = undefined
         any format = 1
         try {
             root = JsonReader.Parse(json)
-            if (root.kind == JsonKind.Null) { return result }
-            if (root.kind != JsonKind.Object) { throw Json2.Mismatch(root, "fire.Package.Manager.PackageIndex+IndexFile", "$") }
+            if (root.Kind == JsonKind.Null) { return result }
+            if (root.Kind != JsonKind.Object) { throw Json2.Mismatch(root, "an object with the list 'packages'", "$") }
             format = Json2.IntOf(root, "format", "$", 1, true)
-        } catch (JsonException e) { throw new PackageException("The index of '" + sourceName + "' is not valid: " + e.message) }
+        } catch (JsonException e) { throw new PackageException("The index of '" + sourceName + "' is not valid: " + e.Message) }
         if (format > PackageIndex.Format) { throw new PackageException("The index of '" + sourceName + "' has format " + format + "; this version of ember reads format " + PackageIndex.Format + " - a newer ember is needed.") }
         try {
             var packages = root.GetIgnoreCase("packages")
-            if (packages == undefined || packages.kind == JsonKind.Null) { return result }
-            if (packages.kind != JsonKind.Array) { throw Json2.Mismatch(packages, "System.Collections.Generic.List`1[fire.Package.Manager.PackageIndex+IndexPackage]", "$.packages") }
-            for (int i = 0; i < packages.items.Count; i++) {
-                var p = packages.items[i]
+            if (packages == undefined || packages.Kind == JsonKind.Null) { return result }
+            if (packages.Kind != JsonKind.Array) { throw Json2.Mismatch(packages, "a list of packages", "$.packages") }
+            for (int i = 0; i < packages.Items.Count; i++) {
+                var p = packages.Items[i]
                 string path = "$.packages[" + i + "]"
-                if (p.kind == JsonKind.Null) { continue }
-                if (p.kind != JsonKind.Object) { throw Json2.Mismatch(p, "fire.Package.Manager.PackageIndex+IndexPackage", path) }
+                if (p.Kind == JsonKind.Null) { continue }
+                if (p.Kind != JsonKind.Object) { throw Json2.Mismatch(p, "an object that describes a package", path) }
                 string name = Json2.Str(p, "name", path, "", true)
                 if (Ci.IsBlank(name)) { continue }
                 var listing = new PackageListing(name)
-                listing.author = Json2.Str(p, "author", path, "", true) ?? ""
-                listing.description = Json2.Str(p, "description", path, "", true) ?? ""
-                listing.license = Json2.Str(p, "license", path, undefined, true) ?? ""
-                listing.homepage = Json2.Str(p, "homepage", path, undefined, true) ?? ""
-                listing.source = sourceName
+                listing.Author = Json2.Str(p, "author", path, "", true) ?? ""
+                listing.Description = Json2.Str(p, "description", path, "", true) ?? ""
+                listing.License = Json2.Str(p, "license", path, undefined, true) ?? ""
+                listing.Homepage = Json2.Str(p, "homepage", path, undefined, true) ?? ""
+                listing.Source = sourceName
                 var versions = p.GetIgnoreCase("versions")
-                if (versions != undefined && versions.kind != JsonKind.Null) {
-                    if (versions.kind != JsonKind.Array) { throw Json2.Mismatch(versions, "System.Collections.Generic.List`1[fire.Package.Manager.PackageIndex+IndexVersion]", path + ".versions") }
-                    for (int k = 0; k < versions.items.Count; k++) {
-                        var v = versions.items[k]
+                if (versions != undefined && versions.Kind != JsonKind.Null) {
+                    if (versions.Kind != JsonKind.Array) { throw Json2.Mismatch(versions, "a list of versions", path + ".versions") }
+                    for (int k = 0; k < versions.Items.Count; k++) {
+                        var v = versions.Items[k]
                         string vpath = path + ".versions[" + k + "]"
-                        if (v.kind == JsonKind.Null) { continue }
-                        if (v.kind != JsonKind.Object) { throw Json2.Mismatch(v, "fire.Package.Manager.PackageIndex+IndexVersion", vpath) }
+                        if (v.Kind == JsonKind.Null) { continue }
+                        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "an object that describes a version", vpath) }
                         string url = Json2.Str(v, "url", vpath, "", true)
                         if (Ci.IsBlank(url)) { continue }
                         any yanked = Json2.BoolOf(v, "yanked", vpath, undefined, true)
-                        listing.versions.Add(new PackageVersion(Json2.Str(v, "version", vpath, "", true), PackageIndex.Resolve(url, resolveBase, remote),
+                        listing.Versions.Add(new PackageVersion(Json2.Str(v, "version", vpath, "", true), PackageIndex.Resolve(url, resolveBase, remote),
                             Json2.Str(v, "sha256", vpath, undefined, true), yanked == true, Json2.IntOf(v, "size", vpath, undefined, true)))
                     }
                 }
                 result.Add(take listing)
             }
-        } catch (JsonException e) { throw new PackageException("The index of '" + sourceName + "' is not valid: " + e.message) }
+        } catch (JsonException e) { throw new PackageException("The index of '" + sourceName + "' is not valid: " + e.Message) }
         return result
     }
 
@@ -180,17 +180,17 @@ class PackageIndex {
     }
 
     /// <summary>`ember index`: the index of the package files in a folder (`baseUrl`: where the files will be).</summary>
-    static string Build(string folder, string baseUrl) {
+    public static string Build(string folder, string baseUrl) {
         var names = new List<string>()
         var nodes = new List<JsonNode>(Owns.Values)
         foreach (fpk in Sources.FpkFiles(folder)) {
             var m = Fpk.ReadManifest(fpk)
             int at = -1
-            for (int i = 0; i < names.Count; i++) { if (Ci.Eq(names[i], m.name)) { at = i } }
+            for (int i = 0; i < names.Count; i++) { if (Ci.Eq(names[i], m.Name)) { at = i } }
             if (at < 0) {
-                names.Add(m.name)
+                names.Add(m.Name)
                 var created = JsonNode.MakeObject()
-                created.Put("name", JsonNode.MakeText(m.name))
+                created.Put("name", JsonNode.MakeText(m.Name))
                 nodes.Add(take created)
                 at = names.Count - 1
             }
@@ -198,16 +198,16 @@ class PackageIndex {
             // the newest file wins (they are sorted by name): author, description, licence and homepage are set again
             var versions = PackageIndex.VersionsOf(entry)
             var fresh = JsonNode.MakeObject()
-            fresh.Put("name", JsonNode.MakeText(entry.Get("name").text))
-            fresh.Put("author", JsonNode.MakeText(m.author ?? ""))
-            fresh.Put("description", JsonNode.MakeText(m.description ?? ""))
-            if (!Ci.IsBlank(m.license)) { fresh.Put("license", JsonNode.MakeText(m.license)) }
-            if (!Ci.IsBlank(m.homepage)) { fresh.Put("homepage", JsonNode.MakeText(m.homepage)) }
+            fresh.Put("name", JsonNode.MakeText(entry.Get("name").Text))
+            fresh.Put("author", JsonNode.MakeText(m.Author ?? ""))
+            fresh.Put("description", JsonNode.MakeText(m.Description ?? ""))
+            if (!Ci.IsBlank(m.License)) { fresh.Put("license", JsonNode.MakeText(m.License)) }
+            if (!Ci.IsBlank(m.Homepage)) { fresh.Put("homepage", JsonNode.MakeText(m.Homepage)) }
             string file = IO.Path.GetFileName(fpk)
             string url = file
             if (baseUrl != undefined && baseUrl.Length > 0) { url = Sources.TrimEndChar(baseUrl, '/') + "/" + file }
             var v = JsonNode.MakeObject()
-            v.Put("version", JsonNode.MakeText(m.version))
+            v.Put("version", JsonNode.MakeText(m.Version))
             v.Put("url", JsonNode.MakeText(url))
             v.Put("sha256", JsonNode.MakeText(Downloads.Sha256Of(fpk)))
             v.Put("size", JsonNode.MakeInt(IO.File.Size(fpk)))
@@ -238,12 +238,12 @@ class PackageIndex {
     }
 
     static JsonNode CopyOf(JsonNode n) {
-        var c = new JsonNode(n.kind)
-        c.flag = n.flag
-        c.text = n.text
-        for (int i = 0; i < n.items.Count; i++) {
-            if (n.kind == JsonKind.Object) { c.Put(n.keys[i], PackageIndex.CopyOf(n.items[i])) }
-            else { c.Push(PackageIndex.CopyOf(n.items[i])) }
+        var c = new JsonNode(n.Kind)
+        c.Flag = n.Flag
+        c.Text = n.Text
+        for (int i = 0; i < n.Items.Count; i++) {
+            if (n.Kind == JsonKind.Object) { c.Put(n.Keys[i], PackageIndex.CopyOf(n.Items[i])) }
+            else { c.Push(PackageIndex.CopyOf(n.Items[i])) }
         }
         return c
     }
@@ -251,14 +251,14 @@ class PackageIndex {
 
 class Sources {
     /// <summary>The .fpk files of a folder, by name (not case sensitive).</summary>
-    static List<string> FpkFiles(string folder) {
+    public static List<string> FpkFiles(string folder) {
         var files = new List<string>()
-        foreach (f in IO.Directory.GetFiles(folder)) { if (f.EndsWith(Fpk.Extension)) { files.Add(f) } }
+        foreach (f in IO.Directory.GetFiles(folder)) { if ((f!string).EndsWith(Fpk.Extension)) { files.Add(f) } }
         files.Sort((string a, string b) => Ci.Compare(a, b))
         return files
     }
 
-    static string TrimEndChar(string s, char c) {
+    public static string TrimEndChar(string s, char c) {
         string t = s
         while (t.Length > 0 && t[t.Length - 1] == c) { t = t.Substring(0, t.Length - 1) }
         return t
@@ -269,10 +269,10 @@ class Sources {
 class FolderSource : IPackageSource {
     string folder
     construct(string folder) { this.folder = IO.Path.GetFullPath(folder) }
-    string Name() { return this.folder }
-    bool IsFolder() { return true }
+    public string Name() { return this.folder }
+    public bool IsFolder() { return true }
 
-    List<PackageListing> List() {
+    public List<PackageListing> List() {
         var result = new List<PackageListing>(Owns.Values)
         if (!IO.Directory.Exists(this.folder)) { return result }
         foreach (fpk in Sources.FpkFiles(this.folder)) {
@@ -281,18 +281,18 @@ class FolderSource : IPackageSource {
                 m = Fpk.ReadManifest(fpk)
             } catch (PackageException e) { continue }
             PackageListing entry = undefined
-            foreach (l in result) { if (Ci.Eq(l.name, m.name)) { entry = l } }
+            foreach (l in result) { if (Ci.Eq(l.Name, m.Name)) { entry = l } }
             if (entry == undefined) {
-                var created = new PackageListing(m.name)
-                created.author = m.author ?? ""
-                created.description = m.description ?? ""
-                created.source = this.folder
-                created.license = m.license ?? ""
-                created.homepage = m.homepage ?? ""
+                var created = new PackageListing(m.Name)
+                created.Author = m.Author ?? ""
+                created.Description = m.Description ?? ""
+                created.Source = this.folder
+                created.License = m.License ?? ""
+                created.Homepage = m.Homepage ?? ""
                 result.Add(take created)
                 entry = result[result.Count - 1]
             }
-            entry.versions.Add(new PackageVersion(m.version, fpk))
+            entry.Versions.Add(new PackageVersion(m.Version, fpk))
         }
         string index = IO.Path.Combine(this.folder, "index.json")
         if (IO.File.Exists(index)) {
@@ -300,7 +300,7 @@ class FolderSource : IPackageSource {
             while (fromIndex.Count > 0) {
                 var l = fromIndex.TakeAt(0)
                 bool known = false
-                foreach (r in result) { if (Ci.Eq(r.name, l.name)) { known = true } }
+                foreach (r in result) { if (Ci.Eq(r.Name, l.Name)) { known = true } }
                 if (!known) { result.Add(take l) }
             }
         }
@@ -312,10 +312,10 @@ class FolderSource : IPackageSource {
 class IndexSource : IPackageSource {
     string location
     construct(string location) { this.location = location }
-    string Name() { return this.location }
-    bool IsFolder() { return false }
+    public string Name() { return this.location }
+    public bool IsFolder() { return false }
 
-    List<PackageListing> List() {
+    public List<PackageListing> List() {
         string json = undefined
         bool remote = Web.IsWeb(this.location)
         string resolveBase = this.location
@@ -324,7 +324,7 @@ class IndexSource : IPackageSource {
             Http.Response r = undefined
             try {
                 r = Web.Get(this.location, undefined, true, 20000, 16777216)
-            } catch (Exception e) { throw new PackageException("The package source '" + this.location + "' cannot be read: " + e.message) }
+            } catch (Exception e) { throw new PackageException("The package source '" + this.location + "' cannot be read: " + e.Message) }
             if (!r.Ok) { throw new PackageException("The package source '" + this.location + "' cannot be read: " + Web.StatusText(r)) }
             json = r.Text()
         } else {
@@ -333,7 +333,7 @@ class IndexSource : IPackageSource {
             if (!IO.File.Exists(path)) { return new List<PackageListing>(Owns.Values) }
             try {
                 json = IO.File.ReadAllText(path)
-            } catch (IO.IOException e) { throw new PackageException("The package source '" + this.location + "' cannot be read: " + e.message) }
+            } catch (IO.IOException e) { throw new PackageException("The package source '" + this.location + "' cannot be read: " + e.Message) }
             resolveBase = IO.Path.GetDirectoryName(IO.Path.GetFullPath(path))
         }
         return PackageIndex.Parse(json, this.location, resolveBase, remote)
@@ -342,7 +342,7 @@ class IndexSource : IPackageSource {
 
 /// <summary>ember.json next to the program: `{ "sources": [ ... ], "github": { "api", "token" } }`; without it the folder PackageSource and the index of the website.</summary>
 class EmberSettings {
-    static string FileName = "ember.json"
+    public static string FileName = "ember.json"
     static string DefaultIndexUrl = "https://what3var.github.io/packages/index.json"
 
     static JsonNode LoadFile() {
@@ -350,17 +350,17 @@ class EmberSettings {
         if (!IO.File.Exists(file)) { return undefined }
         try {
             return JsonReader.Parse(IO.File.ReadAllText(file))
-        } catch (JsonException e) { throw new PackageException(file + " is not valid: " + e.message) }
+        } catch (JsonException e) { throw new PackageException(file + " is not valid: " + e.Message) }
     }
 
-    static List<IPackageSource> LoadSources() {
+    public static List<IPackageSource> LoadSources() {
         var specs = new List<string>()
         var root = EmberSettings.LoadFile()
         if (root != undefined) {
-            if (root.kind == JsonKind.Object) {
+            if (root.Kind == JsonKind.Object) {
                 var list = root.Get("sources")
-                if (list != undefined && list.kind == JsonKind.Array) {
-                    foreach (item in list.items) { if (item.kind == JsonKind.String && item.text.Length > 0) { specs.Add(item.text) } }
+                if (list != undefined && list.Kind == JsonKind.Array) {
+                    foreach (item in list.Items) { if (item.Kind == JsonKind.String && item.Text.Length > 0) { specs.Add(item.Text) } }
                 }
             }
         } else {
@@ -379,17 +379,17 @@ class EmberSettings {
         return new FolderSource(IO.Path.GetFullPath(IO.Path.Combine(baseDirectory, spec)))
     }
 
-    static GitHubSettings LoadGitHub() {
+    public static GitHubSettings LoadGitHub() {
         string api = undefined
         string token = undefined
         var root = EmberSettings.LoadFile()
-        if (root != undefined && root.kind == JsonKind.Object) {
+        if (root != undefined && root.Kind == JsonKind.Object) {
             var gh = root.Get("github")
-            if (gh != undefined && gh.kind == JsonKind.Object) {
+            if (gh != undefined && gh.Kind == JsonKind.Object) {
                 var a = gh.Get("api")
-                if (a != undefined && a.kind == JsonKind.String) { api = a.text }
+                if (a != undefined && a.Kind == JsonKind.String) { api = a.Text }
                 var t = gh.Get("token")
-                if (t != undefined && t.kind == JsonKind.String) { token = t.text }
+                if (t != undefined && t.Kind == JsonKind.String) { token = t.Text }
             }
         }
         return GitHubSettings.Resolve(api, token)
@@ -398,9 +398,9 @@ class EmberSettings {
 
 /// <summary>Getting a package file - from the web (https; http only from this machine), a `file:` address or a path - and checking it against the index.</summary>
 class Downloads {
-    static int MaxPackageBytes = 67108864
+    public static int MaxPackageBytes = 67108864
 
-    static string Sha256Of(string file) {
+    public static string Sha256Of(string file) {
         var stream = IO.File.OpenRead(file)
         try {
             return Hash.Sha256.HexOf(stream)
@@ -409,7 +409,7 @@ class Downloads {
 
     /// <summary>The body of a GET into a file as it comes (not into memory), at most `limit` bytes: a Content-Length above it is refused before anything is
     /// read, more bytes than it stop the download (the file is deleted). The response is closed.</summary>
-    static undefined SaveLimited(Http.Response response, string target, int limit, string url) {
+    public static undefined SaveLimited(Http.Response response, string target, int limit, string url) {
         any announced = Web.ContentLength(response)
         if (announced != undefined && announced > limit) {
             response.Close()
@@ -420,7 +420,7 @@ class Downloads {
         int total = 0
         try {
             while (true) {
-                int n = response.stream.Read(buffer, 0, buffer.length)
+                int n = response.Stream.Read(buffer, 0, buffer.length)
                 if (n <= 0) { break }
                 total += n
                 if (total > limit) { throw new PackageException("'" + url + "' is bigger than " + limit + " bytes - ember stopped the download.") }
@@ -435,31 +435,31 @@ class Downloads {
             output.Close()
             IO.File.Delete(target)
             response.Close()
-            throw new PackageException("Cannot download '" + url + "': " + e.message)
+            throw new PackageException("Cannot download '" + url + "': " + e.Message)
         }
         output.Close()
         response.Close()
     }
 
-    static string Fetch(PackageVersion version, string directory) {
+    public static string Fetch(PackageVersion version, string directory) {
         IO.Directory.CreateDirectory(directory)
-        string url = version.url
+        string url = version.Url
         string target = undefined
         if (Web.IsWeb(url)) {
             Web.CheckSecure(url)
-            if (Ci.IsBlank(version.sha256)) { throw new PackageException("The index gives no sha256 for '" + url + "' - ember installs a package from the web only when it can check the file.") }
-            string path = Http.Url.Parse(url).path
+            if (Ci.IsBlank(version.Sha256)) { throw new PackageException("The index gives no sha256 for '" + url + "' - ember installs a package from the web only when it can check the file.") }
+            string path = Http.Url.Parse(url).Path
             int q = path.IndexOf("?")
             if (q >= 0) { path = path.Substring(0, q) }
             string file = IO.Path.GetFileName(Http.Uri.Decode(path))
             if (file.Length == 0) { file = "package" + Fpk.Extension }
             target = IO.Path.Combine(directory, file)
             int limit = Downloads.MaxPackageBytes
-            if (version.size != undefined && version.size <= Downloads.MaxPackageBytes) { limit = version.size }
+            if (version.Size != undefined && version.Size <= Downloads.MaxPackageBytes) { limit = version.Size }
             Http.Response r = undefined
             try {
                 r = Web.Send(url, undefined, true, 120000)
-            } catch (Exception e) { throw new PackageException("Cannot download '" + url + "': " + e.message) }
+            } catch (Exception e) { throw new PackageException("Cannot download '" + url + "': " + e.Message) }
             if (!r.Ok) {
                 r.Close()
                 throw new PackageException("Cannot download '" + url + "': " + Web.StatusText(r))
@@ -473,8 +473,8 @@ class Downloads {
             IO.File.Copy(source, target, true)
         }
         int actual = IO.File.Size(target)
-        if (version.size != undefined && actual != version.size) { throw new PackageException("'" + url + "' has " + actual + " bytes, the index says " + version.size + " - the file is not the one that was published.") }
-        if (!Ci.IsBlank(version.sha256) && !Ci.Eq(Downloads.Sha256Of(target), version.sha256.Trim())) { throw new PackageException("The checksum of '" + url + "' does not match the index - the file is not the one that was published.") }
+        if (version.Size != undefined && actual != version.Size!int) { throw new PackageException("'" + url + "' has " + actual + " bytes, the index says " + version.Size + " - the file is not the one that was published.") }
+        if (!Ci.IsBlank(version.Sha256) && !Ci.Eq(Downloads.Sha256Of(target), version.Sha256.Trim())) { throw new PackageException("The checksum of '" + url + "' does not match the index - the file is not the one that was published.") }
         return target
     }
 }

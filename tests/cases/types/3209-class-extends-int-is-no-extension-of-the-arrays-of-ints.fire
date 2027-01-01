@@ -1,0 +1,4 @@
+// no concrete element types: an extension of arrays is for every array (docs/spec/ARRAY_EXTENSIONS.md 7.2)
+class extends int[] { public int Twice() { return this.length * 2 } }
+print([1, 2].Twice())
+//# name: types: class extends int[] is an error - a type parameter stands for the element type

@@ -1,5 +1,5 @@
 var a = 2km
-class U { static string S(any v) { return "" + v } }
+class U { public static string S(any v) { return "" + v } }
 print(U.S(a:m))
 print(U.S(v: a))
 //# modes: Release

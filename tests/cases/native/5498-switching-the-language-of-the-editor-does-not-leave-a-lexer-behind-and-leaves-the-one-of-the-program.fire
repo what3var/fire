@@ -1,0 +1,33 @@
+#import "ui"
+#import "ui.code"
+#import "process"
+// The language of a code editor ("fire", "plain") makes a lexer, and the lexer of the language that was there stayed behind each time (a lexer for each switch, until the
+// editor went). The editor destroys the lexer it owns when another comes; a lexer that the program put there with `Lexer` is the program's and stays.
+// 100 rounds to warm up, then 2000 switches: the resident memory may not grow by more than 512 KB.
+class Frames {
+    public static int Rss() { return Process.MemoryOf(Process.CurrentId) }
+}
+var fb = new Framebuffer(400, 300)
+var ui = new UI.Root(fb, systemScale: false)
+var editor = new UI.Code.CodeEditor("", 0, 0, 400, 300)
+ui.Add(editor)
+editor.Text = "var a = 1\nvar b = 2\n"
+var mine = new UI.Code.FireLexer()
+ui.Draw()
+var before = 0
+for (var f = 1; f <= 2100; f++) {
+    if (f == 101) { before = Frames.Rss() }
+    editor.Language = "fire"
+    editor.Language = "plain"
+    editor.Lexer = mine
+}
+var after = Frames.Rss()
+if (mine is alive) { print("ok: the lexer of the program is still there") }
+else { print("WRONG: the lexer of the program was destroyed") }
+editor.Language = "fire"
+if (mine is alive) { print("ok: it stays when the editor makes its own") }
+else { print("WRONG: the lexer of the program was destroyed by the switch") }
+ui.Draw()
+if (before < 0 || after - before < 512 * 1024) { print("ok: no growth with the switches") }
+else { print("grew by " + ((after - before) / 1024) + " KB in 2000 switches") }
+//# name: Switching the language of the editor does not leave a lexer behind and leaves the one of the program (VM and native)

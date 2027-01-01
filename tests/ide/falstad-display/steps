@@ -1,0 +1,4 @@
+title: forge falstad: 7-segment displays with a common cathode or anode, their pins where Falstad's have them; one with a colon or 16 segments is left out
+forge falstad $CASE/circuit.txt -o $OUT/circuit.biscuit
+sh cat $OUT/circuit.biscuit
+expect $CASE/circuit.expected

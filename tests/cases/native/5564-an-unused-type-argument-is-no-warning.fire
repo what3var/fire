@@ -1,0 +1,18 @@
+// A class of the program (or of a package: Devices.Driver) has a list of a fixed type argument in its interface, but the program never calls it: the C keeps
+// the type argument's description (ta_N) and its list (tl_N) all the same. They are marked maybe-unused, so `-Wall -Werror=all` (the ESP SDKs; `forge
+// conformance --werror`) does not fail on them.
+class Animal { public string name }
+class Zoo {
+    static List<Animal> animals
+    public static int size = 3
+    public static List<Animal> All() {
+        if (Zoo.animals == undefined) {
+            var list = new List<Animal>()
+            list.TakeGlobal()
+            Zoo.animals = list
+        }
+        return Zoo.animals
+    }
+}
+print(Zoo.size == 3 ? "ok" : "wrong")
+//# name: an unused type argument is no warning

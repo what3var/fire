@@ -1,0 +1,17 @@
+// Only a known type is checked: through 'any' a member is looked up at run time (MissingMemberException, ArgumentException), and so is
+// `resume` on an exception kept as `any` (with an argument: an ArgumentException); an expression tree may name methods its provider translates (List has no Any).
+class Point { public int x }
+class Oops : Exception { public string why = "oops" }
+class Order { public int total }
+class Customer { public List<Order> orders = new List<Order>() }
+class Query<T> { public string Show(lambda expression<T> e) { return e.ToString() } }
+any p = new Point()
+try { p.y = 1 } catch (MissingMemberException e) { print("write: " + e.Message) }
+try { p.Nope() } catch (MissingMemberException e) { print("call: " + e.Message) }
+var r = 0
+try { r = 5 + (throw new Oops()) } catch (Oops e) { any kept = e; kept.resume() } catch (e) { print("sum: " + e.Message) }
+print(r)
+try { throw new Oops() } catch (e) { any kept = e; try { kept.resume(5) } catch (ArgumentException x) { print("resume: " + x.Message) } }
+print(new Query<Customer>().Show(c => c.orders.Any(o => o.total > 10)))
+//# modes: Release
+//# name: types: through any a member stays dynamic; resume through any and calls in an expression tree are no errors

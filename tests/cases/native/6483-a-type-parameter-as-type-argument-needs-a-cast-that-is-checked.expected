@@ -1,0 +1,20 @@
+B int: Cannot convert an array to 'int[]': its element 1 is of type 'String', not 'int'.
+B any: ok
+Own: ok
+Ints int: ok
+Ints string: Cannot convert an array to 'int[]': its element 0 is of type 'String', not 'int'.
+S int: ok
+S string: Cannot convert a value of type 'List<string>' to 'List<int>'.
+Same: ok
+FromInts int: ok
+FromInts string: Cannot convert a value of type 'List<int>' to 'List<string>'.
+E int: ok
+E string: Cannot convert a value of type 'IEnumerable<string>' to 'IEnumerable<int>'.
+D int: ok
+D string: Cannot convert a value of type 'Dictionary<string, int>' to 'Dictionary<string, string>'.
+N int: ok
+N string: Cannot convert a value of type 'List<List<string>>' to 'List<List<int>>'.
+4
+L: Cannot convert a value of type 'List<string>' to 'List<int>'.
+Conv int: ok
+Conv string: Cannot convert a value of type 'List<int>' to 'List<string>'.

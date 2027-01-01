@@ -1,0 +1,31 @@
+#strict
+undefined lambda<float:m> meters = (float:m x) => print(x)
+any a = meters
+print(a is of (undefined lambda<float:m>)); print(a is of (undefined lambda<float:km>)); print(a is of (undefined lambda<float:s>)); print(a is of (undefined lambda<float>)); print(a is of (undefined lambda<float:any>))
+var km = a!(undefined lambda<float:km>)
+km(2km)
+try { undefined lambda<float:s> w = a!(undefined lambda<float:s>) } catch (UnitMismatchException e) { print(e.Message) }
+try { undefined lambda<float> w = a!lambda } catch (UnitMismatchException e) { print(e.Message) }
+undefined lambda<float:m> plain = (float x) => print(x)
+any p = plain
+print(p is of (undefined lambda<float:s>)); print(p is of (undefined lambda<float>))
+undefined lambda<int:any> every = (int:any x) => print(x)
+any v = every
+print(v is of (undefined lambda<int:cm>)); print(v is of (undefined lambda<int>)); print(v is of (undefined lambda<int:any m>))
+any l = new List<undefined lambda<float:m>>()
+print(l is of List<undefined lambda<float:m>>); print(l is of List<undefined lambda<float:s>>); print(l is of List<undefined lambda<float>>)
+class Box<T> { 
+    public bool Takes(any f) { return f is of (undefined lambda<T>) } }
+print(new Box<float:m>().Takes(a)); print(new Box<float:s>().Takes(a)); print(new Box<float>().Takes(a))
+undefined lambda<ref int:cm> r = (ref int:cm x) => { x = x + 1cm }
+any ra = r
+print(ra is of (undefined lambda<ref int:cm>)); print(ra is of (undefined lambda<ref int:s>)); print(ra is of (undefined lambda<ref int>))
+class O {
+    public static string F(undefined lambda<float:m> f) { return "m" }
+    public static string F(undefined lambda<float:s> f) { return "s" }
+}
+print(O.F(meters)); print(O.F(a!(undefined lambda<float:m>)))
+int lambda<undefined lambda<float:m>> nested = (undefined lambda<float:m> f) => 1
+any n = nested
+print(n is of (int lambda<undefined lambda<float:m>>)); print(n is of (int lambda<undefined lambda<float:s>>))
+//# name: the unit of a lambda's parameter counts at run time

@@ -1,0 +1,10 @@
+defaults 100 500
+set 50 40
+Expected unit 'ms', got: m.
+quiet 0 0 0 0
+changes True aFalse.txt
+defaults 100 500
+set 50 40
+Expected unit 'ms', got: m.
+quiet 0 0 0 0
+changes True aTrue.txt

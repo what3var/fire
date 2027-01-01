@@ -1,0 +1,55 @@
+1: Access to a destroyed object.
+1 undefined
+2: Access to a destroyed object.
+2 undefined
+3: Access to a destroyed object.
+stored
+4: Access to a destroyed object.
+inc
+5: Access to a destroyed object.
+6: Access to a destroyed object.
+6
+7: Access to a destroyed object.
+7
+8: Access to a destroyed object.
+8
+9: Access to a destroyed object.
+9
+10: Access to a destroyed object.
+11: Access to a destroyed object.
+12: Access to a destroyed object.
+12 undefined
+13: Field access on a value of type Undefined which is not an object.
+13 0
+14: Field access on a value of type Undefined which is not an object.
+14 undefined
+15: Field access on a value of type Undefined which is not an object.
+16: Field access on a value of type Undefined which is not an object.
+16 0
+17: Field access on a value of type Undefined which is not an object.
+17: Field access on a value of type Undefined which is not an object.
+17 has no value
+18: Field access on a value of type Undefined which is not an object.
+18 0
+19: Access to a destroyed object.
+19 0
+20: Access to a destroyed object.
+20
+21: Field access on a value of type Undefined which is not an object.
+22: Access to a destroyed object.
+22 True
+23: Field access on a value of type Undefined which is not an object.
+24: Field access on a value of type Undefined which is not an object.
+25: Field access on a value of type Undefined which is not an object.
+26: Field access on a value of type Undefined which is not an object.
+26 undefined
+27: Field access on a value of type Undefined which is not an object.
+27 undefined
+28: Access to a destroyed object.
+28 undefined
+29: l
+29 undefined
+30: Call of a value of type Undefined which is not a lambda.
+31: Access to a destroyed object.
+31 undefined
+end

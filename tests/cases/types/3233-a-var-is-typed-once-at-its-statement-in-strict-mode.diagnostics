@@ -1,0 +1,6 @@
+error TC022: 'x' may be undefined, but 'first' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 10)
+error TC022: 'x' may be undefined, but parameter 'n' of 'Wants' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 11)
+error TC022: 'count' may be undefined, but parameter 'n' of 'Wants' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust count' if it certainly is (line 18)
+error TC022: 'second' may be undefined, but parameter 'n' of 'Wants' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust second' if it certainly is (line 31)
+error TC022: 'size' may be undefined, but parameter 'n' of 'Wants' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust size' if it certainly is (line 37)
+error TC022: The value may be undefined, but 'two' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 45)

@@ -1,0 +1,2089 @@
+#import "spark.api"
+#import "spark.services"
+#import "setup"
+#import "i18n"
+#import "filesystem"
+#import "json"
+
+namespace SparkApp {
+    // spark's own dialogs (E10: the `ui` controls, not those of the system): a framed panel floating in the middle of the window, modal for the window -
+    // a click next to it does nothing, Escape cancels, Enter takes the first button. It is a popup of the root (transient: destroyed when it closes), so it
+    // works the same in the small mode, the full mode and headless; the tests press its buttons with `Press(result)`.
+    // A dialog of spark: it floats over the window (Root.ShowPopup) with a title bar of its own - the same UI.TitleBar as the window's (the title, close;
+    // minimize and maximize off), in the colour of the window's title bar - by which it is moved inside the window; its content and its row of buttons below.
+    // With OwnWindow (the welcome dialog, the assistant of the first start) it is a window of the desktop instead (DialogHost): the desktop's usual frame and
+    // title bar - only spark's main window draws its own -, modal over the main window.
+    class SparkDialog : UI.Border {
+        public Workbench Bench
+        UI.DockPanel body
+        UI.DockPanel inner
+        UI.StackPanel content
+        UI.StackPanel buttons
+        // the title bar and the title in it
+        public UI.TitleBar TitleBar
+        public UI.Label Caption
+        // the result it closed with ("" open; "ok", "cancel", ...) and the result of Enter
+        string result = ""
+        public string DefaultResult = "ok"
+        bool closed = false
+        // a window of its own (set by the dialog's constructor; Workbench.ShowDialog makes it) and the window that holds it then
+        public bool OwnWindow = false
+        // that window lies on the material of the main window (spark.backdrop) instead of acrylic, for a band that shows it (the welcome dialog)
+        public bool WindowMaterial = false
+        public DialogHost WindowHost
+        // where that window opens (Window.StartupPosition): centred on the main window
+        public StartupPosition WindowStartup = StartupPosition.ParentCenter
+        // its own brushes (Follow) and the one of the band across its top (Restyle)
+        List<DialogTone> following
+        Brush band
+
+        construct(Workbench bench, string title, defined int width, defined int height) : base(0, 0, width, height) {
+            this.Bench = bench
+            this.CornerRadius = 0
+            this.Thickness = 1
+            this.Padding = new UI.Thickness(0)
+            var dark = bench.UIRoot.Dark
+            this.Background = this.Follow(UI.SparkTheme.Panel(), 0xFFFFFF)
+            this.Pen = new Pen(UI.Theme.FromRgb((dark ?? false) ? UI.SparkTheme.Border() : 0xD6CFDA), 1)
+            this.body = new UI.DockPanel(0, 0, -1, -1)
+            // the title bar: as the window's (the colour of the shell), moves the dialog, close cancels
+            this.TitleBar = new UI.TitleBar(0, 0, -1, -1)
+            this.TitleBar.BarHeight = SparkDialog.BarHeight
+            this.TitleBar.CanMinimize = false
+            this.TitleBar.CanMaximize = false
+            this.TitleBar.MakeFrameless = false
+            this.TitleBar.ResizeBorder = 0
+            this.TitleBar.Background = this.Follow(UI.SparkTheme.Shell(), 0xEDE8EF)
+            this.TitleBar.Dock = UI.Dock.Top
+            this.Caption = new UI.Label(title)
+            this.Caption.Margin = new UI.Thickness(14, 0, 0, 0)
+            this.Caption.VerticalAlign = UI.VAlign.Center
+            this.TitleBar.Add(this.Caption)
+            this.TitleBar.OnClose = func () on this => { this.Press("cancel") }
+            this.body.Add(this.TitleBar)
+            this.inner = new UI.DockPanel(0, 0, -1, -1)
+            this.inner.Margin = new UI.Thickness(16, 14, 16, 16)
+            this.buttons = new UI.StackPanel(0, 0, -1, -1, true, 8, 0)
+            this.buttons.Dock = UI.Dock.Bottom
+            this.buttons.HorizontalAlign = UI.HAlign.End
+            this.buttons.Margin = new UI.Thickness(0, 12, 0, 0)
+            this.inner.Add(this.buttons)
+            this.content = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
+            this.inner.Add(this.content)
+            this.body.Add(this.inner)
+            this.SetChild(this.body)
+        }
+
+        // A brush of the dialog with a colour for the dark and one for the light look (0xRRGGBB): Themed paints it again.
+        protected SolidBrush Follow(defined int[32] dark, defined int[32] light) {
+            if (this.following == undefined) { this.following = new List<DialogTone>(Owns.Values) }
+            var tone = new DialogTone(dark, light)
+            tone.Paint(this.Bench.UIRoot.Dark ?? false)
+            this.following.Add(tone)
+            return tone.Brush
+        }
+
+        // The look of spark changed while the dialog is open (Workbench.ApplyTheme): its own colours follow, as those of the theme do.
+        public undefined Themed(bool dark) {
+            foreach (t in this.following) { t.Paint(dark ?? false) }
+            if (this.Pen != undefined) { this.Pen.Color = UI.Theme.FromRgb((dark ?? false) ? UI.SparkTheme.Border() : 0xD6CFDA) }
+            this.BandSymbols()
+            if (this.WindowHost != undefined) { this.WindowHost.Themed() }
+            this.Invalidate()
+        }
+
+        // White symbols of the title bar on a dark band (Restyle).
+        undefined BandSymbols() {
+            if (this.band == undefined) { return }
+            defined int[32] c = UI.Theme.RgbOf(UI.Theme.ColorOf(this.band, 0))
+            var white = ((c >> 16) & 255) * 299 + ((c >> 8) & 255) * 587 + (c & 255) * 114 < 140000
+            this.TitleBar.Foreground = white ? new SolidBrush(UI.Theme.FromRgb(0xFFFFFF)) : undefined
+        }
+
+        // the height of the title bar of every dialog (that of the window's: TitleBar.BarHeight)
+        public static defined int BarHeight = 32
+
+        // A button that closes the dialog with `result` (the first one is Enter).
+        public UI.Button AddButton(string text, string result) {
+            var b = new DialogButton(text, this, result)
+            this.buttons.Add(b)
+            return b
+        }
+
+        public UI.Label AddLabel(string text, bool dim = false) {
+            var l = new UI.Label(text)
+            if (dim) { l.Color = SparkApp.Tones.Dim }
+            this.content.Add(l)
+            return l
+        }
+
+        public undefined AddElement(UI.Element e) { this.content.Add(e) }
+        public undefined SetContentMargin(UI.Thickness margin) { this.content.Margin = take margin }
+
+        // The look of the user's mockups (the assistant of the first start, the welcome dialog - the direction of spark-fire's design): `header` is a band
+        // across the top - the title bar above it takes its colour and leaves the title to it (one surface) -, `footer` (undefined: none) the row of its own
+        // buttons below the content (DialogButton), the content keeps a margin of 20. `surface`: the content and the footer lie on a surface of their own, the dialog itself
+        // has none - what is under the band is the background of the window.
+        public undefined Restyle(UI.Border header, UI.Element footer, bool surface = false) {
+            this.inner.Remove(this.buttons)
+            this.inner.Remove(this.content)
+            this.body.Remove(this.inner)
+            if (header.Background != undefined) {
+                this.band = header.Background
+                this.TitleBar.Background = this.band
+                this.BandSymbols()
+            }
+            this.Caption.Visible = false
+            header.Dock = UI.Dock.Top
+            this.body.Add(header)
+            var lower = this.body
+            if (surface) {
+                lower = new UI.DockPanel(0, 0, -1, -1)
+                var face = new UI.Border(0, 0, -1, -1)
+                face.Thickness = 0
+                face.Background = this.Follow(UI.SparkTheme.Panel(), 0xFFFFFF)
+                face.SetChild(lower)
+                this.body.Add(face)
+                this.Background = undefined
+            }
+            if (footer != undefined) {
+                footer.Dock = UI.Dock.Bottom
+                footer.Margin = new UI.Thickness(20, 0, 20, 20)
+                lower.Add(footer)
+            }
+            this.content.Margin = new UI.Thickness(20, 18, 20, 12)
+            lower.Add(this.content)
+        }
+
+        // `view` (an interface made in markup) takes the whole dialog - instead of the margin with the content and the row of buttons; a title bar of its own above it
+        // (a dialog that is no window) takes the colour of the view's band (0xRRGGBB).
+        public undefined UseView(UI.Element view, defined int[32] band) {
+            this.body.Remove(this.inner)
+            this.TitleBar.Background = new SolidBrush(UI.Theme.FromRgb(band))
+            this.TitleBar.Foreground = new SolidBrush(UI.Theme.FromRgb(0xFFFFFF))
+            this.body.Add(view)
+        }
+
+        // A big tile (the mockups): its symbol (a name of SparkApp.Icons) and text centred together, `width` x `height`, in the colours given
+        // (0xRRGGBB; -1: the theme's).
+        public static UI.Button Tile(string text, string icon, defined int width, defined int height, defined int[32] back, defined int[32] fore) {
+            var t = new UI.Button(text, 0, 0, width, height)
+            SparkDialog.SetIcon(t, icon)
+            t.IconSize = 24
+            t.FontSize = 15
+            SparkDialog.Paint(t, back, fore)
+            return t
+        }
+
+        // The symbol `icon` (a name of SparkApp.Icons) on a button (it belongs to the button).
+        public static undefined SetIcon(UI.Button b, string icon) {
+            var g = SparkApp.Icons.Named(icon)
+            if (g != undefined) { g.TakeTo(b) }
+            b.Icon = g
+        }
+
+        // The colours of a button (0xRRGGBB; -1: the theme's): its face and frame, its text.
+        public static undefined Paint(UI.Button b, defined int[32] back, defined int[32] fore) {
+            if (back != -1) {
+                b.Background = new SolidBrush(UI.Theme.FromRgb(back))
+                b.Pen = new Pen(UI.Theme.FromRgb(back), 1)
+            } else {
+                b.Background = undefined
+                b.Pen = undefined
+            }
+            if (fore != -1) { b.Foreground = new SolidBrush(UI.Theme.FromRgb(fore)) }
+            else { b.Foreground = undefined }
+        }
+
+        // The colour of a tile: a plain one and the chosen one (the accent, with white text) - after the look of the dialog.
+        public defined int[32] TileBack(bool chosen) {
+            if (chosen) { return 0xB70052 }
+            return (this.Bench.UIRoot.Dark ?? false) ? 0x332D39 : 0xE9E3EC
+        }
+
+        // A button was pressed: Accept may keep the dialog open (false); then it closes and Closed hears the result.
+        public undefined Press(string result) {
+            if (this.closed) { return }
+            if (result != "cancel" && !this.Accept(result)) { return }
+            this.closed = true
+            this.result = result
+            this.Bench.CloseDialog(this)
+            this.Closed(result)
+        }
+
+        public bool Accept(string result) { return true }
+        public undefined Closed(string result) { }
+        // The frame of its own window closes it (DialogHost): true lets it go (cancelled), false keeps it open.
+        public bool MayClose() { return true }
+        // Every cycle of the dialog's own window (DialogHost; the tests call it themselves): work that goes on while it is open.
+        public undefined Tick() { }
+
+        // Was a button pressed that closed it (or was it cancelled)?
+        public bool IsClosed { get { return this.closed } }
+
+        public override bool PopupOutside(UI.Root root, defined int px, defined int py) { return true }
+
+        public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key == UI.Keys.Escape) {
+                this.Press("cancel")
+                return true
+            }
+            if (key == UI.Keys.Enter && mod == UI.KeyMods.None) {
+                this.Press(this.DefaultResult)
+                return true
+            }
+            return false
+        }
+
+        public static UI.RadioButtons Choice(List<string> items, defined int selected) {
+            var r = new UI.RadioButtons(0, 0)
+            r.Horizontal = true
+            r.Spacing = 14
+            foreach (x in items) { r.Add(x) }
+            r.SelectedIndex = selected
+            return r
+        }
+    }
+
+    // The window of a dialog with a window of its own (SparkDialog.OwnWindow): the desktop's usual frame and title bar (the dialog's title; no minimize and
+    // maximize), spark's look (dark or light, the font, the acrylic of spark's windows behind it), the dialog fills it - without its own title bar and
+    // border. Escape and Enter as in the main window; closing it with the frame cancels. Run shows it modal (Window.Show(true): the main window takes no
+    // input meanwhile) in the middle of the main window (SparkDialog.WindowStartup: StartupPosition.ParentCenter); until then - the tests, a script - it only exists, and the dialog is pressed as any other. The
+    // window leaves the desktop when the DialogHost goes (Workbench.RunDialogWindows drops it right after Run, before the next dialog's window comes).
+    class DialogHost {
+        public Framebuffer Framebuffer
+        public Window Window
+        public UI.Root Root
+        // the dialog (it belongs to the root)
+        public SparkDialog Dialog
+        // Run was called / its modal loop runs
+        public bool Shown = false
+        public bool Running = false
+        Workbench bench
+
+        construct(Workbench bench, SparkDialog d) {
+            this.bench = bench
+            this.Dialog = d
+            d.WindowHost = this
+            d.TitleBar.Visible = false
+            d.Thickness = 0
+            defined int w = d.Width
+            defined int h = UI.M.Max(80, d.Height - SparkDialog.BarHeight)
+            d.Height = h
+            d.Left = 0
+            d.Top = 0
+            this.Framebuffer = new Framebuffer(w, h)
+            this.Window = new Window(this.Framebuffer, d.Caption.Text)
+            this.Window.CanMinimize = false
+            this.Window.CanMaximize = false
+            this.Window.SetIcon(SparkApp.MainWindow.Icon())
+            this.Root = new UI.Root(this.Framebuffer, this.Window)
+            var from = bench.UIRoot
+            this.Root.Theme.Font = from.Theme.Font
+            this.Root.Theme.FontSize = from.Theme.FontSize
+            this.Themed()
+            this.Root.Transparency = from.Transparency
+            this.Root.Add(d)
+            this.Root.OnResize = func (int rw, int rh) on this => {
+                this.Dialog.Width = rw
+                this.Dialog.Height = rh
+            }
+            this.Root.OnKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.Dialog.PreviewKey(this.Root, key, mod) }
+            this.Root.OnTick = func () on this => { if (!this.Dialog.IsClosed) { this.Dialog.Tick() } }
+            // (the frame asks the dialog first: MayClose - the first start while it downloads)
+            this.Window.AutoClose = false
+            this.Window.RegisterCloseRequest(func () on this => { if (this.Dialog.IsClosed || this.Dialog.MayClose()) { this.Window.Close() } })
+            // where it opens when it is shown: in the middle of the main window (ParentCenter - on the screen where the desktop does not say where the
+            // main window is; Wayland: where the compositor puts it)
+            this.Window.Owner = bench.Window
+            this.Window.StartupPosition = d.WindowStartup
+        }
+
+        // The colours of spark in this window, dark or light as the main window.
+        public undefined Themed() {
+            var dark = this.bench.UIRoot.Dark
+            if (!(dark ?? false)) { this.Root.Dark = false }
+            if (this.Dialog.WindowMaterial) { UI.SparkTheme.ApplyMaterial(this.Root, dark, Workbench.BackdropOf(this.bench.BackdropChoice)) }
+            else { UI.SparkTheme.Apply(this.Root, dark, true) }
+            this.Root.Invalidate()
+        }
+
+        // Shows the window modal until the dialog is closed (a button) or the window (its frame: cancelled).
+        public undefined Run() {
+            this.Shown = true
+            this.Running = true
+            // (the main window starts no cycle while this loop runs, as it should: the trace does not count that as a standstill)
+            var modal = Spark.Services.SparkTrace.Modal(this.Dialog.Caption.Text)
+            try { this.Window.Show(true) } finally {
+                this.Running = false
+                Spark.Services.SparkTrace.ModalEnd(modal)
+            }
+            if (!this.Dialog.IsClosed) { this.Dialog.Press("cancel") }
+        }
+
+        // The dialog was closed: the window closes (a modal loop that runs ends).
+        public undefined Close() { this.Window.Close() }
+    }
+
+    // A brush of a dialog with its colours for the dark and the light look (SparkDialog.Follow).
+    class DialogTone {
+        public SolidBrush Brush
+        defined int[32] dark = 0
+        defined int[32] light = 0
+        construct(defined int[32] dark, defined int[32] light) {
+            this.dark = dark
+            this.light = light
+            this.Brush = new SolidBrush(UI.Theme.FromRgb(dark))
+        }
+        public undefined Paint(defined bool dark) { this.Brush.Color = UI.Theme.FromRgb(dark ? this.dark : this.light) }
+    }
+
+    // A button that closes its dialog with a result.
+    class DialogButton : UI.Button {
+        SparkDialog dialog
+        string result = ""
+
+        construct(string text, SparkDialog dialog, string result) : base(text, 0, 0, -1, 28) {
+            this.MinWidth = 96
+            this.dialog = dialog
+            this.result = result
+            this.OnClick = func () on this => { this.dialog.Press(this.result) }
+        }
+    }
+
+    // A question with a text field (a new name, a folder): Accept checks it, Closed runs the action of the workbench.
+    class InputDialog : SparkDialog {
+        public UI.TextBox Field
+        public UI.Label Problem
+        // what it is for ("newFile", "newFolder", "rename") and the path it is about
+        string purpose = ""
+        string path = ""
+
+        construct(Workbench bench, string title, string prompt, string value, string purpose, string path) : base(bench, title, 460, 200) {
+            this.purpose = purpose
+            this.path = path
+            this.AddLabel(prompt)
+            this.Field = new UI.TextBox(value, 0, 0, -1, 28)
+            this.AddElement(this.Field)
+            this.Problem = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        string Value { get { return this.Field.Text.Trim() } }
+
+        public override bool Accept(string result) {
+            if (this.purpose == "setValue") { return true }
+            var why = this.Bench.Explorer.CheckName(this.Value)
+            this.Problem.Text = why
+            return why == ""
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok") { return }
+            if (this.purpose == "setValue") { this.Bench.Debugger.SetValue(this.path, this.Field.Text) }
+            else { this.Bench.Explorer.InputDone(this.purpose, this.path, this.Value) }
+        }
+    }
+
+    // The settings of a breakpoint (the gutter's menu, the Breakpoints panel): a condition (it stops when it is true), a hit count (at hit N, from hit
+    // N on, every N-th hit), a message to log instead of stopping (a tracepoint, {expr} in it), enabled or not. The program evaluates them.
+    class BreakpointDialog : SparkDialog {
+        public UI.TextBox Condition
+        public UI.RadioButtons HitOp
+        public UI.TextBox HitCount
+        public UI.TextBox Message
+        public UI.CheckBox EnabledBox
+        public UI.Label Problem
+        string path = ""
+        defined int line = 0
+
+        construct(Workbench bench, string path, defined int line, Spark.Services.DebugBreakpoint b) : base(bench, I18n.Format("spark", "breakpoint.title", "file", IO.Path.GetFileName(path), "line", line), 560, 430) {
+            this.path = path
+            this.line = line
+            this.AddLabel(I18n.Text("spark", "breakpoint.condition"))
+            this.Condition = new UI.TextBox(b == undefined ? "" : b.Condition, 0, 0, -1, 28)
+            this.Condition.ToolTip = I18n.Text("spark", "breakpoint.condition.tip")
+            this.AddElement(this.Condition)
+            this.AddLabel(I18n.Text("spark", "breakpoint.hits"))
+            var ops = new List<string>([I18n.Text("spark", "breakpoint.hits.eq"), I18n.Text("spark", "breakpoint.hits.ge"), I18n.Text("spark", "breakpoint.hits.mod")])
+            var op = b == undefined ? 0 : (b.HitOp == "ge" ? 1 : (b.HitOp == "mod" ? 2 : 0))
+            this.HitOp = SparkDialog.Choice(ops, op)
+            this.AddElement(this.HitOp)
+            this.HitCount = new UI.TextBox(b == undefined || b.HitCount <= 0 ? "" : "" + b.HitCount, 0, 0, 120, 28)
+            this.HitCount.ToolTip = I18n.Text("spark", "breakpoint.hits.tip")
+            this.AddElement(this.HitCount)
+            this.AddLabel(I18n.Text("spark", "breakpoint.log"))
+            this.Message = new UI.TextBox(b == undefined ? "" : b.Log, 0, 0, -1, 28)
+            this.Message.ToolTip = I18n.Text("spark", "breakpoint.log.tip")
+            this.AddElement(this.Message)
+            this.EnabledBox = new UI.CheckBox(I18n.Text("spark", "breakpoint.enabled"), 0, 0, b == undefined || b.Enabled)
+            this.AddElement(this.EnabledBox)
+            this.Problem = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        // the hit count: empty (none) or a whole number from 1 on
+        public override bool Accept(string result) {
+            var n = this.HitCount.Text.Trim()
+            if (n != "" && (n.TryToInt() == undefined || n.ToInt() < 1)) {
+                this.Problem.Text = I18n.Text("spark", "breakpoint.badHits")
+                return false
+            }
+            return true
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok") { return }
+            var n = this.HitCount.Text.Trim()
+            defined int count = n == "" ? 0 : n.ToInt()
+            var op = this.HitOp.SelectedIndex == 1 ? "ge" : (this.HitOp.SelectedIndex == 2 ? "mod" : "eq")
+            this.Bench.Debugger.SetBreakpoint(this.path, this.line, this.Condition.Text, count, op, this.Message.Text, this.EnabledBox.IsChecked)
+        }
+    }
+
+    // Pack Library: the version of the package (written into the project) and the folder the .fpk goes to.
+    class PackDialog : SparkDialog {
+        public UI.TextBox Version
+        public UI.TextBox Folder
+        public UI.Label Problem
+        string project = ""
+        string path = ""
+
+        construct(Workbench bench, string project, string path, string version, string folder) : base(bench, I18n.Format("spark", "pack.title", "project", project), 520, 270) {
+            this.project = project
+            this.path = path
+            this.AddLabel(I18n.Text("spark", "pack.version"))
+            this.Version = new UI.TextBox(version, 0, 0, -1, 28)
+            this.AddElement(this.Version)
+            this.AddLabel(I18n.Text("spark", "pack.folder"))
+            this.Folder = new UI.TextBox(folder, 0, 0, -1, 28)
+            this.AddElement(this.Folder)
+            this.Problem = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "pack.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        // a version is numbers with dots (1.2.0), the folder not empty
+        public override bool Accept(string result) {
+            var v = this.Version.Text.Trim()
+            var ok = v != ""
+            foreach (part in v.Split(".")) {
+                if (part == "" || part.TryToInt() == undefined) { ok = false }
+            }
+            if (!ok) {
+                this.Problem.Text = I18n.Text("spark", "pack.badVersion")
+                return false
+            }
+            if (this.Folder.Text.Trim() == "") {
+                this.Problem.Text = I18n.Text("spark", "pack.noFolder")
+                return false
+            }
+            return true
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok") { return }
+            this.Bench.Runner.PackNow(this.project, this.path, this.Version.Text.Trim(), this.Folder.Text.Trim())
+        }
+    }
+
+    // Properties of the solution (Solution Explorer): the name, the file (to read and to copy) and the start project - a choice of the programs of the
+    // solution. OK writes what changed into the solution file (its comments and its order stay).
+    class SolutionDialog : SparkDialog {
+        public UI.TextBox NameBox
+        public UI.TextBox File
+        public UI.ComboBox Startup
+        public UI.Label Problem
+        // the projects of the rows of `Startup`
+        public List<string> Programs
+        string name = ""
+        string start = ""
+
+        construct(Workbench bench, Spark.Services.SolutionPlan plan) : base(bench, I18n.Text("spark", "solution.title"), 560, 300) {
+            this.name = plan.SolutionName == undefined ? "" : plan.SolutionName
+            this.start = plan.Startup == undefined ? "" : plan.Startup
+            this.AddLabel(I18n.Text("spark", "dialog.name"))
+            this.NameBox = new UI.TextBox(this.name, 0, 0, -1, 28)
+            this.AddElement(this.NameBox)
+            this.AddLabel(I18n.Text("spark", "solution.file"))
+            this.File = new UI.TextBox(plan.SolutionPath, 0, 0, -1, 28)
+            this.File.ReadOnly = true
+            this.File.ToolTip = plan.SolutionPath
+            this.AddElement(this.File)
+            this.AddLabel(I18n.Text("spark", "solution.startup"))
+            this.Programs = new List<string>()
+            this.Startup = new UI.ComboBox(0, 0, -1, 28)
+            this.Startup.ToolTip = I18n.Text("spark", "solution.startup.tip")
+            foreach (p in plan.Projects) {
+                // (a library does not start; the one that is written stays a choice)
+                if (p.Name != this.start && (p.IsLibrary || !p.InSolution)) { continue }
+                this.Programs.Add(p.Name)
+                this.Startup.Add(p.Name)
+            }
+            this.Startup.SelectedIndex = this.Programs.IndexOf(this.start)
+            this.Startup.Enabled = this.Programs.Count > 0
+            this.AddElement(this.Startup)
+            this.Problem = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        public override bool Accept(string result) {
+            var name = this.NameBox.Text.Trim()
+            var i = this.Startup.SelectedIndex
+            var start = i >= 0 && i < this.Programs.Count ? this.Programs[i] : this.start
+            var why = name == "" ? I18n.Text("spark", "explorer.nameEmpty") : ""
+            if (why == "") { why = this.Bench.Explorer.ChangeSolution(name == this.name ? undefined : name, start == this.start ? undefined : start) }
+            this.Problem.Text = why
+            return why == ""
+        }
+    }
+
+    // A question with Yes / No (delete a file).
+    class ConfirmDialog : SparkDialog {
+        public string Purpose = ""
+        public string Path = ""
+        // the question as it is shown (the tests read it)
+        public string Text = ""
+
+        construct(Workbench bench, string title, string text, string purpose, string path) : base(bench, title, 460, 170) {
+            this.Purpose = purpose
+            this.Path = path
+            this.Text = text
+            this.AddLabel(text)
+            this.AddButton(I18n.Text("spark", "dialog.yes"), "yes")
+            this.AddButton(I18n.Text("spark", "dialog.no"), "cancel")
+            // (a file changed on the disk under changes of the editor: the differences first - the question stays open)
+            if (purpose == "reload") { this.AddButton(I18n.Text("spark", "dialog.reload.diff"), "diff").ToolTip = I18n.Text("spark", "dialog.reload.diff.tip") }
+            this.DefaultResult = "cancel"
+        }
+
+        public override bool Accept(string result) {
+            if (result != "diff") { return true }
+            this.Bench.ShowReloadDiff(this.Path)
+            return false
+        }
+
+        public override undefined Closed(string result) {
+            this.Bench.Confirmed(this.Purpose, this.Path, result == "yes")
+        }
+    }
+
+    // File > Open File in the full mode chose a project or a solution: open the project, show the file as text, or neither. (The explorer's own "Open
+    // project file" shows the text without a question.) Further ones that were chosen with it are asked for after it (Cancel: they are left, too).
+    class OpenProjectDialog : SparkDialog {
+        public string Path = ""
+        List<string> rest
+
+        construct(Workbench bench, string path, List<string> rest) : base(bench, I18n.Text("spark", "dialog.openProject.title"), 520, 190) {
+            this.Path = path
+            this.rest = new List<string>()
+            foreach (r in rest) { this.rest.Add(r) }
+            this.AddLabel(I18n.Format("spark", "dialog.openProject.text", "file", IO.Path.GetFileName(path)))
+            this.AddButton(I18n.Text("spark", "dialog.openProject.project"), "project")
+            this.AddButton(I18n.Text("spark", "dialog.openProject.asText"), "text")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.DefaultResult = "project"
+        }
+
+        public override undefined Closed(string result) {
+            var b = this.Bench
+            if (result == "project") { b.Explorer.Open(this.Path) }
+            else if (result == "text") { b.OpenPath(this.Path) }
+            if (result != "cancel" && this.rest.Count > 0) { b.AskOpenProject(this.rest) }
+        }
+    }
+
+    // Another model for the assistant while it runs (Tools > Assistant > Model, the page of the assistant of the first start): when it takes it - "answer"
+    // (as soon as its current answer is through; at once when it does not answer), "session" (when it begins another session or starts again) - or
+    // "cancel" (the model stays). AssistantService.ModelAnswered hears it.
+    class ModelWhenDialog : SparkDialog {
+        public string Character = ""
+        public string Model = ""
+        // the question as it is shown (the tests read it)
+        public string Text = ""
+
+        construct(Workbench bench, string character, string model, string name) : base(bench, I18n.Text("spark", "assistant.modelWhen.title"), 520, 170) {
+            this.Character = character
+            this.Model = model
+            this.Text = I18n.Format("spark", "assistant.modelWhen.text", "model", name)
+            var l = this.AddLabel(this.Text)
+            l.WordWrap = true
+            var a = this.AddButton(I18n.Text("spark", "assistant.modelWhen.answer"), "answer")
+            a.ToolTip = I18n.Text("spark", "assistant.modelWhen.answer.tip")
+            var s = this.AddButton(I18n.Text("spark", "assistant.modelWhen.session"), "session")
+            s.ToolTip = I18n.Text("spark", "assistant.modelWhen.session.tip")
+            var c = this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            c.ToolTip = I18n.Text("spark", "assistant.modelWhen.cancel.tip")
+            this.DefaultResult = "answer"
+        }
+
+        public override undefined Closed(string result) {
+            this.Bench.Assistant.ModelAnswered(this.Character, this.Model, result == "answer" || result == "session" ? result : "")
+        }
+    }
+
+    // (spark.api 1.3) A question of an extension - IEditorHost.Confirm, Ask, Input, Message: its text (broken into lines), its buttons, for Input a
+    // field. The answer goes to the lambda of the extension when the dialog closes, also when it was cancelled; what the lambda throws goes to the
+    // Output panel (spark goes on).
+    class ExtensionDialog : SparkDialog {
+        // "confirm", "ask", "input", "message"
+        public string Kind = ""
+        public UI.TextBox Field
+        public UI.Label Problem
+        public string Source = ""
+        undefined lambda<bool> onYes
+        undefined lambda<int> onButton
+        undefined lambda<string, bool> onText
+        any lambda<string> check
+
+        construct(Workbench bench, string kind, string title, string text, string source) : base(bench, title, 480, ExtensionDialog.HeightFor(text, kind == "input")) {
+            this.Kind = kind
+            this.Source = source
+            var l = this.AddLabel(text)
+            l.WordWrap = true
+        }
+
+        // as high as the text needs (about 60 characters a line in 448 pixels), a field more for Input
+        public static defined int HeightFor(string text, bool field) {
+            defined int lines = 0
+            foreach (p in text.Split("\n")) {
+                string para = p
+                lines = lines + 1 + para.Length / 60
+            }
+            return 120 + UI.M.Min(lines, 16) * 20 + (field ? 64 : 0)
+        }
+
+        public static ExtensionDialog Confirm(Workbench bench, string title, string text, undefined lambda<bool> reply, string source) {
+            var d = new ExtensionDialog(bench, "confirm", title, text, source)
+            d.onYes = try take reply
+            d.AddButton(I18n.Text("spark", "dialog.yes"), "b0")
+            d.AddButton(I18n.Text("spark", "dialog.no"), "cancel")
+            d.DefaultResult = "cancel"
+            return d
+        }
+
+        public static ExtensionDialog Ask(Workbench bench, string title, string text, string buttons[], undefined lambda<int> reply, string source) {
+            var d = new ExtensionDialog(bench, "ask", title, text, source)
+            d.onButton = try take reply
+            for (var i = 0; i < buttons.length; i = i + 1) { d.AddButton(buttons[i], "b" + i) }
+            if (buttons.length == 0) { d.AddButton(I18n.Text("spark", "dialog.ok"), "b0") }
+            d.DefaultResult = "b0"
+            return d
+        }
+
+        public static ExtensionDialog Input(Workbench bench, string title, string prompt, string value, undefined lambda<string, bool> reply, any lambda<string> check, string source) {
+            var d = new ExtensionDialog(bench, "input", title, prompt, source)
+            d.onText = try take reply
+            d.check = try take check
+            d.Field = new UI.TextBox(value, 0, 0, -1, 28)
+            d.AddElement(d.Field)
+            d.Problem = d.AddLabel("", true)
+            d.Problem.WordWrap = true
+            d.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            d.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            return d
+        }
+
+        public static ExtensionDialog Message(Workbench bench, string title, string text, string source) {
+            var d = new ExtensionDialog(bench, "message", title, text, source)
+            d.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            return d
+        }
+
+        // Input: `check` may keep the dialog open (its answer under the field)
+        public override bool Accept(string result) {
+            if (this.Kind != "input" || result != "ok") { return true }
+            var f = this.check
+            if (f == undefined) { return true }
+            string why = ""
+            try {
+                any answer = f(this.Field.Text)
+                if (answer is of string) { why = answer }
+            } catch (Exception e) {
+                this.Bench.HandlerFailed(new Spark.Services.HandlerFault(this.Source + ": dialog", e))
+                return true
+            }
+            this.Problem.Text = why
+            this.Invalidate()
+            return why == ""
+        }
+
+        public override undefined Closed(string result) {
+            try {
+                if (this.Kind == "confirm") {
+                    var f = this.onYes
+                    if (f != undefined) { f(result == "b0") }
+                } else if (this.Kind == "ask") {
+                    var g = this.onButton
+                    defined int index = -1
+                    if (result.StartsWith("b")) { index = result.Substring(1, result.Length - 1).ToInt() }
+                    if (g != undefined) { g(index) }
+                } else if (this.Kind == "input") {
+                    var h = this.onText
+                    if (h != undefined) { h(this.Field.Text, result == "ok") }
+                }
+            } catch (Exception e) { this.Bench.HandlerFailed(new Spark.Services.HandlerFault(this.Source + ": dialog", e)) }
+        }
+    }
+
+    // The file of an open document was deleted by another program: keep the document (unsaved) or close it.
+    class DeletedDialog : SparkDialog {
+        public string Path = ""
+
+        construct(Workbench bench, string title, string path) : base(bench, I18n.Text("spark", "dialog.deleted.title"), 460, 170) {
+            this.Path = path
+            this.AddLabel(I18n.Format("spark", "dialog.deleted.text", "file", title))
+            this.AddButton(I18n.Text("spark", "dialog.deleted.keep"), "keep")
+            this.AddButton(I18n.Text("spark", "dialog.deleted.close"), "close")
+            this.DefaultResult = "keep"
+        }
+
+        public override undefined Closed(string result) { this.Bench.DeletedAnswered(this.Path, result != "close") }
+    }
+
+    // The run settings of a target (Run > Program Arguments): the arguments the program gets (Environment.Args), kept per script, project or solution.
+    class RunSettingsDialog : SparkDialog {
+        public UI.TextBox Field
+        string target = ""
+
+        construct(Workbench bench, string target, string arguments) : base(bench, I18n.Text("spark", "runSettings.title"), 560, 210) {
+            this.target = target
+            this.AddLabel(I18n.Format("spark", "runSettings.arguments", "name", IO.Path.GetFileName(target)))
+            this.Field = new UI.TextBox(arguments, 0, 0, -1, 28)
+            this.AddElement(this.Field)
+            this.AddLabel(I18n.Text("spark", "runSettings.hint"), true)
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        public override undefined Closed(string result) {
+            if (result == "ok") { this.Bench.Runner.SetArguments(this.target, this.Field.Text) }
+        }
+    }
+
+    // A reference of a project (the explorer's context menu): a library of the solution, or a package by its name.
+    class ReferenceDialog : SparkDialog {
+        UI.ListBox list
+        UI.TextBox package
+        UI.Label problem
+        string project = ""
+        public List<string> Candidates
+
+        construct(Workbench bench, string project, List<string> candidates) : base(bench, I18n.Text("spark", "explorer.addReference"), 520, 380) {
+            this.project = project
+            this.Candidates = new List<string>()
+            this.AddLabel(I18n.Format("spark", "reference.of", "project", IO.Path.GetFileNameWithoutExtension(project)))
+            this.list = new UI.ListBox(0, 0, -1, 150)
+            foreach (c in candidates) {
+                this.Candidates.Add(c)
+                this.list.Add(IO.Path.GetFileNameWithoutExtension(c))
+            }
+            this.AddElement(this.list)
+            this.AddLabel(I18n.Text("spark", "reference.package"))
+            this.package = new UI.TextBox("", 0, 0, -1, 28)
+            this.AddElement(this.package)
+            this.problem = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            if (this.Candidates.Count > 0) { this.list.SelectedIndex = 0 }
+        }
+
+        // A package name wins over the chosen project.
+        string Target {
+            get {
+                var name = this.package.Text.Trim()
+                if (name != "") { return name }
+                var i = this.list.SelectedIndex
+                if (i < 0 || i >= this.Candidates.Count) { return "" }
+                return this.Candidates[i]
+            }
+        }
+
+        public override bool Accept(string result) {
+            var target = this.Target
+            var why = target == "" ? I18n.Text("spark", "reference.none") : this.Bench.Explorer.AddReference(this.project, target)
+            this.problem.Text = why
+            return why == ""
+        }
+    }
+
+    // A new file or project from a template of forge (`forge templates --json`, `forge new`). Every row has two lines: the title and what it is.
+    // A file: the templates and the name. A project (the owner, 22.12.2026): the templates at the left, at the right the name, what is made - a new
+    // solution (its folder, the project in a sub-folder of it), a project added to the open solution (a sub-folder of the solution), a project alone -
+    // and where: `<home>/spark/<name>`, following the name until the user writes a folder of their own; a line below says which files are made.
+    class TemplateDialog : SparkDialog {
+        public TwoLineList List
+        public UI.TextBox NameBox
+        public UI.TextBox Folder
+        // the folder dialog for the location (not for a project that goes into the open solution: its place is fixed)
+        public UI.Button BrowseButton
+        // the folder the new one is made in while the location follows the name (Browse chooses it)
+        public string ParentFolder = ""
+        // what is made: the rows of Kinds ("solution", "add" - only with an open solution -, "alone")
+        public TwoLineList KindList
+        public List<string> Kinds
+        // the whole description of the chosen template (below the templates of a project)
+        public UI.Label About
+        // the files that are made (below the folder)
+        public UI.Label Creates
+        public UI.Label Problem
+        public List<string> Ids
+        List<string> names
+        // "code" (a file into `target`, a folder of the project `project`) or "project"
+        string scope = "code"
+        string target = ""
+        string project = undefined
+        // the user wrote a folder: it no longer follows the name
+        public bool FolderTouched = false
+        bool syncing = false
+        // the name the chosen template proposed
+        string proposed = ""
+
+        // Where new solutions and projects go unless the user says otherwise: the folder spark in the user's folder.
+        // (RootOverride: the tests' - their pictures do not show the folder of whoever runs them.)
+        public static string RootOverride = undefined
+        public static string DefaultRoot() {
+            if (TemplateDialog.RootOverride != undefined) { return TemplateDialog.RootOverride }
+            return IO.Path.Combine(IO.Directory.GetHomeDirectory(), "spark")
+        }
+
+        // the folder a project added to the open solution goes into (undefined: the solution's own) - the folder of the solution that was selected
+        string into = undefined
+
+        construct(Workbench bench, string scope, string target, string project, bool solution = true, string into = undefined) : base(bench, I18n.Text("spark", scope == "code" ? "dialog.newFile" : "dialog.newProject"), scope == "code" ? 600 : 860, scope == "code" ? 440 : 500) {
+            this.scope = scope
+            this.target = target
+            this.into = into
+            this.project = project
+            this.Ids = new List<string>()
+            this.names = new List<string>()
+            this.Kinds = new List<string>()
+            this.ParentFolder = TemplateDialog.DefaultRoot()
+            var code = scope == "code"
+            this.List = new TwoLineList(0, 0, code ? -1 : 380, code ? 236 : -1)
+            var all = bench.Explorer.TemplatesOf(scope)
+            foreach (t in all) {
+                this.Ids.Add(t.Id)
+                this.names.Add(t.DefaultName)
+                var from = t.Package != undefined && t.Package != "" ? "  -  " + t.Package : ""
+                this.List.AddRow(t.Title + (t.Extension != undefined && t.Extension != "" ? "  (" + t.Extension + ")" : "") + from, t.Description)
+            }
+            this.List.OnSelect = func () on this => { this.Chosen() }
+            this.NameBox = new UI.TextBox("", 0, 0, -1, 28)
+            this.NameBox.OnChange = func () on this => { this.Follow() }
+            if (code) {
+                this.AddElement(this.List)
+                this.AddLabel(I18n.Text("spark", "dialog.name"))
+                this.AddElement(this.NameBox)
+            } else {
+                var row = new UI.DockPanel(0, 0, -1, 356)
+                var left = new UI.DockPanel(0, 0, 380, -1)
+                left.Dock = UI.Dock.Left
+                left.Margin = new UI.Thickness(0, 0, 16, 0)
+                var caption = TemplateDialog.Part(I18n.Text("spark", "dialog.template"))
+                caption.Dock = UI.Dock.Top
+                left.Add(caption)
+                // (the whole description of the chosen template: a row has room for the beginning)
+                this.About = new UI.Label("")
+                this.About.Height = 66
+                this.About.WordWrap = true
+                this.About.Color = SparkApp.Tones.Dim
+                this.About.Dock = UI.Dock.Bottom
+                this.About.Margin = new UI.Thickness(2, 8, 0, 0)
+                left.Add(this.About)
+                left.Add(this.List)
+                row.Add(left)
+                var form = new UI.StackPanel(0, 0, -1, -1, false, 6, 0)
+                form.Add(TemplateDialog.Part(I18n.Text("spark", "dialog.name")))
+                form.Add(this.NameBox)
+                var what = TemplateDialog.Part(I18n.Text("spark", "dialog.kind"))
+                what.Margin = new UI.Thickness(0, 8, 0, 0)
+                form.Add(what)
+                var plan = bench.Explorer.Plan
+                var open = plan != undefined && plan.SolutionPath != undefined
+                this.Kinds.Add("solution")
+                if (open) { this.Kinds.Add("add") }
+                this.Kinds.Add("alone")
+                this.KindList = new TwoLineList(0, 0, -1, 4)
+                foreach (k in this.Kinds) {
+                    var title = I18n.Text("spark", "dialog.kind." + k)
+                    if (k == "add") { title = I18n.Format("spark", "dialog.kind.add", "name", IO.Path.GetFileNameWithoutExtension(plan.SolutionPath)) }
+                    this.KindList.AddRow(title, I18n.Text("spark", "dialog.kind." + k + ".tip"))
+                }
+                this.KindList.Height = this.Kinds.Count * 46 + 2
+                this.KindList.OnSelect = func () on this => { this.Follow() }
+                form.Add(this.KindList)
+                var where = TemplateDialog.Part(I18n.Text("spark", "dialog.location"))
+                where.Margin = new UI.Thickness(0, 8, 0, 0)
+                form.Add(where)
+                this.Folder = new UI.TextBox("", 0, 0, -1, 28)
+                this.Folder.OnChange = func () on this => { this.FolderEdited() }
+                // (as in Clone Repository and Samples: the button at the right of the field)
+                var place = new UI.DockPanel(0, 0, -1, 30)
+                this.BrowseButton = new UI.Button(I18n.Text("spark", "dialog.location.browse"), 0, 0, 110, 28)
+                this.BrowseButton.ToolTip = I18n.Text("spark", "dialog.location.browse.tip")
+                this.BrowseButton.Dock = UI.Dock.Right
+                this.BrowseButton.Margin = new UI.Thickness(8, 0, 0, 0)
+                this.BrowseButton.OnClick = func () on this => { this.Browse() }
+                place.Add(this.BrowseButton)
+                place.Add(this.Folder)
+                form.Add(place)
+                this.Creates = new UI.Label("")
+                this.Creates.WordWrap = true
+                this.Creates.Color = SparkApp.Tones.Dim
+                form.Add(this.Creates)
+                row.Add(form)
+                this.AddElement(row)
+                this.KindList.SelectedIndex = !(solution ?? false) && (open ?? false) ? this.Kinds.IndexOf("add") : 0
+            }
+            this.Problem = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "dialog.create"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            if (this.Ids.Count > 0) {
+                // (New Project: the first template with a project - the one without is for New Solution, and cannot be added to a solution at all)
+                var first = 0
+                if (!code && !(solution ?? false)) {
+                    while (first < all.Count && all[first].Empty) { first = first + 1 }
+                    if (first >= all.Count) { first = 0 }
+                }
+                this.List.SelectedIndex = first
+                this.Chosen()
+            }
+            this.Follow()
+        }
+
+        // the caption of a part of the form (small, dim, in capitals: what the settings have over their areas)
+        static UI.Label Part(string text) {
+            var l = new UI.Label(text.ToUpper())
+            l.FontSize = 11
+            l.Color = SparkApp.Tones.Dim
+            return l
+        }
+
+        public undefined Chosen() {
+            var i = this.List.SelectedIndex
+            if (this.About != undefined) { this.About.Text = i >= 0 && i < this.List.Descriptions.Count ? this.List.Descriptions[i] : "" }
+            // (the name the template proposes - a name the user wrote stays when another template is chosen)
+            if (i >= 0 && i < this.names.Count && (this.NameBox.Text.Trim() == "" || this.NameBox.Text == this.proposed)) {
+                this.NameBox.Text = this.names[i]
+                this.proposed = this.names[i]
+            }
+            this.Follow()
+        }
+
+        // What is made: "solution", "add", "alone" ("" for a file).
+        public string Kind {
+            get {
+                if (this.KindList == undefined) { return "" }
+                var i = this.KindList.SelectedIndex
+                return i < 0 || i >= this.Kinds.Count ? "solution" : this.Kinds[i]
+            }
+        }
+
+        // Chooses what is made.
+        public undefined SetKind(string kind) {
+            if (this.KindList == undefined || this.Kinds.IndexOf(kind) < 0) { return }
+            this.KindList.SelectedIndex = this.Kinds.IndexOf(kind)
+            this.Follow()
+        }
+
+        // The user wrote in the folder: from now on it stays (an emptied field follows the name again).
+        public undefined FolderEdited() {
+            if (this.syncing) { return }
+            this.FolderTouched = this.Folder.Text.Trim() != ""
+            this.Follow()
+        }
+
+        // Browse...: spark's folder dialog, from the location of the field (the nearest folder of it that exists); the tests answer with a path. The new
+        // solution or project is made in a folder of its name there, and that goes on following the name; a folder that has the name already is the
+        // location itself.
+        public undefined Browse() {
+            if (this.Folder == undefined || this.Folder.ReadOnly) { return }
+            string start = this.Folder.Text.Trim()
+            while (start != undefined && start != "" && !IO.Directory.Exists(start)) {
+                var up = IO.Path.GetDirectoryName(start)
+                start = up == start ? "" : up
+            }
+            string chosen = this.Bench.Answer is of string ? this.Bench.Answer : Dialogs.FolderBrowserDialog.Show(I18n.Text("spark", "dialog.location.browseTitle"), start == undefined ? "" : start)
+            if (chosen == undefined || chosen == "") { return }
+            var name = this.NameBox.Text.Trim()
+            this.FolderTouched = name != "" && IO.Path.GetFileName(chosen) == name
+            if (this.FolderTouched) {
+                this.syncing = true
+                this.Folder.Text = chosen
+                this.syncing = false
+            } else { this.ParentFolder = chosen }
+            this.Follow()
+        }
+
+        // The folder follows the name (while the user has not written one; a project added to the open solution goes into the solution's
+        // folder or the folder of it that was selected) and the
+        // line below it names the files that are made.
+        public undefined Follow() {
+            if (this.Folder == undefined) { return }
+            var name = this.NameBox.Text.Trim()
+            var kind = this.Kind
+            var plan = this.Bench.Explorer.Plan
+            this.syncing = true
+            if (kind == "add" && plan != undefined && plan.SolutionPath != undefined) {
+                this.Folder.Text = this.into != undefined ? this.into : IO.Path.GetDirectoryName(plan.SolutionPath)
+                this.Folder.ReadOnly = true
+            } else {
+                var was = this.Folder.ReadOnly
+                this.Folder.ReadOnly = false
+                if (!this.FolderTouched || was) { this.Folder.Text = IO.Path.Combine(this.ParentFolder, name) }
+            }
+            if (this.BrowseButton != undefined) { this.BrowseButton.Enabled = !this.Folder.ReadOnly }
+            this.syncing = false
+            var made = new List<string>()
+            if (name != "") {
+                var folder = this.Folder.Text.Trim()
+                if (kind == "solution") { made.Add(IO.Path.Combine(folder, name + ".firesln")) }
+                if (this.TemplateId != "Project/Empty" || kind != "solution") { made.Add(IO.Path.Combine(this.ProjectParent(), name, name + ".fireproj")) }
+            }
+            this.Creates.Text = made.Count == 0 ? "" : I18n.Format("spark", "dialog.creates", "files", "\n".Join(made))
+        }
+
+        // The folder `forge new` gets: the project is made in the sub-folder with its name. A project alone whose folder is named like it (the
+        // folder that follows the name) is made in that folder itself.
+        public string ProjectParent() {
+            var folder = this.Folder == undefined ? this.target : this.Folder.Text.Trim()
+            if (this.Kind == "alone" && IO.Path.GetFileName(folder) == this.NameBox.Text.Trim()) {
+                var parent = IO.Path.GetDirectoryName(folder)
+                if (parent != undefined && parent != "") { return parent }
+            }
+            return folder
+        }
+
+        string TemplateId {
+            get {
+                var i = this.List.SelectedIndex
+                if (i < 0 || i >= this.Ids.Count) { return "" }
+                return this.Ids[i]
+            }
+        }
+
+        public override bool Accept(string result) {
+            this.Follow()
+            var name = this.NameBox.Text.Trim()
+            var why = this.Bench.Explorer.CheckName(name)
+            if (why == "" && this.TemplateId == "") { why = I18n.Text("spark", "dialog.noTemplate") }
+            if (why == "" && this.Folder != undefined && this.Folder.Text.Trim() == "") { why = I18n.Text("spark", "dialog.noFolder") }
+            if (why == "" && this.Kind == "add" && this.TemplateId == "Project/Empty") { why = I18n.Text("spark", "dialog.emptyNeedsSolution") }
+            if (why == "") {
+                var folder = this.ProjectParent()
+                if (this.Folder != undefined) {
+                    try { IO.Directory.CreateDirectory(folder) } catch (Exception e) { why = I18n.Format("spark", "status.fileFailed", "reason", e.Message) }
+                }
+                if (why == "") { why = this.Bench.Explorer.FromTemplate(this.scope, this.TemplateId, folder, name, this.project, this.Kind == "solution", this.Kind == "add") }
+            }
+            this.Problem.Text = why
+            return why == ""
+        }
+    }
+
+    // One control of a setting an extension declared ("settings" of its description): the extension, the setting, the control that shows it.
+    class DeclaredSetting {
+        public string Extension = ""
+        public Spark.SettingInfo Info
+        public UI.CheckBox Check
+        public UI.TextBox Field
+        public UI.RadioButtons Choice
+        construct() { }
+    }
+
+    // A page of the settings dialog: its title in the list, its view, and (an extension's page) the ISettingsPage and the extension.
+    class SettingsDialogPage {
+        public string Title = ""
+        public UI.StackPanel View
+        public Spark.ISettingsPage Page
+        public string Extension = ""
+        construct() { }
+    }
+
+    // The settings (Tools > Options, ☰ > Settings): a list of pages on the left - spark's own (the language of spark, the theme, the font size and
+    // the tab width of the editor), then one per page of the settings the extensions declare (bool: a check box, choice: buttons, int, float,
+    // string: a field; grouped by their "page"), then the settings pages of the extensions (ISettingsPage, registered with
+    // Workbench.RegisterSettingsPage). OK checks every page first (a value that is no number, a page whose Apply says no: that page is shown, the
+    // dialog stays open), then applies them.
+    class SettingsDialog : SparkDialog {
+        public UI.RadioButtons Culture
+        UI.RadioButtons theme
+        // the material behind the main window (spark.backdrop; only Windows has one - elsewhere shown, but not to be chosen)
+        public UI.RadioButtons Backdrop
+        public UI.Slider FontSizeSlider
+        public UI.Slider TabSize
+        // Windows and Linux: fire's file types opened with spark, a box per type (FileTypes; undefined elsewhere), and the ones registered when the dialog opened
+        public FileTypeChoice FileTypePicker
+        string fileTypesBefore = ""
+        // the areas under the headings of their categories (the owner, 22.12.2026): a heading is fixed, the areas below it are chosen
+        public SectionList Areas
+        UI.StackPanel pageHost
+        public UI.Label Problem
+        public List<SettingsDialogPage> Pages
+        public List<DeclaredSetting> Declared
+        // the page "AI Tools": spark's MCP server at the start, its port (spark.mcpServer, spark.mcpPort)
+        public UI.CheckBox McpAtStart
+        public UI.TextBox McpPort
+        // and the assistant (spark.assistant, Tools > Assistant)
+        public UI.CheckBox AssistantBox
+        // the ESP-IDF of the boards (spark.idfPath; empty: IDF_PATH, the installations of EIM, the usual folders) and what is found with it
+        public UI.TextBox IdfPath
+        public UI.Label IdfFound
+        // the ESP8266_RTOS_SDK of the target esp8266 (spark.idf8266Path; empty: idfPath or IDF_PATH when they are one, the usual folders) and what is found
+        public UI.TextBox Idf8266Path
+        public UI.Label Idf8266Found
+
+        // the page "Trust": the projects whose scripts may run, the publishers the user knows (forge trust; read when the page is shown)
+        public TrustPage TrustPage
+        UI.StackPanel trustView
+
+        public static List<string> Cultures() { return new List<string>(["", "en", "de", "fr", "es", "pl", "ru"]) }
+        public static List<string> Themes() { return new List<string>(["system", "dark", "light"]) }
+        public static List<string> Backdrops() { return new List<string>(["mica", "acrylic", "none"]) }
+
+        public override undefined Themed(bool dark) {
+            base.Themed(dark)
+            this.Areas.SetBack(UI.Theme.ColorOf(this.Background, 0))
+        }
+
+        construct(Workbench bench) : base(bench, I18n.Text("spark", "settings.title"), 760, 460) {
+            var s = bench.Settings
+            this.Pages = new List<SettingsDialogPage>(Owns.Values)
+            this.Declared = new List<DeclaredSetting>(Owns.Values)
+            var row = new UI.DockPanel(0, 0, -1, 330)
+            this.Areas = new SectionList(190, UI.Theme.ColorOf(this.Background, 0))
+            this.Areas.OnSelect = func () on this => { this.ShowPage(this.Areas.SelectedIndex) }
+            // (room for its scroll bar: the list itself is 190 wide)
+            var areas = new UI.ScrollViewer(0, 0, 206, -1)
+            areas.Dock = UI.Dock.Left
+            areas.Margin = new UI.Thickness(0, 0, 14, 0)
+            areas.SetContent(this.Areas)
+            row.Add(areas)
+            this.pageHost = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
+            row.Add(this.pageHost)
+            this.AddElement(row)
+            this.Problem = this.AddLabel("", true)
+            // spark's own page
+            var app = I18n.Text("spark", "settings.cat.app")
+            var tools = I18n.Text("spark", "settings.cat.tools")
+            var general = this.NewPage(I18n.Text("spark", "settings.general"), "", app)
+            general.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.culture")))
+            var names = new List<string>([I18n.Text("spark", "settings.system"), "English", "Deutsch", "Français", "Español", "Polski", "Русский"])
+            this.Culture = SparkDialog.Choice(names, UI.M.Max(0, SettingsDialog.Cultures().IndexOf(s.Get("spark", "culture", ""))))
+            general.Add(this.Culture)
+            general.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.theme")))
+            var looks = new List<string>([I18n.Text("spark", "settings.system"), I18n.Text("spark", "settings.dark"), I18n.Text("spark", "settings.light")])
+            this.theme = SparkDialog.Choice(looks, UI.M.Max(0, SettingsDialog.Themes().IndexOf(s.Get("spark", "theme", "system"))))
+            general.Add(this.theme)
+            general.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.backdrop")))
+            var materials = new List<string>([I18n.Text("spark", "settings.backdropMica"), I18n.Text("spark", "settings.backdropAcrylic"), I18n.Text("spark", "settings.backdropNone")])
+            this.Backdrop = SparkDialog.Choice(materials, UI.M.Max(0, SettingsDialog.Backdrops().IndexOf(bench.BackdropChoice)))
+            general.Add(this.Backdrop)
+            if (Environment.Platform != "windows") {
+                this.Backdrop.Enabled = false
+                general.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.backdropOnlyWindows")))
+            }
+            if (FileTypes.Available) {
+                var registered = FileTypes.RegisteredKeys()
+                this.fileTypesBefore = FileTypes.ChoiceText(registered)
+                general.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.fileTypes")))
+                this.FileTypePicker = new FileTypeChoice(registered, FileTypes.Program() != undefined || registered.Count > 0)
+                general.Add(this.FileTypePicker.Panel)
+            }
+            var editor = this.NewPage(I18n.Text("spark", "settings.editor"), "", app)
+            editor.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.fontSize")))
+            this.FontSizeSlider = new UI.Slider(8.0, 32.0, 0.0 + bench.EditorFontSize(), 0, 0, -1, 24)
+            this.FontSizeSlider.ShowValue = true
+            editor.Add(this.FontSizeSlider)
+            editor.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.tabSize")))
+            this.TabSize = new UI.Slider(1.0, 8.0, 0.0 + bench.EditorTabSize(), 0, 0, -1, 24)
+            this.TabSize.ShowValue = true
+            editor.Add(this.TabSize)
+            general = this.NewPage(I18n.Text("spark", "settings.boards"), "", tools)
+            general.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.idfPath")))
+            this.IdfPath = new UI.TextBox("" + s.Get("spark", "idfPath", ""), 0, 0, -1, 28)
+            this.IdfPath.Hint = I18n.Text("spark", "settings.idfPath.hint")
+            this.IdfPath.ToolTip = I18n.Text("spark", "settings.idfPath.tip")
+            this.IdfPath.OnChange = func () on this => { this.ShowIdf() }
+            general.Add(this.IdfPath)
+            this.IdfFound = new UI.Label("")
+            this.IdfFound.WordWrap = true
+            general.Add(this.IdfFound)
+            general.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.idf8266Path")))
+            this.Idf8266Path = new UI.TextBox("" + s.Get("spark", "idf8266Path", ""), 0, 0, -1, 28)
+            this.Idf8266Path.Hint = I18n.Text("spark", "settings.idf8266Path.hint")
+            this.Idf8266Path.ToolTip = I18n.Text("spark", "settings.idf8266Path.tip")
+            this.Idf8266Path.OnChange = func () on this => { this.ShowIdf() }
+            general.Add(this.Idf8266Path)
+            this.Idf8266Found = new UI.Label("")
+            this.Idf8266Found.WordWrap = true
+            general.Add(this.Idf8266Found)
+            this.ShowIdf()
+            this.AddMcpPage()
+            this.trustView = this.NewPage(I18n.Text("spark", "trust.page.title"), "", tools)
+            this.TrustPage = new TrustPage()
+            this.trustView.Add(this.TrustPage)
+            this.AddDeclared()
+            this.AddExtensionPages()
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.ShowPage(0)
+        }
+
+        static UI.Label MakeCaption(string text) { return new UI.Label(text) }
+
+        // What the ESP-IDF folder of the page finds (Spark.Services.EspIdfLookup: the folder, else IDF_PATH, EIM, the usual folders) and what the
+        // ESP8266_RTOS_SDK folder finds for the target esp8266 (only an ESP8266_RTOS_SDK; only ESP-IDF there: the line says so).
+        public undefined ShowIdf() {
+            this.ShowIdf8266()
+            var text = this.IdfPath.Text.Trim()
+            var lookup = Spark.Services.EspIdfLookup.ForMachine(text, this.Bench.Services.ForgePath)
+            var given = Spark.Services.EspIdf.RootOf(text)
+            if (given != undefined && Spark.Services.EspIdf.KindOf(given) == Spark.Services.EspIdf.Rtos) {
+                this.IdfFound.Text = I18n.Format("spark", "settings.idfIsRtos", "folder", given)
+                return
+            }
+            if (given == undefined && lookup.Exported()) {
+                this.IdfFound.Text = text == "" ? I18n.Format("spark", "settings.idfExported", "folder", lookup.IdfPathVariable)
+                    : I18n.Format("spark", "settings.idfNotThere", "folder", text, "other", lookup.IdfPathVariable)
+                return
+            }
+            var found = lookup.Find()
+            if (found == undefined) { this.IdfFound.Text = lookup.NotFound() }
+            else if (text != "" && found.Source != "setting") { this.IdfFound.Text = I18n.Format("spark", "settings.idfNotThere", "folder", text, "other", found.Root) }
+            else { this.IdfFound.Text = I18n.Format("spark", "settings.idfFound", "version", found.VersionText() == "" ? "?" : found.VersionText(), "folder", found.Root, "from", found.Source) }
+        }
+
+        undefined ShowIdf8266() {
+            if (this.Idf8266Path == undefined || this.Idf8266Found == undefined) { return }
+            var text = this.Idf8266Path.Text.Trim()
+            var lookup = Spark.Services.EspIdfLookup.ForMachine(this.IdfPath.Text.Trim(), this.Bench.Services.ForgePath, "esp8266", text)
+            if (lookup.ConfiguredRoot() == undefined && lookup.Exported()) {
+                this.Idf8266Found.Text = I18n.Format("spark", "settings.idf8266Exported", "folder", lookup.IdfPathVariable)
+                return
+            }
+            var found = lookup.Find()
+            if (found == undefined) { this.Idf8266Found.Text = lookup.NotFound() }
+            else if (text != "" && found.Source != "setting") { this.Idf8266Found.Text = I18n.Format("spark", "settings.idf8266NotThere", "folder", text, "other", found.Root) }
+            else if (text != "" && !Spark.Services.EspIdf.SameFolder(lookup.Os, found.Root, "" + Spark.Services.EspIdf.RootOf(text))) {
+                this.Idf8266Found.Text = I18n.Format("spark", "settings.idf8266NotThere", "folder", text, "other", found.Root)
+            }
+            else { this.Idf8266Found.Text = I18n.Format("spark", "settings.idf8266Found", "version", found.VersionText() == "" ? "?" : found.VersionText(), "folder", found.Root, "from", found.Source) }
+        }
+
+        // The page of spark's MCP server (Tools > MCP Server, docs/tools/spark-mcp.md): on at the start, the port (0: a free one each time).
+        undefined AddMcpPage() {
+            var s = this.Bench.Settings
+            var page = this.NewPage(I18n.Text("spark", "settings.mcp"), "", I18n.Text("spark", "settings.cat.tools"))
+            this.McpAtStart = new UI.CheckBox(I18n.Text("spark", "settings.mcpServer"), 0, 0, s.Get("spark", "mcpServer", false) == true)
+            this.McpAtStart.ToolTip = I18n.Text("spark", "settings.mcpServer.tip")
+            page.Add(this.McpAtStart)
+            page.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.mcpPort")))
+            this.McpPort = new UI.TextBox("" + s.Get("spark", "mcpPort", 0), 0, 0, -1, 28)
+            this.McpPort.ToolTip = I18n.Text("spark", "settings.mcpPort.tip")
+            page.Add(this.McpPort)
+            page.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.mcpHint")))
+            // the assistant (it talks to spark over this server: the server runs while it is on)
+            this.AssistantBox = new UI.CheckBox(I18n.Text("spark", "settings.assistant"), 0, 0, s.Get("spark", "assistant", false) == true)
+            this.AssistantBox.ToolTip = I18n.Text("spark", "settings.assistant.tip")
+            page.Add(this.AssistantBox)
+            page.Add(SettingsDialog.MakeCaption(I18n.Text("spark", "settings.assistantHint")))
+        }
+
+        // The port of the page (undefined: no port number).
+        any McpPortValue() {
+            any n = this.McpPort.Text.Trim().TryToInt()
+            if (n == undefined || n!int < 0 || n!int > 65535) { return undefined }
+            return n
+        }
+
+        // A new page (its view is added to the host, hidden until it is chosen).
+        // (`category`: the heading it stands under; undefined: the part of the title before a slash - "Editors/Pixel" is the area Pixel under Editors -,
+        // else Extensions.)
+        UI.StackPanel NewPage(string title, string extension, string category = undefined) {
+            var p = new SettingsDialogPage()
+            p.Title = title
+            p.Extension = extension
+            p.View = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
+            p.View.Visible = false
+            this.pageHost.Add(p.View)
+            var area = title
+            if (category == undefined) {
+                var slash = title.IndexOf("/")
+                if (slash > 0 && slash < title.Length - 1) {
+                    category = title.Substring(0, slash)
+                    area = title.Substring(slash + 1)
+                } else { category = I18n.Text("spark", "settings.cat.extensions") }
+            }
+            this.Areas.AddArea(category, area)
+            this.Pages.Add(p)
+            return this.Pages[this.Pages.Count - 1].View
+        }
+
+        public defined int PageCount { get { return this.Pages.Count } }
+
+        // The index of the page with this title (-1: none).
+        public defined int PageNamed(string title) {
+            for (var i = 0; i < this.Pages.Count; i = i + 1) {
+                if (this.Pages[i].Title == title) { return i }
+            }
+            return -1
+        }
+
+        public undefined ShowPage(defined int index) {
+            for (var i = 0; i < this.Pages.Count; i = i + 1) { this.Pages[i].View.Visible = i == index }
+            if (index >= 0 && index < this.Pages.Count && this.Areas.SelectedIndex != index) { this.Areas.Select(index) }
+            if (this.TrustPage != undefined && this.trustView.Visible && !this.TrustPage.Loaded) { this.TrustPage.Load(this.Bench.Services.ForgePath) }
+            this.pageHost.Invalidate()
+        }
+
+        // The settings the extensions declare, a page for each of their pages ("Editors/Pixel"; none: the extension's name).
+        undefined AddDeclared() {
+            foreach (x in this.Bench.Descriptions()) {
+                if (!this.Bench.DescriptionUsable(x)) { continue }
+                var store = new ExtensionSettings(this.Bench.Settings, x.Name)
+                foreach (info in x.Settings) {
+                    var title = info.Page != "" ? info.Page : x.Name
+                    var at = this.PageNamed(title)
+                    UI.StackPanel view = at >= 0 ? this.Pages[at].View : this.NewPage(title, x.Name)
+                    var d = new DeclaredSetting()
+                    d.Extension = x.Name
+                    d.Info = info
+                    var label = SettingsDialog.TitleOf(info.Title != "" ? info.Title : info.Id, x.Name)
+                    any now = store.Get(info.Id, info.Default)
+                    if (info.Type == "bool") {
+                        d.Check = new UI.CheckBox(label, 0, 0, now == true)
+                        view.Add(d.Check)
+                    } else if (info.Type == "choice") {
+                        view.Add(SettingsDialog.MakeCaption(label))
+                        var i = now == undefined ? 0 : UI.M.Max(0, info.Choices.IndexOf("" + now))
+                        d.Choice = SparkDialog.Choice(info.Choices, i)
+                        view.Add(d.Choice)
+                    } else {
+                        view.Add(SettingsDialog.MakeCaption(label))
+                        d.Field = new UI.TextBox(now == undefined ? "" : "" + now, 0, 0, -1, 28)
+                        view.Add(d.Field)
+                    }
+                    this.Declared.Add(d)
+                }
+            }
+        }
+
+        // A title of a description: "@key" is a text of the extension's i18n domain.
+        public static string TitleOf(string title, string extension) {
+            if (title.StartsWith("@")) { return I18n.Text(extension, title.Substring(1)) }
+            return title
+        }
+
+        // The settings pages of the extensions (ISettingsPage): their views; one that is not registered (its extension is not loaded) says so.
+        undefined AddExtensionPages() {
+            foreach (x in this.Bench.Descriptions()) {
+                if (!this.Bench.DescriptionUsable(x)) { continue }
+                foreach (info in x.SettingsPages) {
+                    var title = SettingsDialog.TitleOf(info.Title != "" ? info.Title : (info.Page != "" ? info.Page : info.Id), x.Name)
+                    var view = this.NewPage(title, x.Name)
+                    var p = this.Pages[this.Pages.Count - 1]
+                    Spark.ISettingsPage page = this.Bench.SettingsPageOf(x.Name, info.Id)
+                    if (page == undefined) {
+                        // (the page of an extension that is not loaded yet: loaded now - a plugin whose build is current; one that has to be built first
+                        // says so and comes the next time)
+                        var ext = this.Bench.Loader.Named(x.Name)
+                        if (ext != undefined && this.Bench.Loader.Ensure(ext)) { page = this.Bench.SettingsPageOf(x.Name, info.Id) }
+                    }
+                    if (page == undefined) {
+                        view.Add(SettingsDialog.MakeCaption(I18n.Format("spark", "settings.notLoaded", "name", x.Name)))
+                        continue
+                    }
+                    p.Page = page
+                    UI.Element shown = undefined
+                    try { shown = page.View(new ExtensionSettings(this.Bench.Settings, x.Name)) } catch (Exception e) {
+                        this.Bench.Failed(x.Name, title, e.Message)
+                    }
+                    if (shown != undefined) { view.Add(shown) }
+                }
+            }
+        }
+
+        // The value a declared setting has in its control (a field: a number for int and float; undefined with `why` set when it is none).
+        any ValueOf(DeclaredSetting d, any why) {
+            if (d.Check != undefined) { return d.Check.IsChecked }
+            if (d.Choice != undefined) {
+                var i = d.Choice.SelectedIndex
+                if (i < 0 || i >= d.Info.Choices.Count) { return undefined }
+                return d.Info.Choices[i]
+            }
+            var text = d.Field.Text.Trim()
+            if (d.Info.Type == "int") {
+                int n = text.TryToInt()
+                if (n != undefined) { return n }
+                why.Text = I18n.Format("spark", "settings.notNumber", "name", SettingsDialog.TitleOf(d.Info.Title != "" ? d.Info.Title : d.Info.Id, d.Extension))
+                return undefined
+            }
+            if (d.Info.Type == "float") {
+                float f = text.TryToFloat()
+                if (f != undefined) { return f }
+                why.Text = I18n.Format("spark", "settings.notNumber", "name", SettingsDialog.TitleOf(d.Info.Title != "" ? d.Info.Title : d.Info.Id, d.Extension))
+                return undefined
+            }
+            return text
+        }
+
+        // OK: every declared value must be one, every page of an extension must take its values; else that page is shown with why.
+        public override bool Accept(string result) {
+            this.Problem.Text = ""
+            if (this.McpPort != undefined && this.McpPortValue() == undefined) {
+                this.Problem.Text = I18n.Text("spark", "settings.mcpPortBad")
+                this.ShowPage(this.PageNamed(I18n.Text("spark", "settings.mcp")))
+                return false
+            }
+            foreach (d in this.Declared) {
+                var why = new SettingsProblem()
+                any v = this.ValueOf(d, why)
+                if (why.Text != "") {
+                    this.Problem.Text = why.Text
+                    this.ShowPage(this.PageOf(d))
+                    return false
+                }
+            }
+            for (var i = 0; i < this.Pages.Count; i = i + 1) {
+                var p = this.Pages[i]
+                if (p.Page == undefined) { continue }
+                var ok = false
+                try { ok = p.Page.Apply(new ExtensionSettings(this.Bench.Settings, p.Extension)) } catch (Exception e) {
+                    this.Bench.Failed(p.Extension, p.Title, e.Message)
+                    ok = true
+                }
+                if (!ok) {
+                    this.Problem.Text = I18n.Format("spark", "settings.pageSaysNo", "page", p.Title)
+                    this.ShowPage(i)
+                    return false
+                }
+            }
+            return true
+        }
+
+        defined int PageOf(DeclaredSetting d) {
+            var title = d.Info.Page != "" ? d.Info.Page : d.Extension
+            return UI.M.Max(0, this.PageNamed(title))
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok") { return }
+            var b = this.Bench
+            foreach (d in this.Declared) {
+                var why = new SettingsProblem()
+                any v = this.ValueOf(d, why)
+                if (why.Text == "") { b.Settings.Set(d.Extension, d.Info.Id, v) }
+            }
+            string c = SettingsDialog.Cultures()[UI.M.Max(0, this.Culture.SelectedIndex)]
+            string t = SettingsDialog.Themes()[UI.M.Max(0, this.theme.SelectedIndex)]
+            b.Settings.Set("editor", "fontSize", Math.Round(this.FontSizeSlider.Value)!int)
+            b.Settings.Set("editor", "tabSize", Math.Round(this.TabSize.Value)!int)
+            if (this.IdfPath.Text.Trim() != "" + b.Settings.Get("spark", "idfPath", "")) { b.Settings.Set("spark", "idfPath", this.IdfPath.Text.Trim()) }
+            if (this.Idf8266Path.Text.Trim() != "" + b.Settings.Get("spark", "idf8266Path", "")) { b.Settings.Set("spark", "idf8266Path", this.Idf8266Path.Text.Trim()) }
+            // (the file types only when the ticks changed: the ticked ones registered for this spark, the others spark wrote taken out; the choice is kept)
+            if (this.FileTypePicker != undefined) {
+                var chosen = this.FileTypePicker.Selected()
+                if (FileTypes.ChoiceText(chosen) != this.fileTypesBefore) {
+                    b.Settings.Set("spark", "fileTypes", FileTypes.ChoiceText(chosen))
+                    var failed = FileTypes.Apply(FileTypes.Program(), chosen)
+                    if (failed != "") { b.Status(I18n.Format("spark", "settings.fileTypesFailed", "reason", failed)) }
+                    else { b.Status(I18n.Text("spark", chosen.Count > 0 ? "settings.fileTypesRegistered" : "settings.fileTypesRemoved")) }
+                }
+            }
+            if (t != b.ThemeChoice) { b.SetTheme(t) }
+            string m = SettingsDialog.Backdrops()[UI.M.Max(0, this.Backdrop.SelectedIndex)]
+            if (this.Backdrop.Enabled && m != b.BackdropChoice) { b.SetBackdrop(m) }
+            // the MCP server: started or stopped as the box says, started anew when its port changed
+            if (this.McpAtStart != undefined) {
+                any port = this.McpPortValue()
+                var portChanged = port != undefined && port!int != b.Settings.Get("spark", "mcpPort", 0)!float
+                if (port != undefined) { b.Settings.Set("spark", "mcpPort", port!int) }
+                b.Settings.Set("spark", "mcpServer", this.McpAtStart.IsChecked)
+                b.menuMcp.IsChecked = this.McpAtStart.IsChecked
+                b.Mcp.Apply(portChanged)
+            }
+            // the assistant: switched on or off as the box says (with it the MCP server)
+            if (this.AssistantBox != undefined && this.AssistantBox.IsChecked != b.Assistant.IsOn) { b.Assistant.SetOn(this.AssistantBox.IsChecked) }
+            if (c != b.Settings.Get("spark", "culture", "")!string) { b.SetCulture(c) }
+            b.ApplyEditorSettings()
+        }
+    }
+
+    // Why a value of the settings dialog is none ("" it is one).
+    class SettingsProblem {
+        public string Text = ""
+        construct() { }
+    }
+
+    // The assistant of the first start and of an upgrade (E9; again after every update - Spark.Services.FirstStart) after the user's mockup: its
+    // interface is FirstStartView.fxml - a band in the accent colour with the page's name and "n/8"; one page at a time (UI.Element.Visible) in a section that
+    // scrolls; Skip at the left, Previous and Next (Finish on the last page) at the right. The pages: the language (a tile with its flag each); the look with the size of the
+    // editor's letters; git - found, or the plan to install it (Setup.Tools.InstallPlan) with a button that runs it elevated (Setup.Tools.Install; the system
+    // asks) -, the name and the e-mail of the commits (git config --global, only when they were changed); the compilers
+    // (ToolchainPanel, as Tools > Toolchains: the choice for Build and Publish, a test, a portable toolchain to download); the assistant of
+    // docs/ai/assistant.md (off unless switched on; its character and model go into assistant.json, which packages/assistant reads; the model from
+    // the catalog of ai.models - ModelChoice, what fits this machine - is downloaded and the assistant built natively as steps of the preparation,
+    // ModelSetup.fire; "no model now" leaves the model to the first poke); on Windows the file types (fire's files opened with spark.exe, their icons - FileTypes: the
+    // registry of the user; the installer does not do it); the summary, with "prepare spark now". Finish applies everything and then - on a page of
+    // its own (PreparePanel) - runs what the first use would otherwise do lazily (SetupRun: the chosen portable toolchains, the standard packages,
+    // their native libraries for this machine, the plugins of ext/, the model, the assistant), with Cancel (closing the window asks), Retry (also
+    // after Cancel: it goes on) / Continue anyway for a step that failed; when it is
+    // through the assistant closes and the welcome dialog comes. Skip applies nothing; both keep the stamp.
+    class FirstStartDialog : SparkDialog {
+        // the interface
+        public FirstStartView View
+        // the pages in their order and the one that is shown
+        public List<UI.StackPanel> Pages
+        public List<string> PageNames
+        public defined int PageIndex = 0
+        // the name of the page and "n/count" in the band
+        public UI.Label Step
+        public UI.Label Counter
+        // the bar of steps in the band: a segment per page (the ones up to the shown page lit)
+        public UI.StackPanel Dots
+        public UI.Button Back
+        public UI.Button Next
+        public UI.Button Finish
+        public UI.Button Skip
+        // the buttons of the preparation: Cancel, Retry and Continue anyway (a step failed), Continue (it ended with problems or was cancelled)
+        public UI.Button Stop
+        public UI.Button Retry
+        public UI.Button SkipStep
+        public UI.Button Proceed
+        // the preparation after Finish (undefined: not begun) and its page
+        public SetupRun Run
+        public PreparePanel Prepare
+        // the steps instead of the plan (the tests)
+        public List<SetupStep> StepsForTests
+        // steps that come with the plan (the tests: a slow one next to the targets - only steps without hooks: a copy of a step that holds the workbench would copy it)
+        public List<SetupStep> MoreStepsForTests
+        bool applied = false
+        public TileGroup Culture
+        public TileGroup Theme
+        public UI.Label GitState
+        // git as it was found (undefined: it is not there), the identity as git knew it (undefined: not asked yet)
+        Setup.FoundTool git
+        public List<string> Identity
+        public Setup.InstallPlan InstallPlan
+        public ToolchainPanel Toolchains
+        // the page of the additional targets (TargetsPage.fxml) and the page the dialog is reduced to ("": the whole wizard)
+        public TargetsPage Targets
+        public string Single = ""
+        public UI.CheckBox AssistantOn
+        public TileGroup Character
+        // the catalog of the models (ai.models; ModelSetup.fire)
+        public ModelChoice Model
+        public UI.StackPanel Summary
+        // the lines of the summary as text
+        public List<string> SummaryLines
+        public UI.CheckBox Standard
+        // the file types, a box per type (Windows and Linux: undefined elsewhere)
+        public FileTypeChoice FileTypeChoice
+
+        // the characters of the assistant (Assistant.Settings.Character)
+        public static List<string> Characters() { return new List<string>(["sparky", "flint", "wick"]) }
+        // the width of the content (the dialog less its margins)
+        static defined int Room = 720
+        construct(Workbench bench, Setup.FoundTool git) : base(bench, I18n.Text("spark", "first.title"), 760, 512) {
+            // (a window of its own, with the desktop's frame: DialogHost)
+            this.OwnWindow = true
+            this.git = git
+            this.Pages = new List<UI.StackPanel>()
+            this.PageNames = new List<string>()
+            this.SummaryLines = new List<string>()
+            this.View = new FirstStartView()
+            var v = this.View
+            v.Bind(this)
+            this.UseView(v, WizardLook.Accent())
+            this.Step = v.step
+            this.Counter = v.counter
+            this.Dots = v.dots
+            this.Skip = v.skip
+            this.Stop = v.stop
+            this.Proceed = v.proceed
+            this.SkipStep = v.skipStep
+            this.Retry = v.retry
+            this.Finish = v.finish
+            this.Next = v.next
+            this.Back = v.back
+            // the language: the languages of spark's texts, each in its own words (the order of SettingsDialog.Cultures)
+            this.Page("language", v.languagePage)
+            this.Culture = new TileGroup([v.languageSystem, v.languageEn, v.languageDe, v.languageFr, v.languageEs, v.languagePl, v.languageRu], UI.M.Max(0, SettingsDialog.Cultures().IndexOf(bench.Settings.Get("spark", "culture", ""))))
+            // the look, the size of the editor's letters with a script in it
+            this.Page("look", v.lookPage)
+            this.Theme = new TileGroup([v.lookSystem, v.lookDark, v.lookLight], UI.M.Max(0, SettingsDialog.Themes().IndexOf(bench.ThemeChoice)))
+            v.sample.SetText("// " + I18n.Text("spark", "first.title") + "\nforeach (name in [\"Sparky\", \"Flint\", \"Wick\"]) {\n    print(\"Hello \" + name)\n}")
+            v.sample.Font = TextEditor.CodeFont()
+            v.OnFontSize = func () on this => { this.View.sample.FontSize = this.FontSize() }
+            v.fontSize.Value = 0.0 + bench.EditorFontSize()
+            v.sample.FontSize = bench.EditorFontSize()
+            // git
+            this.Page("git", v.gitPage)
+            this.GitState = v.gitState
+            v.gitIdentity.Visible = git != undefined
+            v.gitTitle.Text = I18n.Text("spark", git != undefined ? "first.gitReady" : "first.gitNotReady")
+            if (git != undefined) {
+                v.gitMark.Tone = "ok"
+                v.gitState.Text = (git.Version == undefined ? "" : "git " + git.Version + " · ") + git.Path
+            } else {
+                this.InstallPlan = Setup.Tools.InstallPlan("git")
+                var how = this.InstallPlan.CommandLine
+                if (how == "") { how = this.InstallPlan.Note }
+                v.gitMark.Tone = "dim"
+                v.gitState.Text = I18n.Format("spark", "first.gitMissing", "plan", how)
+                v.gitInstall.Visible = this.InstallPlan.CanRun
+                v.OnInstall = func () on this => { this.Install() }
+            }
+            // the compilers
+            this.Page("toolchains", v.toolchainsPage)
+            this.Toolchains = new ToolchainPanel(bench, true)
+            v.toolchainsPage.Add(this.Toolchains)
+            // the additional targets (old PC systems, ESP32, the further ESP32 chips, ESP8266): downloaded and installed side by side with the standard packages
+            this.Page("targets", v.targetsPage)
+            this.Targets = v.targets
+            this.Targets.Fill(bench, TargetSetup.Kinds(bench), TargetSetup.Chosen(bench))
+            // the assistant
+            this.Page("assistant", v.assistantPage)
+            this.AssistantOn = v.assistantOn
+            this.AssistantOn.IsChecked = bench.Settings.Get("spark", "assistant", false)
+            var chosen = FirstStartDialog.ReadAssistant(bench)
+            this.Character = new TileGroup([v.sparky, v.flint, v.wick], UI.M.Max(0, FirstStartDialog.Characters().IndexOf(chosen[0])))
+            // the catalog of ai.models with what fits this machine
+            this.Model = new ModelChoice(bench.Services.ForgePath, chosen[1])
+            v.models.Add(this.Model)
+            // the file types (Windows: in the registry of the user - spark.exe,-<ID> are the icons of Assets/filetypes/fileicons.rc; Linux: the desktop entry,
+            // icons and MIME types forge wrote next to spark, installed into ~/.local/share - FileTypes.fire)
+            if (FileTypes.Available) {
+                this.Page("filetypes", v.filetypesPage)
+                v.fileTypesIntro.Text = I18n.Text("spark", Environment.Platform == "linux" ? "first.filetypes.introLinux" : "first.filetypes.intro")
+                var program = FileTypes.Program()
+                // (ticked: what was chosen before, else all but Markdown - only "Open with")
+                List<string> ticked = FileTypes.ParseChoice(bench.Settings.Get("spark", "fileTypes", ""))
+                if (ticked == undefined) { ticked = FileTypes.DefaultChoice() }
+                if (program == undefined) { ticked = new List<string>() }
+                this.FileTypeChoice = new FileTypeChoice(ticked, program != undefined)
+                v.fileTypes.Add(this.FileTypeChoice.Panel)
+                v.fileTypesProblem.Visible = program == undefined
+            }
+            // the summary
+            this.Page("summary", v.summaryPage)
+            this.Summary = v.summary
+            this.Standard = v.standard
+            v.OnStandard = func () on this => { this.Summarize() }
+            // the preparation after Finish (not one of the pages: shown instead of them)
+            this.Prepare = new PreparePanel(bench)
+            v.preparation.Add(this.Prepare)
+            this.BuildDots()
+            this.ShowPage(0)
+        }
+
+        // The size of the editor's letters as chosen on the page of the look.
+        defined int FontSize() { return Math.Round(this.View.fontSize.Value)!int }
+
+        // The name and the e-mail git puts into the commits of this user, asked when the page is seen for the first time (two short runs of git).
+        undefined ReadIdentity() {
+            if (this.git == undefined || this.Identity != undefined) { return }
+            this.Identity = new List<string>([this.GitGlobal("user.name"), this.GitGlobal("user.email")])
+            this.View.gitName.Text = this.Identity[0]
+            this.View.gitEmail.Text = this.Identity[1]
+        }
+
+        string GitGlobal(string key) {
+            try { return Spark.Services.SparkTrace.Run(this.git.Path, ["config", "--global", key], undefined, 5000).Output.Trim() } catch (Exception e) { }
+            return ""
+        }
+
+        // What was changed there goes to git (an empty box changes nothing).
+        undefined SaveIdentity() {
+            if (this.Identity == undefined) { return }
+            string keys[] = ["user.name", "user.email"]
+            string texts[] = [this.View.gitName.Text.Trim(), this.View.gitEmail.Text.Trim()]
+            for (var i = 0; i < keys.length; i = i + 1) {
+                if (texts[i] == "" || texts[i] == this.Identity[i]) { continue }
+                string why = ""
+                try {
+                    var r = Spark.Services.SparkTrace.Run(this.git.Path, ["config", "--global", keys[i], texts[i]], undefined, 5000)
+                    if (r.ExitCode != 0) { why = r.Error.Trim() == "" ? "git: " + r.ExitCode : r.Error.Trim() }
+                } catch (Exception e) { why = e.Message }
+                if (why != "") { this.Bench.Status(I18n.Format("spark", "first.gitIdentityFailed", "reason", why)) }
+            }
+        }
+
+        // The bar of steps in the band: a segment per page.
+        undefined BuildDots() {
+            defined int n = this.Pages.Count
+            defined int room = FirstStartDialog.Room - (n - 1) * 4
+            for (var i = 0; i < n; i = i + 1) {
+                var seg = new UI.Border(0, 0, room * (i + 1) / n - room * i / n, 4)
+                seg.CornerRadius = 2
+                seg.Thickness = 0
+                this.Dots.Add(seg)
+            }
+        }
+
+        // The segments up to page `index` are lit, the others dim.
+        undefined LightDots(defined int index) {
+            for (var i = 0; i < this.Dots.Children.Count; i = i + 1) {
+                var seg = this.Dots.Children[i]!UI.Border
+                seg.Background = new SolidBrush(UI.Theme.FromRgb(i <= index ? 0xFFFFFF : 0xD2457F))
+            }
+        }
+
+        // A page of the interface under its name.
+        undefined Page(string name, UI.StackPanel page) {
+            this.Pages.Add(page)
+            this.PageNames.Add(name)
+        }
+
+        // The symbol that stands large and faint behind a page (the language: the greetings).
+        static string SymbolOf(string page) {
+            if (page == "look") { return "ThemeDark" }
+            if (page == "git") { return "Git" }
+            if (page == "toolchains") { return "Tools" }
+            if (page == "targets") { return "Circuit" }
+            if (page == "assistant") { return "Robot" }
+            if (page == "filetypes") { return "File" }
+            return "Summary"
+        }
+
+        // Shows page `i` (only it is visible), its name and number in the band, and the buttons: Previous from the second page on, Next up to the
+        // last, Finish on the last (Enter: Next, on the last page Finish).
+        public undefined ShowPage(defined int i) {
+            this.PageIndex = UI.M.Clamp(i, 0, this.Pages.Count - 1)
+            for (var k = 0; k < this.Pages.Count; k = k + 1) { this.Pages[k].Visible = k == this.PageIndex }
+            var single = this.Single != ""
+            var last = single || this.PageIndex == this.Pages.Count - 1
+            if (last && !single) { this.Summarize() }
+            var name = this.PageNames[this.PageIndex]
+            this.View.backdrop.Words = name == "language"
+            this.View.backdrop.Symbol = FirstStartDialog.SymbolOf(name)
+            this.View.scroll.Vbar.Set(0)
+            if (name == "git") { this.ReadIdentity() }
+            this.Step.Text = I18n.Text("spark", "first.page." + name)
+            this.Counter.Text = single ? "" : "" + (this.PageIndex + 1) + "/" + this.Pages.Count
+            this.Dots.Visible = !single
+            this.LightDots(this.PageIndex)
+            this.Back.Visible = this.PageIndex > 0 && !single
+            this.Next.Visible = !last
+            this.Finish.Visible = last
+            this.DefaultResult = last ? "ok" : "next"
+            this.Invalidate()
+        }
+
+        // Reduces the dialog to one page (Tools > Install Additional Targets): no turning, its choice is the whole plan, Finish installs it.
+        public undefined ShowOnly(string name) {
+            this.Single = name
+            this.Standard.IsChecked = false
+            this.AssistantOn.IsChecked = false
+            this.ShowPage(this.PageNames.IndexOf(name))
+        }
+
+        // The page of the given name (language, look, git, toolchains, assistant, filetypes - Windows only -, summary).
+        public UI.StackPanel PageNamed(string name) { return this.Pages[this.PageNames.IndexOf(name)] }
+
+        // Back and Next turn the pages (the dialog stays); Skip closes it. Finish applies the choices and begins the preparation (the dialog stays until
+        // it is through; nothing to do: it closes). Cancel, Retry, Continue anyway steer the preparation; Continue closes after it.
+        public override bool Accept(string result) {
+            if (result == "back") {
+                this.ShowPage(this.PageIndex - 1)
+                return false
+            }
+            if (result == "next") {
+                this.ShowPage(this.PageIndex + 1)
+                return false
+            }
+            if (result == "ok") {
+                if (this.Run != undefined) { return false }
+                this.Apply("ok")
+                return !this.BeginPrepare()
+            }
+            if (result == "stop" || result == "retry" || result == "skipStep") {
+                if (this.Run != undefined) {
+                    if (result == "stop") { this.Run.Cancel() }
+                    if (result == "retry") { this.Run.Retry() }
+                    if (result == "skipStep") { this.Run.Skip() }
+                }
+                this.Tick()
+                return false
+            }
+            return result == "done"
+        }
+
+        // The steps of the preparation: the downloads the choice of the compilers needs, then - with "prepare now" - the standard packages, their
+        // native libraries, the precompiled headers of the runtime, the plugins whose build is not current. Nothing without forge.
+        public List<SetupStep> Plan() {
+            var out = new List<SetupStep>(Owns.Values)
+            if (!this.Bench.Services.HasForge) { return out }
+            if (this.Single == "") {
+                foreach (id in this.Toolchains.Choice.Downloads()) { out.Add(SetupRun.Download(id)) }
+            }
+            if (this.MoreStepsForTests != undefined) { foreach (s in this.MoreStepsForTests) { out.Add(copy s) } }
+            if (this.Standard.IsChecked) {
+                out.Add(SetupRun.Standard())
+                out.Add(SetupRun.Libraries())
+                out.Add(SetupRun.Headers())
+                foreach (s in SetupRun.PluginSteps(this.Bench)) { out.Add(s) }
+            }
+            // the additional targets: each one a lane of its own - they are downloaded and installed side by side with the rest
+            foreach (id in this.Targets.Wanted()) {
+                // (ESP8266_RTOS_SDK needs a Python 3: fire installs one before it where there is none - Windows)
+                if (id == "esp8266") {
+                    var python = TargetSetup.PythonStep(this.Bench)
+                    if (python != undefined) { out.Add(python) }
+                }
+                foreach (k in this.Targets.Kinds) { if (k.Id == id) { out.Add(TargetSetup.Step(this.Bench, k, id == "esp32" && this.Targets.WithMore())) } }
+            }
+            // the assistant switched on: the chosen model when it is not there yet, and the assistant built for this machine
+            if (this.AssistantOn.IsChecked) {
+                var m = this.Model.Selected
+                if (m != undefined && !Spark.Services.ModelCatalog.Installed(m)) { out.Add(ModelSetup.Download(m)) }
+                var compile = ModelSetup.Compile(this.Bench)
+                if (compile != undefined) { out.Add(compile) }
+            }
+            return out
+        }
+
+        // Begins the preparation on its page; false when there is nothing to do.
+        bool BeginPrepare() {
+            var run = this.Bench.Setup.NewRun(false)
+            if (this.StepsForTests != undefined) {
+                foreach (s in this.StepsForTests) { run.Add(copy s) }
+            } else {
+                foreach (s in this.Plan()) { run.Add(s) }
+            }
+            if (run.Steps.Count == 0) { return false }
+            this.Run = run
+            for (var k = 0; k < this.Pages.Count; k = k + 1) { this.Pages[k].Visible = false }
+            this.View.preparation.Visible = true
+            this.View.backdrop.Words = false
+            this.View.backdrop.Symbol = "Flame"
+            this.View.scroll.Vbar.Set(0)
+            this.Step.Text = I18n.Text("spark", "prepare.title")
+            this.Counter.Text = ""
+            this.Dots.Visible = false
+            this.Skip.Visible = false
+            this.Back.Visible = false
+            this.Next.Visible = false
+            this.Finish.Visible = false
+            run.Start()
+            this.Tick()
+            return true
+        }
+
+        // While the preparation runs: its work is pumped (the assistant's window runs modal - the main window's cycle waits), the page and the
+        // buttons follow it; when it went through the assistant closes.
+        public override undefined Tick() {
+            var run = this.Run
+            if (this.Targets != undefined && !this.IsClosed) { this.Targets.Poll() }
+            if (run == undefined || this.IsClosed) { return }
+            if (this.WindowHost != undefined && this.WindowHost.Running && run.Running) { this.Bench.Services.Drain() }
+            this.Prepare.Show(run)
+            var stopped = run.Finished && !run.Succeeded
+            this.Stop.Visible = run.Running && !run.Waiting
+            this.Retry.Visible = run.Waiting || run.CanResume
+            this.SkipStep.Visible = run.Waiting
+            this.Proceed.Visible = stopped
+            this.DefaultResult = run.Waiting ? "retry" : (stopped ? "done" : "")
+            this.Invalidate()
+            if (run.Succeeded) { this.Press("done") }
+        }
+
+        // Escape while it prepares: Cancel (the dialog stays and says what was done).
+        public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (this.Run != undefined && this.Run.Running && key == UI.Keys.Escape) {
+                this.Press("stop")
+                return true
+            }
+            if (this.Run != undefined && key == UI.Keys.Enter && this.DefaultResult == "") { return true }
+            return base.PreviewKey(root, key, mod)
+        }
+
+        // The lines of the summary: what Finish does.
+        undefined Summarize() {
+            this.Summary.Clear()
+            this.SummaryLines.Clear()
+            var cultures = new List<string>([I18n.Text("spark", "first.languageSystem"), "English", "Deutsch", "Français", "Español", "Polski", "Русский"])
+            var looks = new List<string>([I18n.Text("spark", "settings.system"), I18n.Text("spark", "settings.dark"), I18n.Text("spark", "settings.light")])
+            this.Line("Translate", I18n.Format("spark", "first.summary.look", "culture", cultures[UI.M.Max(0, this.Culture.SelectedIndex)], "theme", looks[UI.M.Max(0, this.Theme.SelectedIndex)]))
+            this.Line("Git", (this.git == undefined ? this.GitState.Text : I18n.Format("spark", "first.gitFound", "path", this.git.Path, "version", this.git.Version == undefined ? "" : this.git.Version)) + this.IdentityText())
+            this.Line("Tools", I18n.Format("spark", "first.summary.compilers", "build", this.CompilerName(true), "publish", this.CompilerName(false)))
+            if (this.AssistantOn.IsChecked) {
+                var names = new List<string>(["Sparky", "Flint", "Wick"])
+                var chosen = this.Model.Selected
+                var m = chosen == undefined ? I18n.Text("spark", "first.summary.noModel") : chosen.Name
+                this.Line("Robot", I18n.Format("spark", "first.summary.assistantOn", "character", names[UI.M.Max(0, this.Character.SelectedIndex)], "model", m))
+            } else {
+                this.Line("Robot", I18n.Text("spark", "first.summary.assistantOff"))
+            }
+            var wanted = this.Targets.Wanted()
+            if (wanted.Count > 0) {
+                var names = new List<string>()
+                foreach (k in this.Targets.Kinds) { if (wanted.Contains(k.Id)) { names.Add(k.Short) } }
+                this.Line("Circuit", I18n.Format("spark", "first.summary.targets", "targets", ", ".Join(names), "size", TargetSetup.SizeText(this.Targets.TotalMb())))
+            } else {
+                this.Line("Circuit", I18n.Text("spark", "first.summary.targetsNone"))
+            }
+            if (this.FileTypeChoice != undefined) {
+                var chosen = ""
+                foreach (k in this.FileTypeChoice.Selected()) { chosen = chosen == "" ? FileTypes.Extensions(k) : chosen + ", " + FileTypes.Extensions(k) }
+                if (chosen != "") { this.Line("File", I18n.Format("spark", "first.summary.fileTypesOn", "types", chosen)) }
+                else { this.Line("File", I18n.Text("spark", "first.summary.fileTypesOff")) }
+            }
+            // what Finish then does (the preparation)
+            var titles = new List<string>()
+            foreach (s in this.Plan()) { titles.Add(s.Title) }
+            this.Line("Play", titles.Count == 0 ? I18n.Text("spark", "first.summary.nothingToPrepare") : I18n.Format("spark", "first.summary.prepare", "steps", "; ".Join(titles)))
+        }
+
+        // A line of the summary with its symbol.
+        undefined Line(string symbol, string text) {
+            this.SummaryLines.Add(text)
+            var row = new UI.DockPanel(0, 0, -1, -1)
+            var mark = new SymbolView()
+            mark.Symbol = symbol
+            mark.Tone = "accent"
+            mark.Size = 20
+            mark.Dock = UI.Dock.Left
+            mark.VerticalAlign = UI.VAlign.Start
+            mark.Margin = new UI.Thickness(0, 0, 12, 0)
+            row.Add(mark)
+            var label = new UI.Label(text)
+            label.WordWrap = true
+            label.VerticalAlign = UI.VAlign.Center
+            row.Add(label)
+            this.Summary.Add(row)
+        }
+
+        // "; commits as <name>" when the name was changed on the page of git.
+        string IdentityText() {
+            if (this.Identity == undefined) { return "" }
+            var name = this.View.gitName.Text.Trim()
+            if (name == "" || name == this.Identity[0]) { return "" }
+            return "; " + I18n.Format("spark", "first.gitIdentitySummary", "name", name)
+        }
+
+        // What a column of the compilers comes to (its name; "none").
+        string CompilerName(bool forBuild) {
+            var kind = this.Toolchains.Choice.Effective(forBuild)[0]
+            var r = this.Toolchains.Choice.Row(kind)
+            return r == undefined ? I18n.Text("spark", "first.summary.noCompiler") : r.Name
+        }
+
+        // Runs the plan (the system asks for the rights); what came is shown.
+        undefined Install() {
+            try {
+                var r = Setup.Tools.Install(this.InstallPlan)
+                this.GitState.Text = I18n.Format("spark", "first.installed", "code", r.ExitCode)
+            } catch (Exception e) {
+                this.GitState.Text = I18n.Format("spark", "first.installFailed", "reason", e.Message)
+            }
+        }
+
+        // [character, model] of assistant.json (the defaults where it says nothing).
+        public static List<string> ReadAssistant(Workbench bench) {
+            var r = new List<string>(["sparky", ""])
+            var file = bench.Settings.AssistantFile()
+            if (!IO.File.Exists(file)) { return r }
+            try {
+                any o = Json.Parse(IO.File.ReadAllText(file))
+                var c = Spark.Services.J.Str(o, "character")
+                var m = Spark.Services.J.Str(o, "model")
+                if (c != undefined) { r[0] = c }
+                if (m != undefined) { r[1] = m }
+            } catch (Exception e) { }
+            return r
+        }
+
+        // Writes the character and the model into assistant.json (what else it holds - the muted tips, the session - stays); "" when it worked.
+        public static string WriteAssistant(Workbench bench, string character, string model) {
+            var file = bench.Settings.AssistantFile()
+            try {
+                var text = IO.File.Exists(file) ? IO.File.ReadAllText(file) : "{\n}\n"
+                var t = new Spark.Services.JsonText(text)
+                t.SetMember("character", Spark.Services.JsonWriter.Quote(character))
+                t.SetMember("model", Spark.Services.JsonWriter.Quote(model))
+                var dir = IO.Path.GetDirectoryName(file)
+                if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+                IO.File.WriteAllText(file, t.Text)
+            } catch (Exception e) { return e.Message }
+            return ""
+        }
+
+        // Finish ("ok"): the choices are applied (once) - before the preparation, which builds for the compilers chosen here.
+        undefined Apply(string result) {
+            if (this.applied) { return }
+            var b = this.Bench
+            if (result == "ok") {
+                this.applied = true
+                // (the choice of the targets is kept - installed or not: a step that failed is offered again next time)
+                TargetSetup.SaveChosen(b, this.Targets.Ticked())
+                if (this.Single != "") { return }
+                string c = SettingsDialog.Cultures()[UI.M.Max(0, this.Culture.SelectedIndex)]
+                string t = SettingsDialog.Themes()[UI.M.Max(0, this.Theme.SelectedIndex)]
+                if (this.FontSize() != b.EditorFontSize()) {
+                    b.Settings.Set("editor", "fontSize", this.FontSize())
+                    b.ApplyEditorSettings()
+                }
+                this.SaveIdentity()
+                // (the compilers only when they were changed: toolchain.json belongs to the machine)
+                this.Toolchains.Save(false)
+                var switchedOn = this.AssistantOn.IsChecked
+                b.Settings.Set("spark", "assistant", switchedOn)
+                if (switchedOn) {
+                    string model = this.Model.SelectedId
+                    // (another model while the assistant runs: the file keeps the model it has; when it is taken is asked after this dialog -
+                    // AssistantService.AskWaitingModel)
+                    var before = FirstStartDialog.ReadAssistant(b)
+                    bool ask = b.Assistant.Connected && model != before[1]
+                    string character = FirstStartDialog.Characters()[UI.M.Max(0, this.Character.SelectedIndex)]
+                    var why = FirstStartDialog.WriteAssistant(b, character, ask ? before[1] : model)
+                    if (why != "") { b.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
+                    else {
+                        // (another character: a running assistant takes it at once, as from the menu)
+                        if (b.Assistant.Connected && character != before[0]) { b.Assistant.TellCharacter(character) }
+                        if (ask) { b.Assistant.ModelToAsk = model }
+                    }
+                }
+                if (this.FileTypeChoice != undefined && FileTypes.Program() != undefined) {
+                    var types = this.FileTypeChoice.Selected()
+                    b.Settings.Set("spark", "fileTypes", FileTypes.ChoiceText(types))
+                    if (types.Count > 0) {
+                        var failed = FileTypes.Apply(FileTypes.Program(), types)
+                        if (failed != "") { b.Status(I18n.Format("spark", "settings.fileTypesFailed", "reason", failed)) }
+                    }
+                }
+                if (t != b.ThemeChoice) { b.SetTheme(t) }
+                if (c != b.Settings.Get("spark", "culture", "")!string) { b.SetCulture(c) }
+            }
+        }
+
+        // The frame of its window while the preparation runs (a download, a build): asked first - stopped, what came stays (a download goes on from
+        // there next time); the tests answer with the workbench's Answer (Dialogs.DialogResult.Yes / No).
+        public override bool MayClose() {
+            var run = this.Run
+            if (run == undefined || !run.Running || run.Waiting) { return true }
+            var s = run.Current
+            any r = this.Bench.Answer
+            if (r == undefined || r is of string) {
+                var root = this.WindowHost != undefined ? this.WindowHost.Root : this.Bench.UIRoot
+                var shown = root.ShowMessage(I18n.Format("spark", "prepare.close.text", "step", s == undefined ? "" : s.Title), I18n.Text("spark", "prepare.close.title"), UI.MessageButtons.YesNo, UI.MessageIcon.Warning)
+                r = shown == UI.MessageResult.Yes ? Dialogs.DialogResult.Yes : Dialogs.DialogResult.No
+            }
+            this.Bench.Said.Add("prepare close " + (r == Dialogs.DialogResult.Yes ? "stop" : "keep"))
+            return r == Dialogs.DialogResult.Yes
+        }
+
+        // Closed - after the preparation, by Skip, or by the frame or Escape (a preparation that still runs is cancelled): the stamp is kept and the
+        // welcome dialog follows (Workbench.RunDialogWindows shows its window after this one has gone).
+        public override undefined Closed(string result) {
+            this.Apply(result)
+            if (this.Run != undefined && this.Run.Running) { this.Run.Cancel() }
+            if (this.Single == "") { this.Bench.FirstStartDone() }
+        }
+    }
+}

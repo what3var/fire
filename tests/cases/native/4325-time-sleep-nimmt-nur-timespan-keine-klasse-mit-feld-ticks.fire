@@ -1,0 +1,16 @@
+#import "time"
+// Sleep takes a TimeSpan, a time value or milliseconds - an object counts as a time only when it is a TimeSpan (or DateTime) of the package `time`,
+// never because its class merely has a field Ticks
+class Loop {
+    public int Ticks = 5
+}
+Sleep(TimeSpan.FromMilliseconds(1))
+Sleep(2ms)
+Sleep(1)
+print("waits ok")
+try {
+    Sleep(new Loop())
+    print("no error")
+} catch (TimeException e) {
+    print("TimeException: " + e.Message)
+}

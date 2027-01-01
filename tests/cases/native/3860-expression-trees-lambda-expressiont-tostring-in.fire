@@ -1,14 +1,14 @@
-class Order { int total; construct(int t) { this.total = t } }
+class Order { public int total; construct(int t) { this.total = t } }
 class Person {
-    int age
-    string name
-    List<Order> orders = new List<Order>()
+    public int age
+    public string name
+    public List<Order> orders = new List<Order>()
     construct(int a, string n) { this.age = a; this.name = n }
-    bool IsAdult { get { return this.age >= 18 } }
+    public bool IsAdult { get { return this.age >= 18 } }
 }
 class Probe<T> {
-    string Show(lambda expression<T> e) { return e.ToString() }
-    any Run(lambda expression<T> e, T x) { return e.Invoke(x) }
+    public string Show(lambda expression<T> e) { return e.ToString() }
+    public any Run(lambda expression<T> e, T x) { return e.Invoke(x) }
 }
 var pr = new Probe<Person>()
 var min = 18

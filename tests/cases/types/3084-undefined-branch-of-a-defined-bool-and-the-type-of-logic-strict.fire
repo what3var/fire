@@ -1,0 +1,26 @@
+#strict
+// As 3083 in strict mode: TC044 and TC043 stay warnings, TC022 (a value that may be undefined into a `defined bool`) is an error.
+defined bool d = true
+defined bool e = false
+bool p = true
+int x = 3
+string s = "1"
+any a = 1
+// TC044: the undefined branch of a defined bool never runs - a defined bool, a comparison, ! and && of defined bools, an equality of one kind
+if (d) { print("d") } undefined { print("never") }
+if (x < 4) { print("x < 4") } else { print("no") } undefined { print("never") }
+if (d && e) { print("no") } undefined { print("never") }
+if (!d) { print("no") } undefined { print("never") }
+if (x == 3) { print("x == 3") } undefined { print("never") }
+if (s == "1") { print("s") } undefined { print("never") }
+// no TC044: a plain bool, any, an equality of two kinds that are never equal (TC043)
+if (p) { print("p") } undefined { print("p undefined") }
+if (p && d) { print("p && d") } undefined { print("undefined") }
+if (a == 1) { print("a == 1") } undefined { print("undefined") }
+if (s == x) { print("no") } undefined { print("s == x: undefined") } else { print("no") }
+// the type of ! && ||: a defined bool of defined bools; a plain bool of plain bools; may be undefined with an operand that may be (TC022)
+defined bool g = d || e
+defined bool h = !p && d
+defined bool k = s == x || d
+print(g + " " + h + " " + k)
+//# name: types: the undefined branch of an if on a defined bool never runs (TC044), the static type of ! && || == (strict mode)

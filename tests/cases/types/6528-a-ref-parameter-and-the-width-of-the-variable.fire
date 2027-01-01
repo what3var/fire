@@ -1,0 +1,73 @@
+class U {
+    public static undefined Inc(ref int x) { x = 1000 }
+    public static undefined Fl(ref float x) { x = 0.1 }
+    public static undefined By(ref byte x) { x = 1 }
+    public static undefined N8(ref int[8] x) { x = 1 }
+    public static undefined F32(ref float[32] x) { x = 1.0 }
+    public static undefined Def(ref defined int x) { x = 1 }
+    public static undefined Swap<T>(ref T a, ref T b) { T t = a; a = b; b = t }
+    public static undefined Len(ref int x : mm) { x = 1mm }
+}
+class O { public byte b; public int[8] n; public int i; public float[32] f; public int[64] big }
+int[8] v = 1
+byte b = 1
+float[32] f = 1.0
+int i = 1
+float g = 1.0
+int[64] big = 1
+int[8] a[2]
+byte buf[2]
+float[32] fa[2]
+int ia[2]
+int[8] len : mm = 1mm
+var vv = v
+O o = new O()
+// another width: TC002
+U.Inc(v)
+U.Inc(b)
+U.Inc(a[0])
+U.Inc(buf[0])
+U.Inc(o.b)
+U.Inc(o.n)
+U.Inc(vv)
+U.Fl(f)
+U.Fl(fa[0])
+U.Fl(o.f)
+U.By(i)
+U.By(v)
+U.N8(i)
+U.N8(b)
+U.N8(ia[0])
+U.F32(g)
+U.Def(v)
+U.Swap(v, i)
+U.Len(len)
+undefined lambda<ref int> l = (ref int x) => { x = 1000 }
+l(v)
+// the same width
+U.Inc(i)
+U.Inc(ia[0])
+U.Inc(o.i)
+U.Inc(big)
+U.Inc(o.big)
+U.Fl(g)
+U.By(b)
+U.By(buf[0])
+U.By(o.b)
+U.N8(v)
+U.N8(vv)
+U.N8(a[0])
+U.N8(o.n)
+U.F32(f)
+U.F32(fa[1])
+U.Swap(v, vv)
+U.Swap(a[0], v)
+l(i)
+any z = 1
+U.Inc(z)
+// neither an override nor an implementation
+class B { public undefined F(ref int x) { } }
+class D : B { public override undefined F(ref int[8] x) { } }
+interface I { undefined F(ref int x); }
+class C : I { public undefined F(ref byte x) { } }
+//# name: a ref parameter takes only a variable of its width (TC002): int[8], byte, an element, float[32]; an override and an implementation too

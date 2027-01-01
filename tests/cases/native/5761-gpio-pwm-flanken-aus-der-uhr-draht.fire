@@ -1,0 +1,91 @@
+#import "gpio"
+// The times of the edges are computed, not measured: they are exact however late the program looks.
+class Look {
+    // how long the line was high and how long a period was, from the edges the pin has kept (the shortest: a program that is held up between two looks loses edges)
+    public static string Edges(Gpio.Pin pin) {
+        var high = 0
+        var low = 0
+        var last = 0
+        var n = 0
+        while (n < 100) {
+            var e = pin.TakeEdge()
+            if (e == 0) { break }
+            var d = pin.EdgeTime - last
+            if (n > 0) {
+                if (e == Gpio.Edge.Falling) { if (high == 0 || d < high) { high = d } }
+                else { if (low == 0 || d < low) { low = d } }
+            }
+            last = pin.EdgeTime
+            n = n + 1
+        }
+        if (n == 0) { return "no edges" }
+        return "edges: " + high + " us of " + (high + low) + " us"
+    }
+}
+var led = new Gpio.Pin("sim", 17).Pwm()
+var sense = new Gpio.Pin("sim", 4).Input(Gpio.Pull.None, Gpio.Edge.Both)
+Gpio.Sim.Wire(17, 4)
+print("before " + Gpio.Sim.Duty(4) + " " + Gpio.Sim.Frequency(4) + " " + Gpio.Sim.Duty(5) + " " + Gpio.Sim.Frequency(5) + " " + Look.Edges(sense))
+led.Value = 0.25
+print("duty " + Gpio.Sim.Duty(4) + " " + Gpio.Sim.Duty(17))
+Sleep(100ms)
+print(Look.Edges(sense))
+led.Frequency = 1000Hz
+Sleep(60ms)
+Look.Edges(sense)
+Sleep(40ms)
+print(Look.Edges(sense) + ", " + Gpio.Sim.Frequency(4))
+led.Value = 0.5
+Sleep(5ms)
+Look.Edges(sense)
+Sleep(40ms)
+print(Look.Edges(sense))
+// both levels are seen by looking
+var highs = 0
+var looks = 0
+while ((highs == 0 || highs == looks) && looks < 100000) {
+    if (sense.Read()) { highs = highs + 1 }
+    looks = looks + 1
+}
+print("both " + (highs > 0 && highs < looks))
+// 100 % and 0: a constant level, no edges
+led.Value = 1.0
+Sleep(5ms)
+Look.Edges(sense)
+Sleep(20ms)
+print("full " + sense.Read() + " " + Look.Edges(sense))
+led.Value = 0
+Sleep(5ms)
+print("off " + sense.TakeEdge() + " " + sense.TakeEdge() + " " + sense.Read())
+// from a constant level a new value counts at once (slow: the pulse is still there when the program looks)
+led.Frequency = 1Hz
+led.Value = 0.5
+print("at once " + led.Read() + " " + sense.TakeEdge())
+// a pin that waits for an edge wakes up
+print("wait " + (sense.WaitEdge(5s) != 0))
+// the pull and a second output on the wire: low wins
+var other = new Gpio.Pin("sim", 5).Output(false)
+Gpio.Sim.Wire(5, 4)
+while (sense.TakeEdge() != 0) { }
+Sleep(10ms)
+print("fight " + sense.Read() + " " + sense.TakeEdge())
+other.Write(true)
+print("again " + (sense.WaitEdge(5s) != 0) + " " + Gpio.Sim.Duty(5))
+Gpio.Sim.Unwire(17, 4)
+Gpio.Sim.Unwire(5, 4)
+print("unwired " + Gpio.Sim.Duty(4) + " " + sense.Read())
+// only the rising edges, and pins of one frequency do not switch on together
+var a = new Gpio.Pin("sim", 10).Pwm(100Hz)
+var b = new Gpio.Pin("sim", 11).Pwm(100Hz)
+var seeA = new Gpio.Pin("sim", 20).Input(Gpio.Pull.None, Gpio.Edge.Rising)
+var seeB = new Gpio.Pin("sim", 21).Input(Gpio.Pull.None, Gpio.Edge.Rising)
+Gpio.Sim.Wire(10, 20)
+Gpio.Sim.Wire(11, 21)
+a.Value = 0.1
+b.Value = 0.1
+Sleep(50ms)
+print("rising " + seeA.WaitEdge(5s) + " " + seeA.WaitEdge(5s) + " " + seeB.WaitEdge(5s) + " " + seeB.WaitEdge(5s))
+var shift = (seeB.EdgeTime - seeA.EdgeTime) % 10000
+if (shift < 0) { shift = shift + 10000 }
+print("shifted " + (shift > 1000 && shift < 9000))
+//# name: Gpio: SoftPWM am simulierten Chip - Pegel und Flanken aus der Uhr gerechnet, durch einen Draht: Zeiten der Flanken, 0 und 100 % ohne Flanken, Duty und Frequency der Leitung

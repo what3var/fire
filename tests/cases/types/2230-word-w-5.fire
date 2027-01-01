@@ -1,8 +1,8 @@
 word w = 5
 int i = 3
-w = i
-float f = w
-byte b = w
+w = i!word
+float f = w!float
+byte b = w!byte
 int j = w!int
 var x = w + i
 word y = x * 2

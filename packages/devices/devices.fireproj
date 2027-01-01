@@ -11,6 +11,7 @@
     "description": "The standard library 'devices' of fire: prelude and C sources."
   },
   "native": {
+    "capability": "device",
     "sources": [
       "native/fire_bridge_devices.h"
     ],
@@ -51,6 +52,12 @@
         "returns": "int",
         "arguments": 0,
         "c": "fire_devices_MgrDefaultHandle"
+      },
+      {
+        "name": "__DEVHostReport",
+        "returns": "bool",
+        "arguments": 1,
+        "c": "fire_devices_HostReport"
       },
       {
         "name": "__DEVHostDefault",
@@ -105,6 +112,12 @@
         "returns": "bool",
         "arguments": 1,
         "c": "fire_devices_Connect"
+      },
+      {
+        "name": "__DEVSetBaud",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_devices_SetBaud"
       },
       {
         "name": "__DEVDisconnect",
@@ -193,6 +206,9 @@
       "esp32": [
         "native/fire_dev_esp32.h"
       ],
+      "esp8266": [
+        "native/fire_dev_esp8266.h"
+      ],
       "freertos": [
         "native/fire_dev_none.h"
       ],
@@ -207,6 +223,7 @@
       "native/fire_dev_c.h",
       "native/fire_dev_dos.h",
       "native/fire_dev_esp32.h",
+      "native/fire_dev_esp8266.h",
       "native/fire_dev_none.h",
       "native/fire_dev_posix.h",
       "native/fire_dev_win32.h"

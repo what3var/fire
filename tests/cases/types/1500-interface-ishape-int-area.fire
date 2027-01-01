@@ -1,5 +1,5 @@
 interface IShape { int Area() }
-class Sq : IShape { int Area() { return 4 } }
+class Sq : IShape { public int Area() { return 4 } }
 class Sub : Sq { protected int Area() { return 5 } }
 print(1)
 //# modes: Release

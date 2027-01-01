@@ -1,0 +1,12 @@
+field code private
+field label public
+constructor Safe public
+method Open private
+method Peek public
+7
+get denied
+set denied
+call denied
+any field denied
+any method denied
+safe

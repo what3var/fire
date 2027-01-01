@@ -1,0 +1,50 @@
+class P { public int x = 1
+  public int y = 1
+  public string s = "a"
+  public string so
+  public P q
+  public int a[] = [1]
+  public int Get() { return 1 }
+  public int GetU(int k) { if (k > 0) return undefined
+    return 1 }
+  public string Str() { return "a" }
+  public P Me() { return this }
+}
+class Q { public int Get() { return 2 } }
+class T {
+  public static undefined Go(any u) {
+    try { print("1 " + u.x) } catch (e) { print(e.Message); e.resume() }
+    try { print("2 " + (u.y + 1)) } catch (e) { print(e.Message); e.resume() }
+    try { print("3 " + u.s) } catch (e) { print(e.Message); e.resume() }
+    try { print("4 " + u.so) } catch (e) { print(e.Message); e.resume() }
+    try { print("5 " + u.q) } catch (e) { print(e.Message); e.resume() }
+    try { print("6 " + u.a) } catch (e) { print(e.Message); e.resume() }
+    try { print("7 " + u.Get()) } catch (e) { print(e.Message); e.resume() }
+    try { print("8 " + (u.GetU(0))) } catch (e) { print(e.Message); e.resume() }
+    try { print("9 " + u.Str()) } catch (e) { print(e.Message); e.resume() }
+    try { print("10 " + u.Me()) } catch (e) { print(e.Message); e.resume() }
+    try { print("11 " + (u.Get() + 1)) } catch (e) { print(e.Message); e.resume() }
+  }
+}
+P p = new P()
+p.y = undefined
+T.Go(undefined)
+class R {
+    public int x = 1
+    public string s = "a"
+    public R nx
+    public R Me() { return this }
+    public int Get() { return x + 1 }
+}
+class U {
+    public static undefined Run(R np) {
+        try { R q = np.Me(); print("1 " + (q == undefined)); print(q.x); q.x = 4; print(q.Get()); print(q.s) } catch (e) { print("  " + e.Message); e.resume() }
+        try { print("2 " + np.Me().x) } catch (e) { print("  " + e.Message); e.resume() }
+        try { print("3 " + np.Me().Get()) } catch (e) { print("  " + e.Message); e.resume() }
+        try { print("4 " + np.Me().Me().s) } catch (e) { print("  " + e.Message); e.resume() }
+    }
+}
+U.Run(undefined)
+R live = new R()
+U.Run(live)
+//# name: Exceptions: what a resume leaves behind a receiver of type any fits what the classes of the program declare; an object that is not there

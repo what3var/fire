@@ -1,0 +1,159 @@
+// `foreach` over a List<T> that comes from a parameter, a field, a return value or a local (SPEC 5.8, DECISIONS 19.12.2026 "Option (a)"): the loop
+// variable behaves like `T v = element` - the same check as a typed local that takes a value of type any, in the VM and natively. A raw list (a
+// List<any>, DECISIONS 19.12.2026 option 1) does not go into a List<int>, List<float>, List<string> or List<Dog> at all: every such way in is the
+// ArgumentException of D10 at the parameter, the field, the return value or the variable (until 19.12.2026 it went in, and its string, float or
+// unit element was the exception of the loop variable). The loop variable check itself: a derived list, a class of its own that implements
+// IEnumerable<int> (a string is "Variable 'v' is an int, not String."), break/continue/an exception in the loop, an assignment to the loop
+// variable; undefined passes as into `int v`; a raw List or any: nothing checked.
+class Animal { public string name; construct(string n) { this.name = n } }
+class Dog : Animal { construct(string n) : base(n) { } }
+class Cat : Animal { construct(string n) : base(n) { } }
+// a derived list whose `operator[]` gives a string through `any`: `foreach` reads through it (SPEC 8.4.2), its return value is checked
+class Mixed : List<int> {
+    override int operator[](int index) { any one = "one"; if (index == 1) { return one } return 10 * index }
+}
+class LooseIter<T> : IEnumerator<T> {
+    any items
+    int index = -1
+    construct(any items) { this.items = items }
+    public bool MoveNext() { this.index = this.index + 1; return this.index < this.items.Count }
+    public T GetCurrent() { return this.items[this.index] }   // (the return value is checked)
+}
+// a class of its own that implements IEnumerable<int>; its enumerator hands out any values
+class Bag : IEnumerable<int> {
+    public any items
+    construct(any items) { this.items = try take items }
+    public IEnumerator<int> GetEnumerator() { return new LooseIter<int>(this.items) }
+}
+class Holder {
+    public List<int> nums
+    construct(List<int> n) { this.nums = try take n }
+    public int Sum() { int t = 0; foreach (v in this.nums) { t = t + v } return t }
+}
+class H {
+    public static any Raw(any a, any b, any c) { List<any> s = new List<any>(); s.Add(a); s.Add(b); s.Add(c); return s }
+    public static List<int> Ints(int n) { List<int> l = new List<int>(); for (int i = 1; i <= n; i++) { l.Add(i) } return l }
+    public static List<int> Back(any raw) { return raw }
+    public static int Sum(List<int> l) {
+        int total = 0
+        foreach (v in l) { total = total + v }
+        return total
+    }
+    public static string Trace(List<int> l) {
+        string r = ""
+        foreach (v in l) { r = r + v + ";" }
+        return r
+    }
+    public static float SumF(List<float> l) {
+        float total = 0.5
+        foreach (v in l) { total = total + v }
+        return total
+    }
+    public static string Kinds(List<float> l) {
+        string r = ""
+        foreach (v in l) { r = r + (v is of float) + " " }
+        return r
+    }
+    public static string Join(List<string> l) {
+        string r = ""
+        foreach (s in l) { r = r + s + "/" + (s is of string) + " " }
+        return r
+    }
+    public static string Names(List<Dog> l) {
+        string r = ""
+        foreach (d in l) { r = r + d.name + " " }
+        return r
+    }
+    public static int Flow(List<int> l) {
+        int t = 0
+        foreach (v in l) {
+            if (v == 2) { continue }
+            if (v == 5) { break }
+            t = t + v
+        }
+        return t
+    }
+    public static int Throws(List<int> l) {
+        int t = 0
+        try {
+            foreach (v in l) { t = t + v; if (v == 3) { throw new ArgumentException("at " + v) } }
+        } catch (ArgumentException e) { print(e.Message) }
+        return t
+    }
+    public static int Assigns(List<int> l, any other) {
+        int t = 0
+        foreach (v in l) { v = other; t = t + v }
+        return t
+    }
+    public static string Partial(List<int> l) {
+        string r = ""
+        try { foreach (v in l) { r = r + v + " " } } catch (e) { r = r + "| " + e.Message }
+        return r
+    }
+}
+List<int> made = H.Ints(4)
+print(H.Sum(made))
+print(H.Sum(H.Ints(100)))
+Holder ho = new Holder(H.Ints(10))
+print(ho.Sum())
+int viaReturn = 0
+foreach (v in H.Ints(5)) { viaReturn = viaReturn + v }
+print(viaReturn)
+// a raw list (a List<any>) in a List<int>, a List<float>, a List<string>, a List<Dog>: D10 refuses it in every way the list comes
+any bad = H.Raw(1, "b", 3)
+try { print(H.Sum(bad)) } catch (e) { print("param: " + e.Message) }
+try { print(H.Partial(bad)) } catch (e) { print("partial: " + e.Message) }
+try { Holder hb = new Holder(H.Raw(1, "b", 3)); print(hb.Sum()) } catch (e) { print("field: " + e.Message) }
+try { foreach (v in H.Back(bad)) { print("ret " + v) } } catch (ArgumentException e) { print("return: " + e.Message) }
+try { List<int> local = bad; int t = 0; foreach (v in local) { t = t + v } print(t) } catch (e) { print("local: " + e.Message) }
+try { print(H.SumF(H.Raw(1, 2, 3))) } catch (e) { print("float: " + e.Message) }
+try { print(H.Join(H.Raw("ab", 5, undefined))) } catch (e) { print("string: " + e.Message) }
+List<any> rawAnimals = new List<any>()
+rawAnimals.Add(new Dog("fido")); rawAnimals.Add(new Cat("tom"))
+any rawAny = rawAnimals   // (a List<any> is no List<Dog> for the type checker either: through 'any' the run time refuses it)
+try { print(H.Names(rawAny)) } catch (e) { print("class: " + e.Message) }
+// undefined passes, as into `int v`
+List<int> gaps = H.Ints(4)
+gaps.RemoveAt(1); gaps.Add(undefined)
+print(H.Trace(gaps))
+try { print(H.Sum(gaps)) } catch (e) { print("undefined: " + e.Message) }
+// List<float>: an int element becomes a float, as `float v = 1`
+List<float> fl = new List<float>()
+fl.Add(1.5); fl.Add(2)
+print(H.SumF(fl))
+List<float> fk = new List<float>()
+fk.Add(1); fk.Add(2.5); fk.Add(undefined)
+print(H.Kinds(fk))
+// List<Dog>
+List<Dog> dogs = new List<Dog>()
+dogs.Add(new Dog("rex")); dogs.Add(new Dog("bello"))
+print(H.Names(dogs))
+// a derived list, a class of its own that implements IEnumerable<int>
+Mixed mx = new Mixed()
+mx.Add(4)
+int mt = 0
+foreach (v in mx) { mt = mt + v }
+print(mt)
+mx.Add(5)
+try { mt = 0; foreach (v in mx) { mt = mt + v } print(mt) } catch (e) { print("derived: " + e.Message) }
+Bag good = new Bag(H.Raw(7, 8, 9))
+int bt = 0
+foreach (v in good) { bt = bt + v }
+print(bt)
+Bag wrong = new Bag(H.Raw(7, "eight", 9))
+try { int wt = 0; foreach (v in wrong) { wt = wt + v } print(wt) } catch (e) { print("bag: " + e.Message) }
+// break, continue, an exception in the loop, an assignment to the loop variable
+print(H.Flow(H.Ints(9)))
+print(H.Throws(H.Ints(6)))
+print(H.Assigns(H.Ints(3), 10))
+try { print(H.Assigns(H.Ints(3), "ten")) } catch (e) { print("assign: " + e.Message) }
+// untyped: nothing is checked
+generic List open = H.Raw(1, "b", 3)
+string os = ""
+foreach (v in open) { os = os + v }
+print(os)
+any anyList = H.Raw(1, "b", 3)
+os = ""
+foreach (v in anyList) { os = os + v }
+print(os)
+//# name: foreach over a List<T> from a parameter, field, return value or local: the loop variable is checked like `T v = element` (undefined, float list, class list, derived list, own IEnumerable<int>, break/continue/exception, assignment); a raw list goes into none of them (D10)

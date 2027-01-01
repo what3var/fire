@@ -1,0 +1,177 @@
+// Tools > Package Manager (PackageManager.fire, services 69_ember.fire): the table of what the sources offer next to what is installed, Install/Update, Remove
+// (asks at the button), From file..., the search text - against a fake ember (the one of the services tests, compiled by forge and run by fire). Headless.
+#import "testing"
+#import "process"
+#import "filesystem"
+
+class PackagesFake {
+    static string compiled = undefined
+
+    public static string Source() {
+        var dir = IO.Path.GetFullPath(".")
+        while (dir != undefined && dir != "") {
+            var candidate = IO.Path.Combine(dir, "tools/spark/services/testing/fake/fake_ember.fire.txt")
+            if (IO.File.Exists(candidate)) { return candidate }
+            var up = IO.Path.GetDirectoryName(dir)
+            if (up == dir) { break }
+            dir = up
+        }
+        Testing.Assert.Fail("fake_ember.fire.txt not found from " + IO.Path.GetFullPath("."))
+        return undefined
+    }
+
+    public static string Program() {
+        if (PackagesFake.compiled != undefined) { return PackagesFake.compiled }
+        var folder = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-fake-ember")
+        if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+        var out = IO.Path.Combine(folder, "fake_ember.fbc")
+        var r = Process.Run(Spark.Services.Tools.Forge(), ["bytecode", PackagesFake.Source(), "-o", out])
+        Testing.Assert.AreEqual(0, r.ExitCode, r.Output + r.Error)
+        PackagesFake.compiled = out
+        return out
+    }
+
+    // sensorkit 1.2.0 (1.0.0 installed), gfxkit 0.3.0, broken 1.0.0 (its install fails); filepkg 0.1.0 is installed from a file
+    public static string Folder(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-ember-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "find.json"), "{\"packages\":[" +
+            "{\"name\":\"sensorkit\",\"latest\":\"1.2.0\",\"installed\":\"1.0.0\",\"author\":\"Jane\",\"description\":\"Sensors\",\"source\":\"main\",\"versions\":[{\"version\":\"1.2.0\",\"yanked\":false}]}," +
+            "{\"name\":\"gfxkit\",\"latest\":\"0.3.0\",\"installed\":\"\",\"author\":\"Joe\",\"description\":\"Graphics helpers\",\"source\":\"main\",\"versions\":[{\"version\":\"0.3.0\",\"yanked\":false}]}," +
+            "{\"name\":\"broken\",\"latest\":\"1.0.0\",\"installed\":\"\",\"author\":\"X\",\"description\":\"Does not install\",\"source\":\"main\",\"versions\":[{\"version\":\"1.0.0\",\"yanked\":false}]}" +
+            "],\"warnings\":[]}")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "installed.json"), "[{\"name\":\"sensorkit\",\"version\":\"1.0.0\",\"author\":\"Jane\",\"description\":\"Sensors\",\"imports\":[\"sensors\"],\"origin\":null,\"verified\":null}," +
+            "{\"name\":\"filepkg\",\"version\":\"0.1.0\",\"author\":\"Me\",\"description\":\"From a file\",\"imports\":[],\"origin\":null,\"verified\":null}]")
+        return dir
+    }
+
+    public static string Log(string dir) {
+        var file = IO.Path.Combine(dir, "log.txt")
+        return IO.File.Exists(file) ? IO.File.ReadAllText(file) : ""
+    }
+}
+
+class PackageManagerTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    public static undefined Idle(SparkApp.MainWindow w, SparkApp.PackageManagerDialog d) {
+        Testing.Assert.IsTrue(F1.Until(w, func () on d => { return !this.Busy }, 60000), "still busy: " + d.Progress.Text)
+    }
+
+    public static int IndexOf(SparkApp.PackageManagerDialog d, string name) {
+        for (var i = 0; i < d.Rows.Count; i = i + 1) { if (d.Rows[i].Name == name) { return i } }
+        return -1
+    }
+
+    public static undefined Select(SparkApp.PackageManagerDialog d, string name) {
+        d.Grid.SelectedIndex = PackageManagerTests.IndexOf(d, name)
+        d.Selected()
+    }
+
+    [Test "Tools > Package Manager: the table shows what is offered and installed; Install, Update and Remove (asks at the button) run ember and refresh; a failure shows ember's message; From file; the search text"]
+    undefined Dialog() {
+        var dir = PackagesFake.Folder("dialog")
+        var w = SparkShots.Make("package-manager")
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        w.Services.Ember.Command = Spark.Services.Tools.Vm()
+        w.Services.Ember.CommandArguments.Add("run")
+        w.Services.Ember.CommandArguments.Add(PackagesFake.Program())
+        w.Services.Ember.CommandArguments.Add("--")
+        w.Services.Ember.CommandArguments.Add(dir)
+        UI.MenuItem row = undefined
+        foreach (r in w.menuTools.Items) { if (!r.IsSeparator && r.Header == I18n.Text("spark", "menu.tools.packages")) { row = r } }
+        Testing.Assert.IsTrue(row != undefined, "the row")
+        Testing.Assert.AreEqual(I18n.Text("spark", "menu.tools.packages.tip"), row.ToolTip)
+        row.OnClick()
+        SparkApp.PackageManagerDialog d = w.OpenDialog!SparkApp.PackageManagerDialog
+        Testing.Assert.IsTrue(d != undefined, "the dialog")
+        // it searches at once; nothing waits for ember
+        Testing.Assert.IsTrue(d.Busy)
+        PackageManagerTests.Idle(w, d)
+        var names = new List<string>()
+        foreach (r in d.Rows) { names.Add(r.Name) }
+        Testing.Assert.AreEqual("broken,filepkg,gfxkit,sensorkit", ",".Join(names))
+        Testing.Assert.IsTrue(Fixture.Has(d.Progress.Text, "4 package"), d.Progress.Text)
+        // the buttons follow the row: a new package installs, an older one updates and can be removed, one from a file can only be removed
+        PackageManagerTests.Select(d, "gfxkit")
+        Testing.Assert.IsTrue(d.InstallButton.Enabled)
+        Testing.Assert.AreEqual(I18n.Text("spark", "pkgman.install"), d.InstallButton.Text)
+        Testing.Assert.IsFalse(d.RemoveButton.Enabled)
+        Testing.Assert.IsTrue(Fixture.Has(d.Details.Text, "gfxkit: versions 0.3.0"), d.Details.Text)
+        PackageManagerTests.Select(d, "sensorkit")
+        Testing.Assert.AreEqual(I18n.Text("spark", "pkgman.update"), d.InstallButton.Text)
+        Testing.Assert.IsTrue(d.InstallButton.Enabled && d.RemoveButton.Enabled)
+        PackageManagerTests.Select(d, "filepkg")
+        Testing.Assert.IsFalse(d.InstallButton.Enabled)
+        Testing.Assert.IsTrue(d.RemoveButton.Enabled)
+        SparkShots.Settle(w)
+        Prep.Shot(w, d, "package-manager")
+        // install: the dialog stays, ember ran, the table shows the version
+        PackageManagerTests.Select(d, "gfxkit")
+        d.Press("install")
+        Testing.Assert.IsTrue(w.OpenDialog == d, "stays open")
+        Testing.Assert.IsTrue(d.Busy)
+        Testing.Assert.IsFalse(d.InstallButton.Enabled, "busy")
+        PackageManagerTests.Idle(w, d)
+        Testing.Assert.IsTrue(Fixture.Has(PackagesFake.Log(dir), "install gfxkit"), PackagesFake.Log(dir))
+        Testing.Assert.AreEqual("0.3.0", d.Rows[PackageManagerTests.IndexOf(d, "gfxkit")].Installed)
+        Testing.Assert.IsTrue(d.Changed)
+        // remove: the first press asks at the button, another row forgets it, the second removes
+        PackageManagerTests.Select(d, "gfxkit")
+        d.Press("remove")
+        Testing.Assert.IsFalse(Fixture.Has(PackagesFake.Log(dir), "remove gfxkit"))
+        Testing.Assert.IsTrue(Fixture.Has(d.RemoveButton.Text, "gfxkit"), d.RemoveButton.Text)
+        PackageManagerTests.Select(d, "sensorkit")
+        Testing.Assert.AreEqual(I18n.Text("spark", "pkgman.remove"), d.RemoveButton.Text)
+        PackageManagerTests.Select(d, "gfxkit")
+        d.Press("remove")
+        d.Press("remove")
+        PackageManagerTests.Idle(w, d)
+        Testing.Assert.IsTrue(Fixture.Has(PackagesFake.Log(dir), "remove gfxkit"), PackagesFake.Log(dir))
+        Testing.Assert.AreEqual("", d.Rows[PackageManagerTests.IndexOf(d, "gfxkit")].Installed)
+        // a failure: ember's message, the dialog stays
+        PackageManagerTests.Select(d, "broken")
+        d.Press("install")
+        PackageManagerTests.Idle(w, d)
+        Testing.Assert.AreEqual("cannot install broken: the package is broken", d.Problem.Text)
+        Testing.Assert.IsTrue(w.OpenDialog == d)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "cannot install broken"), w.statusText.Text)
+        // a package file
+        var file = IO.Path.Combine(dir, "kit.fpk")
+        IO.File.WriteAllText(file, "x")
+        w.Answer = file
+        d.Press("file")
+        w.Answer = undefined
+        PackageManagerTests.Idle(w, d)
+        Testing.Assert.IsTrue(Fixture.Has(PackagesFake.Log(dir), "install " + file), PackagesFake.Log(dir))
+        Testing.Assert.AreEqual("", d.Problem.Text)
+        // the text goes to ember
+        d.SearchBox.Text = "gfx"
+        d.Search()
+        PackageManagerTests.Idle(w, d)
+        Testing.Assert.AreEqual(1, d.Rows.Count)
+        Testing.Assert.AreEqual("gfxkit", d.Rows[0].Name)
+        Testing.Assert.IsTrue(Fixture.Has(PackagesFake.Log(dir), "find --json gfx"))
+        // closing
+        d.Press("cancel")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+    }
+
+    [Test "Tools > Package Manager without ember: the table stays empty and the dialog says why"]
+    undefined NoEmber() {
+        var w = SparkShots.Make("package-manager-none")
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        w.Services.Ember.Command = IO.Path.Combine(IO.Path.GetTempPath(), "spark-no-such-ember", "ember")
+        w.PackageManager(w)
+        SparkApp.PackageManagerDialog d = w.OpenDialog!SparkApp.PackageManagerDialog
+        PackageManagerTests.Idle(w, d)
+        Testing.Assert.AreEqual(0, d.Rows.Count)
+        Testing.Assert.IsTrue(Fixture.Has(d.Problem.Text, "ember did not start"), d.Problem.Text)
+        Testing.Assert.IsFalse(d.InstallButton.Enabled)
+        d.Press("cancel")
+    }
+}

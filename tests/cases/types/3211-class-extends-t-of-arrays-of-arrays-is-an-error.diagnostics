@@ -1,0 +1,1 @@
+3211-class-extends-t-of-arrays-of-arrays-is-an-error.fire(2): error E3193: 'class extends T[][]': an extension of arrays is written 'class extends T[]' - it extends every array, also an array of arrays ('T' is 'int[]' for an 'int[][]')

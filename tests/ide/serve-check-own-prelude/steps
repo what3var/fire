@@ -1,0 +1,10 @@
+title: forge serve - the project of a standard library of an import the compiler knows (`ui`): its own files are that prelude, as in a build - a test of it that imports an installed package which needs `ui` (`#import "ui.code"`) does not bring the installed `ui` in a second time (it was E4006 "Class 'UI.M' is already defined" and E4002 "'UI.Keys' is already declared as an enum" in every file of the project); a test that `#include`s a markup file the project lists too (ui.docking: WorkbenchSample.fxml) gets it once (it was "Class 'WorkbenchSampleBase' is already defined")
+env FIRE_DISPLAY=headless
+env FIRE_MARKUP_SOURCES=$CASE/../../../packages
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":60000}}' '{"id":2,"method":"checkProject","params":{"project":"$CASE/../../../packages/ui.docking/ui.docking.fireproj"}}' '{"id":3,"method":"checkProject","params":{"project":"$CASE/../../../packages/ui/ui.fireproj"}}' '{"id":90,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cut -c1-4000 $OUT/serve.out
+contains "{\"id\":2,\"result\":{\"project\":\"fire-ui.docking\",\"errors\":[],\"files\":["
+contains "{\"id\":3,\"result\":{\"project\":\"fire-ui\",\"errors\":[],\"files\":["
+sh ! grep -q 'is already defined\|is already declared' $OUT/serve.out
+sh ! grep -q '"severity":"error","code":"E4' $OUT/serve.out
+sh test ! -s $OUT/serve.err

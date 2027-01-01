@@ -1,21 +1,26 @@
-/* fire VM in C: the natives (phase B step 4).
+/* fire VM in C: the natives.
  *
- * The natives every program has (native/tables/natives.def - NativeRegistry.CreateDefault) run on the functions of the runtime the generator calls for them
- * (CppGenerator, OpCode.CallNative): print, the methods of the base types by number (__StringCall -> stringCall, __CharCall -> charCall, __MathCall ->
+ * The natives every program has (native/tables/natives.def) run on the functions of the runtime the generator calls for them
+ * (forge/gen/): print, the methods of the base types by number (__StringCall -> stringCall, __CharCall -> charCall, __MathCall ->
  * mathCall, __BitsCall -> bitsCall, __EnvCall -> envCall, __SbCall -> sbCall, __ResourceCall -> resourceCall), __array_copy, __type_arg, __JsonCall
- * (fire_json.h on the VM's tables, vm_json.c), __LibCall (vm_lib.c). The threads, tasks and channels (step 3) are not here yet.
+ * (fire_json.h on the VM's tables, vm_json.c), __LibCall (vm_lib.c). The natives of threads, tasks and channels: vmThreadNative (vm_threads.c).
  *
  * They are a table by name (g_vmCoreNatives), bound to the indices of natives.def when a program starts.
- * Behind them come the natives of the imports, by index in the order the compiler registered them (ImportedPreludes.Insert): graphics and windows
+ * Behind them come the natives of the imports, by index in the order the compiler registered them: graphics and windows
  * (native/tables/bridges.def: the library of both, libfire_gfx), reflection (vm_reflect.c), then the natives of the packages the program file names
  * (`packageNatives`, each with its library). Each is bound by name when the program is loaded (vmNativesBind): to a function of the VM - the table
  * g_vmHostNatives: what a package leaves to its host (`"host": true`: Sleep, __time_unit_ticks, the waits of the devices) and reflection - or to its library (vm_pkg.c). */
 
-/* The text of a type argument (__type_arg): the display text, undefined without one. */
+/* The text of a type argument (__type_arg): the display text, undefined without one; of one with type arguments its class ("List<int>": List - what
+ * Type.Of<T>() names; fireTypeArgName of native: the same). */
 static Value vmTypeArgText(VmFrame* fr, Value ix, OwnList* list) {
     TArgs ta = fr->ctargs;
-    if (!ta || ix.kind != K_Int || ix.i < 0 || !ta[ix.i] || !ta[ix.i]->display) return Undef();
-    return newStrFromUtf8((const uint8_t*)ta[ix.i]->display, strlen(ta[ix.i]->display), list);
+    const char* d;
+    const char* lt;
+    if (!ta || ix.kind != K_Int || ix.i < 0 || (uint64_t)ix.i >= internedTArgsLen(ta) || !ta[ix.i] || !ta[ix.i]->display) return Undef();
+    d = vmBareTArg(g_vmCur, ta[ix.i]->display);   /* (`defined int` is int: what the type is) */
+    lt = strchr(d, '<');
+    return newStrFromUtf8((const uint8_t*)d, lt ? (size_t)(lt - d) : strlen(d), list);
 }
 
 /* ---- the natives of the imports ---- */
@@ -32,6 +37,7 @@ typedef struct VmNative {
     const char* file;       /* the library's file name (VN_LIB, and an unbound one that has one) */
     int index;              /* in the library */
     FireFnInfo trace;       /* its frame below a lambda it calls back (`at __GRPHWinTick (native)`, vm_trace.c) */
+    uint8_t cap;            /* its category of the sandbox (FIRE_CAP_*, 0: none - docs/spec/SANDBOX.md) */
 } VmNative;
 
 static VmNative* g_vmNat = NULL;    /* the natives of the imports of the program that runs, by index - VM_NNATIVES */
@@ -71,12 +77,11 @@ static const char* const g_vmBridgeReflection[] = {
     NULL
 };
 
-/* `Sleep(time)` (time.fireproj: run by the host): the program waits - the libraries that pump windows on this thread are served meanwhile. */
+/* `Sleep(time)` (time.fireproj: run by the host): the program waits - like at every wait of the main program the libraries that pump windows are served
+ * meanwhile (fire_setIdleHooks) and the queue: the services of the libraries, the callbacks other threads posted (vmPkgServe is a host service). */
 static Value vmHostSleep(Vm* vm, VmFrame* fr, const Value* a, OwnList* list) {
     int64_t ticks;
     char text[200];
-    VmPkgLib* lib;
-    bool idle = false;
     (void)vm; (void)fr; (void)list;
     if (!timeTicksOf(a[0], &ticks)) {
         if (a[0].kind == K_Class) snprintf(text, sizeof text, "Sleep expects a TimeSpan, got: %s.", className(asObj(a[0])->cls));
@@ -84,18 +89,9 @@ static Value vmHostSleep(Vm* vm, VmFrame* fr, const Value* a, OwnList* list) {
         else snprintf(text, sizeof text, "Sleep expects a TimeSpan, a time value or milliseconds, got: %s.", kindName(a[0]));
         return fireError("TimeException", text);
     }
-    for (lib = g_vmLibs; lib; lib = lib->next) if (!lib->failure && lib->idle) idle = true;
-    if (!idle && !g_vmPkgPosted) { sleepTicks(ticks); if (!g_unwind.active) (void)pollSignals(); return Undef(); }   /* (terminate ends the wait: the leaving starts here) */
-    {
-        int64_t deadline = fire_plat_nowMs() + (ticks + TICKS_PER_MS - 1) / TICKS_PER_MS, now;
-        for (;;) {
-            vmPkgIdle();
-            if (g_unwind.active || pollSignals()) return Undef();
-            now = fire_plat_nowMs();
-            if (now >= deadline) return Undef();
-            fire_plat_sleepMs(deadline - now < 5 ? deadline - now : 5);
-        }
-    }
+    sleepTicks(ticks);
+    if (!g_unwind.active) (void)pollSignals();   /* (terminate ends the wait: the leaving starts here) */
+    return Undef();
 }
 
 /* `__time_unit_ticks(value)`: a value with a unit of time in ticks, undefined without a unit (the units do not cross the ABI: the host does it). */
@@ -132,14 +128,14 @@ static Value vmHostDevWait(Vm* vm, VmFrame* fr, Value handle, Value needle, Valu
         if (g_unwind.active) return Undef();
         if (r.kind == K_Int && r.i != 0) return Int(r.i == 1 ? 1 : 0);
         if (fire_plat_nowMs() >= deadline) return Int(0);
-        vmPkgIdle();
-        fire_plat_sleepMs(2);
+        sleepTicks(2 * TICKS_PER_MS);   /* (a wait of the program: the windows and the other threads go on) */
+        if (g_unwind.active) return Undef();
     }
 }
 static Value vmHostWaitForString(Vm* vm, VmFrame* fr, const Value* a, OwnList* list) {
     const Str* s;
     Buf* b;
-    uint32_t i;
+    FireLen i;
     if (a[1].kind != K_String) return fireError("ArgumentException", "WaitForString expects a text.");
     s = strOf(a[1]);
     b = allocBuf(s->length, list);   /* (one byte per character, Latin1 - like ReadString/WriteString) */
@@ -173,11 +169,23 @@ static bool vmImports(VmProgram* p, const char* name) {
     return false;
 }
 
-static void vmNatAdd(uint32_t* n, const char* name, const char* file) {
+/* The category of the sandbox of a native: what its package declares (`cap`, the program file; NULL: none declared), and for those the VM brings itself - the bridges of
+ * windows and the host's Sleep - by name. */
+static uint8_t vmNatCap(const char* name, const char* cap) {
+    if (strcmp(name, "Sleep") == 0) return FIRE_CAP_SLEEP;
+    if (strcmp(name, "__GRPHWinCreate") == 0) return FIRE_CAP_WINDOW;
+    if (strncmp(name, "__GRPHWinClipboard", 18) == 0 || strcmp(name, "__GRPHWinStartDrag") == 0) return FIRE_CAP_CLIPBOARD;
+    if (!cap) return 0;
+    if (strcmp(cap, "unknown") == 0) return FIRE_CAP_UNKNOWN;
+    return (uint8_t)fireCapByName(cap, strlen(cap));
+}
+
+static void vmNatAdd(uint32_t* n, const char* name, const char* file, const char* cap) {
     VmNative* e = &g_vmNat[(*n)++];
     const VmHostNative* h;
     memset(e, 0, sizeof *e);
     e->name = name;
+    e->cap = vmNatCap(name, cap);
     e->file = file;
     e->index = -1;
     e->trace.name = name;
@@ -187,7 +195,7 @@ static void vmNatAdd(uint32_t* n, const char* name, const char* file) {
         if (strcmp(h->name, name) == 0) { e->kind = VN_HOST; e->argc = h->argc; e->fn = h->fn; return; }
 }
 
-/* The natives of the program's imports, by index (the order of ImportedPreludes.Insert). */
+/* The natives of the program's imports, by index (in the order of the program's imports). */
 static void vmNativesBind(Vm* vm) {
     VmProgram* p = vm->prog;
     uint32_t n = 0, cap = p->npackageNatives + 1, i;
@@ -197,15 +205,15 @@ static void vmNativesBind(Vm* vm) {
     if (windows) cap += (uint32_t)(sizeof g_vmBridgeWindows / sizeof g_vmBridgeWindows[0]);
     if (reflection) cap += (uint32_t)(sizeof g_vmBridgeReflection / sizeof g_vmBridgeReflection[0]);
     cap += 256;   /* (the natives fire plugins bring) */
-    g_vmNat = (VmNative*)calloc(cap, sizeof(VmNative));
+    g_vmNat = (VmNative*)fire_calloc(cap, sizeof(VmNative));
     if (!g_vmNat) outOfMemory();
     g_vmNatCap = cap;
     vmCoreBind();
     g_vmPkgUsesGraphics = graphics;
-    if (graphics) for (i = 0; g_vmBridgeGraphics[i]; i++) vmNatAdd(&n, g_vmBridgeGraphics[i], gfx);
-    if (windows) for (i = 0; g_vmBridgeWindows[i]; i++) vmNatAdd(&n, g_vmBridgeWindows[i], gfx);
-    if (reflection) for (i = 0; g_vmBridgeReflection[i]; i++) vmNatAdd(&n, g_vmBridgeReflection[i], NULL);
-    for (i = 0; i < p->npackageNatives; i++) vmNatAdd(&n, p->packageNatives[i], i < p->npackageLibraries ? p->packageLibraries[i] : "");
+    if (graphics) for (i = 0; g_vmBridgeGraphics[i]; i++) vmNatAdd(&n, g_vmBridgeGraphics[i], gfx, NULL);
+    if (windows) for (i = 0; g_vmBridgeWindows[i]; i++) vmNatAdd(&n, g_vmBridgeWindows[i], gfx, NULL);
+    if (reflection) for (i = 0; g_vmBridgeReflection[i]; i++) vmNatAdd(&n, g_vmBridgeReflection[i], NULL, NULL);
+    for (i = 0; i < p->npackageNatives; i++) vmNatAdd(&n, p->packageNatives[i], i < p->npackageLibraries ? p->packageLibraries[i] : "", i < p->npackageNativeCaps ? p->packageNativeCaps[i] : NULL);
     g_vmNatCount = n;
 }
 
@@ -228,6 +236,7 @@ static const char* vmNativeName(uint32_t idx) {
 /* A native of an import: bound on its first call (its library loaded), then called. */
 static Value vmCallImported(Vm* vm, VmFrame* fr, VmNative* e, uint32_t argc, Value* a, OwnList* list) {
     char text[900];
+    if (FIRE_UNLIKELY(g_fireDeny & FIRE_CAP_BIT(e->cap)) && !fireSandboxAllows(e->cap)) return fireSandboxDeny(e->cap, e->name);   /* (the sandbox, docs/spec/SANDBOX.md: one test of a global on the way) */
     if (e->kind == VN_UNBOUND) {
         if (e->file && strcmp(e->file, "@host") == 0) {
             snprintf(text, sizeof text, "The native function '%s' is run by the host, and this host does not provide it.", e->name);
@@ -235,6 +244,10 @@ static Value vmCallImported(Vm* vm, VmFrame* fr, VmNative* e, uint32_t argc, Val
         }
         if (!e->file) { vmUnsupported("the native", e->name); }
         e->lib = vmPkgLoad(e->file);
+        if (e->lib->refused) {
+            snprintf(text, sizeof text, "the native library of the package - \"needs\" would have to list the package: \"native\" (%s)", e->file);
+            return fireSandboxDenyAbout(FIRE_CAP_LIBRARY, e->name, text);
+        }
         if (e->lib->failure) {
             snprintf(text, sizeof text, "The native function '%s' of a package cannot run in the virtual machine: its library '%s' could not be loaded (%s).", e->name, e->file, e->lib->failure);
             fatal(text);
@@ -249,12 +262,21 @@ static Value vmCallImported(Vm* vm, VmFrame* fr, VmNative* e, uint32_t argc, Val
         fatal(text);
     }
     if (e->kind == VN_HOST) return e->fn(vm, fr, a, list);
+    if (FIRE_UNLIKELY(g_vmFrame)) {   /* (vm_frame.c: what the library does not ask the host itself; in a copy - the caller lets go of its arguments) */
+        Value own[16], r;
+        if (argc <= 16) {
+            memcpy(own, a, sizeof(Value) * argc);
+            if (!vmFrameCall(e->name, argc, own, list, &r)) return r;
+            return vmPkgCall(e->lib, e->index, e->name, &e->trace, (int)argc, own, list);
+        }
+        if (!vmFrameCall(e->name, argc, a, list, &r)) return r;
+    }
     return vmPkgCall(e->lib, e->index, e->name, &e->trace, (int)argc, a, list);
 }
 
 static Value vmJsonCall(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list);
 /* (vm_reflect.c: probes - the opcodes and a write to an object that has them) */
-static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Value value);
+static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Value value, uint64_t hand);
 static bool vmOpProbe(Vm* vm, Value target, const char* member, uint32_t flags, Value handler, Value* result);
 static bool vmOpSilenceMember(Value target, const char* member);
 static bool vmOpSilenceValue(Value v);
@@ -263,8 +285,8 @@ static bool vmOpSilenceValue(Value v);
 typedef Value (*VmCoreFn)(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list);
 typedef struct VmCoreNative { const char* name; int8_t minArgs, maxArgs; VmCoreFn fn; } VmCoreNative;
 #define VM_A(k) (argc > (k) ? a[k] : Undef())
-/* FIRE_PRINT_RECORDS=1: one `print` is one line of stdout - a line break in its text is written as \x1F (spark's live view: LiveSession gets each print
- * as one message, also one of several lines, as from the C# VM in its process). */
+/* FIRE_PRINT_RECORDS=1: one `print` is one line of stdout - a line break in its text is written as \x1F (spark's live view gets each print
+ * as one message, also one of several lines). */
 static int g_vmPrintRecords = -1;
 static Value vmPrintRecord(Value v, OwnList* list) {
     Piece p;
@@ -273,9 +295,10 @@ static Value vmPrintRecord(Value v, OwnList* list) {
     uint32_t i;
     pieceOf(v, &p, list);
     if (FIRE_UNLIKELY(g_unwind.active)) return Undef();   /* ToString() threw */
-    buf = p.n <= 256 ? small : (fire_char16*)malloc((size_t)p.n * sizeof(fire_char16));
+    buf = p.n <= 256 ? small : (fire_char16*)fire_malloc((size_t)p.n * sizeof(fire_char16));
     if (!buf) outOfMemory();
     for (i = 0; i < p.n; i++) buf[i] = p.p[i] == '\n' ? (fire_char16)0x1F : p.p[i];
+    if (p.n == 0) small[0] = 0;   /* (no text is read from it: it only has a value) */
     writeUtf16(buf, p.n, stdout);
     fputc('\n', stdout);
     if (buf != small) free(buf);
@@ -292,24 +315,28 @@ static Value vmcString(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnLi
     return stringCall(a[0].i, a[1], (int)argc - 2, VM_A(2), VM_A(3), list);
 }
 static Value vmcChar(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)argc; return charCall(a[0].i, a[1], list); }
-static Value vmcResource(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)argc; return resourceCall(a[0].i, a[1], list); }
+static Value vmcResource(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; return argc == 6 ? resourceRead(a[1], a[2], a[3], a[4], a[5]) : argc == 3 ? resourceFindOf(a[1], a[2]) : resourceCall(a[0].i, a[1], list); }
 static Value vmcMath(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)list; return mathCall(a[0].i, a[1], VM_A(2)); }
 static Value vmcJson(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { return vmJsonCall(vm, fr, argc, a, list); }
-static Value vmcEnv(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; return envCall(a[0].i, VM_A(1), VM_A(2), list); }
+static Value vmcEnv(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) {
+    (void)vm; (void)fr;
+    if (FIRE_UNLIKELY(g_vmFrame)) { Value r; if (!vmFrameEnv(a[0].i, VM_A(1), &r)) return r; }
+    return envCall(a[0].i, VM_A(1), VM_A(2), list);
+}
 static Value vmcLib(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)fr; return vmLibraryCall(vm, argc, a, list); }
 static Value vmcBits(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)list; return bitsCall(a[0].i, a[1], VM_A(2), VM_A(3)); }
-static Value vmcArrayCopy(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)argc; (void)list; return fire_arrayCopy(a[0], a[1], a[2]); }
+static Value vmcArrayCopy(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)list; return argc == 5 ? fire_arrayMove(a[0], a[1], a[2], a[3], a[4]) : fire_arrayCopy(a[0], a[1], a[2]); }
 static Value vmcTypeArg(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)argc; return vmTypeArgText(fr, a[0], list); }
 static Value vmcSb(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; return sbCall(a[0].i, a[1], VM_A(2), list); }
 #undef VM_A
 static const VmCoreNative g_vmCoreNatives[] = {
-    {"print", 1, 1, vmcPrint}, {"__StringCall", 2, 4, vmcString}, {"__CharCall", 2, 2, vmcChar}, {"__ResourceCall", 2, 2, vmcResource},
+    {"print", 1, 1, vmcPrint}, {"__StringCall", 2, 4, vmcString}, {"__CharCall", 2, 2, vmcChar}, {"__ResourceCall", 2, 6, vmcResource},
     {"__MathCall", 2, 3, vmcMath}, {"__JsonCall", 2, 3, vmcJson}, {"__EnvCall", 1, 3, vmcEnv}, {"__LibCall", 2, 5, vmcLib}, {"__BitsCall", 2, 4, vmcBits},
-    {"__array_copy", 3, 3, vmcArrayCopy}, {"__type_arg", 1, 1, vmcTypeArg}, {"__SbCall", 2, 3, vmcSb},
-    /* (the natives of the threads, tasks, channels and completions: phase B step 3) */
+    {"__array_copy", 3, 5, vmcArrayCopy}, {"__type_arg", 1, 1, vmcTypeArg}, {"__SbCall", 2, 3, vmcSb},
+    /* (those of the threads, tasks, channels and completions: vmThreadNative, vm_threads.c) */
     {NULL, 0, 0, NULL}
 };
-static const VmCoreNative* g_vmCore[VM_NNATIVES];   /* by the index of natives.def (NULL: not in the VM yet) */
+static const VmCoreNative* g_vmCore[VM_NNATIVES];   /* by the index of natives.def (NULL: not in this table) */
 static void vmCoreBind(void) {
     uint32_t i;
     const VmCoreNative* c;

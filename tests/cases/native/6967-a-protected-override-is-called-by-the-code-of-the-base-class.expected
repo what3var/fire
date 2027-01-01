@@ -1,0 +1,33 @@
+1 shape a2 shape b3 shape c4 shape
+shape int 1, shape text t, shape text x
+6 7 1 6 shape any2 1 6
+1 shape r2
+Method 'Size' of 'Shape' is protected and cannot be called from here.
+Method 'Size' of 'Shape' is protected and cannot be called from here.
+'get_Level' of 'Shape' is protected and cannot be accessed from here.
+not by reflection
+21 square a7 square b3 square c4 shape
+shape int 1, square text t, square text x
+312 333 21 312 square any7 21 312
+21 square r7
+Method 'Size' of 'Square' is protected and cannot be called from here.
+Method 'Size' of 'Square' is protected and cannot be called from here.
+'get_Level' of 'Square' is protected and cannot be accessed from here.
+not by reflection
+321 square a7 square b3 square c4 shape
+shape int 1, square text t, square text x
+312 633 321 312 square any7 321 312
+321 square r7
+Method 'Size' of 'Small' is protected and cannot be called from here.
+Method 'Size' of 'Small' is protected and cannot be called from here.
+'get_Level' of 'Square' is protected and cannot be accessed from here.
+not by reflection
+21 square a7 square b3 square c4 shape
+shape int 1, square text t, square text x
+312 333 21 312 square any7 21 312
+21 square r7
+Method 'Size' of 'Square' is protected and cannot be called from here.
+Method 'Size' of 'Square' is protected and cannot be called from here.
+'get_Level' of 'Square' is protected and cannot be accessed from here.
+not by reflection
+Method 'Extra' of 'Loose' is protected and cannot be called from here.

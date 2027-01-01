@@ -1,0 +1,17 @@
+undefined undefined undefined undefined undefined undefined undefined
+True True True True True False True True
+True False False True undefined
+False
+if ==: else
+if !=: undefined
+!: undefined
+&&: undefined False
+while: 0
+string 1
+number 1
+true
+char a
+number 1
+other
+not x
+-97 -98 -97 -98 -97

@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "name": "spark.services",
+  "type": "library",
+  "import": "spark.services",
+  "settings": {
+    "version": "0.1.0",
+    "description": "spark's clients without a user interface (docs/spark/SERVICES.md): forge serve, the plan of a solution, templates, run/build/test, settings."
+  }
+}

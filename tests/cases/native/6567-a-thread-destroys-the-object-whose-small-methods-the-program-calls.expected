@@ -1,0 +1,3 @@
+main: Access to a destroyed object. True
+thread: Access to a destroyed object. True
+end

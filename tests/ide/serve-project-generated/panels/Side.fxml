@@ -1,0 +1,3 @@
+<Stack Class="Side" namespace="Panels" Spacing="2">
+  <Button Name="go" Text="Go"/>
+</Stack>

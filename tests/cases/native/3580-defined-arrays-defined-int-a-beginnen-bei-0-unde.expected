@@ -6,8 +6,8 @@ False True
 0 undefined
 4.5 9 9
 undefined into a defined array
-0 0
-still defined
+0 undefined
+undefined 3
 0
 120 125 -126
 -2147483648 undefined

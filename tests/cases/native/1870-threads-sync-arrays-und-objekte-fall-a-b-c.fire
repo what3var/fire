@@ -1,19 +1,19 @@
 class Item {
-    int n
+    public int n
     construct(int n) { this.n = n }
     destruct() { print("~I" + this.n) }
 }
 class Box {
-    string name
-    Item item
+    public string name
+    public Item item
     Item extra
     construct(string name) { this.name = name }
     destruct() { print("~B" + this.name) }
 }
 class Inv {
-    int gold
-    any items
-    Item best
+    public int gold
+    public any items
+    public Item best
     construct() { this.gold = 0; this.items = [1, 2]; this.best = new Item(1) }
 }
 var inv = new Inv()

@@ -1,0 +1,28 @@
+// SPEC 5.8, 8.4: a `T v[]` parameter takes an array of its type argument, as an `int v[]` does; a `ref T x` with a condition is asked at run time
+class Animal { public string N = "a" }
+class Dog : Animal { }
+class Box<T> { public string Of(T v[]) { return "of" + v.length } }
+class R {
+    public static string Ref<T>(ref T x) where T is of Animal { return "ref" }
+    public static string RefArr<T>(ref T x[]) where T is of Animal { return "refarr" }
+    public static string RefList<T>(ref List<T> x) where T is of Animal { return "reflist" }
+    public string Total<T>(T v[]) { return "total" + v.length + (v is of float[]) }
+}
+Dog d = new Dog(); any s = "x"; any ad = new Dog(); any arr[] = ["Ann"]; any dogs[] = [new Dog()]
+print(R.Ref(d) + R.Ref(ad))
+try { print(R.Ref(s)) } catch (e) { print(e.Message) }
+try { print(R.RefArr(arr)) } catch (e) { print(e.Message) }
+print(R.RefArr(dogs))
+List<Dog> ld = new List<Dog>(); any ls = new List<string>()
+print(R.RefList(ld))
+try { print(R.RefList(ls)) } catch (e) { print(e.Message) }
+any f = new R(); any names = ["Ann"]; string typed[] = ["Ann"]; any anyTyped = typed
+print(f.Total<float>([1.5, 2.5]))
+try { print(f.Total<float>(["Ann"])) } catch (e) { print(e.Message) }
+try { print(f.Total<float>(names)) } catch (e) { print(e.Message) }
+try { print(f.Total<float>(anyTyped)) } catch (e) { print(e.Message) }
+print(f.Total<string>(anyTyped))
+any b = new Box<int[8]>(); int[8] small[] = [1]; int plain[] = [1]
+print(b.Of(small) + b.Of([1, 2]))
+try { print(b.Of(plain)) } catch (e) { print(e.Message) }
+try { print(b.Of([300])) } catch (e) { print(e.Message) }

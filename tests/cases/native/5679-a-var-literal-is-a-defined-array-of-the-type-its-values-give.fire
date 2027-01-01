@@ -1,0 +1,67 @@
+// docs/spec/DEFINED_LITERALS.md (DECISIONS Nachtrag 22.12.2026): the literal of a `var` is typed by its values where it is made, and it is a defined
+// array when every element is a defined value - for every element type. A `var` is typed once, at its statement: one store of undefined (or of a
+// value that is not certainly defined) anywhere in its scope makes it a plain array from the statement on. A typed target decides for its literal.
+class Dog { public string Name = "Rex" }
+enum Mode { Off, On }
+class S {
+    // what the array is at run time, behind `any`: a defined array refuses undefined
+    public static string Is(any x) {
+        try { x[0] = undefined } catch (ArgumentException e) { return "defined: " + e.Message }
+        return "plain"
+    }
+    public static int[] Plain() { return [4, 5] }
+}
+var a = [1, 2]
+print(a is of int[])
+print(S.Is(a))
+var f = [1.5, 2]
+print(f is of float[])
+print(S.Is(f))
+var s = ["a", "b"]
+print(S.Is(s))
+var d = [new Dog()]
+print(S.Is(d))
+var b = [true, false]
+print(S.Is(b))
+var c = ['x', 'y']
+print(S.Is(c))
+var m = [Mode.On, Mode.Off]
+print(S.Is(m))
+int one = 1
+var p = [one, one + 1]
+print(S.Is(p))
+// undefined in the literal, or stored later through the variable: a plain array from the statement on
+var u = [1, undefined]
+print(S.Is(u))
+var w = [1, 2]
+print(S.Is(w))
+w[1] = undefined
+print(w[1])
+var later = [3, 4]
+print(S.Is(later))
+if (one > 5) { later = [undefined, 1] }
+// a value that is not certainly defined
+int maybe = undefined
+var q = [1, maybe]
+print(S.Is(q))
+// a literal assigned to the variable later is typed like the first
+var again = [1, 2]
+again = [7, 8, 9]
+print(again is of int[])
+print(S.Is(again))
+// a typed target decides, as before
+int t[] = [1, 2]
+print(S.Is(t))
+defined int dt[] = [1, 2]
+print(S.Is(dt))
+// a literal behind `any` is the array without an element type it was (ARRAY_OVERLOADS 7)
+any x = [1, 2]
+print(x is of int[])
+print(S.Is(x))
+// the elements of a defined array are defined values for the checker: no check into a defined target
+defined int first = a[0]
+print(first)
+// what a method gives is what its return type says
+var g = S.Plain()
+print(S.Is(g))
+//# name: a var literal is a defined array of the type its values give: typed once at its statement, a typed target decides

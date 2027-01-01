@@ -1,0 +1,6 @@
+start
+  ~Res thread local
+  ~Res in Wait
+  ~Res global 1
+  ~Boom from the thread
+  ~Res part of from the thread

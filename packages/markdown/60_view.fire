@@ -1,0 +1,1099 @@
+namespace Markdown {
+    // What the view changes while it is used (kept apart from its fields, which the root observes: a change of a field repaints the element, these
+    // repaint what they say).
+    class ViewState {
+        public string Parsed = ""
+        // the TaskMarks of the view when the text was parsed
+        public bool ParsedMarks = false
+        public bool HasDoc = false
+        public Markdown.Node Doc
+        public List<Markdown.BlockBox> Boxes
+        public defined int LayoutWidth = -1
+        public string LayoutKey = ""
+        public defined int TextLength = 0
+        // the selection: from anchor to caret (offsets in the text of the document)
+        public defined int Anchor = 0
+        public defined int Caret = 0
+        public bool Selecting = false
+        public bool Moved = false
+        public string DownUrl = ""
+        public defined int DownX = 0
+        public defined int DownY = 0
+        // the look
+        public string ThemeKey = ""
+        public Brush TextBrush
+        public Brush HeadingBrush
+        public Brush QuoteBrush
+        public Brush QuoteBar
+        public Brush RuleBrush
+        public Brush LinkBrush
+        public Brush CodeBack
+        public Brush CodeText
+        public Brush TableHead
+        public Brush TableStripe
+        public Brush CheckBrush
+        // the todo look of the boxes (TaskMarks): the ground of a box, a task that is done (its text and its box), a blocked one
+        public Brush TaskBack
+        public Brush TaskDone
+        public Brush TaskBlocked
+        public Pen TaskPen
+        public Brush SelBrush
+        public Brush Back
+        public Pen GridPen
+        public Pen MarkerPen
+        public Pen LinkPen
+        public Pen BorderPen
+        public UI.Code.Palette Palette
+        public UI.Code.FireLexer FireLexer
+        // the fonts: names for Fonts.Get ("" the console font)
+        public string FontKey = ""
+        public string BodyFont = ""
+        public string BoldFont = ""
+        public string ItalicFont = ""
+        public string BoldItalicFont = ""
+        public string CodeFont = ""
+        // the pictures the loader gave (the view owns them) and the addresses that had none
+        public Dictionary<string, Framebuffer> Images
+        public HashSet<string> Missing
+        public defined int ViewW = 0
+        public defined int ViewH = 0
+        public bool ShowV = false
+        // a scroll that waits for the layout (ScrollToAnchor before the first arrange): the block, -1 none
+        public defined int RevealBox = -1
+
+        construct() {
+            this.Boxes = new List<Markdown.BlockBox>(Owns.Values)
+            this.Images = new Dictionary<string, Framebuffer>(Owns.Values)
+            this.Missing = new HashSet<string>()
+            this.FireLexer = new UI.Code.FireLexer()
+        }
+    }
+
+    // Shows a Markdown document (docs/ui/markdown.md) with the theme of `ui`: headings, paragraphs with emphasis, code spans and code blocks (fire with
+    // the colours of ui.code), block quotes, lists with check boxes, tables, rules, links and images. Links call OnLink(url) (a link to "#anchor" without
+    // OnLink scrolls to its heading); images come from ImageLoader(url) (a lambda that gives a Framebuffer, or undefined), else - with a BasePath - from
+    // the file next to the document. The text can be selected with the mouse (double click: a word) and Ctrl+A, and copied with Ctrl+C. Long documents
+    // stay fast: a block is laid out only when it comes into view, and only what is visible is drawn.
+    //     var view = new Markdown.MarkdownView(IO.File.ReadAllText("README.md"))
+    //     view.OnLink = (url) => print(url)
+    [Markup]
+    class MarkdownView : UI.Element {
+        // The Markdown text (setting it shows the new document from the top).
+        public string Text = ""
+        // The folder that relative image paths start from ("" none: only ImageLoader gives images).
+        public string BasePath = ""
+        // Space around the document.
+        public defined int Padding = 12
+        // Colours for fire code blocks (```fire).
+        public bool HighlightCode = true
+        // The todo lists of spark (docs/tools/notes.md): the items "[ ]", "[/]" (in progress), "[#]" (blocked) and "[x]" are tasks with rounded boxes that have a
+        // ground a little darker than the page - "[/]" filled up to the diagonal and its text in the accent colour, "[#]" red, "[x]" filled with its text
+        // dimmed and struck through. Off (the default): the task lists of GitHub, "[/]" and "[#]" are text, as GitHub shows them.
+        public bool TaskMarks = false
+        // The 1 pixel frame around the view (default); a view that is a part of a bigger picture (the canvas of spark) has none.
+        public bool Bordered = true
+        // A link was clicked: OnLink(url).
+        [Names "url"]
+        public undefined lambda<string> OnLink
+        // Images: ImageLoader(url) gives a Framebuffer (the view keeps it) or undefined.
+        [NoMarkup]
+        public Framebuffer lambda<string> ImageLoader
+        [NoMarkup]
+        public UI.Scroller Vbar
+        [NoMarkup]
+        public Markdown.ViewState St
+        // The boxes that stand in the text (AddFlow), in the order of their lines.
+        [NoMarkup]
+        public List<Markdown.FlowBox> Flows
+
+        construct(string text = "", defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
+            this.Text = text
+            this.Vbar = new UI.Scroller(false)
+            this.Vbar.Owner = this
+            this.St = new Markdown.ViewState()
+            this.Flows = new List<Markdown.FlowBox>(Owns.Values)
+            this.Cursor = UI.Cursor.IBeam
+        }
+
+        public override bool Focusable() { return true }
+        public override string StyleKey() { return "MarkdownView" }
+
+        // ---- boxes in the text ----
+
+        // A box in the text before the block that starts at line `line` of the source (from 0; behind the last one: at the end), `width` wide, at the left or the
+        // right edge: the text goes around it. `content` (the view's from now on) is shown in it, `height` high (-1: as high as it wants to be); without a
+        // content the room stays free.
+        public Markdown.FlowBox AddFlow(defined int line, UI.Element content, defined int width, defined int height = -1, bool right = false) {
+            var f = new Markdown.FlowBox()
+            f.Line = line
+            f.Width = width
+            f.Height = height
+            f.Right = right
+            if (content != undefined) {
+                content.TakeTo(this)
+                content.Parent = this
+                f.Content = content
+            }
+            var at = 0
+            while (at < this.Flows.Count && this.Flows[at].Line <= line) { at = at + 1 }
+            this.Flows.Insert(at, take f)
+            if (content != undefined) { content.ParentChanged() }
+            this.St.LayoutKey = ""
+            this.Invalidate()
+            return this.Flows[at]
+        }
+
+        // Takes all boxes out of the text (their contents are destroyed).
+        public undefined ClearFlows() {
+            if (this.Flows.Count == 0) { return }
+            foreach (f in this.Flows) {
+                var c = f.Content
+                f.Content = undefined
+                if (c == undefined) { continue }
+                if (this.Host != undefined) { this.Host.Forget(c) }
+                c.Parent = undefined
+                if (c is from this) { delete c }
+            }
+            this.Flows.Clear()
+            this.St.LayoutKey = ""
+            this.Invalidate()
+        }
+
+        // The height of the box: its own, else that of its content at its width.
+        defined int FlowHeight(UI.Root root, Markdown.FlowBox f, defined int width) {
+            if (f.Content != undefined) {
+                f.Content.Measure(root, width, f.Height)
+                if (f.Height < 0) { return f.Content.Dh }
+            }
+            return UI.M.Max(0, f.Height)
+        }
+
+        // Puts a box into the text at `y` - below the ones on its side that reach further down.
+        undefined PlaceFlow(UI.Root root, Markdown.FlowBox f, defined int y) {
+            var room = UI.M.Max(40, this.St.LayoutWidth - 2 * this.Padding)
+            f.W = UI.M.Min(f.Width, room)
+            f.H = this.FlowHeight(root, f, f.W)
+            f.X = (f.Right ?? false) ? room - f.W : 0
+            f.Y = y
+            foreach (o in this.Flows) {
+                if (o == f) { break }
+                if (o.Right == f.Right || o.W + f.W + 100 > room) { f.Y = UI.M.Max(f.Y, o.Y + o.H + Markdown.FlowBox.Below()) }
+            }
+        }
+
+        // The layout of a text with boxes in it: every block at once, from the top - where a box ends decides how wide the text below it is.
+        undefined LayWithFlows(UI.Root root) {
+            foreach (f in this.Flows) { f.W = 0 }
+            var next = 0
+            var y = 0
+            foreach (b in this.St.Boxes) {
+                while (next < this.Flows.Count && this.Flows[next].Line <= b.Node.Line) {
+                    this.PlaceFlow(root, this.Flows[next], y)
+                    next = next + 1
+                }
+                b.Y = y
+                this.LayBox(root, b)
+                y = y + b.H
+            }
+            while (next < this.Flows.Count) {
+                this.PlaceFlow(root, this.Flows[next], y)
+                next = next + 1
+            }
+        }
+
+        // The height the whole document has at a width (lays out all of it: for a view that is as high as its text).
+        public defined int HeightAt(UI.Root root, defined int width) {
+            this.EnsureParsed()
+            this.EnsureLook(root)
+            this.EnsureFonts(root)
+            this.LayoutFor(root, UI.M.Max(0, width - 2), 0)
+            foreach (b in this.St.Boxes) { this.LayBox(root, b) }
+            if (this.Flows.Count == 0) { this.Positions(0) }
+            return this.Extent() + 2
+        }
+
+        public override List<UI.Element> ContextChildren() {
+            var list = new List<UI.Element>()
+            foreach (f in this.Flows) { if (f.Content != undefined) { list.Add(f.Content) } }
+            return list
+        }
+
+        public override undefined Collect(List<UI.Element> list) {
+            if (!this.Visible || !this.Enabled) { return }
+            base.Collect(list)
+            foreach (f in this.Flows) { if (f.Content != undefined) { f.Content.Collect(list) } }
+        }
+
+        // On a box in the text its content, else the view itself.
+        public override UI.Element HitTest(defined int px, defined int py) {
+            if (!this.Visible || !this.Contains(px, py)) { return undefined }
+            if (this.Flows.Count > 0 && !this.OverVBar(px, py)) {
+                foreach (f in this.Flows) {
+                    if (f.Content == undefined) { continue }
+                    var hit = f.Content.HitTest(px, py)
+                    if (hit != undefined) { return hit }
+                }
+            }
+            return base.HitTest(px, py)
+        }
+
+        // The link at a point of the screen ("" none).
+        public string LinkAt(UI.Root root, defined int px, defined int py) {
+            this.EnsureParsed()
+            var p = this.PieceAt(root, px, py)
+            return p == undefined || p.Url == undefined ? "" : p.Url
+        }
+
+        // ---- the document ----
+
+        // The tree of the text (parsed when the text changed).
+        [NoMarkup]
+        public Markdown.Node Document {
+            get {
+                this.EnsureParsed()
+                return this.St.Doc
+            }
+        }
+
+        undefined EnsureParsed() {
+            if (this.St.HasDoc && this.St.Parsed == this.Text && this.St.ParsedMarks == this.TaskMarks) { return }
+            var st = this.St
+            st.Parsed = this.Text
+            st.ParsedMarks = this.TaskMarks
+            st.HasDoc = true
+            replace st.Doc = Markdown.Parser.ParseWith(this.Text, this.TaskMarks)
+            st.Boxes.Clear()
+            foreach (child in st.Doc.Children) {
+                var box = new Markdown.BlockBox(child)
+                box.Text = Markdown.BlockText.Of(child)
+                st.Boxes.Add(take box)
+            }
+            this.Restart()
+            st.Anchor = 0
+            st.Caret = 0
+            st.LayoutWidth = -1
+            st.RevealBox = -1
+            this.Vbar.Set(0)
+            this.Invalidate()
+        }
+
+        // The offsets of the blocks in the text of the document.
+        undefined Restart() {
+            var at = 0
+            foreach (b in this.St.Boxes) {
+                b.TextStart = at
+                at = at + b.Text.Length
+            }
+            this.St.TextLength = at
+        }
+
+        // The whole text of the document as it is shown (what Ctrl+A, Ctrl+C copy).
+        [NoMarkup]
+        public string PlainText {
+            get {
+                this.EnsureParsed()
+                var sb = new StringBuilder()
+                foreach (b in this.St.Boxes) { sb.Append(b.Text) }
+                return sb.ToString()
+            }
+        }
+
+        // ---- the look ----
+
+        static defined int[32] ToRgb(defined int[32] c) { return ((c & 255) << 16) | (c & 0xFF00) | ((c >> 16) & 255) }
+
+        undefined EnsureLook(UI.Root root) {
+            var theme = root.Theme
+            var text = UI.Theme.ColorOf(theme.Text, 0)
+            if (this.Foreground != undefined) { text = UI.Theme.ColorOf(this.Foreground, text) }
+            var back = UI.Theme.ColorOf(theme.InputBack, UI.Color.Rgb(255, 255, 255))
+            if (this.Background != undefined) { back = UI.Theme.ColorOf(this.Background, back) }
+            var accent = UI.Theme.ColorOf(theme.Accent, UI.Color.Rgb(0, 120, 215))
+            defined int[32] border = trust theme.Border.Color
+            var key = "" + text + "/" + back + "/" + accent + "/" + border + "/" + (theme.CodeColors == undefined ? 0 : theme.CodeColors.Kinds[1])
+            var st = this.St
+            if (key == st.ThemeKey) { return }
+            st.ThemeKey = key
+            var t = Markdown.MarkdownView.ToRgb(text)
+            var b = Markdown.MarkdownView.ToRgb(back)
+            var a = Markdown.MarkdownView.ToRgb(accent)
+            var dark = UI.Theme.Luminance(b) < 0.3
+            replace st.Back = new SolidBrush(back)
+            replace st.TextBrush = new SolidBrush(text)
+            replace st.HeadingBrush = new SolidBrush(UI.Theme.Mix(t, a, 0.15))
+            replace st.QuoteBrush = new SolidBrush(UI.Theme.Mix(t, b, 0.35))
+            replace st.QuoteBar = new SolidBrush(UI.Theme.Mix(b, t, 0.2))
+            replace st.RuleBrush = new SolidBrush(UI.Theme.Mix(b, t, 0.15))
+            var link = accent
+            if (dark) { link = UI.Theme.Mix(a, 0xFFFFFF, 0.35) }
+            replace st.LinkBrush = new SolidBrush(link)
+            replace st.CodeBack = new SolidBrush(UI.Theme.Mix(b, t, 0.06))
+            replace st.CodeText = new SolidBrush(UI.Theme.Mix(t, b, 0.05))
+            replace st.TableHead = new SolidBrush(UI.Theme.Mix(b, t, 0.08))
+            replace st.TableStripe = new SolidBrush(UI.Theme.Mix(b, t, 0.03))
+            replace st.CheckBrush = new SolidBrush(accent)
+            replace st.TaskBack = new SolidBrush(UI.Theme.Mix(b, t, dark ? 0.16 : 0.09))
+            replace st.TaskDone = new SolidBrush(UI.Theme.Mix(t, b, 0.5))
+            replace st.TaskBlocked = new SolidBrush(UI.Theme.FromRgb(0xD9534F))
+            replace st.TaskPen = new Pen(accent, 2)
+            replace st.SelBrush = new SolidBrush(UI.Theme.Mix(b, a, 0.35))
+            replace st.GridPen = new Pen(UI.Theme.Mix(b, t, 0.2))
+            replace st.MarkerPen = new Pen(UI.Theme.Mix(t, b, 0.2))
+            replace st.LinkPen = new Pen(link)
+            replace st.BorderPen = new Pen(border)
+            replace st.Palette = UI.Code.Palette.On(theme, b)
+            st.LayoutKey = ""
+        }
+
+        undefined EnsureFonts(UI.Root root) {
+            var body = this.FontName(root)
+            var key = body + "/" + this.FontPixels(root)
+            var st = this.St
+            if (key == st.FontKey) { return }
+            st.FontKey = key
+            st.BodyFont = body
+            st.BoldFont = Markdown.MarkdownView.Variant(body, [" Bold", "-Bold", "Bold", " Semibold"])
+            st.ItalicFont = Markdown.MarkdownView.Variant(body, [" Italic", " Oblique", "-Italic", "-Oblique", "Italic"])
+            st.BoldItalicFont = Markdown.MarkdownView.Variant(body, [" Bold Italic", " Bold Oblique", "-BoldItalic", "-BoldOblique"])
+            st.CodeFont = ""
+            if (body != "") {
+                foreach (mono in ["DejaVu Sans Mono", "Cascadia Mono", "Consolas", "Menlo", "Liberation Mono", "Noto Sans Mono", "Ubuntu Mono", "FreeMono", "Nimbus Mono PS", "Courier New"]) {
+                    if (Fonts.Has(mono)) {
+                        st.CodeFont = mono
+                        break
+                    }
+                }
+            }
+            st.LayoutKey = ""
+        }
+
+        // The font `body` + one of the endings that the system has ("" none: the style is drawn with the body font).
+        static string Variant(string body, string endings[]) {
+            if (body == "") { return "" }
+            foreach (e in endings) { if (Fonts.Has(body + e)) { return body + e } }
+            return ""
+        }
+
+        // The font of a style.
+        public string FontOf(Markdown.Style style) {
+            var st = this.St
+            if (style.HasFlag(Markdown.Style.Code)) { return st.CodeFont }
+            bool bold = style.HasFlag(Markdown.Style.Bold)
+            bool italic = style.HasFlag(Markdown.Style.Italic)
+            if (bold && italic && st.BoldItalicFont != "") { return st.BoldItalicFont }
+            if (bold && st.BoldFont != "") { return st.BoldFont }
+            if (italic && st.ItalicFont != "") { return st.ItalicFont }
+            return st.BodyFont
+        }
+
+        public bool HasBold(Markdown.Style style) {
+            if (style.HasFlag(Markdown.Style.Code)) { return false }
+            return this.St.BoldFont != ""
+        }
+
+        // The size of the letters of a style (`size` > 0: that size, a heading).
+        public defined int SizeOf(UI.Root root, Markdown.Style style, defined int size) {
+            if (size > 0) { return size }
+            if (style.HasFlag(Markdown.Style.Code)) { return this.CodeSize(root) }
+            return this.FontPixels(root)
+        }
+
+        public defined int CodeSize(UI.Root root) { return UI.M.Max(8, this.FontPixels(root) * 9 / 10) }
+
+        public defined int HeadingSize(UI.Root root, defined int level) {
+            var px = this.FontPixels(root)
+            if (level == 1) { return px * 2 }
+            if (level == 2) { return px * 3 / 2 }
+            if (level == 3) { return px * 5 / 4 }
+            if (level == 4) { return px }
+            return px * 7 / 8
+        }
+
+        public defined int LineHeight(UI.Root root, Markdown.Style style, defined int size = 0) {
+            var font = this.FontOf(style)
+            return root.Renderer.TextHeight(root.FontFor(font), this.SizeOf(root, style, size)) + 2
+        }
+
+        public defined int TextWidth(UI.Root root, string text, string font, defined int size) {
+            if (text == "") { return 0 }
+            var px = size
+            if (px <= 0) { px = this.FontPixels(root) }
+            return root.Renderer.TextWidth(text, root.FontFor(font), px)
+        }
+
+        // The lexer for the language of a fenced block (only fire has one).
+        public UI.Code.ILexer LexerFor(string language) {
+            if (!this.HighlightCode) { return undefined }
+            var l = language.ToLower()
+            if (l == "fire" || l == "fi") { return this.St.FireLexer }
+            return undefined
+        }
+
+        public Brush KindBrush(defined int kind) { return this.St.Palette.Kind(kind) }
+
+        // The picture of an image: from ImageLoader, else from the file at BasePath; kept (and asked once).
+        public Framebuffer ImageFor(string url) {
+            var st = this.St
+            if (st.Images.ContainsKey(url)) { return st.Images[url] }
+            if (st.Missing.Contains(url)) { return undefined }
+            any fb = undefined
+            var loader = this.ImageLoader
+            try {
+                if (loader != undefined) { fb = loader(url) }
+                else if (this.BasePath != "" && url.IndexOf(":") < 0) { fb = Framebuffer.FromFile(this.BasePath + "/" + url) }
+            } catch (Exception e) { fb = undefined }
+            if (fb == undefined) {
+                st.Missing.Add(url)
+                return undefined
+            }
+            st.Images[url] = fb!Framebuffer
+            return st.Images[url]
+        }
+
+        // ---- layout ----
+
+        public override undefined Poll(UI.Root root) {
+            base.Poll(root)
+            foreach (f in this.Flows) { if (f.Content != undefined) { f.Content.Poll(root) } }
+            if (!this.St.HasDoc || this.St.Parsed != this.Text) { this.EnsureParsed() }
+        }
+
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            this.Cw = 320
+            this.Ch = 10 * this.TextHeight(root) + 2 * this.Padding
+        }
+
+        public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
+            this.EnsureParsed()
+            this.EnsureLook(root)
+            this.EnsureFonts(root)
+            var st = this.St
+            var innerW = UI.M.Max(0, w - 2)
+            var innerH = UI.M.Max(0, h - 2)
+            // (a content that wants another height now: the text around it is laid out again)
+            foreach (f in this.Flows) { if (f.W > 0 && f.Content != undefined && f.Height < 0 && this.FlowHeight(root, f, f.W) != f.H) { st.LayoutKey = "" } }
+            // with the bar first when the document is surely longer (keeps the layout from running twice)
+            var sv = st.ShowV
+            for (var pass = 0; pass < 3; pass = pass + 1) {
+                var vw = innerW
+                if (sv) { vw = innerW - this.Vbar.Size }
+                this.LayoutFor(root, vw, innerH)
+                var need = this.Extent() > innerH
+                if (need == sv) { break }
+                sv = need
+            }
+            if (sv != st.ShowV || st.ViewH != innerH) { this.Invalidate() }
+            st.ShowV = sv
+            st.ViewW = innerW
+            if (sv) { st.ViewW = innerW - this.Vbar.Size }
+            st.ViewH = innerH
+            this.Vbar.Extent = this.Extent()
+            this.Vbar.Viewport = innerH
+            this.Vbar.Set(this.Vbar.Offset)
+            if (st.RevealBox >= 0 && st.RevealBox < st.Boxes.Count) {
+                var target = st.Boxes[st.RevealBox]
+                st.RevealBox = -1
+                this.Vbar.Set(target.Y)
+            }
+            this.EnsureVisibleLaid(root)
+            this.Vbar.Extent = this.Extent()
+            this.Vbar.Set(this.Vbar.Offset)
+            foreach (f in this.Flows) {
+                if (f.Content == undefined) { continue }
+                f.Content.Measure(root, f.W, f.H)
+                f.Content.Arrange(root, 1 + this.Padding + f.X, 1 + this.Padding + f.Y - this.Vbar.Offset, f.W, f.H)
+            }
+        }
+
+        defined int Extent() {
+            var boxes = this.St.Boxes
+            var bottom = 0
+            if (boxes.Count > 0) { bottom = boxes[boxes.Count - 1].Y + boxes[boxes.Count - 1].H }
+            foreach (f in this.Flows) { bottom = UI.M.Max(bottom, f.Y + f.H) }
+            return bottom + 2 * this.Padding
+        }
+
+        // The layout for the width: blocks keep theirs while the width and the look stay; the others get an estimate until they are seen.
+        undefined LayoutFor(UI.Root root, defined int width, defined int height) {
+            var st = this.St
+            var key = st.ThemeKey + "|" + st.FontKey + "|" + this.Padding + "|" + this.HighlightCode
+            if (width == st.LayoutWidth && key == st.LayoutKey) { return }
+            // keep the block at the top where it is
+            var topBox = -1
+            if (st.LayoutWidth >= 0) { topBox = this.BoxIndexAt(this.Vbar.Offset) }
+            var inside = 0
+            if (topBox >= 0) { inside = this.Vbar.Offset - st.Boxes[topBox].Y }
+            st.LayoutWidth = width
+            st.LayoutKey = key
+            var lh = this.LineHeight(root, Markdown.Style.None)
+            foreach (b in st.Boxes) {
+                b.Clear()
+                b.H = (b.Node.EndLine - b.Node.Line + 1) * lh + lh / 2
+                if (b.Node.Kind == Markdown.NodeKind.Heading) { b.H = this.HeadingSize(root, b.Node.Level) + lh }
+            }
+            if (this.Flows.Count > 0) { this.LayWithFlows(root) } else { this.Positions(0) }
+            this.EnsureVisibleLaid(root)
+            if (topBox >= 0) {
+                var top = st.Boxes[topBox]
+                this.LayBox(root, top)
+                this.Positions(topBox)
+                this.Vbar.Extent = this.Extent()
+                this.Vbar.Viewport = height
+                this.Vbar.Set(top.Y + UI.M.Min(inside, top.H))
+            }
+        }
+
+        undefined Positions(defined int from) {
+            var boxes = this.St.Boxes
+            var y = 0
+            if (from > 0) { y = boxes[from - 1].Y + boxes[from - 1].H }
+            for (var i = from; i < boxes.Count; i = i + 1) {
+                boxes[i].Y = y
+                y = y + boxes[i].H
+            }
+        }
+
+        undefined LayBox(UI.Root root, Markdown.BlockBox box) {
+            if (box.Laid) { return }
+            var layout = new Markdown.Layout(root, this)
+            var before = box.Text.Length
+            layout.Lay(box, 0, UI.M.Max(40, this.St.LayoutWidth - 2 * this.Padding))
+            if (box.Text.Length != before) { this.Restart() }
+        }
+
+        // Lays out the blocks in view (and a screen around it); a block above the top that grows moves the view with it.
+        undefined EnsureVisibleLaid(UI.Root root) {
+            var st = this.St
+            var boxes = st.Boxes
+            if (boxes.Count == 0 || st.LayoutWidth < 0) { return }
+            for (var round = 0; round < 50; round = round + 1) {
+                var offset = this.Vbar.Offset
+                var from = offset - st.ViewH / 2
+                var to = offset + st.ViewH * 3 / 2 + 1
+                var changed = false
+                var first = UI.M.Max(0, this.BoxIndexAt(UI.M.Max(0, from)))
+                var i = first
+                while (i < boxes.Count && boxes[i].Y < to) {
+                    var b = boxes[i]
+                    if (!b.Laid) {
+                        var oldH = b.H
+                        var above = b.Y + oldH <= offset
+                        this.LayBox(root, b)
+                        if (b.H != oldH) {
+                            this.Positions(i)
+                            if (above) {
+                                this.Vbar.Extent = this.Extent()
+                                this.Vbar.Set(offset + b.H - oldH)
+                            }
+                            changed = true
+                            break
+                        }
+                    }
+                    i = i + 1
+                }
+                if (!changed) { break }
+            }
+            this.Vbar.Extent = this.Extent()
+        }
+
+        // The block at the y of the document (the last one below the end, -1 without blocks).
+        defined int BoxIndexAt(defined int y) {
+            var boxes = this.St.Boxes
+            if (boxes.Count == 0) { return -1 }
+            var lo = 0
+            var hi = boxes.Count - 1
+            while (lo < hi) {
+                var mid = (lo + hi + 1) / 2
+                if (boxes[mid].Y <= y) { lo = mid } else { hi = mid - 1 }
+            }
+            return lo
+        }
+
+        // ---- moving around ----
+
+        // Scrolls to the heading with this anchor ("tables", "#tables", "tables-1" for the second "Tables"); false when there is none.
+        public bool ScrollToAnchor(string anchor) {
+            this.EnsureParsed()
+            var a = anchor
+            if (a.StartsWith("#")) { a = a.Substring(1) }
+            a = a.ToLower()
+            var st = this.St
+            // (a heading with the same text as an earlier one gets "-1", "-2", ...: as GitHub and tools/docs/linkcheck.py number them)
+            var seen = new Dictionary<string, int>()
+            for (var i = 0; i < st.Boxes.Count; i = i + 1) {
+                var n = st.Boxes[i].Node
+                if (n.Kind != Markdown.NodeKind.Heading) { continue }
+                var slug = n.Anchor()
+                var count = 0
+                if (seen.ContainsKey(slug)) { count = seen[slug] }
+                seen[slug] = count + 1
+                if ((count == 0 ? slug : slug + "-" + count) == a) {
+                    this.ShowBox(i)
+                    return true
+                }
+            }
+            return false
+        }
+
+        // Scrolls to the block that holds the line of the source (from 0).
+        public undefined ScrollToLine(defined int line) {
+            this.EnsureParsed()
+            var st = this.St
+            for (var i = 0; i < st.Boxes.Count; i = i + 1) {
+                if (st.Boxes[i].Node.EndLine >= line) {
+                    this.ShowBox(i)
+                    return
+                }
+            }
+        }
+
+        undefined ShowBox(defined int index) {
+            var st = this.St
+            if (st.LayoutWidth < 0 || this.Host == undefined) {
+                st.RevealBox = index
+                return
+            }
+            // lay out everything above it, so that its place is exact
+            for (var i = 0; i <= index; i = i + 1) { this.LayBox(this.Host, st.Boxes[i]) }
+            this.Positions(0)
+            this.Vbar.Extent = this.Extent()
+            this.Vbar.Set(st.Boxes[index].Y)
+            this.EnsureVisibleLaid(this.Host)
+            this.Vbar.Set(st.Boxes[index].Y)
+            this.Invalidate()
+        }
+
+        // The first pixel row of the document that is shown.
+        [NoMarkup]
+        public defined int ScrollOffset {
+            get { return this.Vbar.Offset }
+            set { this.Vbar.Set(value) }
+        }
+
+        // ---- selection ----
+
+        [NoMarkup]
+        public defined int SelectionStart { get { return UI.M.Min(this.St.Anchor, this.St.Caret) } }
+        [NoMarkup]
+        public defined int SelectionEnd { get { return UI.M.Max(this.St.Anchor, this.St.Caret) } }
+
+        public undefined Select(defined int from, defined int to) {
+            this.EnsureParsed()
+            this.St.Anchor = UI.M.Clamp(from, 0, this.St.TextLength)
+            this.St.Caret = UI.M.Clamp(to, 0, this.St.TextLength)
+            this.Invalidate()
+        }
+
+        public undefined SelectAll() { this.Select(0, this.St.TextLength) }
+
+        // The text between the two ends of the selection.
+        [NoMarkup]
+        public string SelectedText {
+            get {
+                var a = this.SelectionStart
+                var b = this.SelectionEnd
+                if (a >= b) { return "" }
+                var sb = new StringBuilder()
+                foreach (box in this.St.Boxes) {
+                    var s = box.TextStart
+                    var e = s + box.Text.Length
+                    if (e <= a || s >= b) { continue }
+                    var from = UI.M.Max(a, s) - s
+                    var to = UI.M.Min(b, e) - s
+                    sb.Append(box.Text.Substring(from, to - from))
+                }
+                return sb.ToString()
+            }
+        }
+
+        public undefined Copy() {
+            var t = this.SelectedText
+            if (t != "") { Clipboard.SetText(t) }
+        }
+
+        // ---- hit tests ----
+
+        bool OverVBar(defined int px, defined int py) { return this.St.ShowV && px >= this.Ax + 1 + this.St.ViewW && py >= this.Ay + 1 && py < this.Ay + 1 + this.St.ViewH }
+
+        // The piece at a point of the screen (undefined: none); `box` gets its block.
+        Markdown.Piece PieceAt(UI.Root root, defined int px, defined int py) {
+            var cy = py - (this.Ay + 1 + this.Padding) + this.Vbar.Offset
+            var cx = px - (this.Ax + 1 + this.Padding)
+            var i = this.BoxIndexAt(cy)
+            if (i < 0) { return undefined }
+            var box = this.St.Boxes[i]
+            this.LayBox(root, box)
+            var ly = cy - box.Y
+            foreach (p in box.Pieces) {
+                if (cx >= p.X && cx < p.X + p.W && ly >= p.Y && ly < p.Y + p.H) { return p }
+            }
+            return undefined
+        }
+
+        // The box of a task (a check box of a task list; with TaskMarks also "[/]" and "[#]") at a point of the screen: the line of its item in the
+        // source (from 0), -1 when the point is on no box. A host that ticks tasks off (the canvas of spark) changes that line of its text.
+        public defined int TaskAt(UI.Root root, defined int px, defined int py) {
+            this.EnsureParsed()
+            var cy = py - (this.Ay + 1 + this.Padding) + this.Vbar.Offset
+            var cx = px - (this.Ax + 1 + this.Padding)
+            var i = this.BoxIndexAt(cy)
+            if (i < 0) { return -1 }
+            var box = this.St.Boxes[i]
+            this.LayBox(root, box)
+            var ly = cy - box.Y
+            foreach (d in box.Decos) {
+                if (d.Kind == Markdown.DecoKind.CheckBox && d.Line >= 0 && cx >= d.X - 2 && cx < d.X + d.W + 2 && ly >= d.Y - 2 && ly < d.Y + d.H + 2) { return d.Line }
+            }
+            return -1
+        }
+
+        // The offset in the text of the document nearest to a point of the screen.
+        defined int OffsetAt(UI.Root root, defined int px, defined int py) {
+            var st = this.St
+            var cy = py - (this.Ay + 1 + this.Padding) + this.Vbar.Offset
+            var cx = px - (this.Ax + 1 + this.Padding)
+            if (cy < 0) { return 0 }
+            var i = this.BoxIndexAt(cy)
+            if (i < 0) { return 0 }
+            var box = st.Boxes[i]
+            this.LayBox(root, box)
+            var ly = cy - box.Y
+            if (ly >= box.H) { return box.TextStart + box.Text.Length }
+            // the row: the one under the point (and across it, for the cells of a table), else the nearest
+            var best = -1
+            int[64] bestD = 1000000000
+            for (var r = 0; r < box.RowCount(); r = r + 1) {
+                var y0 = box.RowY[r]
+                var y1 = y0 + box.RowH[r]
+                int[64] d = 0
+                if (ly < y0) { d = y0 - ly } else if (ly >= y1) { d = ly - y1 + 1 }
+                if (cx < box.RowX0[r] - 8 || cx > box.RowX1[r] + 8) { d = d + 100000 }
+                if (d < bestD) {
+                    bestD = d
+                    best = r
+                }
+            }
+            if (best < 0) { return box.TextStart }
+            var a = box.RowFirst[best]
+            var b = box.RowEnd(best)
+            var local = -1
+            for (var k = a; k < b; k = k + 1) {
+                var p = box.Pieces[k]
+                if (p.Start < 0) { continue }
+                if (local < 0 || cx >= p.X) { local = p.Start + this.CharAt(root, p, cx - p.X) }
+                if (cx < p.X + p.W) { break }
+            }
+            if (local < 0) {
+                // a row of markers only: the start of what follows
+                for (var k2 = b; k2 < box.Pieces.Count; k2 = k2 + 1) {
+                    if (box.Pieces[k2].Start >= 0) { return box.TextStart + box.Pieces[k2].Start }
+                }
+                return box.TextStart + box.Text.Length
+            }
+            return box.TextStart + local
+        }
+
+        // The character of the piece that `dx` pixels from its left falls on (the nearer edge).
+        defined int CharAt(UI.Root root, Markdown.Piece p, defined int dx) {
+            var n = p.Text.Length
+            if (dx <= 0 || n == 0) { return 0 }
+            var prev = 0
+            for (var k = 1; k <= n; k = k + 1) {
+                var w = this.TextWidth(root, p.Text.Substring(0, k), p.Font, p.Size)
+                if (dx < (prev + w) / 2) { return k - 1 }
+                prev = w
+            }
+            return n
+        }
+
+        // The start and end of the word around an offset.
+        undefined SelectWordAt(defined int offset) {
+            var st = this.St
+            var i = this.BoxIndexAt(0)
+            foreach (box in st.Boxes) {
+                var s = box.TextStart
+                var e = s + box.Text.Length
+                if (offset < s || offset > e) { continue }
+                var t = box.Text
+                var a = offset - s
+                var b = a
+                while (a > 0 && Markdown.MarkdownView.WordChar(t[a - 1])) { a = a - 1 }
+                while (b < t.Length && Markdown.MarkdownView.WordChar(t[b])) { b = b + 1 }
+                st.Anchor = s + a
+                st.Caret = s + b
+                this.Invalidate()
+                return
+            }
+        }
+
+        static bool WordChar(char c) { return c.IsLetterOrDigit() || c == '_' }
+
+        // ---- the mouse and the keys ----
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            if (button != 1) { return }
+            var st = this.St
+            if (this.OverVBar(px, py)) {
+                this.Vbar.Press(py - (this.Ay + 1), st.ViewH)
+                return
+            }
+            var offset = this.OffsetAt(root, px, py)
+            st.DownX = px
+            st.DownY = py
+            st.Moved = false
+            st.DownUrl = ""
+            var p = this.PieceAt(root, px, py)
+            if (p != undefined) { st.DownUrl = p.Url }
+            if (root.ClickCount >= 2) {
+                this.SelectWordAt(offset)
+                return
+            }
+            if (UI.Keyboard.Shift(root.Modifiers)) { st.Caret = offset } else {
+                st.Anchor = offset
+                st.Caret = offset
+            }
+            st.Selecting = true
+            this.Invalidate()
+        }
+
+        public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
+            var st = this.St
+            if (this.Vbar.Dragging) {
+                this.Vbar.Drag(py - (this.Ay + 1), st.ViewH)
+                return
+            }
+            if (!st.Selecting) { return }
+            if (UI.M.Abs(px - st.DownX) + UI.M.Abs(py - st.DownY) > 3) { st.Moved = true }
+            // above or below the view: it scrolls along
+            if (py < this.Ay + 1) { this.Vbar.By(-this.LineHeight(root, Markdown.Style.None)) }
+            else if (py > this.Ay + 1 + st.ViewH) { this.Vbar.By(this.LineHeight(root, Markdown.Style.None)) }
+            this.EnsureVisibleLaid(root)
+            var offset = this.OffsetAt(root, px, py)
+            if (offset != st.Caret) {
+                st.Caret = offset
+                this.Invalidate()
+            }
+        }
+
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
+            var st = this.St
+            this.Vbar.Release()
+            if (!st.Selecting) { return }
+            st.Selecting = false
+            if (st.Moved || st.DownUrl == "") { return }
+            var p = this.PieceAt(root, px, py)
+            if (p == undefined || p.Url != st.DownUrl) { return }
+            st.Anchor = st.Caret
+            this.FollowLink(p.Url)
+        }
+
+        // A link: OnLink(url), else an anchor in this document.
+        public undefined FollowLink(string url) {
+            var handler = Handler.Live(this.OnLink)
+            if (handler != undefined) {
+                handler(url)
+                return
+            }
+            if (url.StartsWith("#")) { this.ScrollToAnchor(url) }
+        }
+
+        public override undefined Hover(UI.Root root, defined int px, defined int py) { this.Vbar.SetHover(this.OverVBar(px, py)) }
+
+        public override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
+            if (this.OverVBar(px, py)) { return UI.Cursor.Arrow }
+            var p = this.PieceAt(root, px, py)
+            if (p != undefined && p.Url != "") { return UI.Cursor.Hand }
+            return this.Cursor
+        }
+
+        public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
+            if (dy == 0 || !this.St.ShowV) { return false }
+            this.Vbar.By(-dy * 3 * this.LineHeight(root, Markdown.Style.None))
+            this.EnsureVisibleLaid(root)
+            return true
+        }
+
+        public override bool CanPan() { return this.St.ShowV }
+        public override bool Dragging() { return this.Vbar.Dragging }
+        public override bool PanBy(UI.Root root, defined int dx, defined int dy) {
+            if (!this.St.ShowV) { return false }
+            this.Vbar.By(-dy)
+            this.EnsureVisibleLaid(root)
+            return true
+        }
+        public override bool KeepsMouseDrag() { return true }
+
+        public override bool WantsKey(UI.Keys key) {
+            return key == UI.Keys.Up || key == UI.Keys.Down || key == UI.Keys.Home || key == UI.Keys.End || key == UI.Keys.PageUp || key == UI.Keys.PageDown
+        }
+
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            var ctrl = UI.Keyboard.Shortcut(mod)
+            var lh = this.LineHeight(root, Markdown.Style.None)
+            var page = UI.M.Max(lh, this.St.ViewH - lh)
+            if (ctrl && key == UI.Keys.A) { this.SelectAll() }
+            else if (ctrl && (key == UI.Keys.C || key == UI.Keys.Insert)) { this.Copy() }
+            else if (key == UI.Keys.Up) { this.Vbar.By(-lh) }
+            else if (key == UI.Keys.Down) { this.Vbar.By(lh) }
+            else if (key == UI.Keys.PageUp) { this.Vbar.By(-page) }
+            else if (key == UI.Keys.PageDown || key == UI.Keys.Space) { this.Vbar.By(page) }
+            else if (key == UI.Keys.Home) { this.Vbar.Set(0) }
+            else if (key == UI.Keys.End) {
+                // (the blocks at the end may grow when they are laid out: to the end again until it stays)
+                for (var i = 0; i < 4; i = i + 1) {
+                    this.Vbar.Set(this.Vbar.Max())
+                    this.EnsureVisibleLaid(root)
+                }
+                this.Vbar.Set(this.Vbar.Max())
+            }
+            else { return }
+            this.EnsureVisibleLaid(root)
+        }
+
+        // ---- drawing ----
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            this.EnsureLook(root)
+            var st = this.St
+            var r = root.Renderer
+            r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, st.Back)
+            var pen = st.BorderPen
+            if (this.Focused) { pen = root.Theme.BorderFocus }
+            // (over the blocks and the bar: drawn when the view is done)
+            if (this.Bordered) { root.Frame(ax, ay, this.ActualWidth, this.ActualHeight, pen, 0) }
+            root.PushClip(ax + 1, ay + 1, st.ViewW, st.ViewH)
+            var offset = this.Vbar.Offset
+            var selA = this.SelectionStart
+            var selB = this.SelectionEnd
+            var left = ax + 1 + this.Padding
+            var top = ay + 1 + this.Padding - offset
+            var i = UI.M.Max(0, this.BoxIndexAt(UI.M.Max(0, offset - this.Padding)))
+            while (i < st.Boxes.Count) {
+                var box = st.Boxes[i]
+                var by = top + box.Y
+                if (by > ay + 1 + st.ViewH) { break }
+                if (by + box.H >= ay && root.Needs(ax, by, this.ActualWidth, box.H)) {
+                    this.LayBox(root, box)
+                    this.DrawBox(root, box, left, by, selA, selB)
+                }
+                i = i + 1
+            }
+            foreach (f in this.Flows) {
+                if (f.Content != undefined && top + f.Y < ay + 1 + st.ViewH && top + f.Y + f.H > ay) { root.DrawChild(f.Content, left + f.X, top + f.Y) }
+            }
+            root.PopClip()
+            if (st.ShowV) { this.Vbar.Draw(root, ax + 1 + st.ViewW, ay + 1, st.ViewH) }
+        }
+
+        // A box of a todo list: rounded, with a ground a little darker than the page; by the state of the task: open (the outline), in progress (the accent
+        // colour: outline and the lower right half, up to the diagonal), blocked (red, two bars), done (filled, a tick).
+        undefined DrawTask(Renderer r, Markdown.Deco d, defined int x, defined int y) {
+            var st = this.St
+            var white = new Pen(UI.Color.Rgb(255, 255, 255), 2)
+            if (d.Task == 3) {
+                r.FillRoundRect(x, y, d.W, d.H, d.Radius, st.TaskBlocked)
+                r.DrawLine(x + d.W * 2 / 5, y + d.H / 4, x + d.W * 2 / 5, y + d.H * 3 / 4, white)
+                r.DrawLine(x + d.W * 3 / 5, y + d.H / 4, x + d.W * 3 / 5, y + d.H * 3 / 4, white)
+                return
+            }
+            if (d.Task == 1) {
+                r.FillRoundRect(x, y, d.W, d.H, d.Radius, st.TaskDone)
+                r.DrawLine(x + d.W / 5, y + d.H / 2, x + d.W * 2 / 5, y + d.H * 3 / 4, white)
+                r.DrawLine(x + d.W * 2 / 5, y + d.H * 3 / 4, x + d.W * 4 / 5, y + d.H / 4, white)
+                return
+            }
+            r.FillRoundRect(x, y, d.W, d.H, d.Radius, st.TaskBack)
+            if (d.Task == 2) {
+                var half = new float[6]
+                half[0] = x + d.W - 1
+                half[1] = y + 1
+                half[2] = x + d.W - 1
+                half[3] = y + d.H - 1
+                half[4] = x + 1
+                half[5] = y + d.H - 1
+                r.FillPolygon(half, st.CheckBrush)
+                r.DrawRoundRect(x, y, d.W, d.H, d.Radius, st.TaskPen)
+                return
+            }
+            r.DrawRoundRect(x, y, d.W, d.H, d.Radius, d.Pen)
+        }
+
+        undefined DrawBox(UI.Root root, Markdown.BlockBox box, defined int bx, defined int by, defined int selA, defined int selB) {
+            var r = root.Renderer
+            var st = this.St
+            foreach (d in box.Decos) {
+                var x = bx + d.X
+                var y = by + d.Y
+                if (d.Kind == Markdown.DecoKind.Fill) {
+                    if (d.Radius > 0) { r.FillRoundRect(x, y, d.W, d.H, d.Radius, d.Brush) } else { r.FillRect(x, y, d.W, d.H, d.Brush) }
+                } else if (d.Kind == Markdown.DecoKind.Frame) {
+                    r.DrawRect(x, y, d.W, d.H, d.Pen)
+                } else if (d.Kind == Markdown.DecoKind.CheckBox && d.Task >= 0) {
+                    this.DrawTask(r, d, x, y)
+                } else if (d.Kind == Markdown.DecoKind.CheckBox) {
+                    if (d.Checked) {
+                        r.FillRoundRect(x, y, d.W, d.H, d.Radius, d.Brush)
+                        var pen = new Pen(UI.Color.Rgb(255, 255, 255), 2)
+                        r.DrawLine(x + d.W / 5, y + d.H / 2, x + d.W * 2 / 5, y + d.H * 3 / 4, pen)
+                        r.DrawLine(x + d.W * 2 / 5, y + d.H * 3 / 4, x + d.W * 4 / 5, y + d.H / 4, pen)
+                    } else {
+                        r.DrawRoundRect(x, y, d.W, d.H, d.Radius, d.Pen)
+                    }
+                } else if (d.Kind == Markdown.DecoKind.Dot) {
+                    r.FillCircle(x + d.W / 2, y + d.H / 2, d.W / 2, d.Brush)
+                } else if (d.Kind == Markdown.DecoKind.Ring) {
+                    r.DrawCircle(x + d.W / 2, y + d.H / 2, d.W / 2, d.Pen)
+                }
+            }
+            // the selection behind the text
+            var s0 = selA - box.TextStart
+            var s1 = selB - box.TextStart
+            if (s1 > 0 && s0 < box.Text.Length && selA < selB) {
+                foreach (p in box.Pieces) {
+                    if (p.Start < 0) { continue }
+                    var pe = p.Start + p.Text.Length
+                    var hitsBreak = p.Text == "" && p.Start >= s0 && p.Start < s1
+                    if (!hitsBreak && (pe <= s0 || p.Start >= s1)) { continue }
+                    var a = UI.M.Max(0, s0 - p.Start)
+                    var b = UI.M.Min(p.Text.Length, s1 - p.Start)
+                    var xa = this.TextWidth(root, p.Text.Substring(0, a), p.Font, p.Size)
+                    var xb = p.W
+                    if (b < p.Text.Length) { xb = this.TextWidth(root, p.Text.Substring(0, b), p.Font, p.Size) }
+                    if (hitsBreak) { xb = xa + 4 }
+                    r.FillRect(bx + p.X + xa, by + p.Y, UI.M.Max(1, xb - xa), p.H, st.SelBrush)
+                }
+            }
+            foreach (p in box.Pieces) {
+                var x = bx + p.X
+                var y = by + p.Y
+                if (p.Image != undefined) {
+                    r.BlitScaled(p.Image, 0, 0, p.Image.Width(), p.Image.Height(), x, y, p.W, p.H, BlitMode.Blend)
+                    continue
+                }
+                if (p.Text == "") { continue }
+                if (p.Style.HasFlag(Markdown.Style.Image)) {
+                    r.DrawRect(x, y + 1, p.W, p.H - 2, st.GridPen)
+                    root.Renderer.DrawText(x + 4, y + 2, p.Text, p.Brush, undefined, root.FontFor(p.Font), p.Size)
+                    continue
+                }
+                if (p.Back != undefined) { r.FillRect(x, y, p.W, p.H, p.Back) }
+                var font = root.FontFor(p.Font)
+                if (p.Style.HasFlag(Markdown.Style.FakeBold)) {
+                    // (bold without a bold font: the synthetic bold of the renderer, one drawing - not the text twice, one pixel apart)
+                    r.TextBold = true
+                    r.DrawText(x, y + 1, p.Text, p.Brush, undefined, font, p.Size)
+                    r.TextBold = false
+                } else { r.DrawText(x, y + 1, p.Text, p.Brush, undefined, font, p.Size) }
+                if (p.Style.HasFlag(Markdown.Style.Link)) {
+                    var tw = this.TextWidth(root, p.Text.TrimEnd(), p.Font, p.Size)
+                    r.DrawLine(x, y + p.H - 2, x + tw, y + p.H - 2, st.LinkPen)
+                }
+                if (p.Style.HasFlag(Markdown.Style.Strike)) {
+                    var sw = this.TextWidth(root, p.Text.TrimEnd(), p.Font, p.Size)
+                    r.DrawLine(x, y + p.H / 2 + 1, x + sw, y + p.H / 2 + 1, st.MarkerPen)
+                }
+            }
+        }
+    }
+}

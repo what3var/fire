@@ -1,10 +1,10 @@
 #import "json"
 class Q {
-    defined int n
-    [NonSerialized] defined int hidden
-    [NonSerialized] defined float : m dist
-    int plain
-    Bump() { this.hidden = this.hidden + 2; this.dist = this.dist + 1m; this.n = this.n + 1 }
+    public defined int n
+    [NonSerialized] public defined int hidden
+    [NonSerialized] public defined float : m dist
+    public int plain
+    public Bump() { this.hidden = this.hidden + 2; this.dist = this.dist + 1m; this.n = this.n + 1 }
 }
 var q = Json.Deserialize<Q>("{\"n\": 4}")
 q.Bump()

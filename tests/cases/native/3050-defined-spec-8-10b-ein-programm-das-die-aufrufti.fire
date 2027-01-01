@@ -1,10 +1,10 @@
 class M {
-    static defined int Mix(defined int a, defined int b) { return a * 31 + b }
+    public static defined int Mix(defined int a, defined int b) { return a * 31 + b }
 }
-class Item { int v = 1 }
+class Item { public int v = 1 }
 class Holder {
-    Item kept
-    Keep(Item it) { if (try it.TakeTo(this)) { this.kept = it } }
+    public Item kept
+    public Keep(Item it) { if (try it.TakeTo(this)) { this.kept = it } }
 }
 int s = 0
 for (int i = 0; i < 100; i++) { s = M.Mix(s, i) % 1000 }

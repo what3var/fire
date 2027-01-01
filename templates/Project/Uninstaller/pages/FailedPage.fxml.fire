@@ -1,0 +1,36 @@
+#import "ui"
+#import "platform"
+
+namespace Uninstaller {
+    [Markup]
+    class FailedPage : FailedPageBase {
+        bool Cancelled { get { return this.State.Installation.State == Platform.State.Cancelled } }
+
+        public override string Title() { return this.Cancelled ? "failed.title.Cancelled" : "failed.title.Failed" }
+        public override bool IsShown() { return this.State.TakenBack }
+        public override bool IsStep() { return false }              // (the bar stays where the work stopped)
+
+        public override undefined Refresh() {
+            var installation = this.State.Installation
+            var result = installation.Result
+            // Why, in the user's language; Installation.Error is English and stands in the log. These three results say it themselves, the others have a Reason.
+            var clear = result == Platform.Result.Cancelled || result == Platform.Result.NoRights || result == Platform.Result.ProgramRunning
+            this.text.Text = Texts.Text(clear ? "failed." + result : "reason." + installation.Reason)
+            this.failedFile.Text = installation.FailedFile
+            this.failedFile.Visible = installation.FailedFile != ""
+            // What it is like now. (After a crash in the middle of the way back the next start goes on with it.)
+            this.after.Text = Texts.Text(installation.Interrupted ? "failed.halfway" : "failed.takenBack")
+            this.after.Visible = !clear && installation.Reason != Platform.Reason.AnotherInstallation
+            this.red.Visible = !this.Cancelled                  // (cancelled: grey, nothing went wrong)
+            this.show.Text = Texts.Text(this.log.Visible ? "failed.hideLog" : "failed.log")
+            this.filePart.Visible = installation.LogFile != ""
+            this.file.Text = installation.LogFile
+        }
+
+        public override undefined ShowClicked(any sender) {
+            this.log.SetText(this.State.Installation.LogText)
+            this.log.Visible = !this.log.Visible
+            this.Refresh()
+        }
+    }
+}

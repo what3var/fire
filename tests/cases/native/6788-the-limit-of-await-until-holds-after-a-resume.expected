@@ -1,0 +1,24 @@
+on m1
+timeout
+on m2
+timeout
+on m3
+inner timeout
+2
+handler has time
+timeout
+end 3
+ded 1
+ded 4
+on t1
+timeout
+on t2
+timeout
+on t3
+inner timeout
+2
+handler has time
+timeout
+end 3
+ded 1
+ded 4

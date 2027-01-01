@@ -1,0 +1,3 @@
+warning TC043: 'any' != 'bool' may be undefined at run time, not true: when 'a' is not a bool (a bool and a value of another kind are never equal) - 'if (a == true)' is the safe test (its 'else' takes false, undefined and every other kind) (line 6)
+warning TC043: 'any' != 'string' may be undefined at run time, not true: when 'a' is not a string (a string and a value of another kind are never equal) - cast it first ('a!string') where it certainly is one, or test it ('a is of string') (line 7)
+warning TC043: !('any' == 'int') may be undefined at run time, not true: when 'a' is not a number (a number and a value of another kind are never equal) - cast it first ('a!int') where it certainly is one, or test it ('a is of int') (line 8)

@@ -1,0 +1,47 @@
+class Box<T> {
+	public List<T[]> F
+	public string Put(List<T[]> l) { return "put" }
+	public string Two(List<T[][]> l) { return "two" }
+	public string Enum(IEnumerable<T[]> l) { return "enum" }
+	public string Dict(Dictionary<string, T[]> l) { return "dict" }
+	public string Arr(T[] lambda<T[]> f) { return "f" }
+	public List<T[]> Get() { return new List<T[]>() }
+}
+class M {
+	public static List<T[]> S<T>(T x) { return new List<T[]>() }
+	public static string Two<T>(T x, List<T[]> l) { return "ok" }
+	public static string One<T>(List<T[]> l) { return "one" }
+	public static string I(List<int[]> l) { return "i" }
+	public static string I8(List<int[8][]> l) { return "i8" }
+	public static string IA(List<int:any[]> l) { return "ia" }
+}
+Box<int> b = new Box<int>()
+Box<int[8]> b8 = new Box<int[8]>()
+Box<int[64]> b64 = new Box<int[64]>()
+Box<int:m> bm = new Box<int:m>()
+int[8] v = 3
+int w = 3
+byte y = 1
+print(b.Put(new List<int[]>()))
+print(b.Two(new List<int[][]>()))
+print(b.Enum(new List<int[]>()))
+print(b.Dict(new Dictionary<string, int[]>()))
+print(b.Arr((int a[]) => a))
+print(b8.Put(new List<int[8][]>()))
+print(b64.Put(new List<int[]>()))
+print(b.Put(new List<int[64][]>()))
+print(bm.Put(new List<int:m[]>()))
+print(M.I(M.S(w)))
+print(M.I8(M.S<int[8]>(3)))
+print(M.I(b.Get()))
+print(M.One(new List<int[8][]>()))
+print(M.One(new List<int[]>()))
+b.F = new List<int[]>()
+int a8[] = [1]
+b.F.Add(a8)
+b.F.Add([1, 2])
+int[8] a9[] = [1]
+b8.Get().Add(a9)
+print(M.Two(w, new List<int[]>()))
+print(M.I(M.S(w + 1)))
+//# name: The width of T[] in a type argument - the right ones pass

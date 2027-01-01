@@ -1,0 +1,28 @@
+// Lambdas made in a round keep copies of its variables; their own bodies have parameters, captures and blocks side by side
+class D { public string n; construct(string n) { this.n = n } destruct() { print("~" + this.n) } }
+class P {
+    public static undefined Run() {
+        any fs[] = new any[4]
+        for (int i = 0; i < 4; i++) {
+            int a = i * 10
+            if (i % 2 == 0) { int b = a + 1; string s = "s" + i; fs[i] = take (() => { int sum = 0; for (int k = 0; k < 3; k++) { int t = a + b + k; if (t % 2 == 0) { int u = t; sum += u } } return sum + s.length }) }
+            else { fs[i] = take (() => a) }
+        }
+        foreach (f in fs) { print(f()) }
+        int calls = 0
+        for (int i = 0; i < 3; i++) {
+            D d = new D("d" + i)
+            int k = 5
+            any g = (int x, int y) => { while (x < y) { int z = x + k; if (z > 7) { any r = new D("made" + z); return r } x++ } return d }
+            any got = g(i, 3)
+            print(got.n)
+            calls++
+        }
+        print(calls)
+    }
+}
+P.Run()
+var twice = (int n) => { int r = 0; for (int i = 0; i < n; i++) { int j = i; r += j * 2 } return r }
+for (var i = 0; i < 3; i++) { var q = i + 2; print(twice(q)) }
+print("end")
+//# name: Blocks: lambdas that capture variables of a round, blocks in lambdas with captures

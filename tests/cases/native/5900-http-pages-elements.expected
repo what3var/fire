@@ -1,0 +1,18 @@
+id="f2" class="f-radio"><div class="f-rhead">Pay</div><div class="f-ropts" style="flex-direction:column;gap:6px"><label class="f-check"><input type="r
+id="f3" class="f-combo" style="width:140px;height:24px;"><option value="-1" hidden selected></option><option value="0">S &lt;small&gt;</option><option value="1"
+id="f4" class="f-slider"><input type="range" data-k="slide" min="0" max="10" step="1" value="100"></div><textarea data-k="input" i
+id="f5" class="f-text f-area" style="width:100px;height:60px;" wrap="off">
+a
+b</
+id="f6" class="f-text" style="width:160px;height:24px;" valu
+id="f7" class="f-progress"><i style="width:25.0%"></i><span></span></div><div data-k="step
+radio {"patches": [{"e": 1, "t": "radio", "v": true, "n": true, "fg": "", "bg": ""}, {"e": 2, "t": "", "v": true, "n": true, "sel": 1, "fg": "", "bg": ""}]}
+combo {"patches": [{"e": 3, "t": "", "v": true, "n": true, "sel": 1, "fg": "", "bg": ""}]}
+slider, too far {"patches": [{"e": 1, "t": "slider 10", "v": true, "n": true, "fg": "", "bg": ""}, {"e": 4, "t": "", "v": true, "n": true, "val": 10, "txt": "10", "fg": "", "bg": ""}]}
+area {"patches": [{"e": 5, "t": "x\ny", "v": true, "n": true, "fg": "", "bg": "", "q": 3}]}
+text, too long {"patches": [{"e": 6, "t": "secr", "v": true, "n": true, "fg": "", "bg": "", "q": 1}]}
+stepper {"patches": [{"e": 8, "t": "two", "v": true, "n": true, "prev": true, "next": true, "fg": "", "bg": ""}]}
+tab True
+ignored True
+still there {"patches": [{"e": 1, "t": "slider 2", "v": true, "n": true, "fg": "", "bg": ""}, {"e": 4, "t": "", "v": true, "n": true, "val": 2, "txt": "2", "fg": "", "bg": ""}]}
+

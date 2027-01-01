@@ -1,5 +1,5 @@
-/* fire VM in C: threads, tasks, actors, `sync globals`, cancellation (docs/spec/VM_C.md "Threads", phase B step 3) - on the thread model of the runtime
- * (L1): fire threads hold the GIL while they run fire code (FIRE_GIL - one system thread per fire thread, the model of a debug build); the interpreter
+/* fire VM in C: threads, tasks, actors, `sync globals`, cancellation (docs/spec/VM_C.md "Threads") - on the thread model of the runtime
+ *: fire threads hold the GIL while they run fire code (FIRE_GIL - one system thread per fire thread, the model of a debug build); the interpreter
  * gives it up where the generated code does (the safe points: the entry of a function - pollSignals - and a loop's jump back - pollLoop) and in the
  * waits of the runtime. Everything else is the runtime's: sections, jobs of the main program, mailboxes, channels, completions, cancellation, rule 10
  * (toMainGlobals), the end of the program (mainFinish).
@@ -7,14 +7,14 @@
  * Every strand that runs code of the program has a Vm of its own (a fire thread, the home of an actor that is a thread; vmStrandNew): its operand stack,
  * frames, scopes. What belongs to the program - its classes, descriptors, interned type arguments - stays the main program's (`top`). g_vmCur is the
  * strand's (thread-local). A fire thread's global scope holds its own slots; the slots below `sharedCount` are the main program's globals, which the
- * thread reads directly and writes in a section (VM.cs LoadSharedGlobal/StoreSharedGlobal; the generator: G<slot> with sectionScopeEnter).
+ * thread reads directly and writes in a section (the generator: G<slot> with sectionScopeEnter).
  *
- * The callbacks of the runtime that have no context (VM_SPIKE point 1): the body of a thread (`void (*)(const Value*)`) and the function of a message
+ * The callbacks of the runtime that have no context (docs/spec/VM_C.md: callbacks without context): the body of a thread (`void (*)(const Value*)`) and the function of a message
  * (MsgFn) get what the VM needs in the values they are given - the function to run and the number of arguments as two numbers in front of the arguments
  * (inert values: the runtime copies, counts and releases them like any number); `catch threads`/`catch terminate` handlers are a fixed pool of
  * trampolines (VM_CATCHES), each with the function of its index. */
 
-static void vmFreeDead(Vm* vm);
+static void vmFreeDead(Vm* vm, int32_t from);
 static void vmPluginsShare(void);                          /* (vm_plugin.c) */
 static void vmPlClaim(Vm* vm, Value v, OwnList* scope);    /* (vm_plugin.c) */
 static Vm* g_vmMain;              /* the main program of the script that runs (its globals are the shared domain) */
@@ -23,40 +23,82 @@ static Vm* g_vmMain;              /* the main program of the script that runs (i
 typedef struct VmFireStart { fire_atomic32 started; char* trailer; } VmFireStart;
 
 /* ---- strands ---- */
+/* The big blocks of a strand - the stack of values (1 MB) and the frames (about 2 MB) - come from the system as pages that cost nothing until they are touched,
+ * and go back with it when the strand ends. A thread uses a few KB of them. From malloc they were a problem: the allocator hands blocks of that size - after the
+ * first one was freed - from the arena of the thread (glibc raises its mmap threshold), calloc writes zeros into all of it and the arenas keep what they got:
+ * 450 KB of resident memory for every thread that lives (2,000 threads: 900 MB), 9 KB with pages of their own. */
+#if !defined(_WIN32) && (defined(__unix__) || defined(__APPLE__) || defined(__linux__))
+#define VM_BIG_MMAP 1
+#include <sys/mman.h>
+#ifndef MAP_ANONYMOUS
+#define MAP_ANONYMOUS MAP_ANON
+#endif
+#endif
+static void* vmBigAlloc(size_t n) {
+#if defined(_WIN32)
+    return VirtualAlloc(NULL, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+#elif defined(VM_BIG_MMAP)
+    void* p = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS
+#ifdef MAP_NORESERVE
+        | MAP_NORESERVE
+#endif
+        , -1, 0);
+    return p == MAP_FAILED ? NULL : p;
+#else
+    return fire_calloc(1, n);
+#endif
+}
+static void vmBigFree(void* p, size_t n) {
+    if (!p) return;
+#if defined(_WIN32)
+    (void)n;
+    VirtualFree(p, 0, MEM_RELEASE);
+#elif defined(VM_BIG_MMAP)
+    munmap(p, n);
+#else
+    (void)n;
+    free(p);
+#endif
+}
 static Vm* vmStrandNew(Vm* top, uint32_t sharedCount) {
-    Vm* vm = (Vm*)malloc(sizeof(Vm));
+    Vm* vm = (Vm*)fire_malloc(sizeof(Vm));
     if (!vm) outOfMemory();
     *vm = *top;   /* (what belongs to the program: prog, descriptors, class ids, argv) */
-    vm->stack = (Value*)malloc(VM_STACK * sizeof(Value));
-    vm->frames = (VmFrame*)calloc(VM_FRAMES, sizeof(VmFrame));
+    vm->stack = (Value*)vmBigAlloc(VM_STACK * sizeof(Value));
+    vm->frames = (VmFrame*)vmBigAlloc(VM_FRAMES * sizeof(VmFrame));
     if (!vm->stack || !vm->frames) outOfMemory();
     vm->sp = 0; vm->nframes = 0;
+    vm->frameLimit = VM_FRAMES_SOFT; vm->spLimit = VM_SP_SOFT;
     vm->freeScopes = NULL;
     vm->pinned = NULL;
     vm->dbg = NULL;   /* (the debugger: its own, vm_debug.c) */
-    vm->failed = 0; vm->quiet = 0; vm->terminated = 0; vm->exitCode = 0;
+    vm->failed = 0; vm->ending = 0; vm->quiet = 0; vm->terminated = 0; vm->exitCode = 0;
     vm->ret = Undef();
     vm->copyMask = 0;
+    vm->holdNext = NULL;
     vm->pendingTArgs = NULL; vm->pendingTArgsFor = 0; vm->pendingExplicit = 0; vm->pendingTArgsN = 0; vm->pendingArgNames = NULL;
     vm->initNext = false;
     vm->dead = NULL;
+    vm->stepped = NULL;
     vm->exitJump = NULL;
     vm->nfin = 0;
     vm->top = top;
     vm->sharedCount = sharedCount;
     vm->isStrand = 1;
+    vm->low = 0;
     vm->awaitNext = 0;
     vm->threadTrailer = NULL;
     vm->dgSeen = NULL;
+    vm->freeBlocks = NULL;
     vm->global = scNew(vm, NULL);
     scReserve(vm->global, sharedCount + 16);
     while (vm->global->n < sharedCount) vm->global->slots[vm->global->n++] = Undef();   /* (placeholders: the main program's slots) */
     vm->global->hi = vm->global->n;
     return vm;
 }
-/* The end of a strand: its frames, scopes and what they own go (destructors run - not after a failure, `keepGlobal`: the global scope's objects live on
- * in the graveyard, an exception among them is on its way to the main program). */
-static void vmStrandFree(Vm* vm, bool keepGlobal) {
+/* The end of a strand: its frames, scopes and what they own go (destructors run - not after a failure of the runtime, which keeps them quiet; an exception that
+ * ends the thread is not among them: it travels to the main program, owned by nobody, and the global scope of the strand goes in the usual way). */
+static void vmStrandFree(Vm* vm) {
     Handler* stop = NULL;
     while (g_handlers && g_handlers != stop) {
         Handler* h = g_handlers;
@@ -65,27 +107,21 @@ static void vmStrandFree(Vm* vm, bool keepGlobal) {
     }
     g_pending = NULL;
     clearUnwind();
-    vmFreeDead(vm);
     while (vm->nframes > 0) {
         VmFrame* f = &vm->frames[vm->nframes - 1];
         vmLeaveTo(vm, f, vmStopOf(vm, f));
         vm->nframes--;
     }
+    vmFreeDead(vm, 0);
+    vmFreeStepped(vm, 0);
     vm->sp = 0;
-    if (keepGlobal) {
-        uint32_t i;
-        leave(&vm->global->temp);
-        graveyardAdd(&vm->global->own);
-        for (i = 0; i < vm->global->hi; i++) release(vm->global->slots[i]);
-        vm->global->n = vm->global->hi = 0;
-        vm->global->nextFree = vm->freeScopes; vm->freeScopes = vm->global;
-    } else scLeave(vm, vm->global);
+    scLeave(vm, vm->global);
     vmFreePinned(vm);
-    while (vm->freeScopes) { VmScope* s = vm->freeScopes; vm->freeScopes = s->nextFree; free(s->slots); free(s->names); free(s); }
+    scFree(vm);
     vmDbgFree(vm);
     vmDgSeenFree(vm);
-    free(vm->stack);
-    free(vm->frames);
+    vmBigFree(vm->stack, VM_STACK * sizeof(Value));
+    vmBigFree(vm->frames, VM_FRAMES * sizeof(VmFrame));
     free(vm->threadTrailer);
     free(vm);
 }
@@ -103,6 +139,7 @@ static void vmThreadBody(const Value* args) {
     adoptTravel(&vm->global->own);   /* (the copies `taking` made: the thread's own) */
     for (i = 0; i < argc; i++) scDefine(vm->global, args[3 + i]);
     fire_atomic_storeRelease(&((VmFireStart*)(uintptr_t)args[2].i)->started, 1);   /* (it runs: the `fire` that started it goes on) */
+    if (!p->chunk->fused) vmPrepare(vm->prog, p->chunk, vm->global->n, true);   /* (the first thread of this `fire`) */
     {
         VmFrame* f = &vm->frames[0];
         memset(f, 0, sizeof *f);
@@ -118,7 +155,6 @@ static void vmThreadBody(const Value* args) {
         vm->failed = 2;
         if (!vm->quiet) { vm->quiet = 1; g_zombies.quiet++; }
         g_zombies.depth = 0;
-        g_threadFailed = 1;
         terminateRequest(Int(1));
     }
     vm->exitJump = NULL;
@@ -126,7 +162,7 @@ static void vmThreadBody(const Value* args) {
     g_leaving = 1;   /* (the thread's end: no more signals while its global scope goes) */
     {
         int quiet = vm->quiet;
-        vmStrandFree(vm, g_threadFailed != 0);
+        vmStrandFree(vm);
         if (g_pool.top) poolRelease(0);   /* (what the thread still had in its temporary pool: threadEntry frees the pool as it is) */
         if (quiet) g_zombies.quiet--;
     }
@@ -134,7 +170,43 @@ static void vmThreadBody(const Value* args) {
     g_globalOwn = NULL;
 }
 
-/* `fire [dedicated] [taking ...] [with ...] { body }` (VM.cs OpCode.Fire, CppGenerator OpCode.Fire): the values on the stack - the `taking` ones
+/* One call of `await [ ... ]` on a thread of its own (fire_rt.h awaitItemMain), beside the strand of `caller`, which waits for it: with its global scope, when
+ * it is a fire thread; the slots of the main program's globals are read directly and written in sections, as in every fire thread. */
+const void* fire_vmSelf(void) { return g_vmCur; }
+void fire_vmAwaitCall(const void* caller, Value lam, const Value* args, OwnList* list) {
+    const Vm* from = (const Vm*)caller;
+    Vm* vm = vmStrandNew(g_vmMain, from->isStrand ? from->sharedCount : g_vmMain->global->n);
+    VmScope* own = vm->global;
+    jmp_buf jb;
+    if (from->isStrand) vm->global = from->global;
+    g_vmCur = vm;
+    vm->exitJump = &jb;
+    if (setjmp(jb) == 0) {
+        fire_vmTraceCut(1);   /* (a trace of it ends at its lambda) */
+        (void)callLam(lam, 3, args, list);
+        fire_vmTraceCut(0);
+    } else {
+        /* (a run-time error of the runtime: as in vmThreadBody) */
+        vm->failed = 2;
+        if (!vm->quiet) { vm->quiet = 1; g_zombies.quiet++; }
+        g_zombies.depth = 0;
+        terminateRequest(Int(1));
+    }
+    vm->exitJump = NULL;
+    vm->global = own;
+    {
+        UnwindState left = g_unwind;   /* (`leave`, `terminate`: the one that waits goes on with it) */
+        int quiet = vm->quiet;
+        clearUnwind();
+        vmStrandFree(vm);
+        if (g_pool.top) poolRelease(0);
+        if (quiet) g_zombies.quiet--;
+        g_unwind = left;
+    }
+    g_vmCur = NULL;
+}
+
+/* `fire [dedicated] [taking ...] [with ...] { body }` : the values on the stack - the `taking` ones
  * (the last `handover` ones moved, the others copied), then the `with` ones (a channel: an end of its own). False: an exception (a [NoCopy] value). */
 static bool vmFire(Vm* vm, VmFrame* fr, VmProto* body, uint32_t globalSlots, uint32_t taking, uint32_t flags, uint32_t handover) {
     uint32_t with = (flags & 1) == 0 ? 0 : ((flags >> 2) > 1 ? (flags >> 2) : 1);
@@ -144,6 +216,7 @@ static bool vmFire(Vm* vm, VmFrame* fr, VmProto* body, uint32_t globalSlots, uin
     VmFireStart start;
     OwnList* travel;
     if (argc > 256) fatal("fire: too many values for the thread.");
+    if (FIRE_UNLIKELY(g_fireDeny & FIRE_CAP_BIT(FIRE_CAP_THREAD))) { fireSandboxDeny(FIRE_CAP_THREAD, "fire"); return false; }   /* (the sandbox, docs/spec/SANDBOX.md) */
     if (taking > 0 && !((copies == 0 || takingNoCopyFree(first, copies)) && (handover == 0 || handoverFree(first + copies, handover)))) return false;
     travel = newTravel();
     for (i = 0; i < copies; i++) av[3 + i] = takeCopy(first[i], travel);
@@ -168,7 +241,7 @@ static bool vmFire(Vm* vm, VmFrame* fr, VmProto* body, uint32_t globalSlots, uin
     }
     (void)fr;
     av[0] = VM_PTRV(body);
-    av[1] = Int((int64_t)globalSlots | ((int64_t)argc << 32));
+    av[1] = IntW((int64_t)globalSlots | ((int64_t)argc << 32), 0, 64);
     if (!g_domainOn) { ensureDomain(); vmPluginsShare(); }   /* (the plugins' scopes join the domain too) */
     av[2] = VM_PTRV(&start);
     fire_atomic_store(&start.started, 0);
@@ -176,7 +249,7 @@ static bool vmFire(Vm* vm, VmFrame* fr, VmProto* body, uint32_t globalSlots, uin
     if (flags & 2) fireThreadDedicated(vmThreadBody, av, argc + 3, travel);
     else fireThread(vmThreadBody, av, argc + 3, travel);
     /* (the thread gets the GIL once before the one that started it goes on: what it does first does not race against how fast the starter runs - a
-     * `terminate` at its start stops a short loop of the starter, as in the C# VM, whose threads begin while the interpreter is slower) */
+     * `terminate` at its start stops a short loop of the starter) */
     gilRelease();
     while (!fire_atomic_loadAcquire(&start.started)) fire_plat_sleepMs(0);
     gilAcquire();
@@ -185,6 +258,28 @@ static bool vmFire(Vm* vm, VmFrame* fr, VmProto* body, uint32_t globalSlots, uin
 
 /* ---- the main program's globals from a fire thread ---- */
 static VmScope* vmGlobalsOf(Vm* vm, uint32_t slot) { return slot < vm->sharedCount ? vm->top->global : vm->global; }
+/* Does the instruction at `ip` read the shared domain - a global or a static field of the main program, an object or array of the domain? False unless
+ * another thread is inside a section (g_sectRun; vmRun asks): then the thread waits first, as natively without the GIL (THREADING_DESIGN 4.5). Between two
+ * instructions, so what others ask of the thread meanwhile is served in peace. A call of a method that writes is a section of its own and waits there. */
+static FIRE_NOINLINE bool vmSectReads(const Vm* vm, const uint8_t* ip, const Value* sp) {
+    int n = 0, i;
+    if (!g_sectRun || !g_isThread) return false;
+    switch (*ip) {
+        case OP_LoadGlobal: case OP_ArithGlobalConstPop: case OP_AddressOfGlobal: return (uint32_t)(ip[1] | (ip[2] << 8)) < vm->sharedCount;
+        case OP_GetStaticField: case OP_AddressOfStatic: return true;
+        case OP_GetField: case OP_HasMember: case OP_ForeachBegin: case OP_CopyValue: case OP_FormatValue: case OP_AddressOfField: n = 1; break;
+        case OP_ArrayGet: case OP_AddressOfIndex: case OP_Add: case OP_ArithChecked: n = 2; break;
+        case OP_Eq: case OP_NotEq: case OP_JumpIfNotEq: case OP_JumpIfNotNotEq:   /* (two objects: a frozen object compares what it holds) */
+            if (sp[-1].kind != K_Class || sp[-2].kind != K_Class) return false;
+            n = 2; break;
+        case OP_ForeachItem: return sharedValue(sp[-3]);
+        case OP_CallNative: case OP_CallExtern: n = ip[3]; break;
+        case OP_CallMethod: n = ip[3] + 1; break;
+        default: return false;
+    }
+    for (i = 1; i <= n; i++) if (sharedValue(sp[-i])) return true;
+    return false;
+}
 /* A store into a global variable of the main program from a thread (a slot below sharedCount): one section; an object goes there by rule 10 (fresh or
  * taken: moved, else the ArgumentException). False: the exception is set. */
 static bool vmStoreShared(Vm* vm, VmScope* s, uint32_t slot, Value v, const char* what) {
@@ -208,6 +303,7 @@ static Value vmMsgFn(Value self, const Value* args, OwnList* list) {
     Vm* vm = g_vmCur;
     VmProto* m = (VmProto*)(uintptr_t)args[0].i;
     int argc = (int)args[1].i;
+    const char* names = args[1].i >> 32 ? (const char*)(uintptr_t)args[2 + argc].i : NULL;   /* (named arguments: behind the arguments) */
     Value r;
     (void)list;
     OwnList* al = g_argIn;
@@ -215,8 +311,9 @@ static Value vmMsgFn(Value self, const Value* args, OwnList* list) {
     int32_t base;
     if (!vm) return Undef();
     g_argIn = NULL;
-    if (vm->sp + (uint32_t)argc + 64 > VM_STACK) fatal("Stack overflow: the operand stack is full.");
+    if (!vmRoom(vm, argc)) return Undef();
     for (i = 0; i < argc; i++) vm->stack[vm->sp++] = args[2 + i];
+    vm->pendingArgNames = names;
     vmPushCall(vm, m, argc, 0, self, FR_NESTED);
     {   /* what came with the message (its unclaimed arguments - m.own of the runtime, the argument list of a job) is the call's: the method keeps what it
          * takes, the rest dies with its scope (SPEC 2.4; the generated code: the callee takes the argument list on entry) */
@@ -256,11 +353,11 @@ static void vmArgListEnd(OwnList* al, Vm* vm) {
 static bool vmThreadArgs(Vm* vm, VmProto* m, Value* a, uint32_t argc) {
     uint64_t mask = vm->copyMask;
     OwnList* temp = &vm->frames[vm->nframes - 1].scope->temp;
-    uint32_t i;
+    uint32_t i, refs = vmArgRefs(vm, m, (int)argc);
     vm->copyMask = 0;
     for (i = 0; i < argc && i < 16 && mask; i++) {
         uint32_t bits = (uint32_t)(mask >> (4 * i)) & 15u;
-        if (bits == 3) { if (!((m->refMask >> i) & 1)) a[i] = ptrRead(a[i]); }
+        if (bits == 3) { if (!((refs >> i) & 1)) a[i] = ptrRead(a[i]); }
         else if (bits == 1 || bits == 2) { a[i] = copyValue(a[i], bits == 2, temp); if (g_unwind.active) return false; }
         else if (bits == 5 && ownedOf(a[i]) && takeAlive(a[i])) takeToList(a[i], temp);
     }
@@ -269,7 +366,7 @@ static bool vmThreadArgs(Vm* vm, VmProto* m, Value* a, uint32_t argc) {
 static int vmThreadCall(Vm* vm, VmProto* m, Value recv, uint32_t argc, const char* name) {
     OwnList al;
     bool aw = vm->awaitNext != 0;
-    Value av[2 + 64];
+    Value av[3 + 64];
     Value* a = vm->stack + vm->sp - argc;
     Value r;
     uint32_t i;
@@ -279,7 +376,7 @@ static int vmThreadCall(Vm* vm, VmProto* m, Value recv, uint32_t argc, const cha
     av[1] = Int((int64_t)argc);
     if ((asObj(recv)->h.flags & 8) && leafAlive(recv)) {
         if (aw && actorAtHome(recv)) return 0;
-        if (vm->pendingArgNames) {   /* (VM.RejectArgNames) */
+        if (vm->pendingArgNames) {   /* */
             vm->pendingArgNames = NULL;
             fireError("ArgumentException", "Named arguments are not possible for a method of an actor.");
             return -1;
@@ -298,9 +395,11 @@ static int vmThreadCall(Vm* vm, VmProto* m, Value recv, uint32_t argc, const cha
         } else {
             if (!vmThreadArgs(vm, m, a, argc)) return -1;
             for (i = 0; i < argc; i++) av[2 + i] = a[i];
+            i = argc + 2;
+            if (vm->pendingArgNames) { av[1] = IntW((int64_t)argc | ((int64_t)1 << 32), 0, 64); av[i++] = VM_PTRV(vm->pendingArgNames); vm->pendingArgNames = NULL; }
             vmArgList(&al, a, argc);
             g_argIn = &al;   /* (what is fresh goes with the call: rule 10) */
-            r = globalsCall(recv, vmMsgFn, av, argc + 2, name);
+            r = globalsCall(recv, vmMsgFn, av, i, name);
             g_argIn = NULL;
             vmArgListEnd(&al, vm);
         }
@@ -338,7 +437,8 @@ static void vmRegisterCatch(Vm* vm, VmProto* p, bool threads, const char* typeNa
         int32_t type = -1;
         if (typeName && typeName != vmName(vm->prog, "Exception")) {
             VmClass* c = vmClassNamed(vm->prog, typeName);
-            type = c ? (int32_t)c->id + 1 : 0x7FFFFFFF;
+            int32_t k = c ? -1 : vmIfaceFind(vm, typeName);   /* (`catch threads (IBoom e)`: an interface derived from IException, as vmResolveHandler) */
+            type = c ? (int32_t)c->id + 1 : k >= 0 ? VM_IFACE_TYPE + k : 0x7FFFFFFF;
         }
         registerThreadsCatch(type, g_vmCatchFns[g_vmCatchCount++]);
     }
@@ -439,6 +539,7 @@ static void vmThreadsBegin(Vm* vm) {
     if (!once) { once = true; fire_threadsInit(); }
     gilAcquire();
     g_vmMain = vm;
+    g_failExit = 0;   /* (a script that runs after another one in this process: nothing has failed yet) */
     vm->top = vm;
     g_domainRoot = &vm->global->own;
     g_attnMask = 7u;
@@ -450,15 +551,35 @@ static void vmThreadsFinish(Vm* vm) {
     if (vm->failed && !terminateRequested()) terminateRequest(Int(1));   /* (an exception nothing caught ends the program: its threads leave) */
     mainFinish();
 }
+/* The script runs in the mode Debug (reportDroppedAtEnd: an exception that is dropped while the script ends is told then). */
+bool fire_vmDebugMode(void) { return g_vmMain && g_vmMain->prog && g_vmMain->prog->mode == 0; }
+/* An exception of a fire thread or a job that no `catch threads` handler of the main program takes (deliverThreadExceptions): reported by the caller, then the main
+ * program ends as at the bottom handler - the open scopes and the globals are destroyed, destructors included, the exception dies with the global scope, exit code 1. */
+void fire_vmMainFail(Value e) {
+    Vm* vm = g_vmMain;
+    if (!vm) exitNow(1);
+    if (!vm->failed) vmEmbedUnhandled(e);
+    if (e.kind == K_Class && leafAlive(e)) takeGlobal(asObj(e));
+    vm->failed = 1;
+    g_failExit = 1;   /* (what the other threads send from now on is reported, not delivered: deliverThreadExceptions) */
+    if (!terminateRequested()) terminateRequest(Int(1));   /* (the other threads leave, as when the script ends with an exception) */
+    startLeave();   /* (like `leave`: the frames are left, their scopes destroyed, the end of the script goes on from there - as fire_failEnd does natively) */
+}
+
 static bool vmNoThreads(void* ctx) { (void)ctx; return fire_atomic_load(&g_threadsLive) == 0; }
-static void vmThreadsEnd(void) {
-    uint32_t i;
-    /* (threads still there - the end of the main program jumped out of mainFinish, a fatal error: they leave like at terminate, then they are joined) */
+/* (threads still there - the end of the main program jumped out of mainFinish, a fatal error: they leave like at terminate; waited for up to 10 s) */
+static void vmThreadsStop(void) {
     if (fire_atomic_load(&g_threadsLive) > 0) {
+        UnwindState saved = g_unwind;   /* (the unwinding of the script that ends goes on after the wait) */
         if (!terminateRequested()) terminateRequest(Int(1));
         clearUnwind();
         (void)blockUntil(vmNoThreads, NULL, false, steadyMs() + 10000);
+        g_unwind = saved;
     }
+}
+static void vmThreadsEnd(void) {
+    uint32_t i;
+    vmThreadsStop();
     {
         PtrVec list;
         fire_mutex_lock(&g_thrM);
@@ -466,19 +587,17 @@ static void vmThreadsEnd(void) {
         g_threadList.items = NULL; g_threadList.count = 0; g_threadList.cap = 0;
         fire_mutex_unlock(&g_thrM);
         gilRelease();   /* (a thread that ends gives the GIL back last: the join waits for it without it) */
-        for (i = 0; i < list.count; i++) fire_thread_join((fire_thread*)list.items[i]);
+        for (i = 0; i < list.count; i++) { ThreadSlot* sl = (ThreadSlot*)list.items[i]; fire_thread_join(sl->t); free(sl); }
         gilAcquire();
         free(list.items);
     }
-    { Value e; while (pendingExcPop(&e)) { (void)e; } }   /* (what no `catch threads` took: it lives in the graveyard, which goes now) */
-    /* (the graveyard: what threads that failed left - their exceptions went to the main program) */
-    for (i = 0; i < g_graveyard.count; i++) { OwnList* l = (OwnList*)g_graveyard.items[i]; destroyList(l); free(l); }
-    free(g_graveyard.items); g_graveyard.items = NULL; g_graveyard.count = g_graveyard.cap = 0;
+    pendingExcClear();   /* (what no `catch threads` took and mainFinish did not get to: a fatal error ended the script) */
     if (terminateRequested()) { Value v = g_terminate.value; if (!ownedOf(v)) release(v); }
     destroyList(&g_terminateOwn);
     fire_atomic_store(&g_terminate.requested, 0);
     g_terminate.value = Undef();
     fire_atomic_store(&g_attn, 0);
+    fire_atomic_store(&g_sectBusy, 0);
     g_leaving = 0;
     g_domainOn = false;
     g_domainRoot = NULL;

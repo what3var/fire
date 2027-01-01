@@ -1,0 +1,41 @@
+#import "Base"
+#strict
+// Every `var` here needs its type (#strict): the classes of an imported library by their short names are known to the type checker like by the full ones
+class Mine : Thing { public string More() { var f = First; return f.Name + Count } }
+var c = Thing.Count
+int c1 = c
+var f = Thing.First
+string f1 = f.Name
+var l = Thing.Label
+string l1 = l
+var k = Kind.Big
+var k2 = Thing.First.Size
+var m = Thing.Make("x")
+string m1 = m.Name
+var a = Thing.All()
+var a0 = a[0].Name
+var s = Thing.Same("q")
+string s1 = s
+var s2 = Thing.Same(4)
+int s3 = s2
+var b = new Box<int>(); b.Value = 3
+int b1 = b.Value
+var b2 = Box.Size
+var d = Inner.Deep.Get()
+int d1 = d.X
+var d2 = Inner.Deep.N
+Thing lambda<string> r = Thing.Make
+var r1 = r("z").Name
+var mm = new Mine()
+var mn = mm.Name
+var mk = Mine.Make("w").Name
+var t = new Thing().Title()
+any q = m
+var q1 = q!Thing
+var q2 = q1.Name
+var q3 = q is of Thing
+foreach (x in Thing.All()) { var y = x.Name; print(y) }
+var fn = (Thing z) => z.Name
+var fr = fn(m)
+print($"{c1}{f1}{l1}{k}{k2}{m1}{a0}{s1}{s3}{b1}{b2}{d1}{d2}{r1}{mn}{mk}{t}{q2}{q3}{fr}{mm.More()}")
+

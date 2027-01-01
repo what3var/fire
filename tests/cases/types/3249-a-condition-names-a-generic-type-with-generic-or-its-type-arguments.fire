@@ -1,0 +1,11 @@
+// SPEC 5.8: a condition names a generic class or interface like every other type: `generic X` or `X<...>` (TC045); `generic` before a class that is not generic (TC046)
+class Animal { }
+class A<T> where T is of IEnumerable { public T v }
+interface I<T> where T is of List { }
+class M { public static undefined F<T>(T a) where T is of Dictionary { } }
+class extends T[] { public undefined G() where T is of List { } }
+class B<T> where T is of generic Animal { public T v }
+class C<T> where T is of List<List> { public T v }
+class D<T> where T is of generic List { public T v }
+var x = new D<int[]>()
+var y = new D<int>()

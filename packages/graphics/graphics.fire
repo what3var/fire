@@ -1,5 +1,4 @@
 class HandleUnavailableException : Exception {
-    string message
 
     construct(string message) {
         this.message = message
@@ -23,7 +22,6 @@ enum BlitMode {
 
 // A graphics call with unsuitable data (e.g. a buffer of the wrong size, a palette index outside 0-255).
 class GraphicsException : Exception {
-    string message
 
     construct(string message) {
         this.message = message
@@ -36,129 +34,154 @@ class ImageException : GraphicsException {
 }
 
 class Framebuffer {
-    defined int id
+    public defined int Id
 
-    // mode: ColorMode.Rgba (default) or ColorMode.Palette. (mode -2 is internal: an empty shell for the factory methods below.)
+    // mode: ColorMode.Rgba (default) or ColorMode.Palette - `new Framebuffer(width, height, ColorMode.Palette)` - or the same as an int (0 Rgba,
+    // 1 Palette): `new Framebuffer(width, height, 1)`. (mode -2 is internal: an empty shell for the factory methods below.)
     construct(defined int width, defined int height, defined int mode = 0) {
         if (mode == -2) {
-            this.id = 0
+            this.Id = 0
         } else {
-            this.id = __GRPHFbCreate(width, height, mode)
-            if (this.id == -1) {
+            this.Id = __GRPHFbCreate(width, height, mode)
+            if (this.Id == -1) {
                 throw new HandleUnavailableException("The framebuffer could not be created.")
             }
         }
     }
 
+    construct(defined int width, defined int height, ColorMode mode) {
+        this.Id = __GRPHFbCreate(width, height, mode!int)
+        if (this.Id == -1) {
+            throw new HandleUnavailableException("The framebuffer could not be created.")
+        }
+    }
+
     destruct() {
-        if (this.id > 0) {
-            __GRPHFbDestroy(this.id)
+        if (this.Id > 0) {
+            __GRPHFbDestroy(this.Id)
         }
     }
 
     // Load an image: PNG, BMP or GIF - as the content of a file (FromImage: a byte buffer with the bytes of the file) or from a path
     // (FromFile; the host decides what may be read). The framebuffer has the size of the image. mode -1 (default): like the image -
     // an image with a palette (PNG with palette, GIF, BMP up to 8 bit) becomes a palette framebuffer with the palette of the file, everything else
-    // RGBA; ColorMode.Rgba / ColorMode.Palette forces a mode (an RGBA image is then mapped onto the default palette).
+    // RGBA; ColorMode.Rgba / ColorMode.Palette (or the int 0 / 1) forces a mode (an RGBA image is then mapped onto the default palette).
     // Error: ImageException.
-    static Framebuffer FromImage(byte data[], defined int mode = -1) {
+    public static Framebuffer FromImage(byte data[], defined int mode = -1) {
         var fb = new Framebuffer(0, 0, -2)
-        fb.id = __GRPHFbLoadImage(data, mode)
-        if (fb.id < 0) {
+        fb.Id = __GRPHFbLoadImage(data, mode)
+        if (fb.Id < 0) {
             throw new ImageException(__GRPHFbLastError())
         }
         return fb
     }
 
+    public static Framebuffer FromImage(byte data[], ColorMode mode) { return Framebuffer.FromImage(data, mode!int) }
+
     // An image from an embedded resource (`Framebuffer.FromResource(new Resource("images/logo.png"))`): the file is inside the program.
-    static Framebuffer FromResource(any resource, defined int mode = -1) {
+    public static Framebuffer FromResource(any resource, defined int mode = -1) {
         return Framebuffer.FromImage(resource.Bytes(), mode)
     }
 
-    static Framebuffer FromFile(string path, defined int mode = -1) {
+    public static Framebuffer FromResource(any resource, ColorMode mode) { return Framebuffer.FromImage(resource.Bytes(), mode!int) }
+
+    public static Framebuffer FromFile(string path, defined int mode = -1) {
         var fb = new Framebuffer(0, 0, -2)
-        fb.id = __GRPHFbLoadFile(path, mode)
-        if (fb.id < 0) {
+        fb.Id = __GRPHFbLoadFile(path, mode)
+        if (fb.Id < 0) {
             throw new ImageException(__GRPHFbLastError())
         }
         return fb
     }
+
+    public static Framebuffer FromFile(string path, ColorMode mode) { return Framebuffer.FromFile(path, mode!int) }
 
     // Raw pixels from a byte buffer, row by row from top to bottom: ColorMode.Rgba width*height*4 bytes (R, G, B, A per pixel),
     // ColorMode.Palette width*height bytes (one index per pixel) and optionally a palette (768 bytes RGB or 1024 bytes RGBA).
-    static Framebuffer FromPixels(defined int width, defined int height, any pixels, defined int mode = 0, any palette = undefined) {
+    public static Framebuffer FromPixels(defined int width, defined int height, any pixels, defined int mode = 0, any palette = undefined) {
         var fb = new Framebuffer(0, 0, -2)
-        fb.id = __GRPHFbFromPixels(width, height, pixels, mode, palette)
-        if (fb.id < 0) {
+        fb.Id = __GRPHFbFromPixels(width, height, pixels, mode, palette)
+        if (fb.Id < 0) {
             throw new ImageException(__GRPHFbLastError())
         }
         return fb
     }
 
-    defined int Width() { return __GRPHFbWidth(this.id) }
-    defined int Height() { return __GRPHFbHeight(this.id) }
+    public static Framebuffer FromPixels(defined int width, defined int height, any pixels, ColorMode mode, any palette = undefined) {
+        return Framebuffer.FromPixels(width, height, pixels, mode!int, palette)
+    }
+
+    public defined int Width() { return __GRPHFbWidth(this.Id) }
+    public defined int Height() { return __GRPHFbHeight(this.Id) }
 
     // Brings the framebuffer to a new size: the content is kept at the top left, what is added is transparent (palette: index 0). Valid are both sides from 1 to 16384
     // and at most 64 million pixels; for any other size (for example 0 for a minimised window) it stays as it is, and the answer is false.
     // A console (renderer) on this framebuffer follows the new size; pointers to the pixels (natives) are no longer valid afterwards.
-    bool Resize(defined int width, defined int height) { return __GRPHFbResize(this.id, width, height) }
-    defined int Mode() { return __GRPHFbMode(this.id) }
+    public bool Resize(defined int width, defined int height) { return __GRPHFbResize(this.Id, width, height) }
+    public defined int Mode() { return __GRPHFbMode(this.Id) }
 
     // Raw data: RGBA 4 bytes per pixel (R, G, B, A), palette 1 byte per pixel (the index); ByteCount() is the size.
-    defined int ByteCount() { return __GRPHFbByteCount(this.id) }
+    public defined int ByteCount() { return __GRPHFbByteCount(this.Id) }
 
     // On the GPU (docs/spec/UI_PLATFORM.md, part 4): the drawing the GPU does goes there; the pixels come back only when something reads them (GetPixel, a window, a
     // drawing the GPU does not do) - and only when the GPU drew since. false where there is no GPU (Framebuffer.GpuError() says why), for a palette framebuffer,
     // on a board. FIRE_GFX_GPU=1 in the environment puts every RGBA framebuffer there.
-    bool Accelerated {
-        get { return __GRPHFbGetAccelerated(this.id) }
-        set { __GRPHFbSetAccelerated(this.id, value) }
+    public bool Accelerated {
+        get { return __GRPHFbGetAccelerated(this.Id) }
+        set { __GRPHFbSetAccelerated(this.Id, value) }
     }
-    static string GpuError() { return __GRPHFbGpuError() }
+    public static string GpuError() { return __GRPHFbGpuError() }
     // How often pictures came back from the GPU to the CPU so far (a window that shows an accelerated framebuffer takes them from the GPU: part 4.4) - for tests
-    static defined int GpuReadbacks() { return __GRPHFbGpuReadbacks() }
-    defined int ReadByte(defined int offset) { return __GRPHFbReadByte(this.id, offset) }
-    undefined WriteByte(defined int offset, defined int value) { __GRPHFbWriteByte(this.id, offset, value) }
-    byte[] ReadBytes() { return __GRPHFbReadBytes(this.id) }
+    public static defined int GpuReadbacks() { return __GRPHFbGpuReadbacks() }
+    public defined int ReadByte(defined int[64] offset) { return __GRPHFbReadByte(this.Id, offset) }
+    public undefined WriteByte(defined int[64] offset, defined int value) { __GRPHFbWriteByte(this.Id, offset, value) }
+    public byte[] ReadBytes() { return __GRPHFbReadBytes(this.Id)!byte[] }
     // The framebuffer as the bytes of a PNG file (RGBA, 8 bits per channel): to save it (IO.File.WriteAllBytes) or to put it on the clipboard. A palette framebuffer
     // is resolved through its palette (its transparent index becomes transparent); Framebuffer.FromImage reads it back.
-    byte[] ToPng() { return __GRPHFbToPng(this.id) }
-    undefined WriteBytes(byte data[]) {
-        if (!__GRPHFbWriteBytes(this.id, data)) {
+    public byte[] ToPng() { return __GRPHFbToPng(this.Id)!byte[] }
+    public undefined WriteBytes(byte data[]) {
+        if (__GRPHFbWriteBytes(this.Id, data) == false) {
             throw new GraphicsException(__GRPHFbLastError())
         }
     }
 
     // The 256-colour palette (for a palette framebuffer it is the colour table of the image, for an RGBA framebuffer it resolves palette indices
-    // that are given as a colour). Colours are r + g*256 + b*65536 + a*16777216 (alpha 255 = opaque).
-    defined int GetPaletteColor(defined int index) {
-        any color = __GRPHFbGetPaletteColor(this.id, index)
-        if (color < 0) {
+    // that are given as a colour). Colours are the 32 bits r + g*256 + b*65536 + a*16777216 (alpha 255 = opaque), an int[32].
+    public defined int[32] GetPaletteColor(defined int index) {
+        any color = __GRPHFbGetPaletteColor(this.Id, index)
+        if (color == undefined) {
             throw new GraphicsException(__GRPHFbLastError())
         }
-        return color
+        return color!int[32]
     }
-    undefined SetPaletteColor(defined int index, defined int color) {
-        if (!__GRPHFbSetPaletteColor(this.id, index, color)) {
+    public undefined SetPaletteColor(defined int index, defined int[32] color) {
+        if (__GRPHFbSetPaletteColor(this.Id, index, color) == false) {
             throw new GraphicsException(__GRPHFbLastError())
         }
     }
-    undefined SetPaletteRgb(defined int index, defined int r, defined int g, defined int b) { this.SetPaletteColor(index, r + g * 256 + b * 65536 + 255 * 16777216) }
+    public undefined SetPaletteRgb(defined int index, defined int r, defined int g, defined int b) {
+        this.SetPaletteColor(index, (r + g * 256!int[64] + b * 65536 + 0xFF000000)$int[32])
+    }
     // 768 bytes (R, G, B per entry) or, with withAlpha, 1024 bytes (R, G, B, A)
-    any ReadPalette(bool withAlpha = false) { return __GRPHFbReadPalette(this.id, withAlpha) }
-    undefined WritePalette(byte data[]) {
-        if (!__GRPHFbWritePalette(this.id, data)) {
+    public any ReadPalette(bool withAlpha = false) { return __GRPHFbReadPalette(this.Id, withAlpha) }
+    public undefined WritePalette(byte data[]) {
+        if (__GRPHFbWritePalette(this.Id, data) == false) {
             throw new GraphicsException(__GRPHFbLastError())
         }
     }
 
+    // The afterglow of a screen: this picture fades and `fresh` (of the same size) is put over it - every channel of a pixel becomes the larger of its old value times
+    // `keep` (0-1) and its value in `fresh`. For a light that falls to 1/8 within X seconds, keep = Math.Exp(-Math.Log(8) * elapsed / X). `fresh` with its ground: what does not
+    // move stays as it is. False for a palette framebuffer.
+    public bool Afterglow(Framebuffer fresh, defined float keep) { return __GRPHFbAfterglow(this.Id, fresh.Id, keep) }
+
     // The mask of this image as a NEW palette framebuffer of the same size: index 1 (white) = this pixel is to be milled out (see Slicer),
     // index 0 (black) is not. Pixels with a lower opacity than alphaThreshold never count; otherwise the brightness against threshold decides
     // (0-255): darkIsRemoved = dark pixels are milled out, false = bright ones.
-    Framebuffer ToMask(defined int threshold = 128, bool darkIsRemoved = true, defined int alphaThreshold = 128) {
+    public Framebuffer ToMask(defined int threshold = 128, bool darkIsRemoved = true, defined int alphaThreshold = 128) {
         var mask = new Framebuffer(0, 0, -2)
-        mask.id = __GRPHFbToMask(this.id, threshold, darkIsRemoved, alphaThreshold)
-        if (mask.id < 0) {
+        mask.Id = __GRPHFbToMask(this.Id, threshold, darkIsRemoved, alphaThreshold)
+        if (mask.Id < 0) {
             throw new GraphicsException(__GRPHFbLastError())
         }
         return mask
@@ -168,8 +191,8 @@ class Framebuffer {
     // `color` with its own transparency, black stays black - to recolour an icon (white on transparent) for a background. A palette framebuffer
     // keeps its indices (and transparent index); its palette is tinted. 0 to 255 is a palette index, as everywhere. It goes over every pixel: make
     // the copy when the colour changes and keep it, not in every frame.
-    Framebuffer Tinted(defined int color) {
-        if (color >= 0 && color <= 255) { color = this.GetPaletteColor(color) }
+    public Framebuffer Tinted(defined int[32] color) {
+        if (color >= 0 && color <= 255) { color = this.GetPaletteColor(color!int) }
         defined int tr = color & 255
         defined int tg = (color >> 8) & 255
         defined int tb = (color >> 16) & 255
@@ -178,7 +201,7 @@ class Framebuffer {
         defined int h = this.Height()
         if (this.Mode() == 1) {
             any palette = this.ReadPalette(true)
-            Framebuffer.TintBytes(palette, tr, tg, tb, ta)
+            Framebuffer.TintBytes(palette!byte[], tr, tg, tb, ta)
             var tinted = Framebuffer.FromPixels(w, h, this.ReadBytes(), 1, palette)
             tinted.TransparentIndex = this.TransparentIndex
             return tinted
@@ -189,20 +212,20 @@ class Framebuffer {
     }
 
     // (RGBA bytes, 4 per pixel, multiplied by r, g, b, a in place)
-    static undefined TintBytes(byte bytes[], defined int r, defined int g, defined int b, defined int a) {
+    static undefined TintBytes(byte bytes[], defined int r, defined int g, defined int b, defined int a) {   // (1!int[64]: 255 * 255 needs more than 16 bits; the mask changes nothing, it proves a byte)
         defined int n = bytes.length
         for (defined int i = 0; i + 3 < n; i = i + 4) {
-            bytes[i] = (bytes[i] * r + 127) / 255
-            bytes[i + 1] = (bytes[i + 1] * g + 127) / 255
-            bytes[i + 2] = (bytes[i + 2] * b + 127) / 255
-            bytes[i + 3] = (bytes[i + 3] * a + 127) / 255
+            bytes[i] = (bytes[i] * 1!int[64] * r + 127) / 255 & 0xFF
+            bytes[i + 1] = (bytes[i + 1] * 1!int[64] * g + 127) / 255 & 0xFF
+            bytes[i + 2] = (bytes[i + 2] * 1!int[64] * b + 127) / 255 & 0xFF
+            bytes[i + 3] = (bytes[i + 3] * 1!int[64] * a + 127) / 255 & 0xFF
         }
     }
 
     // Palette framebuffer: the index that counts as transparent in an image (GIF/PNG), -1 = none. Console.Blit with BlitMode.Transparent skips it.
-    int TransparentIndex {
-        get { return __GRPHFbGetTransparentIndex(this.id) }
-        set { __GRPHFbSetTransparentIndex(this.id, value) }
+    public int TransparentIndex {
+        get { return __GRPHFbGetTransparentIndex(this.Id) }
+        set { __GRPHFbSetTransparentIndex(this.Id, value) }
     }
 }
 
@@ -222,19 +245,25 @@ enum FillStrategy {
 
 // A tool path (polyline of the tool centre) in millimetres.
 class ToolPath {
-    int kind          // PathKind
-    bool closed       // true: the last point is connected to the first
+    public int Kind          // PathKind as its number (0 Fill, 1 Outline); `path.Kind == PathKind.Outline` compares as it is
+    public bool Closed       // true: the last point is connected to the first
     float points[]    // flat array [x0, y0, x1, y1, ...]
 
+    // kind: PathKind.Fill / PathKind.Outline - `new ToolPath(PathKind.Outline, true, points)` - or the same as an int (0, 1).
     construct(defined int kind, bool closed, float points[]) {
-        this.kind = kind
-        this.closed = closed
+        this.Kind = kind
+        this.Closed = closed
+        this.points = try take points
+    }
+    construct(PathKind kind, bool closed, float points[]) {
+        this.Kind = kind!int
+        this.Closed = closed
         this.points = try take points
     }
 
-    defined int Count() { return this.points.length / 2 }
-    float X(defined int index) { return this.points[index * 2] }
-    float Y(defined int index) { return this.points[index * 2 + 1] }
+    public defined int Count() { return this.points.length / 2 }
+    public float X(defined int index) { return this.points[index * 2] }
+    public float Y(defined int index) { return this.points[index * 2 + 1] }
 }
 
 // Splits a mask (see Framebuffer.ToMask) into tool paths with a fixed line width: Euclidean distance transform, the tool centre
@@ -244,35 +273,45 @@ class Slicer {
     float lineWidth        // Line width or tool diameter in mm
     float pixelSize        // Edge length of a pixel of the mask in mm (e.g. 25.4 / dpi)
     defined float overlap = 0.5    // Overlap of neighbouring paths as a fraction of the line width (0 to 0.95); from 0.5 on, Contour leaves no residual islands
-    defined int strategy = 0       // FillStrategy (default Contour)
+    public defined FillStrategy Strategy = FillStrategy.Contour   // how the inside is cleared (Contour (default), ZigZag, OutlineOnly); the constructor also takes it as its number
     defined float simplifyTolerance = -1.0   // Tolerance of the point reduction in mm; negative = automatic (1/4 pixel), 0 = none
-    bool flipY = true      // true: Y points up (machine coordinates), false: down, as in the image
+    public bool FlipY = true      // true: Y points up (machine coordinates), false: down, as in the image
 
-    construct(float lineWidth, float pixelSize) {
+    // strategy: how the inside is cleared - `new Slicer(2.0, 0.1, FillStrategy.ZigZag)` - or the same as its number (0 Contour, 1 ZigZag, 2 OutlineOnly).
+    construct(float lineWidth, float pixelSize, defined int strategy = 0) {
         if (lineWidth <= 0 || pixelSize <= 0) {
-            throw new GraphicsException("Line thickness and pixel size must be greater than 0.")
+            throw new GraphicsException("The line width and the pixel size must be greater than 0, not " + lineWidth + " and " + pixelSize + ".")
         }
         this.lineWidth = lineWidth
         this.pixelSize = pixelSize
+        this.Strategy = strategy!FillStrategy
+    }
+    construct(float lineWidth, float pixelSize, FillStrategy strategy) {
+        if (lineWidth <= 0 || pixelSize <= 0) {
+            throw new GraphicsException("The line width and the pixel size must be greater than 0, not " + lineWidth + " and " + pixelSize + ".")
+        }
+        this.lineWidth = lineWidth
+        this.pixelSize = pixelSize
+        this.Strategy = strategy
     }
 
     // Distance between adjacent tracks in mm
-    defined float StepOver { get { return this.lineWidth * (1.0 - this.overlap) } }
+    public defined float StepOver { get { return this.lineWidth * (1.0 - this.overlap) } }
 
     // Returns a List of ToolPath (empty if no place is wide enough for the line width). The mask: a framebuffer whose set pixels
     // (palette: index not 0, RGBA: visible and not black) are milled out - usually from Framebuffer.ToMask.
-    List Slice(Framebuffer mask) {
+    public List<ToolPath> Slice(Framebuffer mask) {
         if (this.overlap < 0 || this.overlap > 0.95) {
             throw new GraphicsException("The overlap must be between 0 and 0.95.")
         }
-        any raw = __GRPHSlcSlice(mask.id, this.lineWidth, this.pixelSize, this.overlap, this.strategy, this.simplifyTolerance, this.flipY)
+        any raw = __GRPHSlcSlice(mask.Id, this.lineWidth, this.pixelSize, this.overlap, this.Strategy!int, this.simplifyTolerance, this.FlipY)
         if (raw is of int) {
             throw new GraphicsException(__GRPHFbLastError())
         }
-        var paths = new List()
+        var paths = new List<ToolPath>()
         for (var i = 0; i < raw.length; i = i + 1) {
             any entry = raw[i]
-            var path = new ToolPath(entry[0], entry[1], entry[2])
+            var path = new ToolPath(entry[0], entry[1], entry[2]!float[])   // (the native hands out arrays without an element type: the cast says it, SPEC 5.4.3)
             path.TakeTo(paths)   // (the paths belong to the list, not to the loop body)
             paths.Add(path)
         }
@@ -286,112 +325,136 @@ enum PenShape {
     Square = 1
 }
 
-// A brush says how an area is filled (Renderer.FillRect, FillCircle, FloodFill, ... and the text foreground). The colour is a number: 0 to 255 is an index of the
-// framebuffer's palette, any other is a direct value r + g*256 + b*65536 + a*16777216 (a = 255 opaque; see UI.Color.Rgb). An alpha below 255 is blended
+// A brush says how an area is filled (Renderer.FillRect, FillCircle, FloodFill, ... and the text foreground). The colour is an int[32], 32 bits: 0 to 255 is an index of the
+// framebuffer's palette, any other is a direct value 0xAABBGGRR (AA = FF opaque: a negative number; see UI.Color.Rgb). An alpha below 255 is blended
 // (Renderer.AlphaBlending); in a palette framebuffer a colour from alpha 128 up is copied and one below it is not drawn.
 class Brush {
-    defined int id
+    public defined int[64] Id   // (a slot and how often it was given away: more than 16 bits, also with `#intwidth 16`)
 
-    construct(defined int id) {
-        this.id = id
+    construct(defined int[64] id) {
+        this.Id = id
     }
 
     destruct() {
-        if (this.id > 0) {
-            __GRPHBshDestroy(this.id)
+        if (this.Id > 0) {
+            __GRPHBshDestroy(this.Id)
         }
     }
 }
 
 // A single-colour brush.
 class SolidBrush : Brush {
-    construct(int color) : base(__GRPHBshCreateSolid(color)) {
-        if (this.id == -1) {
+    construct(int[32] color) : base(__GRPHBshCreateSolid(color)!int[64]) {
+        if (this.Id == -1) {
             throw new HandleUnavailableException("The brush could not be created.")
         }
     }
 
     // The colour (a change applies to everything drawn with this brush afterwards)
-    defined int Color {
-        get { return __GRPHBshGetColor(this.id) }
-        set { __GRPHBshSetColor(this.id, value) }
+    public defined int[32] Color {
+        get { return __GRPHBshGetColor(this.Id) }
+        set { __GRPHBshSetColor(this.Id, value) }
     }
 }
 
 // A pen draws points, lines and paths (and thus the outlines of the shapes) with a tip of `width` pixels; colour as with the brush. The tip is rendered once
 // beforehand and copied or blended at every pixel of the line; width 1 draws exactly the pixels of a simple line.
 class Pen {
-    defined int id
+    public defined int[64] Id   // (like Brush.Id)
 
-    construct(defined int color, defined int width = 1, defined int shape = 0) {
-        this.id = __GRPHPenCreate(color, width, shape)
-        if (this.id == -1) {
+    // shape: PenShape.Round (default) or PenShape.Square - `new Pen(color, 3, PenShape.Square)` - or the same as an int (0, 1).
+    construct(defined int[32] color, defined int width = 1, defined int shape = 0) {
+        this.Id = __GRPHPenCreate(color, width, shape)
+        if (this.Id == -1) {
+            throw new HandleUnavailableException("The pen could not be created.")
+        }
+    }
+    construct(defined int[32] color, defined int width, PenShape shape) {
+        this.Id = __GRPHPenCreate(color, width, shape!int)
+        if (this.Id == -1) {
             throw new HandleUnavailableException("The pen could not be created.")
         }
     }
 
     destruct() {
-        if (this.id > 0) {
-            __GRPHPenDestroy(this.id)
+        if (this.Id > 0) {
+            __GRPHPenDestroy(this.Id)
         }
     }
 
-    int Color {
-        get { return __GRPHPenGetColor(this.id) }
-        set { __GRPHPenSetColor(this.id, value) }
+    public int[32] Color {
+        get { return __GRPHPenGetColor(this.Id) }
+        set { __GRPHPenSetColor(this.Id, value) }
     }
 
     // 1 to 512 (larger values are limited)
-    defined int Width {
-        get { return __GRPHPenGetWidth(this.id) }
-        set { __GRPHPenSetWidth(this.id, value) }
+    public defined int Width {
+        get { return __GRPHPenGetWidth(this.Id) }
+        set { __GRPHPenSetWidth(this.Id, value) }
     }
 
     // PenShape.Round or PenShape.Square
-    int Shape {
-        get { return __GRPHPenGetShape(this.id) }
-        set { __GRPHPenSetShape(this.id, value) }
+    public int Shape {
+        get { return __GRPHPenGetShape(this.Id) }
+        set { __GRPHPenSetShape(this.Id, value) }
     }
 }
 
-// A font for text at pixel positions (Renderer.DrawText): the console font of the renderer (ID 0), one of the two built-in bitmap fonts ("8x14", "8x8") or a TrueType font
+// A font for text at pixel positions (Renderer.DrawText): the console font of the renderer (ID 0), one of the built-in bitmap fonts ("8x8", "8x14", "8x16") or a TrueType font
 // (.ttf). Get fonts with Fonts.Get / Fonts.Add - a Font is only a name for the font that the program holds; releasing it is not needed.
 class Font {
-    defined int id
+    public defined int Id
 
     construct(defined int id) {
-        this.id = id
+        this.Id = id
     }
 
     // The name of the font (for TrueType its full name, "console" for the font of the renderer)
-    string Name() {
-        if (this.id == 0) { return "console" }
-        return __GRPHFntName(this.id)
+    public string Name() {
+        if (this.Id == 0) { return "console" }
+        return __GRPHFntName(this.Id)
     }
 
-    // Is it a bitmap font (fixed size, the size of the text is ignored)?
-    bool IsBitmap() {
-        if (this.id == 0) { return true }
-        return __GRPHFntIsBitmap(this.id)
+    // Is it a bitmap font ("8x14" and so on, the console font)? In another size than its own its pixels are drawn larger or smaller, never smoothed.
+    public bool IsBitmap() {
+        if (this.Id == 0) { return true }
+        return __GRPHFntIsBitmap(this.Id)
+    }
+
+    // The glyphs of a line of text as this font lays it out (for tests and diagnostics): "glyph@index:x,y" per glyph in visual order, separated by ";" - the glyph id, the UTF-16 index
+    // of the character it comes from, the position in 1/64 pixel at `size` (y up, for marks); a glyph of a fallback font is written "font name/glyph@...". The
+    // options as Renderer.TextLigatures and TextKerning. "" for a bitmap font.
+    public string Shape(string text, defined int size = 14, bool ligatures = true, bool kerning = true) {
+        if (this.Id == 0) { return "" }
+        var flags = 0
+        if (ligatures) { flags = flags | 4 }
+        if (kerning) { flags = flags | 8 }
+        return __GRPHFntShape(this.Id, size, text, flags)
+    }
+
+    // The name of the font that draws the first character of `text` in this font: the font itself, a fallback font (Fonts.SetFallback), "" when no font has it.
+    public string FontFor(string text) {
+        if (this.Id == 0) { return "console" }
+        return __GRPHFntFontFor(this.Id, text)
     }
 
     // Frees a font that was made with Fonts.FromBytes or Fonts.Add (the built-in fonts stay); later use of it is an error.
-    undefined Release() {
-        if (this.id > 0) {
-            __GRPHFntDestroy(this.id)
+    public undefined Release() {
+        if (this.Id > 0) {
+            __GRPHFntDestroy(this.Id)
         }
     }
 }
 
 // Finding fonts. A TrueType font comes from an embedded file (`Fonts.Add(new Resource("fonts/Roboto.ttf"))`), from bytes, or from the system.
-// Fonts.Get(name) looks the name up, in this order: "" or "console" is the font of the renderer; "8x14" and "8x8" the built-in bitmap fonts;
+// Fonts.Get(name) looks the name up, in this order: "" or "console" is the font of the renderer; "8x8", "8x14" and "8x16" the built-in bitmap fonts;
 // a font that was added with Fonts.Add (by its alias, the file name without folder and extension, its family name or its full name); a font installed on the system
 // (the font folders of the system and the folders in the environment variable FIRE_FONT_DIRS, separated by ';'; by file name, full name or family name);
 // otherwise the console font. Names are compared without case, spaces and punctuation ("DejaVu Sans" = "dejavusans" = "DejaVuSans").
 class Fonts {
     // Reads a TrueType font from an embedded file and makes it findable by name (see above); `alias` is an additional name. Error: GraphicsException if the data is no TrueType font
-    // (outlines in the "glyf" format; OpenType fonts with PostScript outlines are not supported).
-    static Font Add(any resource, string alias = "") {
+    // (outlines in the "glyf" format or PostScript outlines - CFF; a collection .ttc gives its first font).
+    public static Font Add(any resource, string alias = "") {
         var name = alias
         if (name == "") { name = resource.Name() }
         any id = __GRPHFntAdd(resource.Bytes(), name)
@@ -402,7 +465,7 @@ class Fonts {
     }
 
     // Reads a TrueType font from the bytes of a file; it has no name to look it up by.
-    static Font FromBytes(byte data[]) {
+    public static Font FromBytes(byte data[]) {
         any id = __GRPHFntLoad(data)
         if (id < 0) {
             throw new GraphicsException("The data is not a TrueType font.")
@@ -411,126 +474,219 @@ class Fonts {
     }
 
     // The font with this name; the console font if there is none (so that text never fails because of a missing font).
-    static Font Get(string name) {
+    public static Font Get(string name) {
         any id = __GRPHFntOpen(name)
         if (id < 0) { id = 0 }
         return new Font(id)
     }
 
     // Is there a font with this name (other than the console font that Get falls back to)?
-    static bool Has(string name) {
+    public static bool Has(string name) {
         return __GRPHFntOpen(name) >= 0
     }
 
     // The font of the renderer.
-    static Font Console() {
+    public static Font Console() {
         return new Font(0)
     }
+
+    // The fallback fonts: a character a TrueType font has no glyph for is drawn in the first font of the chain that has it - the fonts named here (separated
+    // by ';'; "" = the default list: Segoe UI, Noto Sans, DejaVu Sans, ..., Microsoft YaHei, PingFang SC, Noto Sans CJK SC, ..., Segoe UI Symbol, Noto Emoji, ...),
+    // then the fonts added with Add/FromBytes, then (`system`) any font of the system that has it. `enabled` false: no fallback (a missing glyph is glyph 0 of the font).
+    public static undefined SetFallback(string names = "", bool system = true, bool enabled = true) {
+        __GRPHFntSetFallback(names, system, enabled)
+    }
+}
+
+// Grapheme clusters (Unicode UAX #29): what a reader sees as one character - a letter with its combining marks, a pair of surrogates, an emoji sequence with
+// joiners and modifiers, a flag, a Hangul syllable of jamo, CR LF. Text fields move the caret and delete by them.
+class Graphemes {
+    // The end of the cluster that starts at `index` (UTF-16 indices; the length at the end).
+    public static defined int Next(string text, defined int index) { return __GRPHTxtCluster(text, index, true) }
+    // The start of the cluster that ends at `index` (0 at the start).
+    public static defined int Previous(string text, defined int index) { return __GRPHTxtCluster(text, index, false) }
 }
 
 // The renderer draws into a framebuffer: terminal text (Print, Locate, SetColor) and graphics in PIXEL coordinates. Fills take a Brush, drawing takes a Pen.
 // Everything is clipped at the edge of the framebuffer.
 class Renderer {
     defined int id
-    // Logical pixels -> pixels of the framebuffer (1.5 = 150 %): everything that is drawn, clipped or measured is scaled, TrueType text is drawn at the larger size
-    // (sharp, not stretched); the bitmap fonts keep their size. A UI.Root sets it from the system (Root.Scaling). 1 = no scaling (the default).
-    defined float scale = 1.0
+    // Logical pixels -> pixels of the framebuffer (1.5 = 150 %): everything that is drawn, clipped or measured is scaled, text is drawn at the larger size
+    // (TrueType sharp, not stretched; the bitmap fonts in larger pixels - only `Print` keeps its cells). A UI.Root sets it from the system (Root.Scaling). 1 = no scaling (the default).
+    public defined float Scale = 1.0
     // The drawing calls as data (http.pages replays them on a canvas of the browser): a list of JSON arrays in pixels of the framebuffer, ["u"] for a
     // call that cannot be replayed (an image, a blur). Undefined (the default): nothing is recorded.
-    List Recording = undefined
+    public List<string> Recording = undefined
+    // (the options of TrueType text, see TextHinting ... TextContrast: the flags of the C renderer - 1 hinting, 2 gamma, 4 ligatures, 8 kerning, 16 LCD, 32 BGR, 64 bold)
+    defined int textFlags = 15
+    defined int textContrast = 50
 
     construct(Framebuffer framebuffer) {
-        this.id = __GRPHRndCreate(framebuffer.id)
+        this.id = __GRPHRndCreate(framebuffer.Id)
         if (this.id == -1) {
             throw new HandleUnavailableException("The renderer could not be created.")
         }
     }
 
+    // Its destructor ran. While a scope or an owner ends, its objects stay usable for the destructors of the others (docs/language/13-ownership.md) - but what the
+    // renderer had is given back: one that still measures a text (a log that appends its last line to a control of the window that goes) gets 0.
+    bool ended = false
     destruct() {
+        this.ended = true
         __GRPHRndDestroy(this.id)
     }
 
     // Alpha blending (default: on): a colour with alpha below 255 is blended with what is already there - only in an RGBA framebuffer. Off: every colour is copied including its alpha.
     // In a palette framebuffer a colour from alpha 128 up is copied and one below it is not drawn; off: always copied.
-    bool AlphaBlending {
+    public bool AlphaBlending {
         get { return __GRPHRndGetAlphaBlending(this.id) }
         set { __GRPHRndSetAlphaBlending(this.id, value) }
     }
 
+    // ---- TrueType text (the bitmap fonts are not affected) ----
+    // Light hinting (default: on): the baseline, the x-height, the cap height and horizontal stems on whole pixels - only vertically; widths and positions stay exact.
+    public bool TextHinting {
+        get { return (this.textFlags & 1) != 0 }
+        set { this.SetTextFlag(1, value) }
+    }
+    // Gamma-correct anti-aliasing (default: on): the coverage is blended in linear light (over opaque pixels), with TextContrast for small sizes.
+    public bool TextGamma {
+        get { return (this.textFlags & 2) != 0 }
+        set { this.SetTextFlag(2, value) }
+    }
+    // Ligatures (default: on): the features liga, clig and calt of the font ("fi", "ffl"; the ligatures of a programming font) - off for code that should show every character.
+    public bool TextLigatures {
+        get { return (this.textFlags & 4) != 0 }
+        set { this.SetTextFlag(4, value) }
+    }
+    // Kerning (default: on): the pair adjustments of the font (GPOS kern, else the 'kern' table): "AV", "To".
+    public bool TextKerning {
+        get { return (this.textFlags & 8) != 0 }
+        set { this.SetTextFlag(8, value) }
+    }
+    // Bold text without a bold font (default: off): TrueType glyphs are emboldened in the rasterizer - one coverage image whose stems are size / 14 pixels wider (at least one: 1 px up to 17 px, 2.25 px at 32 px, ...; a fraction is the weight of the last sample), so
+    // the anti-aliased edges are not blended twice as drawing the text a second time one pixel to the right would do; the bitmap fonts draw the text twice, size / 14 pixels apart (at least one)
+    // (their pixels are opaque). The text is that much wider: TextWidth of a bold text counts it. A real bold face (`Fonts.Get("Segoe UI Bold")`) looks better where there is one.
+    public bool TextBold {
+        get { return (this.textFlags & 64) != 0 }
+        set { this.SetTextFlag(64, value) }
+    }
+    // Sub-pixel (LCD) anti-aliasing: 0 off (grey, the default), 1 RGB, 2 BGR (the order of the stripes of the screen). Only for opaque pixels of an RGBA framebuffer
+    // (translucent pixels, palettes and the GPU get grey); for a transparent or acrylic window leave it off.
+    public defined int TextSubpixel {
+        get {
+            if ((this.textFlags & 16) == 0) { return 0 }
+            if ((this.textFlags & 32) != 0) { return 2 }
+            return 1
+        }
+        set {
+            var f = this.textFlags - (this.textFlags & 48)
+            if (value == 1) { f = f | 16 }
+            if (value == 2) { f = f | 48 }
+            this.textFlags = f
+            __GRPHRndSetTextOptions(this.id, this.textFlags, this.textContrast)
+        }
+    }
+    // The contrast for small sizes with TextGamma, 0 to 100 (default 50): blended in linear light thin dark text gets lighter; this raises its coverage, the more the
+    // smaller the text (up to 12 px fully, from 32 px a quarter).
+    public defined int TextContrast {
+        get { return this.textContrast }
+        set {
+            var c = value
+            if (c < 0) { c = 0 }
+            if (c > 100) { c = 100 }
+            this.textContrast = c
+            __GRPHRndSetTextOptions(this.id, this.textFlags, this.textContrast)
+        }
+    }
+    undefined SetTextFlag(defined int bit, bool enable) {
+        if (enable) { this.textFlags = this.textFlags | bit } else { this.textFlags = this.textFlags - (this.textFlags & bit) }
+        if (!this.ended) { __GRPHRndSetTextOptions(this.id, this.textFlags, this.textContrast) }
+    }
+
     // Restricts drawing (fills, shapes, text, blit) to the rectangle (x, y, w, h) of the framebuffer; ResetClip lifts it (the whole framebuffer again).
     // It does not apply to Clear/ClearTo.
-    undefined SetClip(defined int x, defined int y, defined int w, defined int h) {
+    public undefined SetClip(defined int x, defined int y, defined int w, defined int h) {
         if (this.Recording != undefined) { this.Recording.Add("[\"clip\"," + this.RectText(x, y, w, h) + "]") }
-        if (this.scale == 1.0) { __GRPHRndSetClip(this.id, x, y, w, h) }
+        if (this.Scale == 1.0) { __GRPHRndSetClip(this.id, x, y, w, h) }
         else { __GRPHRndSetClip(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y)) }
     }
 
     // A logical coordinate in pixels of the framebuffer (rounded).
-    defined int Px(defined float v) {
-        if (this.scale == 1.0) { return v!int }
-        return Math.Floor(v * this.scale + 0.5)!int
+    public defined int Px(defined float v) {
+        if (this.Scale == 1.0) { return v!int }
+        return Math.Floor(v * this.Scale + 0.5)!int
     }
     // A length (a radius, a width) in pixels of the framebuffer: at least 1 when the logical length is not 0.
     defined int Len(defined float v) {
         if (v == 0) { return 0 }
-        var n = Math.Floor(v * this.scale + 0.5)!int
+        var n = Math.Floor(v * this.Scale + 0.5)!int
         if (n == 0) { return 1 }
         return n
     }
     // Pixels of the framebuffer back to logical ones (rounded up: a measured text never comes out too small).
-    defined int Logical(defined int v) {
-        if (this.scale == 1.0) { return v }
-        return Math.Ceiling(v / this.scale)!int
+    public defined int Logical(defined int v) {
+        if (this.Scale == 1.0) { return v }
+        return Math.Ceiling(v / this.Scale)!int
     }
     // A point list in pixels of the framebuffer.
     float[] Points(float points[]) {
         var out = new float[points.length]
-        for (int i = 0; i < points.length; i++) { out[i] = points[i] * this.scale }
+        for (int i = 0; i < points.length; i++) { out[i] = points[i] * this.Scale }
         return out
     }
-    // The size of TrueType text in pixels of the framebuffer (0 = 14).
-    defined int TextSize(int size) {
+    // The size of text in pixels of the framebuffer. 0: 14, a bitmap font has its own size (the console font 14 or 8, "8x14" 14, "8x8" 8, "8x16" 16).
+    defined int TextSize(int size, any font) {
         defined int s = 14
         if (size != undefined && size > 0) { s = trust size }
-        if (this.scale == 1.0) { return s }
+        else if (font == undefined || font.Id == 0) { s = __GRPHRndCellHeight(this.id) }
+        else if (font.IsBitmap()) { s = __GRPHFntHeight(font.Id, 0) }
+        if (this.Scale == 1.0) { return s }
         return this.Len(s)
+    }
+    // The ID the text is drawn and measured with in a size that TextSize gave: the console font (0) has its own size only; in another one it is drawn from the built-in font that fits the size best (4), the small one from "8x8" (2).
+    defined int TextFontId(any font, defined int size) {
+        if (font != undefined && font.Id != 0) { return font.Id }
+        var own = __GRPHRndCellHeight(this.id)
+        if (size == own) { return 0 }
+        return own == 8 ? 2 : 4
     }
     // Draws with a pen of the scaled width (the pen keeps its own).
     defined int PenOn(Pen pen) {
         var w = pen.Width
-        if (this.scale != 1.0) { pen.Width = this.Len(w) }
+        if (this.Scale != 1.0) { pen.Width = this.Len(w) }
         return w
     }
-    undefined ResetClip() {
+    public undefined ResetClip() {
         __GRPHRndResetClip(this.id)
         if (this.Recording != undefined) { this.Recording.Add("[\"noclip\"]") }
     }
 
     // ---- the recording (Recording) ----
     undefined Note(string op) { if (this.Recording != undefined) { this.Recording.Add(op) } }
-    // (the colour of a brush; -1: one that is not a plain colour)
-    static int ColorOf(Brush brush) {
+    // (the colour of a brush as the recording writes it, its 32 bits without a sign; -1: one that is not a plain colour)
+    static int[64] ColorOf(Brush brush) {
         if (brush is of SolidBrush) {
             SolidBrush b = brush
-            return b.Color
+            return b.Color & 0xFFFFFFFF
         }
         return -1
     }
     undefined NoteFill(string kind, string args, Brush brush) {
-        int c = Renderer.ColorOf(brush)
+        int[64] c = Renderer.ColorOf(brush)
         if (c == -1) { this.Recording.Add("[\"u\"]"); return }
         this.Recording.Add("[\"" + kind + "\"," + args + "," + c + "]")
     }
     undefined NoteStroke(string kind, string args, Pen pen) {
         var w = pen.Width
-        if (this.scale != 1.0) { w = this.Len(w) }
-        this.Recording.Add("[\"" + kind + "\"," + args + "," + pen.Color + "," + w + "]")
+        if (this.Scale != 1.0) { w = this.Len(w) }
+        this.Recording.Add("[\"" + kind + "\"," + args + "," + (pen.Color & 0xFFFFFFFF) + "," + w + "]")
     }
     string PointsText(float points[]) {
         var t = "["
         for (int i = 0; i < points.length; i++) {
             if (i > 0) { t = t + "," }
-            t = t + Math.Floor(points[i] * this.scale + 0.5)!int
+            t = t + Math.Floor(points[i] * this.Scale + 0.5)!int
         }
         return t + "]"
     }
@@ -555,242 +711,258 @@ class Renderer {
     string RectText(defined int x, defined int y, defined int w, defined int h) { return this.Px(x) + "," + this.Px(y) + "," + (this.Px(x + w) - this.Px(x)) + "," + (this.Px(y + h) - this.Px(y)) }
 
     // ---- Terminal ----
-    undefined Print(string text) { __GRPHRndPrint(this.id, text) }
-    undefined Locate(defined int row, defined int column) { __GRPHRndLocate(this.id, row, column) }
+    public undefined Print(string text) { __GRPHRndPrint(this.id, text) }
+    public undefined Locate(defined int row, defined int column) { __GRPHRndLocate(this.id, row, column) }
     // Clears the whole framebuffer with the background colour of SetColor and sets the cursor to (0, 0)
-    undefined Clear() {
+    public undefined Clear() {
         this.Note("[\"u\"]")
         __GRPHRndClear(this.id)
     }
     // Sets the whole framebuffer to a colour (without blending, also with alpha)
-    undefined ClearTo(defined int color) {
-        if (this.Recording != undefined) { this.Recording.Add("[\"c\"," + color + "]") }
+    public undefined ClearTo(defined int[32] color) {
+        if (this.Recording != undefined) { this.Recording.Add("[\"c\"," + (color & 0xFFFFFFFF) + "]") }
         __GRPHRndClearTo(this.id, color)
     }
-    undefined SetColor(defined int foreground, defined int background) { __GRPHRndSetColor(this.id, foreground, background) }
+    public undefined SetColor(defined int[32] foreground, defined int[32] background) { __GRPHRndSetColor(this.id, foreground, background) }
 
     // ---- Pixel ----
     // A pixel in the colour (a number as with the brush; blended if it is semi-transparent and AlphaBlending is on)
-    undefined SetPixel(defined int x, defined int y, defined int color) {
-        if (this.Recording != undefined) { this.Recording.Add("[\"fr\"," + this.Px(x) + "," + this.Px(y) + ",1,1," + color + "]") }
-        if (this.scale == 1.0) { __GRPHRndSetPixel(this.id, x, y, color) } else { __GRPHRndSetPixel(this.id, this.Px(x), this.Px(y), color) }
+    public undefined SetPixel(defined int x, defined int y, defined int[32] color) {
+        if (this.Recording != undefined) { this.Recording.Add("[\"fr\"," + this.Px(x) + "," + this.Px(y) + ",1,1," + (color & 0xFFFFFFFF) + "]") }
+        if (this.Scale == 1.0) { __GRPHRndSetPixel(this.id, x, y, color) } else { __GRPHRndSetPixel(this.id, this.Px(x), this.Px(y), color) }
     }
     // The colour of the pixel as a SIGNED 32-bit number (opaque colours are negative)
-    defined int GetPixel(defined int x, defined int y) {
-        if (this.scale == 1.0) { return __GRPHRndGetPixel(this.id, x, y) }
+    public defined int[32] GetPixel(defined int x, defined int y) {
+        if (this.Scale == 1.0) { return __GRPHRndGetPixel(this.id, x, y) }
         return __GRPHRndGetPixel(this.id, this.Px(x), this.Px(y))
     }
     // The palette index of the pixel (RGBA framebuffer: the entry that comes closest to its colour)
-    defined int GetPixelIndex(defined int x, defined int y) { return __GRPHRndGetPixelIndex(this.id, this.Px(x), this.Px(y)) }
-    defined int CellWidth() { return __GRPHRndCellWidth(this.id) }
-    defined int CellHeight() { return __GRPHRndCellHeight(this.id) }
+    public defined int GetPixelIndex(defined int x, defined int y) { return __GRPHRndGetPixelIndex(this.id, this.Px(x), this.Px(y)) }
+    public defined int CellWidth() { return __GRPHRndCellWidth(this.id) }
+    public defined int CellHeight() { return __GRPHRndCellHeight(this.id) }
 
     // Text at pixel coordinates: the character pixels with `foreground`, with `background` the whole cell (the line of text with a TrueType font) beneath (without: only the character pixels).
-    // `font` (a Font, see Fonts.Get; without or the console font: the font of the renderer) and `size` (the height of the letters in pixels, 0 = 14; the two bitmap fonts ignore it) choose the font.
-    undefined DrawText(defined int x, defined int y, string text, Brush foreground, Brush background = undefined, any font = undefined, defined int size = 0) {
-        var back = 0
-        if (background != undefined) { back = background.id }
-        var fontId = 0
-        if (font != undefined) { fontId = font.id }
+    // `font` (a Font, see Fonts.Get; without or the console font: the font of the renderer) and `size` (the height of the letters in pixels, 0 = 14, a bitmap font: its own) choose the font.
+    // A bitmap font in another size repeats rows and columns of its pixels, or leaves out those that matter least to the letters;
+    // the console font is drawn from the built-in one that fits the size best (docs/graphics/fonts.md).
+    // With TextBold on: bold (see there).
+    public undefined DrawText(defined int x, defined int y, string text, Brush foreground, Brush background = undefined, any font = undefined, defined int size = 0) {
+        if ((this.textFlags & 64) != 0 && (font == undefined || font.IsBitmap())) {
+            // (a bitmap font: the text once more to the right - by fire_gfx_bitmapBold -, over the same background)
+            this.DrawTextOnce(x, y, text, foreground, background, font, size)
+            this.DrawTextOnce(x + Math.Max(1, this.TextSize(size, font) / 14 / this.Scale)!int, y, text, foreground, undefined, font, size)
+            return
+        }
+        this.DrawTextOnce(x, y, text, foreground, background, font, size)
+    }
+
+    undefined DrawTextOnce(defined int x, defined int y, string text, Brush foreground, Brush background, any font, defined int size) {
+        int[64] back = 0
+        if (background != undefined) { back = background.Id }
+        var pixels = this.TextSize(size, font)
+        var fontId = this.TextFontId(font, pixels)
         if (this.Recording != undefined) {
-            // (["t", x, y, text, colour, background (-1 none), the height of the letters, the console font])
-            int fc = Renderer.ColorOf(foreground)
-            int bc = -1
+            // (["t", x, y, text, colour, background (-1 none), the height of the letters, the console font, true when bold - only after those eight and only for TrueType])
+            int[64] fc = Renderer.ColorOf(foreground)
+            int[64] bc = -1
             if (background != undefined) { bc = Renderer.ColorOf(background) }
-            int height = 0
-            if (fontId == 0) { height = __GRPHRndCellHeight(this.id) } else { height = this.TextSize(size) }
+            var console = font == undefined || font.Id == 0
             if (fc == -1 || (background != undefined && bc == -1)) { this.Recording.Add("[\"u\"]") }
-            else { this.Recording.Add("[\"t\"," + this.Px(x) + "," + this.Px(y) + "," + Renderer.Quote(text) + "," + fc + "," + bc + "," + height + "," + Renderer.JsonBool(fontId == 0) + "]") }
+            else { this.Recording.Add("[\"t\"," + this.Px(x) + "," + this.Px(y) + "," + Renderer.Quote(text) + "," + fc + "," + bc + "," + pixels + "," + Renderer.JsonBool(console) + ((this.textFlags & 64) != 0 && !console && font.IsBitmap() == false ? ",true" : "") + "]") }
         }
         if (fontId == 0) {
-            __GRPHRndDrawText(this.id, this.Px(x), this.Px(y), text, foreground.id, back)
+            __GRPHRndDrawText(this.id, this.Px(x), this.Px(y), text, foreground.Id, back)
         } else {
-            __GRPHRndDrawTextFont(this.id, this.Px(x), this.Px(y), text, foreground.id, back, fontId, this.TextSize(size))
+            __GRPHRndDrawTextFont(this.id, this.Px(x), this.Px(y), text, foreground.Id, back, fontId, pixels)
         }
     }
 
     // Width of `text` in pixels in the font (what DrawText would take); the console font is monospaced.
-    defined int TextWidth(string text, any font = undefined, defined int size = 0) {
-        var fontId = 0
-        if (font != undefined) { fontId = font.id }
+    public defined int TextWidth(string text, any font = undefined, defined int size = 0) {
+        if (this.ended) { return 0 }
+        var pixels = this.TextSize(size, font)
+        var fontId = this.TextFontId(font, pixels)
         if (fontId == 0) {
-            return this.Logical(text.Length * __GRPHRndCellWidth(this.id))
+            return this.Logical(text.Length * __GRPHRndCellWidth(this.id) + ((this.textFlags & 64) != 0 ? 1 : 0))
         }
-        return this.Logical(__GRPHFntMeasure(fontId, this.TextSize(size), text))
+        return this.Logical(__GRPHFntMeasureWith(fontId, pixels, text, this.textFlags))
     }
 
     // Height of a line of text in pixels in the font.
-    defined int TextHeight(any font = undefined, defined int size = 0) {
-        var fontId = 0
-        if (font != undefined) { fontId = font.id }
-        if (fontId == 0) {
-            return this.Logical(__GRPHRndCellHeight(this.id))
-        }
-        return this.Logical(__GRPHFntHeight(fontId, this.TextSize(size)))
+    public defined int TextHeight(any font = undefined, defined int size = 0) {
+        if (this.ended) { return 0 }
+        var pixels = this.TextSize(size, font)
+        if (font == undefined || font.IsBitmap()) { return this.Logical(pixels) }
+        return this.Logical(__GRPHFntHeight(font.Id, pixels))
     }
 
     // Pixels from the top of a line of text to its baseline in the font (the console font: the height of a cell).
-    defined int TextAscent(any font = undefined, defined int size = 0) {
-        var fontId = 0
-        if (font != undefined) { fontId = font.id }
-        if (fontId == 0) {
-            return this.Logical(__GRPHRndCellHeight(this.id))
-        }
-        return this.Logical(__GRPHFntAscent(fontId, this.TextSize(size)))
+    public defined int TextAscent(any font = undefined, defined int size = 0) {
+        if (this.ended) { return 0 }
+        var pixels = this.TextSize(size, font)
+        if (font == undefined || font.IsBitmap()) { return this.Logical(pixels) }
+        return this.Logical(__GRPHFntAscent(font.Id, pixels))
     }
 
     // ---- Fills (brush) ----
-    undefined FillRect(defined int x, defined int y, defined int w, defined int h, Brush brush) {
+    public undefined FillRect(defined int x, defined int y, defined int w, defined int h, Brush brush) {
         if (this.Recording != undefined) { this.NoteFill("fr", this.RectText(x, y, w, h), brush) }
-        if (this.scale == 1.0) { __GRPHRndFillRect(this.id, x, y, w, h, brush.id) }
-        else { __GRPHRndFillRect(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), brush.id) }
+        if (this.Scale == 1.0) { __GRPHRndFillRect(this.id, x, y, w, h, brush.Id) }
+        else { __GRPHRndFillRect(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), brush.Id) }
     }
     // Fills the whole framebuffer (blended if AlphaBlending is on; ClearTo sets without blending)
-    undefined Fill(Brush brush) {
+    public undefined Fill(Brush brush) {
         if (this.Recording != undefined) { this.NoteFill("fa", "0", brush) }
-        __GRPHRndFill(this.id, brush.id)
+        __GRPHRndFill(this.id, brush.Id)
     }
     // Circle around (cx, cy) with radius r, ellipse with the semi-axes rx (horizontal) and ry (vertical), including the edge
-    undefined FillCircle(defined int cx, defined int cy, defined int r, Brush brush) {
+    public undefined FillCircle(defined int cx, defined int cy, defined int r, Brush brush) {
         if (this.Recording != undefined) { this.NoteFill("fe", this.Px(cx) + "," + this.Px(cy) + "," + this.Len(r) + "," + this.Len(r), brush) }
-        __GRPHRndFillCircle(this.id, this.Px(cx), this.Px(cy), this.Len(r), brush.id)
+        __GRPHRndFillCircle(this.id, this.Px(cx), this.Px(cy), this.Len(r), brush.Id)
     }
-    undefined FillEllipse(defined int cx, defined int cy, defined int rx, defined int ry, Brush brush) {
+    public undefined FillEllipse(defined int cx, defined int cy, defined int rx, defined int ry, Brush brush) {
         if (this.Recording != undefined) { this.NoteFill("fe", this.Px(cx) + "," + this.Px(cy) + "," + this.Len(rx) + "," + this.Len(ry), brush) }
-        __GRPHRndFillEllipse(this.id, this.Px(cx), this.Px(cy), this.Len(rx), this.Len(ry), brush.id)
+        __GRPHRndFillEllipse(this.id, this.Px(cx), this.Px(cy), this.Len(rx), this.Len(ry), brush.Id)
     }
-    undefined FillTriangle(defined int x0, defined int y0, defined int x1, defined int y1, defined int x2, defined int y2, Brush brush) {
+    public undefined FillTriangle(defined int x0, defined int y0, defined int x1, defined int y1, defined int x2, defined int y2, Brush brush) {
         if (this.Recording != undefined) { this.NoteFill("fp", "[" + this.Px(x0) + "," + this.Px(y0) + "," + this.Px(x1) + "," + this.Px(y1) + "," + this.Px(x2) + "," + this.Px(y2) + "]", brush) }
-        __GRPHRndFillTriangle(this.id, this.Px(x0), this.Px(y0), this.Px(x1), this.Px(y1), this.Px(x2), this.Px(y2), brush.id)
+        __GRPHRndFillTriangle(this.id, this.Px(x0), this.Px(y0), this.Px(x1), this.Px(y1), this.Px(x2), this.Px(y2), brush.Id)
     }
     // points: an array [x0, y0, x1, y1, ...]; filled by the even-odd rule (overlapping parts stay empty)
-    undefined FillPolygon(float points[], Brush brush) {
+    public undefined FillPolygon(float points[], Brush brush) {
         if (this.Recording != undefined) { this.NoteFill("fp", this.PointsText(points), brush) }
-        if (this.scale == 1.0) { __GRPHRndFillPolygon(this.id, points, brush.id) }
-        else { __GRPHRndFillPolygon(this.id, this.Points(points), brush.id) }
+        if (this.Scale == 1.0) { __GRPHRndFillPolygon(this.id, points, brush.Id) }
+        else { __GRPHRndFillPolygon(this.id, this.Points(points), brush.Id) }
     }
     // Fills the connected area with the colour of the pixel (x, y). With `border`, FloodFill instead fills up to pixels of that colour (like PAINT in QBasic).
-    undefined FloodFill(defined int x, defined int y, Brush brush) {
+    public undefined FloodFill(defined int x, defined int y, Brush brush) {
         this.Note("[\"u\"]")
-        __GRPHRndFloodFill(this.id, this.Px(x), this.Px(y), brush.id)
+        __GRPHRndFloodFill(this.id, this.Px(x), this.Px(y), brush.Id)
     }
-    undefined FloodFillBorder(defined int x, defined int y, Brush brush, defined int border) {
+    public undefined FloodFillBorder(defined int x, defined int y, Brush brush, defined int[32] border) {
         this.Note("[\"u\"]")
-        __GRPHRndFloodFillBorder(this.id, this.Px(x), this.Px(y), brush.id, border)
+        __GRPHRndFloodFillBorder(this.id, this.Px(x), this.Px(y), brush.Id, border)
     }
 
     // ---- Zeichnen (Stift) ----
-    undefined DrawPoint(defined int x, defined int y, Pen pen) {
+    public undefined DrawPoint(defined int x, defined int y, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("dp", this.Px(x) + "," + this.Px(y), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawPoint(this.id, x, y, pen.id); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawPoint(this.id, x, y, pen.Id); return }
         var w = this.PenOn(pen)
-        __GRPHRndDrawPoint(this.id, this.Px(x), this.Px(y), pen.id)
+        __GRPHRndDrawPoint(this.id, this.Px(x), this.Px(y), pen.Id)
         pen.Width = w
     }
-    undefined DrawLine(defined int x0, defined int y0, defined int x1, defined int y1, Pen pen) {
+    public undefined DrawLine(defined int x0, defined int y0, defined int x1, defined int y1, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("dl", this.Px(x0) + "," + this.Px(y0) + "," + this.Px(x1) + "," + this.Px(y1), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawLine(this.id, x0, y0, x1, y1, pen.id); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawLine(this.id, x0, y0, x1, y1, pen.Id); return }
         var w = this.PenOn(pen)
-        __GRPHRndDrawLine(this.id, this.Px(x0), this.Px(y0), this.Px(x1), this.Px(y1), pen.id)
+        __GRPHRndDrawLine(this.id, this.Px(x0), this.Px(y0), this.Px(x1), this.Px(y1), pen.Id)
         pen.Width = w
     }
     // A path through the points [x0, y0, x1, y1, ...]; closed connects the last to the first
-    undefined DrawPath(float points[], Pen pen, bool closed = false) {
+    public undefined DrawPath(float points[], Pen pen, bool closed = false) {
         if (this.Recording != undefined) { this.NoteStroke("ds", this.PointsText(points) + "," + Renderer.JsonBool(closed), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawPath(this.id, points, pen.id, closed); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawPath(this.id, points, pen.Id, closed); return }
         var w = this.PenOn(pen)
-        __GRPHRndDrawPath(this.id, this.Points(points), pen.id, closed)
+        __GRPHRndDrawPath(this.id, this.Points(points), pen.Id, closed)
         pen.Width = w
     }
     // Outlines: paths made from the pixels of the shape
-    undefined DrawRect(defined int x, defined int y, defined int w, defined int h, Pen pen) {
+    public undefined DrawRect(defined int x, defined int y, defined int w, defined int h, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("dr", this.RectText(x, y, w, h), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawRect(this.id, x, y, w, h, pen.id); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawRect(this.id, x, y, w, h, pen.Id); return }
         var pw = this.PenOn(pen)
-        __GRPHRndDrawRect(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), pen.id)
+        __GRPHRndDrawRect(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), pen.Id)
         pen.Width = pw
     }
-    undefined DrawCircle(defined int cx, defined int cy, defined int r, Pen pen) {
+    public undefined DrawCircle(defined int cx, defined int cy, defined int r, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("de", this.Px(cx) + "," + this.Px(cy) + "," + this.Len(r) + "," + this.Len(r), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawCircle(this.id, cx, cy, r, pen.id); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawCircle(this.id, cx, cy, r, pen.Id); return }
         var w = this.PenOn(pen)
-        __GRPHRndDrawCircle(this.id, this.Px(cx), this.Px(cy), this.Len(r), pen.id)
+        __GRPHRndDrawCircle(this.id, this.Px(cx), this.Px(cy), this.Len(r), pen.Id)
         pen.Width = w
     }
-    undefined DrawEllipse(defined int cx, defined int cy, defined int rx, defined int ry, Pen pen) {
+    public undefined DrawEllipse(defined int cx, defined int cy, defined int rx, defined int ry, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("de", this.Px(cx) + "," + this.Px(cy) + "," + this.Len(rx) + "," + this.Len(ry), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawEllipse(this.id, cx, cy, rx, ry, pen.id); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawEllipse(this.id, cx, cy, rx, ry, pen.Id); return }
         var w = this.PenOn(pen)
-        __GRPHRndDrawEllipse(this.id, this.Px(cx), this.Px(cy), this.Len(rx), this.Len(ry), pen.id)
+        __GRPHRndDrawEllipse(this.id, this.Px(cx), this.Px(cy), this.Len(rx), this.Len(ry), pen.Id)
         pen.Width = w
     }
-    undefined DrawTriangle(defined int x0, defined int y0, defined int x1, defined int y1, defined int x2, defined int y2, Pen pen) {
+    public undefined DrawTriangle(defined int x0, defined int y0, defined int x1, defined int y1, defined int x2, defined int y2, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("ds", "[" + this.Px(x0) + "," + this.Px(y0) + "," + this.Px(x1) + "," + this.Px(y1) + "," + this.Px(x2) + "," + this.Px(y2) + "],true", pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawTriangle(this.id, x0, y0, x1, y1, x2, y2, pen.id); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawTriangle(this.id, x0, y0, x1, y1, x2, y2, pen.Id); return }
         var w = this.PenOn(pen)
-        __GRPHRndDrawTriangle(this.id, this.Px(x0), this.Px(y0), this.Px(x1), this.Px(y1), this.Px(x2), this.Px(y2), pen.id)
+        __GRPHRndDrawTriangle(this.id, this.Px(x0), this.Px(y0), this.Px(x1), this.Px(y1), this.Px(x2), this.Px(y2), pen.Id)
         pen.Width = w
     }
-    undefined DrawPolygon(float points[], Pen pen, bool closed = true) {
+    public undefined DrawPolygon(float points[], Pen pen, bool closed = true) {
         if (this.Recording != undefined) { this.NoteStroke("ds", this.PointsText(points) + "," + Renderer.JsonBool(closed), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawPolygon(this.id, points, pen.id, closed); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawPolygon(this.id, points, pen.Id, closed); return }
         var w = this.PenOn(pen)
-        __GRPHRndDrawPolygon(this.id, this.Points(points), pen.id, closed)
+        __GRPHRndDrawPolygon(this.id, this.Points(points), pen.Id, closed)
         pen.Width = w
     }
 
     // ---- rounded rectangles and effects (docs/spec/UI_PLATFORM.md): antialiased at their edges; the radius is clamped to half the shorter side (0: a plain rectangle) ----
-    undefined FillRoundRect(defined int x, defined int y, defined int w, defined int h, defined int radius, Brush brush) {
+    public undefined FillRoundRect(defined int x, defined int y, defined int w, defined int h, defined int radius, Brush brush) {
         if (this.Recording != undefined) { this.NoteFill("frr", this.RectText(x, y, w, h) + "," + this.Len(radius), brush) }
-        if (this.scale == 1.0) { __GRPHRndFillRoundRect(this.id, x, y, w, h, radius, brush.id); return }
-        __GRPHRndFillRoundRect(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), brush.id)
+        if (this.Scale == 1.0) { __GRPHRndFillRoundRect(this.id, x, y, w, h, radius, brush.Id); return }
+        __GRPHRndFillRoundRect(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), brush.Id)
     }
     // The outline, as wide as the pen (its shape does not count)
-    undefined DrawRoundRect(defined int x, defined int y, defined int w, defined int h, defined int radius, Pen pen) {
+    public undefined DrawRoundRect(defined int x, defined int y, defined int w, defined int h, defined int radius, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("drr", this.RectText(x, y, w, h) + "," + this.Len(radius), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawRoundRect(this.id, x, y, w, h, radius, pen.id); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawRoundRect(this.id, x, y, w, h, radius, pen.Id); return }
         var pw = this.PenOn(pen)
-        __GRPHRndDrawRoundRect(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), pen.id)
+        __GRPHRndDrawRoundRect(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), pen.Id)
         pen.Width = pw
     }
     // A fine shadow around the rounded rectangle (drawn before it: under the rectangle nothing is drawn). `color`'s alpha is its strongest opacity (subtle: 0x14000000 to
     // 0x26000000), `softness` how far it fades out, `offsetY` how far it lies lower. Its blurred mask is made at a quarter of the size and kept for the next time.
-    undefined DrawShadow(defined int x, defined int y, defined int w, defined int h, defined int radius, defined int softness, defined int color, defined int offsetY = 0) {
+    public undefined DrawShadow(defined int x, defined int y, defined int w, defined int h, defined int radius, defined int softness, defined int[32] color, defined int offsetY = 0) {
         this.Note("[\"u\"]")
-        if (this.scale == 1.0) { __GRPHRndDrawShadow(this.id, x, y, w, h, radius, softness, color, offsetY); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawShadow(this.id, x, y, w, h, radius, softness, color, offsetY); return }
         __GRPHRndDrawShadow(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), this.Len(softness), color, this.Len(offsetY))
     }
     // Blurs what is drawn in the rounded rectangle by `radius` pixels (the cost does not grow with the radius)
-    undefined Blur(defined int x, defined int y, defined int w, defined int h, defined int radius, defined int cornerRadius = 0) {
+    public undefined Blur(defined int x, defined int y, defined int w, defined int h, defined int radius, defined int cornerRadius = 0) {
         this.Note("[\"u\"]")
-        if (this.scale == 1.0) { __GRPHRndBlur(this.id, x, y, w, h, radius, cornerRadius); return }
+        if (this.Scale == 1.0) { __GRPHRndBlur(this.id, x, y, w, h, radius, cornerRadius); return }
         __GRPHRndBlur(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), this.Len(cornerRadius))
     }
     // A material in the rounded rectangle, over what is drawn there: Glass (blurred a little, a light tint), Acrylic (blurred more, a denser tint, a fine grain) or a plain
     // Tint - each with a hairline at its edge. `tint`: the colour over the background, its alpha how much (glass 10-20 %, acrylic 40-60 %); `baseColor`: what lies under it
     // when there is no transparency. `options` (MaterialOptions): Blur off - no blur (glass and acrylic become a translucent tint); Transparency off - opaque (the tint
     // over baseColor); Dark - the hairline of a dark theme.
-    undefined DrawMaterial(MaterialKind kind, defined int x, defined int y, defined int w, defined int h, defined int radius, defined int tint, defined int baseColor, defined int options = 3) {
+    public undefined DrawMaterial(MaterialKind kind, defined int x, defined int y, defined int w, defined int h, defined int radius, defined int[32] tint, defined int[32] baseColor, defined int options = 3) {
         this.Note("[\"u\"]")
-        if (this.scale == 1.0) { __GRPHRndDrawMaterial(this.id, kind!int, x, y, w, h, radius, tint, baseColor, options); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawMaterial(this.id, kind!int, x, y, w, h, radius, tint, baseColor, options); return }
         __GRPHRndDrawMaterial(this.id, kind!int, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), tint, baseColor, options)
     }
 
     // ---- Kopieren ----
-    // Copies another framebuffer (e.g. a loaded image) here, also between the colour modes (see BlitMode; Blend only blends with AlphaBlending). Blit: the whole image
+    // Copies another framebuffer (e.g. a loaded image) here, also between the colour modes (the mode: BlitMode - `r.Blit(image, 10, 10, BlitMode.Blend)` - or the same as an int: 0 Copy, 1 Transparent, 2 Blend; Blend only blends with AlphaBlending). Blit: the whole image
     // with its top left corner at (x, y); BlitRegion: the section (sx, sy, sw, sh) to (dx, dy); BlitScaled: additionally brought to the size dw x dh (nearest neighbour;
     // a NEGATIVE width/height mirrors). `key`: for a palette image the transparent index (-1 = its TransparentIndex).
-    undefined Blit(Framebuffer source, defined int x, defined int y, defined int mode = 0, defined int key = -1) {
+    public undefined Blit(Framebuffer source, defined int x, defined int y, defined int mode = 0, defined int key = -1) {
         this.Note("[\"u\"]")
-        __GRPHRndBlit(this.id, source.id, 0, 0, source.Width(), source.Height(), this.Px(x), this.Px(y), this.Len(source.Width()), this.Len(source.Height()), mode, key)
+        __GRPHRndBlit(this.id, source.Id, 0, 0, source.Width(), source.Height(), this.Px(x), this.Px(y), this.Len(source.Width()), this.Len(source.Height()), mode, key)
     }
-    undefined BlitRegion(Framebuffer source, defined int sx, defined int sy, defined int sw, defined int sh, defined int dx, defined int dy, defined int mode = 0, defined int key = -1) {
+    public undefined BlitRegion(Framebuffer source, defined int sx, defined int sy, defined int sw, defined int sh, defined int dx, defined int dy, defined int mode = 0, defined int key = -1) {
         this.Note("[\"u\"]")
-        __GRPHRndBlit(this.id, source.id, sx, sy, sw, sh, this.Px(dx), this.Px(dy), this.Len(sw), this.Len(sh), mode, key)
+        __GRPHRndBlit(this.id, source.Id, sx, sy, sw, sh, this.Px(dx), this.Px(dy), this.Len(sw), this.Len(sh), mode, key)
     }
-    undefined BlitScaled(Framebuffer source, defined int sx, defined int sy, defined int sw, defined int sh, defined int dx, defined int dy, defined int dw, defined int dh, defined int mode = 0, defined int key = -1) {
+    public undefined BlitScaled(Framebuffer source, defined int sx, defined int sy, defined int sw, defined int sh, defined int dx, defined int dy, defined int dw, defined int dh, defined int mode = 0, defined int key = -1) {
         this.Note("[\"u\"]")
-        __GRPHRndBlit(this.id, source.id, sx, sy, sw, sh, this.Px(dx), this.Px(dy), this.Px(dx + dw) - this.Px(dx), this.Px(dy + dh) - this.Px(dy), mode, key)
+        __GRPHRndBlit(this.id, source.Id, sx, sy, sw, sh, this.Px(dx), this.Px(dy), this.Px(dx + dw) - this.Px(dx), this.Px(dy + dh) - this.Px(dy), mode, key)
+    }
+    public undefined Blit(Framebuffer source, defined int x, defined int y, BlitMode mode, defined int key = -1) { this.Blit(source, x, y, mode!int, key) }
+    public undefined BlitRegion(Framebuffer source, defined int sx, defined int sy, defined int sw, defined int sh, defined int dx, defined int dy, BlitMode mode, defined int key = -1) {
+        this.BlitRegion(source, sx, sy, sw, sh, dx, dy, mode!int, key)
+    }
+    public undefined BlitScaled(Framebuffer source, defined int sx, defined int sy, defined int sw, defined int sh, defined int dx, defined int dy, defined int dw, defined int dh, BlitMode mode, defined int key = -1) {
+        this.BlitScaled(source, sx, sy, sw, sh, dx, dy, dw, dh, mode!int, key)
     }
 }
 
@@ -804,7 +976,7 @@ enum MaterialKind
 
 // The options of Renderer.DrawMaterial (added together; the default is Blur + Transparency).
 class MaterialOptions {
-    static int Blur = 1
-    static int Transparency = 2
-    static int Dark = 4
+    public static int Blur = 1
+    public static int Transparency = 2
+    public static int Dark = 4
 }

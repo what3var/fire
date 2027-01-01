@@ -1,0 +1,2537 @@
+#import "spark.api"
+#import "spark.services"
+#import "ui"
+#import "ui.code"
+#import "markdown"
+#import "i18n"
+#import "filesystem"
+
+// The canvas of spark.markdown (ROADMAP_IDE F5, docs/tools/notes.md "Canvases and views"): a surface on which the text of a Markdown document, containers,
+// drawings and lines are shown and edited - the Surface view (and the surface beside the text in Split) of the Markdown editor. A document is a canvas when it is a
+// `.xmd` or has a `[container]`, `[sketch]` or `[line]`. The format, its parser and the line-wise changes live in Spark.Services (46_overview.fire,
+// 47_overview_source.fire, headless and tested); this file is the surface on top of them: every change of the surface is a change of the lines concerned in the text of
+// the document - one undo step - and the text is parsed again. The Markdown editor (markdown.fire) holds a CanvasPart and calls it in a few places.
+// The text of the overview and of the containers - and the file of a container
+// with `src=` - is shown by Markdown.MarkdownView (CanvasPages: one view per text, sized by the zoom), not by a layout of its own.
+namespace SparkMarkdown {
+    /// A container as it lies on the surface: where (absolute, in pixels at 100 %, from the top left of the overview) and how high - what its content makes of it.
+    class CanvasBox {
+        public Spark.Services.OvContainer C
+        public defined float X = 0.0
+        public defined float Y = 0.0
+        public defined float W = 0.0
+        public defined float H = 0.0
+        public defined int Level = 0
+        // what the box shows: "text" (its own Markdown, `Text`), "page" (the Markdown file of `src=`, `Text`), "picture" (`Image`), "link" (any other file) or "missing"
+        public string Kind = "text"
+        public string Text = ""
+        public string Full = ""
+        // where its text stands in it (from its corner) and how wide it is: what is docked in it takes room from the text
+        public defined float TextX = 8.0
+        public defined float TextY = 18.0
+        public defined float TextW = 0.0
+        // it does not lie at its own x and y: docked in its container, or in the text
+        public bool Placed = false
+        // a `[tree]`: its list as a tree
+        public SparkMarkdown.LinkTree Tree
+        construct() { }
+    }
+
+    /// The Markdown of the surface as pictures of text: a Markdown.MarkdownView for each text (and size), made once and kept - the views are not in a tree, the
+    /// surface draws them where the text lies. `HeightOf` is the height a text has at a width and a font size (a measure of its own, cached), `ViewFor` the view
+    /// that draws it.
+    /// The containers that stand in a text (`flow`), as the views of the text leave room for them: their sizes at 100 %, the width of the text at 100 %.
+    class CanvasFlows {
+        public defined float Width = 0.0
+        public List<int> Lines = new List<int>()
+        public List<float> W = new List<float>()
+        public List<float> H = new List<float>()
+        public List<bool> Right = new List<bool>()
+        construct() { }
+        public string Key() {
+            var k = ""
+            for (var i = 0; i < this.Lines.Count; i = i + 1) { k = k + this.Lines[i] + ":" + this.W[i] + ":" + this.H[i] + ":" + this.Right[i] + ";" }
+            return k
+        }
+    }
+
+    class CanvasPages {
+        // by text: what flows in it (the surface says it at each layout)
+        public Dictionary<string, CanvasFlows> Flows
+        Markdown.MarkdownView measurer
+        Dictionary<string, any> heights
+        Dictionary<string, Markdown.MarkdownView> views
+        public defined int Made = 0
+
+        construct() {
+            this.Flows = new Dictionary<string, CanvasFlows>(Owns.Values)
+            this.heights = new Dictionary<string, any>()
+            this.views = new Dictionary<string, Markdown.MarkdownView>(Owns.Values)
+        }
+
+        string Key(string text, string basePath, defined int width, defined int size) {
+            return width + "|" + size + "|" + basePath + "|" + (this.Flows.ContainsKey(text) ? this.Flows[text].Key() : "") + "|" + text
+        }
+
+        // The room for what flows in the text, at the width of the view.
+        undefined LeaveRoom(Markdown.MarkdownView v, string text, defined int width) {
+            v.ClearFlows()
+            if (!this.Flows.ContainsKey(text)) { return }
+            var f = this.Flows[text]
+            defined float scale = width / Math.Max(1.0, f.Width)
+            for (var i = 0; i < f.Lines.Count; i = i + 1) { v.AddFlow(f.Lines[i], undefined, (f.W[i] * scale)!int, (f.H[i] * scale)!int, f.Right[i]) }
+        }
+
+        Markdown.MarkdownView Make(string text, string basePath, defined int[32] paper, defined int[32] ink) {
+            var v = new Markdown.MarkdownView(text, 0, 0, 100, 100)
+            v.Padding = 0
+            v.TaskMarks = true
+            v.Bordered = false
+            v.BasePath = basePath
+            v.Background = new SolidBrush(UI.Theme.FromRgb(paper))
+            v.Foreground = new SolidBrush(UI.Theme.FromRgb(ink))
+            return v
+        }
+
+        // The height of `text` laid out `width` wide at a font of `size` pixels (the pixels of that size).
+        public defined int HeightOf(UI.Root root, string text, defined int width, defined int size, string basePath, defined int[32] paper, defined int[32] ink) {
+            if (text.Trim().Length == 0) { return 0 }
+            var key = this.Key(text, basePath, width, size)
+            if (this.heights.ContainsKey(key)) { return this.heights[key]!int }
+            if (this.heights.Count > 400) { this.heights = new Dictionary<string, any>() }
+            if (this.measurer == undefined) { this.measurer = this.Make("", "", paper, ink) }
+            var v = this.measurer
+            v.Text = text
+            v.BasePath = basePath
+            v.FontSize = size
+            this.LeaveRoom(v, text, width)
+            v.Width = width + 2
+            v.Height = 100000
+            v.Measure(root, width + 2, 100000)
+            v.Arrange(root, 0, 0, width + 2, 100000)
+            defined int h = v.Vbar.Extent
+            this.heights[key] = h
+            return h
+        }
+
+        /// The view that shows `text` `width` wide at `size`, as high as its text (undefined: there is none).
+        public Markdown.MarkdownView ViewFor(UI.Root root, string text, defined int width, defined int size, string basePath, defined int[32] paper, defined int[32] ink) {
+            if (text.Trim().Length == 0 || width < 8) { return undefined }
+            var key = this.Key(text, basePath, width, size) + "|" + paper
+            if (this.views.ContainsKey(key)) { return this.views[key] }
+            if (this.views.Count > 80) { this.views = new Dictionary<string, Markdown.MarkdownView>(Owns.Values) }
+            var v = this.Make(text, basePath, paper, ink)
+            v.FontSize = size
+            this.LeaveRoom(v, text, width)
+            v.Width = width + 2
+            v.Height = 100000
+            v.Measure(root, width + 2, 100000)
+            v.Arrange(root, 0, 0, width + 2, 100000)
+            var h = UI.M.Max(4, v.Vbar.Extent)
+            v.Height = h + 2
+            v.Measure(root, width + 2, h + 2)
+            v.Arrange(root, 0, 0, width + 2, h + 2)
+            this.views[key] = v
+            this.Made = this.Made + 1
+            return this.views[key]
+        }
+
+        /// The source line (0-based, in the text the view shows) of the block at `y` of the view; -1: none.
+        public static defined int LineAt(Markdown.MarkdownView view, defined int y) {
+            var boxes = view.St.Boxes
+            defined int found = -1
+            foreach (b in boxes) {
+                if (b.Y <= y) { found = b.Node.EndLine }
+            }
+            return found
+        }
+    }
+
+    class CanvasBrushes {
+        Dictionary<int, any> brushes
+        Dictionary<int, any> pens
+        construct() {
+            this.brushes = new Dictionary<int, any>()
+            this.pens = new Dictionary<int, any>()
+        }
+        public Brush Of(defined int[32] rgb) {
+            if (!this.brushes.ContainsKey(rgb)) { this.brushes[rgb] = new SolidBrush(UI.Theme.FromRgb(rgb)) }
+            Brush b = this.brushes[rgb]!Brush
+            return b
+        }
+        public Pen PenOf(defined int[32] rgb, defined int width) {
+            var key = rgb * 8 + UI.M.Clamp(width, 1, 7)
+            if (!this.pens.ContainsKey(key)) { this.pens[key] = new Pen(UI.Theme.FromRgb(rgb), UI.M.Clamp(width, 1, 7)) }
+            Pen p = this.pens[key]!Pen
+            return p
+        }
+    }
+
+    /// The canvas: draws what Spark.Services parsed and changes the text line by line.
+    class CanvasSurface : UI.Element {
+        public Spark.Services.OverviewDocument Doc
+        public List<string> Lines
+        public string Text = ""
+        public string Eol = "\n"
+        public bool ReadOnly = false
+        public defined float Zoom = 1.0
+        public defined int OffX = 20
+        public defined int OffY = 20
+        public List<CanvasBox> Boxes
+        bool layoutValid = false
+        bool fitPending = false
+        // the selection: the line (0-based) of the definition of a container ("container") or of a shape ("shape"); -1: none
+        public defined int SelLine = -1
+        public string SelKind = ""
+        // select, container, rect, ellipse, arrow, pen, text, connect
+        public string Tool = "select"
+        // what changed the text: (the text before, the text after) - one step to undo
+        public undefined lambda<string, string> OnEdit
+        // a double click on an element: the line (0-based) of its definition, and its src (undefined: none)
+        public undefined lambda<int, string> OnOpen
+        // a click on a link (a surface that is read only): the link, the `target` of the container it is in ("": none), the line of that container (-1: in the text)
+        public undefined lambda<string, string, int> OnLink
+        // another text instead of the overview's own (a link opened "content": the containers stay), and the folder its links start from
+        public string ContentText = undefined
+        public string ContentPath = ""
+        // the tool or the selection changed
+        public undefined lambda OnState
+        CanvasBrushes brushes
+        // the pictures of the containers that show one (by file)
+        Dictionary<string, any> Pictures
+        // the drag in progress: what, where it started (screen), the lines at that time and the numbers of the element then
+        string drag = ""
+        defined int downX = 0
+        defined int downY = 0
+        defined int curX = 0
+        defined int curY = 0
+        List<string> dragLines
+        string dragText = ""
+        defined float startX = 0.0
+        defined float startY = 0.0
+        defined float startW = 0.0
+        defined float startH = 0.0
+        defined float startPX = 0.0
+        defined float startPY = 0.0
+        bool dragMoved = false
+        List<float> stroke
+        // the container a connection starts at (its definition line)
+        defined int fromLine = -1
+        // the faint frame of what a tool is drawing (screen, relative to the view)
+        public defined int Drawn = 0
+        // the text field over a text (double click): of a container ("container"), of the overview ("overview") or of a text of a sketch ("shape"); `FieldLine` is
+        // the line of the definition of the container or the shape, `fieldOld` the text when it opened. The field writes only its lines, as one step.
+        public SparkMarkdown.FormatCode Field
+        public string FieldKind = ""
+        public defined int FieldLine = -1
+        string fieldOld = ""
+        // the field opened or closed (the editor gives its format tools to the field): the field, or undefined
+        public undefined lambda<SparkMarkdown.FormatCode> OnField
+        // the colour of what is drawn next (#rrggbb; "": none written, the default) and the filling of the next rect or ellipse
+        public string Ink = ""
+        public string FillColor = ""
+        // the Text tool: where the text goes (in the container of the line `newScope`, -1: the overview) - relative to it, and on the canvas
+        defined int newScope = -1
+        defined float newX = 0.0
+        defined float newY = 0.0
+        defined float newAbsX = 0.0
+        defined float newAbsY = 0.0
+        // a surface in a container (the canvas of `src=` a .xmd): read only, drawn on the paper of its container, without the problems of its file
+        public bool Nested = false
+        public defined int Depth = 0
+        // the file of the canvas (full path, "" none) and the files of the canvases it is shown in: a container whose `src=` is one of them shows its
+        // name (a link to open it), not the canvas once more
+        public string OwnPath = ""
+        public List<string> Visited
+        Dictionary<string, SparkMarkdown.CanvasSurface> nested
+        // the tasks of a text can be ticked off (the document can be written) - also in the view Preview, where the surface is read only otherwise
+        public bool Tickable = false
+        // the tasks of a Markdown file a container shows (`src=`) are ticked off in that file: who writes it (the full path, the new text; "" when it
+        // was written, else why not - the host of the editor, IEditorHost.WriteFile). undefined: such tasks are only shown.
+        public string lambda<string, string> OnWriteFile
+        // ... and it was: the file, the line (from 0), the line as it was and as it is now - a step to undo (CanvasPart)
+        public undefined lambda<string, int, string, string> OnFileTicked
+        // a sentence for the status bar (a file that could not be written, or changed meanwhile)
+        public undefined lambda<string> OnNotice
+        // how often a task of a file was ticked off (the tests)
+        public defined int FileTicks = 0
+
+        construct() : base(0, 0, -1, -1) {
+            this.Visited = new List<string>()
+            this.nested = new Dictionary<string, SparkMarkdown.CanvasSurface>(Owns.Values)
+            this.Boxes = new List<CanvasBox>(Owns.Values)
+            this.brushes = new CanvasBrushes()
+            this.Pages = new SparkMarkdown.CanvasPages()
+            this.Pictures = new Dictionary<string, any>()
+            this.stroke = new List<float>()
+            this.Lines = new List<string>()
+            this.Doc = Spark.Services.OverviewParser.Parse("")
+        }
+
+        public override bool Focusable() { return true }
+
+        // ---- the text ----
+
+        /// The surface shows this text (read again; the selection stays where its line still is a definition).
+        public undefined Load(string text) {
+            // (the text changed under the field: its text is dropped)
+            if (this.Field != undefined) { this.CloseField() }
+            this.Text = text
+            this.Eol = text.IndexOf("\r\n") >= 0 ? "\r\n" : "\n"
+            this.Lines = Spark.Services.OverviewSource.LinesOf(text)
+            this.Boxes = new List<CanvasBox>(Owns.Values)
+            this.Doc = Spark.Services.OverviewParser.Parse(text)
+            this.layoutValid = false
+            if (this.SelLine >= 0 && this.Find() == undefined) { this.Select(-1, "") }
+            this.Invalidate()
+        }
+
+        string Join(List<string> lines) { return this.Eol.Join(lines) }
+
+        // The lines changed: the surface shows them at once (a drag); Finish hands the text over as one change.
+        undefined Show(List<string> lines) {
+            this.Text = this.Join(lines)
+            // (its own list: the one given goes with the drag)
+            this.Lines = Spark.Services.OverviewSource.LinesOf(this.Text)
+            this.Boxes = new List<CanvasBox>(Owns.Values)
+            this.Doc = Spark.Services.OverviewParser.Parse(this.Text)
+            this.layoutValid = false
+            this.Invalidate()
+        }
+
+        // One change done: the text before and after go to the editor.
+        undefined Commit(string before, List<string> lines) {
+            this.Show(lines)
+            var f = this.OnEdit
+            if (f != undefined) { f(before, this.Text) }
+        }
+
+        // ---- the selection ----
+
+        public undefined Select(defined int line, string kind) {
+            this.SelLine = line
+            this.SelKind = line < 0 ? "" : kind
+            this.Invalidate()
+            var f = this.OnState
+            if (f != undefined) { f() }
+        }
+
+        public bool HasSelection() { return this.SelLine >= 0 }
+
+        public Spark.Services.OvContainer SelectedContainer() {
+            if (this.SelKind != "container") { return undefined }
+            return this.Doc.ContainerAt(this.SelLine)
+        }
+
+        public Spark.Services.OvShape SelectedShape() {
+            if (this.SelKind != "shape") { return undefined }
+            foreach (sketch in Spark.Services.OverviewSource.AllSketches(this.Doc.Children)) {
+                foreach (s in sketch.Shapes) { if (s.Line == this.SelLine) { return s } }
+            }
+            return undefined
+        }
+
+        /// The selected line between containers.
+        public Spark.Services.OvLine SelectedLine() {
+            if (this.SelKind != "line") { return undefined }
+            foreach (l in this.Doc.Lines) { if (l.Line == this.SelLine) { return l } }
+            return undefined
+        }
+
+        Spark.Services.OvElement Find() {
+            if (this.SelKind == "container") { return this.Doc.ContainerAt(this.SelLine) }
+            if (this.SelKind == "shape") { return this.SelectedShape() }
+            if (this.SelKind == "line") { return this.SelectedLine() }
+            return undefined
+        }
+
+        public undefined SetTool(string tool) {
+            this.Tool = tool
+            this.drag = ""
+            this.Invalidate()
+            var f = this.OnState
+            if (f != undefined) { f() }
+        }
+
+        // ---- the layout ----
+
+        public defined float TopHeight = 0.0
+        public static defined float TopWidth() { return 600.0 }
+        // the text of the overview itself (what is not in a container) and the folder that images and `src=` are relative to
+        public string TopText = ""
+        public string BasePath = ""
+        public SparkMarkdown.CanvasPages Pages
+
+        undefined Layout(UI.Root root) {
+            this.Boxes = new List<CanvasBox>(Owns.Values)
+            this.Pages.Flows.Clear()
+            this.TopText = this.ContentText != undefined ? this.ContentText : Spark.Services.OverviewSource.OwnText(this.Lines, this.Doc, undefined)
+            // (what is docked at an edge of the window stands around the surface: CanvasFrame)
+            foreach (c in this.Doc.Containers()) { if (c.Free()) { this.LayoutContainer(root, c, 0.0, 0.0, 0) } }
+            this.TopHeight = this.LayoutFlows(root, undefined, this.Doc.Containers(), this.TopText, 0.0, 0.0, CanvasSurface.TopWidth(), this.PaperRgb(root), 0)
+            this.layoutValid = true
+        }
+
+        // The picture of a file (undefined: it cannot be read); read once.
+        Framebuffer PictureOf(string full) {
+            if (!this.Pictures.ContainsKey(full)) {
+                Framebuffer fb = undefined
+                try { fb = Framebuffer.FromFile(full) } catch (Exception e) { fb = undefined }
+                if (fb == undefined) { return undefined }
+                this.Pictures[full] = fb
+            }
+            Framebuffer r = this.Pictures[full]!Framebuffer
+            return r
+        }
+
+        // Where the file of a container with `src=` is: its full path ("" none); what it shows is decided here (a picture, a page, a link to open it).
+        undefined PrepareSource(CanvasBox b, Spark.Services.OvContainer c) {
+            var src = c.Src()
+            b.Kind = "missing"
+            b.Text = ""
+            b.Full = ""
+            if (src == undefined || src == "") { return }
+            var full = this.BasePath == "" ? src : IO.Path.Combine(this.BasePath, src)
+            b.Full = IO.Path.GetFullPath(full)
+            if (!IO.File.Exists(b.Full)) { return }
+            var ext = IO.Path.GetExtension(b.Full).ToLower()
+            // (a `[tree]` of the list in a file)
+            if (c.Kind == "tree" && (ext == ".md" || ext == ".markdown" || ext == ".xmd")) { b.Kind = "page" }
+            if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".bmp" || ext == ".webp") {
+                b.Kind = this.PictureOf(b.Full) == undefined ? "link" : "picture"
+                return
+            }
+            if (ext == ".md" || ext == ".markdown" || ext == ".mdown" || ext == ".xmd" || ext == ".txt") {
+                b.Kind = "page"
+                try { b.Text = IO.File.ReadAllText(b.Full) } catch (Exception e) { b.Kind = "link" }
+                if (b.Kind == "page" && ext != ".txt" && (ext == ".xmd" || Spark.Services.OverviewParser.Parse(b.Text).HasSurface())) {
+                    // another canvas: a surface in the container - unless it is this one or one it is shown in (a cycle), or too deep
+                    b.Kind = this.Seen(b.Full) || this.Depth >= 4 ? "link" : "canvas"
+                    return
+                }
+                if (b.Text.Length > 20000) { b.Text = b.Text.Substring(0, 20000) }
+                return
+            }
+            b.Kind = "link"
+        }
+
+        /// The file is this canvas or one it is shown in.
+        public bool Seen(string full) {
+            if (full == this.OwnPath) { return true }
+            return this.Visited.Contains(full)
+        }
+
+        /// The file of the canvas (its full path; "" none): the nested surfaces start anew when it changes.
+        public undefined SetOwnPath(string full) {
+            if (full == this.OwnPath) { return }
+            this.OwnPath = full
+            this.nested = new Dictionary<string, SparkMarkdown.CanvasSurface>(Owns.Values)
+            this.layoutValid = false
+            this.Invalidate()
+        }
+
+        /// The surface that shows the canvas of a container with `src=` (made once per file, read again when the file changed).
+        public SparkMarkdown.CanvasSurface NestedFor(CanvasBox b) {
+            if (!this.nested.ContainsKey(b.Full)) {
+                var made = new SparkMarkdown.CanvasSurface()
+                made.Nested = true
+                made.ReadOnly = true
+                made.Depth = this.Depth + 1
+                made.OwnPath = b.Full
+                foreach (v in this.Visited) { made.Visited.Add(v) }
+                if (this.OwnPath != "") { made.Visited.Add(this.OwnPath) }
+                made.BasePath = IO.Path.GetDirectoryName(b.Full)
+                this.nested[b.Full] = made
+            }
+            var n = this.nested[b.Full]
+            if (n.Text != b.Text) { n.Load(b.Text) }
+            return n
+        }
+
+        /// How high the content of the canvas is (pixels at 100 %, from its top): the text, the containers.
+        public defined float ContentHeight(UI.Root root) {
+            if (!this.layoutValid) { this.Layout(root) }
+            defined float y1 = this.TopText.Trim().Length == 0 ? 0.0 : this.TopHeight
+            foreach (b in this.Boxes) { y1 = Math.Max(y1, b.Y + b.H) }
+            return y1
+        }
+
+        // The folder the links and pictures of a text start from.
+        string BaseOf(string text) { return this.ContentText != undefined && text == this.TopText ? this.ContentPath : this.BasePath }
+
+        /// Another text instead of the overview's own (undefined: its own again), with the folder its links start from.
+        public undefined SetContent(string text, string basePath) {
+            if (this.ContentText == text && (text == undefined || this.ContentPath == basePath)) { return }
+            this.ContentText = text
+            this.ContentPath = basePath
+            this.OffX = 20
+            this.OffY = 20
+            this.layoutValid = false
+            this.Invalidate()
+        }
+
+        // The height of a text with the containers among `children` that flow in it: they get their places in it (`ox`, `oy` its corner on the canvas).
+        defined float LayoutFlows(UI.Root root, Spark.Services.OvContainer scope, List<Spark.Services.OvContainer> children, string text, defined float ox, defined float oy, defined float width, defined int[32] paper, defined int level) {
+            var flows = new List<Spark.Services.OvContainer>()
+            if (scope != undefined || this.ContentText == undefined) { foreach (c in children) { if (c.Flow()) { flows.Add(c) } } }
+            if (flows.Count == 0) { return this.Pages.HeightOf(root, text, width!int, 13, this.BaseOf(text), paper, this.InkRgb(root)) }
+            var room = new CanvasFlows()
+            room.Width = width
+            foreach (c in flows) {
+                room.Lines.Add(Spark.Services.OverviewSource.PlaceInText(this.Lines, this.Doc, scope, c))
+                room.W.Add(Math.Min(c.W(), width))
+                room.H.Add(this.LayoutContainer(root, c, ox, oy, level))
+                room.Right.Add(c.FlowRight())
+            }
+            Markdown.MarkdownView view = undefined
+            if (text.Trim().Length > 0) {
+                this.Pages.Flows[text] = take room
+                view = this.Pages.ViewFor(root, text, width!int, 13, this.BaseOf(text), paper, this.InkRgb(root))
+            }
+            defined float y = 0.0
+            for (var i = 0; i < flows.Count; i = i + 1) {
+                var b = this.BoxOf(flows[i])
+                b.Placed = true
+                if (view != undefined) { this.MoveBox(b, ox + view.Flows[i].X, oy + view.Flows[i].Y) } else {
+                    this.MoveBox(b, ox + ((flows[i].FlowRight() ?? false) ? width - b.W : 0.0), oy + y)
+                    y = y + b.H + 8.0
+                }
+            }
+            return view == undefined ? y : view.Vbar.Extent * 1.0
+        }
+
+        // The box goes to (x, y) of the canvas, what is in it with it.
+        undefined MoveBox(CanvasBox b, defined float x, defined float y) {
+            defined float dx = x - b.X
+            defined float dy = y - b.Y
+            if (dx == 0.0 && dy == 0.0) { return }
+            b.X = x
+            b.Y = y
+            foreach (c in b.C.Containers()) {
+                var inner = this.BoxOf(c)
+                if (inner != undefined) { this.MoveBox(inner, inner.X + dx, inner.Y + dy) }
+            }
+        }
+
+        // The tree of a `[tree]` (made again when its list changed).
+        Dictionary<string, SparkMarkdown.LinkTree> trees
+        SparkMarkdown.LinkTree TreeOf(Spark.Services.OvContainer c, string text) {
+            if (this.trees == undefined) { this.trees = new Dictionary<string, SparkMarkdown.LinkTree>(Owns.Values) }
+            if (!this.trees.ContainsKey(text)) {
+                var made = new SparkMarkdown.LinkTree(text)
+                made.BasePath = this.BasePath
+                made.Parent = this
+                made.OnLink = func (string url) on this => {
+                    var f = this.OnLink
+                    if (this.ReadOnly && f != undefined) { this.FollowIn(url, this.TreeBox(text)) }
+                }
+                this.trees[text] = take made
+            }
+            return this.trees[text]
+        }
+
+        // Places a container (and what is in it) at `px`, `py` + its own x/y; returns its height.
+        defined float LayoutContainer(UI.Root root, Spark.Services.OvContainer c, defined float px, defined float py, defined int level) {
+            var b = new CanvasBox()
+            b.C = c
+            b.X = px + c.X()
+            b.Y = py + c.Y()
+            b.W = c.W()
+            b.TextW = c.W() - 16.0
+            b.Level = level
+            var at = this.Boxes.Count
+            this.Boxes.Add(take b)
+            defined float height = 0.0
+            if (c.Src() != undefined) {
+                this.PrepareSource(this.Boxes[at], c)
+                height = 120.0
+                // (a canvas: as high as what it shows)
+                if (this.Boxes[at].Kind == "canvas") { height = Math.Max(56.0, 18.0 + this.NestedFor(this.Boxes[at]).ContentHeight(root) + 8.0) }
+            } else {
+                this.Boxes[at].Text = Spark.Services.OverviewSource.OwnText(this.Lines, this.Doc, c)
+                // what is docked in it: along its edges, in the order of the file; the text gets the rest
+                defined float left = 0.0
+                defined float right = 0.0
+                defined float top = 0.0
+                defined float bottom = 0.0
+                defined float need = 0.0
+                foreach (child in c.Containers()) {
+                    if (!child.Docked()) { continue }
+                    var ch = this.LayoutContainer(root, child, this.Boxes[at].X, this.Boxes[at].Y, level + 1)
+                    var cb = this.BoxOf(child)
+                    cb.Placed = true
+                    var edge = child.Dock()
+                    if (edge == "top" || edge == "bottom") {
+                        cb.W = c.W() - left - right
+                        cb.TextW = cb.W - 16.0
+                        this.MoveBox(cb, this.Boxes[at].X + left, this.Boxes[at].Y + top)
+                        if (edge == "top") { top = top + ch } else { bottom = bottom + ch }
+                    } else {
+                        this.MoveBox(cb, this.Boxes[at].X + (edge == "left" ? left : c.W() - right - cb.W), this.Boxes[at].Y + top)
+                        if (edge == "left") { left = left + cb.W } else { right = right + cb.W }
+                        need = Math.Max(need, top + ch)
+                    }
+                }
+                this.Boxes[at].TextX = 8.0 + left
+                this.Boxes[at].TextY = 18.0 + top
+                this.Boxes[at].TextW = c.W() - 16.0 - left - right
+                var th = 0.0
+                if (c.Kind == "tree") {
+                    this.Boxes[at].Tree = this.TreeOf(c, this.Boxes[at].Text)
+                    this.Boxes[at].Tree.FontSize = 13
+                    th = this.Boxes[at].Tree.RowsHeight(root) * 1.0
+                } else {
+                    th = this.LayoutFlows(root, c, c.Containers(), this.Boxes[at].Text, this.Boxes[at].X + this.Boxes[at].TextX, this.Boxes[at].Y + this.Boxes[at].TextY, this.Boxes[at].TextW, this.PaperRgb(root), level + 1)
+                }
+                // (an empty container is still a box one can aim at)
+                height = Math.Max(56.0, Math.Max(need, 24.0 + top + th + 8.0) + bottom)
+                foreach (child in c.Containers()) {
+                    if (!child.Free()) { continue }
+                    var ch = this.LayoutContainer(root, child, this.Boxes[at].X, this.Boxes[at].Y, level + 1)
+                    height = Math.Max(height, child.Y() + ch + 8.0)
+                }
+                if (c.H() != undefined) { height = c.H() }
+                // (the docked ones reach to the bottom of the container)
+                defined float under = 0.0
+                foreach (child in c.Containers()) {
+                    if (!child.Docked()) { continue }
+                    var cb = this.BoxOf(child)
+                    if (child.Dock() == "bottom") {
+                        under = under + cb.H
+                        this.MoveBox(cb, cb.X, this.Boxes[at].Y + height - under)
+                    } else if (child.Dock() != "top") { cb.H = Math.Max(20.0, this.Boxes[at].Y + height - under - cb.Y) }
+                }
+            }
+            var h = c.H()
+            if (h != undefined) { height = h }
+            this.Boxes[at].H = height
+            return height
+        }
+
+        public CanvasBox BoxOf(Spark.Services.OvContainer c) {
+            foreach (b in this.Boxes) { if (b.C.Line == c.Line) { return b } }
+            return undefined
+        }
+
+        // ---- the shapes ----
+
+        static defined float Num(Spark.Services.OvShape s, string key, defined int index, defined float fallback) {
+            var v = s.Attributes.Number(key, index)
+            if (v == undefined) { return fallback }
+            return v
+        }
+
+        // A colour (`#rrggbb`) or the fallback.
+        static defined int[32] Rgb(string text, defined int[32] fallback) {
+            if (text == undefined) { return fallback }
+            if (text.Length == 7 && text.StartsWith("#")) {
+                var v = ("0x" + text.Substring(1, 6)).TryToInt()
+                if (v != undefined) { return v$int[32] }
+            }
+            return fallback
+        }
+
+        // The points of a path (SVG syntax: M L H V Z, the endpoints of curves) as x, y, x, y ... ; a new subpath starts with a break (1e30, 1e30).
+        static List<float> PathPoints(Spark.Services.OvShape s) {
+            var data = s.Attributes.Get("d")
+            if (data == undefined) { data = " ".Join(s.Attributes.Positional) }
+            var spaced = ""
+            for (var i = 0; i < data.Length; i = i + 1) {
+                var c = data.Substring(i, 1)
+                if (c == ",") { spaced = spaced + " " }
+                else if (c.ToUpper() != c.ToLower()) { spaced = spaced + " " + c + " " }
+                else { spaced = spaced + c }
+            }
+            var tokens = new List<string>()
+            foreach (t in spaced.Split(" ")) { if (t.Length > 0) { tokens.Add(t) } }
+            var pts = new List<float>()
+            defined float cx = 0.0
+            defined float cy = 0.0
+            var cmd = ""
+            var i = 0
+            while (i < tokens.Count) {
+                var t = tokens[i]
+                if (t.ToUpper() != t.ToLower()) {
+                    cmd = t
+                    i = i + 1
+                    continue
+                }
+                var up = cmd.ToUpper()
+                var rel = cmd != up
+                var need = up == "M" || up == "L" || up == "T" ? 2 : (up == "H" || up == "V" ? 1 : (up == "C" ? 6 : (up == "Q" || up == "S" ? 4 : 0)))
+                if (need == 0 || i + need > tokens.Count) { break }
+                var nums = new List<float>()
+                for (var k = 0; k < need; k = k + 1) {
+                    var n = Spark.Services.OvNumber.Parse(tokens[i + k])
+                    nums.Add(n == undefined ? 0.0 : n)
+                }
+                i = i + need
+                if (up == "H") { cx = rel ? cx + nums[0] : nums[0] ?? 0.0 }
+                else if (up == "V") { cy = rel ? cy + nums[0] : nums[0] ?? 0.0 }
+                else {
+                    var ex = nums[need - 2] ?? 0.0
+                    var ey = nums[need - 1] ?? 0.0
+                    cx = rel ? cx + ex : ex
+                    cy = rel ? cy + ey : ey
+                }
+                if (up == "M") {
+                    if (pts.Count > 0) {
+                        pts.Add(1.0e30)
+                        pts.Add(1.0e30)
+                    }
+                    cmd = rel ? "l" : "L"
+                }
+                pts.Add(cx)
+                pts.Add(cy)
+            }
+            return pts
+        }
+
+        // The box of a shape (x, y, w, h) relative to its sketch; a path: the box around its points.
+        static List<float> ShapeBox(Spark.Services.OvShape s) {
+            var r = new List<float>()
+            if (s.Kind == "path") {
+                var pts = CanvasSurface.PathPoints(s)
+                defined float x0 = 1.0e29
+                defined float y0 = 1.0e29
+                defined float x1 = -1.0e29
+                defined float y1 = -1.0e29
+                for (var i = 0; i + 1 < pts.Count; i = i + 2) {
+                    if (pts[i] > 1.0e29) { continue }
+                    x0 = Math.Min(x0, pts[i])
+                    y0 = Math.Min(y0, pts[i + 1])
+                    x1 = Math.Max(x1, pts[i])
+                    y1 = Math.Max(y1, pts[i + 1])
+                }
+                if (x0 > x1) {
+                    x0 = 0.0
+                    y0 = 0.0
+                    x1 = 0.0
+                    y1 = 0.0
+                }
+                r.Add(x0)
+                r.Add(y0)
+                r.Add(x1 - x0)
+                r.Add(y1 - y0)
+            } else if (s.Kind == "text") {
+                var size = CanvasSurface.Num(s, "size", -1, 13.0)
+                var text = s.Name == undefined ? "" : s.Name
+                r.Add(CanvasSurface.Num(s, "x", 0, 0.0))
+                r.Add(CanvasSurface.Num(s, "y", 1, 0.0))
+                r.Add(text.Length * size * 0.6 + 4.0)
+                r.Add(size + 6.0)
+            } else {
+                r.Add(CanvasSurface.Num(s, "x", 0, 0.0))
+                r.Add(CanvasSurface.Num(s, "y", 1, 0.0))
+                r.Add(CanvasSurface.Num(s, "w", 2, 40.0))
+                r.Add(CanvasSurface.Num(s, "h", 3, 30.0))
+            }
+            return r
+        }
+
+        // The origin of the sketch a shape is in (the container's, or the overview's).
+        List<float> OriginOf(Spark.Services.OvShape shape) {
+            var r = new List<float>([0.0, 0.0])
+            foreach (b in this.Boxes) {
+                foreach (sketch in b.C.Sketches()) {
+                    foreach (s in sketch.Shapes) {
+                        if (s.Line == shape.Line) {
+                            r[0] = b.X
+                            r[1] = b.Y
+                            return r
+                        }
+                    }
+                }
+            }
+            return r
+        }
+
+        // ---- drawing ----
+
+        defined float SX(defined float x) { return this.Ax + this.OffX + x * this.Zoom }
+        defined float SY(defined float y) { return this.Ay + this.OffY + y * this.Zoom }
+
+        defined int[32] BackRgb(UI.Root root) { return (root.Dark ?? false) ? 0x1B1B1F : 0xF7F7F4 }
+        // what the surface lies on: the background, the paper of the container of a nested one
+        defined int[32] GroundRgb(UI.Root root) { return (this.Nested ?? false) ? this.PaperRgb(root) : this.BackRgb(root) }
+        // a colour at half opacity: what lies under it shows half
+        static Brush Half(defined int[32] rgb) { return new SolidBrush(UI.Fluent.Alpha(UI.Theme.FromRgb(rgb), 0x80)) }
+        defined int[32] PaperRgb(UI.Root root) { return (root.Dark ?? false) ? 0x25252B : 0xFFFFFF }
+        defined int[32] InkRgb(UI.Root root) { return (root.Dark ?? false) ? 0xDCDCDC : 0x262626 }
+        defined int[32] FaintRgb(UI.Root root) { return (root.Dark ?? false) ? 0x77777F : 0x8A8A90 }
+        defined int[32] AccentRgb(UI.Root root) { return UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Accent, 0x0078D7)) }
+
+        // A text as the Markdown view draws it, at a place of the canvas (`width` pixels at 100 %).
+        Markdown.MarkdownView DrawPage(UI.Root root, string text, defined float ox, defined float oy, defined float width, defined int[32] paper) {
+            var size = UI.M.Max(6, (13.0 * this.Zoom)!int)
+            var view = this.Pages.ViewFor(root, text, (width * this.Zoom)!int, size, this.BaseOf(text), paper, this.InkRgb(root))
+            if (view == undefined) { return undefined }
+            var x = this.SX(ox)!int
+            var y = this.SY(oy)!int
+            if (y + view.ActualHeight < this.Ay || y > this.Ay + this.ActualHeight) { return view }
+            // (the frame of the view lies outside what the box clips)
+            root.DrawChild(view, x - 1, y - 1)
+            return view
+        }
+
+        // The containers that flow in a text stand where the view of this zoom left room for them (its lines break a little differently than at 100 %).
+        undefined FlowsAt(Markdown.MarkdownView view, List<Spark.Services.OvContainer> children, defined float ox, defined float oy) {
+            if (view == undefined || view.Flows.Count == 0) { return }
+            var i = 0
+            foreach (c in children) {
+                if (!c.Flow()) { continue }
+                if (i < view.Flows.Count) { this.MoveBox(this.BoxOf(c), ox + view.Flows[i].X / this.Zoom, oy + view.Flows[i].Y / this.Zoom) }
+                i = i + 1
+            }
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            if (!this.layoutValid) { this.Layout(root) }
+            if (this.fitPending) {
+                this.fitPending = false
+                this.DoFit()
+            }
+            var ink = this.InkRgb(root)
+            var faint = this.FaintRgb(root)
+            var accent = this.AccentRgb(root)
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, this.brushes.Of(this.GroundRgb(root)), undefined, 0)
+            root.PushClip(ax, ay, this.ActualWidth, this.ActualHeight)
+            this.Drawn = 0
+            // the text of the overview
+            root.PushClip(ax, ay, this.ActualWidth, this.ActualHeight)
+            if (this.FieldKind != "overview") { this.FlowsAt(this.DrawPage(root, this.TopText, 0.0, 0.0, CanvasSurface.TopWidth(), this.GroundRgb(root)), this.Doc.Containers(), 0.0, 0.0) }
+            root.PopClip()
+            // the sketches of the overview itself, then the containers (each with its text and sketches), then the lines
+            foreach (sketch in this.Doc.Sketches()) { this.DrawSketch(root, sketch, 0.0, 0.0) }
+            foreach (b in this.Boxes) { this.DrawBox(root, b) }
+            // (the text of the overview is edited: the containers and drawings stay visible at half opacity - the lines between containers do not fade)
+            if (this.FieldKind == "overview") { root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, CanvasSurface.Half(this.GroundRgb(root))) }
+            foreach (line in this.Doc.Lines) { this.DrawLink(root, line) }
+            // the selection
+            this.DrawSelection(root)
+            // what is being drawn right now
+            this.DrawTool(root)
+            this.DrawField(root)
+            root.PopClip()
+            // what is wrong in the file
+            if (this.Doc.Problems.Count > 0 && !this.Nested) {
+                var y = ay + 4
+                for (var i = 0; i < this.Doc.Problems.Count && i < 3; i = i + 1) {
+                    this.DrawString(root, ax + 8, y, this.Doc.Problems[i], new SolidBrush(UI.Theme.FromRgb(0xD9534F)))
+                    y = y + this.TextHeight(root) + 2
+                }
+            }
+        }
+
+        undefined DrawBox(UI.Root root, CanvasBox b) {
+            var c = b.C
+            var x = this.SX(b.X)!int
+            var y = this.SY(b.Y)!int
+            var w = UI.M.Max(4, (b.W * this.Zoom)!int)
+            var h = UI.M.Max(4, (b.H * this.Zoom)!int)
+            if (x > this.Ax + this.ActualWidth || y > this.Ay + this.ActualHeight || x + w < this.Ax || y + h < this.Ay) { return }
+            this.Drawn = this.Drawn + 1
+            var selected = this.SelKind == "container" && this.SelLine == c.Line
+            var faint = this.FaintRgb(root)
+            var accent = this.AccentRgb(root)
+            var border = new Pen(UI.Theme.FromRgb(selected ? accent : UI.Theme.Mix(faint, this.InkRgb(root), 0.2)), selected ? 2 : 1)
+            root.Box(x, y, w, h, this.brushes.Of(this.PaperRgb(root)), border, 4)
+            var fs = UI.M.Max(6, (11.0 * this.Zoom)!int)
+            var font = root.FontFor(this.FontName(root))
+            // the name on the top edge
+            if (c.Name != undefined) {
+                var tw = root.Renderer.TextWidth(c.Name, font, fs) + 8
+                root.Box(x + 8, y - fs / 2 - 2, tw, fs + 4, this.brushes.Of(this.GroundRgb(root)), undefined, 2)
+                root.Renderer.DrawText(x + 12, y - fs / 2, c.Name, this.brushes.Of(selected ? accent : faint), undefined, font, fs)
+            }
+            root.PushClip(x + 1, y + 1, w - 2, h - 2)
+            if (c.Src() != undefined) {
+                this.DrawSource(root, b, x, y, w, h)
+            } else {
+                if (!(this.FieldKind == "container" && this.FieldLine == c.Line)) {
+                    if (b.Tree != undefined) { this.DrawTree(root, b) } else {
+                        this.FlowsAt(this.DrawPage(root, b.Text, b.X + b.TextX, b.Y + b.TextY, b.TextW, this.PaperRgb(root)), c.Containers(), b.X + b.TextX, b.Y + b.TextY)
+                    }
+                }
+                foreach (sketch in c.Sketches()) { this.DrawSketch(root, sketch, b.X, b.Y) }
+            }
+            root.PopClip()
+        }
+
+        // The tree of a `[tree]`, at the zoom of the surface.
+        undefined DrawTree(UI.Root root, CanvasBox b) {
+            var w = UI.M.Max(4, (b.TextW * this.Zoom)!int)
+            var h = UI.M.Max(4, ((b.H - b.TextY - 4.0) * this.Zoom)!int)
+            var t = b.Tree
+            t.FontSize = UI.M.Max(6, (13.0 * this.Zoom)!int)
+            t.Background = this.brushes.Of(this.PaperRgb(root))
+            t.Pen = new Pen(UI.Theme.FromRgb(this.PaperRgb(root)))
+            t.Measure(root, w, h)
+            t.Arrange(root, 0, 0, w, h)
+            root.DrawChild(t, this.SX(b.X + b.TextX)!int, this.SY(b.Y + b.TextY)!int)
+        }
+
+        // The rows of the trees that were opened or closed since the last picture: their boxes get another height.
+        undefined PollTrees(UI.Root root) {
+            foreach (b in this.Boxes) {
+                if (b.Tree == undefined) { continue }
+                var rows = b.Tree.VisibleNodes.Count
+                b.Tree.Poll(root)
+                b.Tree.Flatten()
+                if (rows != b.Tree.VisibleNodes.Count) {
+                    this.layoutValid = false
+                    this.Invalidate()
+                }
+            }
+        }
+
+        undefined FollowIn(string url, CanvasBox box) {
+            var f = this.OnLink
+            f(url, this.TargetOf(box), box == undefined ? -1 : box.C.Line)
+        }
+
+        /// The container of line `line` shows the file instead (only on the screen: a surface that is read only and gets its text anew).
+        public undefined ShowFileIn(defined int line, string path) {
+            if (line < 0 || line >= this.Lines.Count) { return }
+            var rows = new List<string>()
+            foreach (l in this.Lines) { rows.Add(l) }
+            rows[line] = Spark.Services.OverviewSource.SetAttributes(rows[line], new List<string>(["src", path]))
+            this.Show(rows)
+        }
+
+        /// The trees that are shown on the surface.
+        public List<SparkMarkdown.LinkTree> Trees() {
+            var list = new List<SparkMarkdown.LinkTree>()
+            foreach (b in this.Boxes) { if (b.Tree != undefined) { list.Add(b.Tree) } }
+            return list
+        }
+
+        // The box of the tree with this list.
+        CanvasBox TreeBox(string text) {
+            foreach (b in this.Boxes) { if (b.Tree != undefined && b.Text == text) { return b } }
+            return undefined
+        }
+
+        // The box of a tree whose rows are at a point of the screen; undefined: none.
+        CanvasBox TreeAt(defined int px, defined int py) {
+            var b = this.BoxAt(this.CX(px), this.CY(py))
+            if (b == undefined || b.Tree == undefined || !b.Tree.Contains(px, py)) { return undefined }
+            return b
+        }
+
+        /// The link at a point of the screen - in the text of the overview, of a container or of the Markdown file it shows ("" none).
+        public string LinkUrlAt(UI.Root root, defined int px, defined int py) {
+            if (!this.layoutValid) { this.Layout(root) }
+            var box = this.BoxAt(this.CX(px), this.CY(py))
+            if (box != undefined && (box.Tree != undefined || (box.C.Src() != undefined && box.Kind != "page"))) { return "" }
+            var text = box == undefined ? this.TopText : box.Text
+            defined float ox = box == undefined ? 0.0 : box.X + box.TextX
+            defined float oy = box == undefined ? 0.0 : box.Y + box.TextY
+            defined float width = box == undefined ? CanvasSurface.TopWidth() : box.TextW
+            var size = UI.M.Max(6, (13.0 * this.Zoom)!int)
+            var view = this.Pages.ViewFor(root, text, (width * this.Zoom)!int, size, this.BaseOf(text), box == undefined ? this.GroundRgb(root) : this.PaperRgb(root), this.InkRgb(root))
+            if (view == undefined) { return "" }
+            view.Ax = this.SX(ox)!int - 1
+            view.Ay = this.SY(oy)!int - 1
+            return view.LinkAt(root, px, py)
+        }
+
+        // The target of a container, else of the ones it is in ("": none says one).
+        string TargetOf(CanvasBox box) {
+            if (box == undefined) { return "" }
+            var found = box.C.Target()
+            var level = box.Level
+            for (var i = this.Boxes.IndexOf(box) - 1; i >= 0 && found == "" && level > 0; i = i - 1) {
+                if (this.Boxes[i].Level < level) {
+                    level = this.Boxes[i].Level
+                    found = this.Boxes[i].C.Target()
+                }
+            }
+            return found
+        }
+
+        public override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
+            if (this.ReadOnly && this.OnLink != undefined && this.LinkUrlAt(root, px, py) != "") { return UI.Cursor.Hand }
+            return base.CursorAt(root, px, py)
+        }
+
+        // What a container with `src=` shows: the page of a Markdown file (an excerpt), a picture, or the name of the file (accent colour: a double click opens it).
+        undefined DrawSource(UI.Root root, CanvasBox b, defined int x, defined int y, defined int w, defined int h) {
+            var accent = this.AccentRgb(root)
+            var font = root.FontFor(this.FontName(root))
+            var size = UI.M.Max(6, (13.0 * this.Zoom)!int)
+            if (b.Kind == "page") {
+                this.DrawPage(root, b.Text, b.X + b.TextX, b.Y + b.TextY, b.TextW, this.PaperRgb(root))
+            } else if (b.Kind == "canvas") {
+                // the other canvas, at the zoom of this one, from its top left corner
+                var inner = this.NestedFor(b)
+                var iw = UI.M.Max(4, ((b.W - 16.0) * this.Zoom)!int)
+                var ih = UI.M.Max(4, ((b.H - 26.0) * this.Zoom)!int)
+                inner.Zoom = this.Zoom
+                inner.OffX = 0
+                inner.OffY = 0
+                inner.Width = iw
+                inner.Height = ih
+                inner.Measure(root, iw, ih)
+                inner.Arrange(root, 0, 0, iw, ih)
+                root.DrawChild(inner, this.SX(b.X + 8.0)!int, this.SY(b.Y + 18.0)!int)
+            } else if (b.Kind == "picture") {
+                var img = this.PictureOf(b.Full)
+                var iw = img.Width()
+                var ih = img.Height()
+                var availW = UI.M.Max(4, w - 8)
+                var availH = UI.M.Max(4, h - 8)
+                defined float scale = Math.Min(availW / (iw * 1.0), availH / (ih * 1.0))
+                var pw = UI.M.Max(1, (iw * scale)!int)
+                var ph = UI.M.Max(1, (ih * scale)!int)
+                root.Renderer.BlitScaled(img, 0, 0, iw, ih, x + 4, y + 4, pw, ph, BlitMode.Blend)
+            } else {
+                var name = b.C.Src()
+                if (b.Kind == "missing") { name = name + " (" + I18n.Text("spark.markdown", "canvas.missing") + ")" }
+                root.Renderer.DrawText(x + 10, y + 14, name, this.brushes.Of(b.Kind == "missing" ? this.FaintRgb(root) : accent), undefined, font, size)
+            }
+        }
+
+        undefined DrawSketch(UI.Root root, Spark.Services.OvSketch sketch, defined float ox, defined float oy) {
+            foreach (s in sketch.Shapes) { this.DrawShape(root, s, ox, oy) }
+        }
+
+        undefined DrawShape(UI.Root root, Spark.Services.OvShape s, defined float ox, defined float oy) {
+            var ink = this.InkRgb(root)
+            var stroke = CanvasSurface.Rgb(s.Attributes.Get("stroke"), ink)
+            var none = s.Attributes.Get("stroke") == "none"
+            var fill = s.Attributes.Get("fill")
+            var width = CanvasSurface.Num(s, "width", -1, 1.5)
+            var pw = UI.M.Max(1, (width * this.Zoom)!int)
+            var pen = this.brushes.PenOf(stroke, pw)
+            var box = CanvasSurface.ShapeBox(s)
+            var x = this.SX(ox + box[0])!int
+            var y = this.SY(oy + box[1])!int
+            var w = (box[2] * this.Zoom)!int
+            var h = (box[3] * this.Zoom)!int
+            var selected = this.SelKind == "shape" && this.SelLine == s.Line
+            if (s.Kind == "rect") {
+                var radius = (CanvasSurface.Num(s, "radius", -1, 4.0) * this.Zoom)!int
+                if (fill != undefined && fill != "none") { root.Renderer.FillRoundRect(x, y, w, h, radius, this.brushes.Of(CanvasSurface.Rgb(fill, ink))) }
+                if (!none) { root.Renderer.DrawRoundRect(x, y, w, h, radius, pen) }
+            } else if (s.Kind == "ellipse") {
+                if (fill != undefined && fill != "none") { root.Renderer.FillEllipse(x + w / 2, y + h / 2, w / 2, h / 2, this.brushes.Of(CanvasSurface.Rgb(fill, ink))) }
+                if (!none) { root.Renderer.DrawEllipse(x + w / 2, y + h / 2, w / 2, h / 2, pen) }
+            } else if (s.Kind == "path") {
+                var pts = CanvasSurface.PathPoints(s)
+                var arrow = s.Attributes.Get("arrow")
+                var lastX = 0.0
+                var lastY = 0.0
+                var prevX = 0.0
+                var prevY = 0.0
+                var have = false
+                var firstX = 0.0
+                var firstY = 0.0
+                var firstNX = 0.0
+                var firstNY = 0.0
+                var count = 0
+                for (var i = 0; i + 1 < pts.Count; i = i + 2) {
+                    if (pts[i] > 1.0e29) {
+                        have = false
+                        continue
+                    }
+                    var px = this.SX(ox + pts[i])
+                    var py = this.SY(oy + pts[i + 1])
+                    if (have && !none) { root.Renderer.DrawLine(lastX!int, lastY!int, px!int, py!int, pen) }
+                    if (!have) {
+                        if (count == 0) {
+                            firstX = px
+                            firstY = py
+                        }
+                    } else if (count == 1) {
+                        firstNX = px
+                        firstNY = py
+                    }
+                    prevX = lastX
+                    prevY = lastY
+                    lastX = px
+                    lastY = py
+                    have = true
+                    count = count + 1
+                }
+                if (count >= 2 && !none) {
+                    if (arrow == "end" || arrow == "both") { this.Head(root, prevX, prevY, lastX, lastY, stroke, pw) }
+                    if (arrow == "start" || arrow == "both") { this.Head(root, firstNX, firstNY, firstX, firstY, stroke, pw) }
+                }
+            } else if (s.Kind == "text") {
+                var size = UI.M.Max(6, (CanvasSurface.Num(s, "size", -1, 13.0) * this.Zoom)!int)
+                var color = CanvasSurface.Rgb(s.Attributes.Get("color"), ink)
+                root.Renderer.DrawText(x, y, s.Name == undefined ? "" : s.Name, this.brushes.Of(color), undefined, root.FontFor(this.FontName(root)), size)
+            }
+            if (selected) {
+                var accent = this.AccentRgb(root)
+                var frame = this.brushes.PenOf(accent, 1)
+                root.Renderer.DrawRect(x - 3, y - 3, w + 6, h + 6, frame)
+                if (s.Kind == "rect" || s.Kind == "ellipse") { root.Renderer.FillRect(x + w - 2, y + h - 2, 8, 8, this.brushes.Of(accent)) }
+            }
+        }
+
+        // An arrow head at (x1, y1), coming from (x0, y0).
+        undefined Head(UI.Root root, defined float x0, defined float y0, defined float x1, defined float y1, defined int[32] rgb, defined int pw) {
+            defined float dx = x1 - x0
+            defined float dy = y1 - y0
+            defined float len = Math.Sqrt(dx * dx + dy * dy)
+            if (len < 1.0) { return }
+            defined float ux = dx / len
+            defined float uy = dy / len
+            defined float size = 8.0 + pw * 2.0
+            var pts = new float[6]
+            pts[0] = x1
+            pts[1] = y1
+            pts[2] = x1 - ux * size - uy * size * 0.45
+            pts[3] = y1 - uy * size + ux * size * 0.45
+            pts[4] = x1 - ux * size + uy * size * 0.45
+            pts[5] = y1 - uy * size - ux * size * 0.45
+            root.Renderer.FillPolygon(pts, this.brushes.Of(rgb))
+        }
+
+        // Where the line from the middle of `b` towards (tx, ty) leaves it (content coordinates).
+        List<float> Edge(CanvasBox b, defined float tx, defined float ty) {
+            defined float cx = b.X + b.W / 2.0
+            defined float cy = b.Y + b.H / 2.0
+            defined float dx = tx - cx
+            defined float dy = ty - cy
+            var r = new List<float>([cx, cy])
+            if (dx == 0.0 && dy == 0.0) { return r }
+            defined float sx = dx == 0.0 ? 1.0e9 : (b.W / 2.0) / Math.Abs(dx)
+            defined float sy = dy == 0.0 ? 1.0e9 : (b.H / 2.0) / Math.Abs(dy)
+            defined float s = Math.Min(sx, sy)
+            r[0] = cx + dx * s
+            r[1] = cy + dy * s
+            return r
+        }
+
+        // The ends of a line between containers on the canvas (x0, y0, x1, y1); undefined when it goes to a name that is not there.
+        List<float> LineEnds(Spark.Services.OvLine line) {
+            var a = this.Doc.Container(line.From())
+            var b = this.Doc.Container(line.To())
+            if (a == undefined || b == undefined) { return undefined }
+            var ba = this.BoxOf(a)
+            var bb = this.BoxOf(b)
+            if (ba == undefined || bb == undefined) { return undefined }
+            var p0 = this.Edge(ba, bb.X + bb.W / 2.0, bb.Y + bb.H / 2.0)
+            var p1 = this.Edge(bb, ba.X + ba.W / 2.0, ba.Y + ba.H / 2.0)
+            var r = new List<float>()
+            r.Add(p0[0])
+            r.Add(p0[1])
+            r.Add(p1[0])
+            r.Add(p1[1])
+            return r
+        }
+
+        /// The line between containers near a place of the canvas (undefined: none).
+        public Spark.Services.OvLine LinkAt(defined float cx, defined float cy) {
+            defined float reach = 6.0 / this.Zoom
+            Spark.Services.OvLine found = undefined
+            foreach (line in this.Doc.Lines) {
+                var e = this.LineEnds(line)
+                if (e == undefined) { continue }
+                if (CanvasSurface.SegmentDistance(cx, cy, e[0] ?? 0.0, e[1] ?? 0.0, e[2] ?? 0.0, e[3] ?? 0.0) <= reach) { found = line }
+            }
+            return found
+        }
+
+        undefined DrawLink(UI.Root root, Spark.Services.OvLine line) {
+            var e = this.LineEnds(line)
+            if (e == undefined) { return }
+            var selected = this.SelKind == "line" && this.SelLine == line.Line
+            var rgb = selected ? this.AccentRgb(root) : CanvasSurface.Rgb(line.Attributes.Get("stroke"), this.FaintRgb(root))
+            var pw = UI.M.Max(1, (CanvasSurface.LineWidth(line) * this.Zoom)!int) + (selected ? 2 : 0)
+            var x0 = this.SX(e[0] ?? 0.0)
+            var y0 = this.SY(e[1] ?? 0.0)
+            var x1 = this.SX(e[2] ?? 0.0)
+            var y1 = this.SY(e[3] ?? 0.0)
+            root.Renderer.DrawLine(x0!int, y0!int, x1!int, y1!int, this.brushes.PenOf(rgb, pw))
+            var arrow = line.Arrow()
+            if (arrow == "end" || arrow == "both") { this.Head(root, x0, y0, x1, y1, rgb, pw) }
+            if (arrow == "start" || arrow == "both") { this.Head(root, x1, y1, x0, y0, rgb, pw) }
+            if (line.Name != undefined) {
+                var size = UI.M.Max(6, (11.0 * this.Zoom)!int)
+                root.Renderer.DrawText(((x0 + x1) / 2.0)!int + 3, ((y0 + y1) / 2.0)!int - size - 1, line.Name, this.brushes.Of(this.FaintRgb(root)), undefined, root.FontFor(this.FontName(root)), size)
+            }
+        }
+
+        static defined float LineWidth(Spark.Services.OvLine line) {
+            var v = line.Attributes.Number("width")
+            return v == undefined ? 1.5 : v
+        }
+
+        undefined DrawSelection(UI.Root root) {
+            var c = this.SelectedContainer()
+            if (c == undefined || this.ReadOnly) { return }
+            var b = this.BoxOf(c)
+            if (b == undefined) { return }
+            var x = this.SX(b.X)!int
+            var y = this.SY(b.Y)!int
+            var w = (b.W * this.Zoom)!int
+            var h = (b.H * this.Zoom)!int
+            var accent = this.brushes.Of(this.AccentRgb(root))
+            root.Renderer.FillRect(x + w - 4, y + h - 4, 9, 9, accent)
+            root.Renderer.FillRect(x + w - 4, y + h / 2 - 3, 7, 7, accent)
+        }
+
+        // The tool's work in progress: the frame of a container/rect/ellipse, the line of an arrow or a connection, the stroke of the pen.
+        undefined DrawTool(UI.Root root) {
+            if (this.drag != "draw") { return }
+            var accent = this.brushes.PenOf(this.AccentRgb(root), 1)
+            var x0 = this.downX
+            var y0 = this.downY
+            var x1 = this.curX
+            var y1 = this.curY
+            if (this.Tool == "container" || this.Tool == "rect") {
+                root.Renderer.DrawRect(UI.M.Min(x0, x1), UI.M.Min(y0, y1), UI.M.Abs(x1 - x0), UI.M.Abs(y1 - y0), accent)
+            } else if (this.Tool == "ellipse") {
+                root.Renderer.DrawEllipse((x0 + x1) / 2, (y0 + y1) / 2, UI.M.Abs(x1 - x0) / 2, UI.M.Abs(y1 - y0) / 2, accent)
+            } else if (this.Tool == "arrow" || this.Tool == "connect") {
+                root.Renderer.DrawLine(x0, y0, x1, y1, accent)
+            } else if (this.Tool == "pen") {
+                for (var i = 2; i + 1 < this.stroke.Count; i = i + 2) {
+                    root.Renderer.DrawLine((this.stroke[i - 2] ?? 0.0)!int, (this.stroke[i - 1] ?? 0.0)!int, (this.stroke[i] ?? 0.0)!int, (this.stroke[i + 1] ?? 0.0)!int, accent)
+                }
+            }
+        }
+
+        // ---- zoom and scrolling ----
+
+        public undefined Fit() {
+            this.fitPending = true
+            this.Invalidate()
+        }
+
+        undefined DoFit() {
+            defined float x0 = 0.0
+            defined float y0 = 0.0
+            defined float x1 = CanvasSurface.TopWidth()
+            defined float y1 = this.TopHeight
+            if (this.TopText.Trim().Length == 0) { x1 = 0.0 }
+            foreach (b in this.Boxes) {
+                x0 = Math.Min(x0, b.X)
+                y0 = Math.Min(y0, b.Y)
+                x1 = Math.Max(x1, b.X + b.W)
+                y1 = Math.Max(y1, b.Y + b.H)
+            }
+            var cw = Math.Max(1.0, x1 - x0)
+            var ch = Math.Max(1.0, y1 - y0)
+            var z = Math.Min((this.ActualWidth - 40.0) / cw, (this.ActualHeight - 40.0) / ch)
+            this.Zoom = CanvasSurface.Clamp(z, 0.25, 4.0)
+            this.OffX = (20.0 - x0 * this.Zoom)!int
+            this.OffY = (20.0 - y0 * this.Zoom)!int
+        }
+
+        public undefined SetZoom(defined float zoom) {
+            var z = CanvasSurface.Clamp(zoom, 0.25, 4.0)
+            // (around the middle of the view)
+            defined float mx = (this.ActualWidth / 2.0 - this.OffX) / this.Zoom
+            defined float my = (this.ActualHeight / 2.0 - this.OffY) / this.Zoom
+            this.Zoom = z
+            this.OffX = (this.ActualWidth / 2.0 - mx * z)!int
+            this.OffY = (this.ActualHeight / 2.0 - my * z)!int
+            this.Invalidate()
+        }
+
+        public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
+            if (dx == 0 && dy == 0) { return false }
+            if (UI.Keyboard.Shortcut(root.Modifiers) && dy != 0) {
+                var z = CanvasSurface.Clamp(dy > 0 ? this.Zoom * 1.1 : this.Zoom / 1.1, 0.25, 4.0)
+                defined float mx = (root.MouseX - this.Ax - this.OffX) / this.Zoom
+                defined float my = (root.MouseY - this.Ay - this.OffY) / this.Zoom
+                this.Zoom = z
+                this.OffX = (root.MouseX - this.Ax - mx * z)!int
+                this.OffY = (root.MouseY - this.Ay - my * z)!int
+            } else if (UI.Keyboard.Shift(root.Modifiers)) {
+                this.OffX = this.OffX + (dy != 0 ? dy : dx) * 40
+            } else {
+                this.OffY = this.OffY + dy * 40
+                this.OffX = this.OffX + dx * 40
+            }
+            this.Invalidate()
+            return true
+        }
+
+        // ---- the mouse ----
+
+        // The place of a screen position on the canvas (pixels at 100 %).
+        defined float CX(defined int px) { return (px - this.Ax - this.OffX) / this.Zoom }
+        defined float CY(defined int py) { return (py - this.Ay - this.OffY) / this.Zoom }
+
+        static defined float Snap(defined float v, bool free) {
+            if (free) { return Math.Round(v) }
+            return Math.Round(v / 10.0) * 10.0
+        }
+
+        // The container under a place of the canvas (the one lying on top); undefined: none.
+        public CanvasBox BoxAt(defined float cx, defined float cy) {
+            for (var i = this.Boxes.Count - 1; i >= 0; i = i - 1) {
+                var b = this.Boxes[i]
+                if (cx >= b.X && cx <= b.X + b.W && cy >= b.Y && cy <= b.Y + b.H) { return b }
+            }
+            return undefined
+        }
+
+        static defined float SegmentDistance(defined float px, defined float py, defined float ax, defined float ay, defined float bx, defined float by) {
+            defined float dx = bx - ax
+            defined float dy = by - ay
+            defined float len2 = dx * dx + dy * dy
+            defined float t = len2 == 0.0 ? 0.0 : CanvasSurface.Clamp(((px - ax) * dx + (py - ay) * dy) / len2, 0.0, 1.0)
+            defined float qx = ax + dx * t - px
+            defined float qy = ay + dy * t - py
+            return Math.Sqrt(qx * qx + qy * qy)
+        }
+
+        // The shape under a place of the canvas (undefined: none): a shape without a filling at its outline, a path near its stroke, a text anywhere on it.
+        public Spark.Services.OvShape ShapeAt(defined float cx, defined float cy) {
+            defined float reach = 5.0 / this.Zoom
+            var found = new List<Spark.Services.OvShape>()
+            for (var n = -1; n < this.Boxes.Count; n = n + 1) {
+                var sketches = n < 0 ? this.Doc.Sketches() : this.Boxes[n].C.Sketches()
+                defined float ox = n < 0 ? 0.0 : this.Boxes[n].X
+                defined float oy = n < 0 ? 0.0 : this.Boxes[n].Y
+                foreach (sketch in sketches) {
+                    foreach (s in sketch.Shapes) {
+                        var box = CanvasSurface.ShapeBox(s)
+                        var x = ox + box[0]
+                        var y = oy + box[1]
+                        var w = box[2]
+                        var h = box[3]
+                        var hit = false
+                        var filled = s.Attributes.Get("fill") != undefined && s.Attributes.Get("fill") != "none"
+                        if (s.Kind == "text") {
+                            hit = cx >= x - reach && cx <= x + w + reach && cy >= y - reach && cy <= y + h + reach
+                        } else if (s.Kind == "path") {
+                            var pts = CanvasSurface.PathPoints(s)
+                            for (var i = 2; i + 1 < pts.Count; i = i + 2) {
+                                if (pts[i] > 1.0e29 || pts[i - 2] > 1.0e29) { continue }
+                                if (CanvasSurface.SegmentDistance(cx, cy, ox + pts[i - 2], oy + pts[i - 1], ox + pts[i], oy + pts[i + 1]) <= reach) { hit = true }
+                            }
+                        } else {
+                            var inside = cx >= x - reach && cx <= x + w + reach && cy >= y - reach && cy <= y + h + reach
+                            var inner = cx > x + reach && cx < x + w - reach && cy > y + reach && cy < y + h - reach
+                            hit = inside && (filled || !inner)
+                        }
+                        if (hit) { found.Add(s) }
+                    }
+                }
+            }
+            return found.Count == 0 ? undefined : found[found.Count - 1]
+        }
+
+        // The handle at the lower right of the selected container or shape?
+        bool OnHandle(defined int px, defined int py) {
+            var c = this.SelectedContainer()
+            defined float hx = 0.0
+            defined float hy = 0.0
+            if (c != undefined) {
+                var b = this.BoxOf(c)
+                if (b == undefined) { return false }
+                hx = b.X + b.W
+                hy = b.Y + b.H
+            } else {
+                var s = this.SelectedShape()
+                if (s == undefined || (s.Kind != "rect" && s.Kind != "ellipse")) { return false }
+                var o = this.OriginOf(s)
+                var box = CanvasSurface.ShapeBox(s)
+                hx = o[0] + box[0] + box[2]
+                hy = o[1] + box[1] + box[3]
+            }
+            return Math.Abs(this.SX(hx) - px) <= 7.0 && Math.Abs(this.SY(hy) - py) <= 7.0
+        }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            // (a click outside the field: its text is written)
+            this.EndField(true)
+            root.SetFocus(this)
+            // the box of a task in a text: it is ticked off (also in Preview), the container is not moved
+            if (button == 1 && root.ClickCount < 2 && this.Tool == "select" && !this.Nested && (!this.ReadOnly || this.Tickable)) {
+                if (this.TickAt(root, px, py)) {
+                    this.drag = ""
+                    return
+                }
+            }
+            // ... or in the Markdown file a container shows: that file is written (also when this document is read only - it is another file)
+            if (button == 1 && root.ClickCount < 2 && this.Tool == "select" && !this.Nested && this.OnWriteFile != undefined) {
+                if (this.TickFileAt(root, px, py)) {
+                    this.drag = ""
+                    return
+                }
+            }
+            // a row of a tree (its triangle opens it also where the surface is edited; its links only where it is not)
+            var leaf = button == 1 && this.Tool == "select" && (!this.Nested || this.OnLink != undefined) ? this.TreeAt(px, py) : undefined
+            if (leaf != undefined && root.ClickCount < 2) { leaf.Tree.MouseDown(root, button, px, py) }
+            if (leaf != undefined && this.ReadOnly) { return }
+            if (button == 1 && this.ReadOnly && root.ClickCount < 2 && this.OnLink != undefined) {
+                var url = this.LinkUrlAt(root, px, py)
+                if (url != "") {
+                    this.FollowIn(url, this.BoxAt(this.CX(px), this.CY(py)))
+                    return
+                }
+            }
+            if (button != 1 || this.ReadOnly) {
+                // (View: a double click still opens)
+                if (button == 1 && root.ClickCount == 2) { this.OpenAt(root, px, py) }
+                return
+            }
+            if (!this.layoutValid) { this.Layout(root) }
+            this.downX = px
+            this.downY = py
+            this.curX = px
+            this.curY = py
+            this.dragMoved = false
+            this.dragText = this.Text
+            this.dragLines = new List<string>()
+            foreach (l in this.Lines) { this.dragLines.Add(l) }
+            var cx = this.CX(px)
+            var cy = this.CY(py)
+            if (this.Tool != "select") {
+                this.drag = "draw"
+                this.stroke = new List<float>()
+                this.stroke.Add(px - this.Ax)
+                this.stroke.Add(py - this.Ay)
+                if (this.Tool == "connect") {
+                    var from = this.BoxAt(cx, cy)
+                    this.fromLine = from == undefined ? -1 : from.C.Line
+                    if (from == undefined) { this.drag = "" }
+                }
+                return
+            }
+            if (root.ClickCount == 2) {
+                this.OpenAt(root, px, py)
+                return
+            }
+            if (this.OnHandle(px, py)) {
+                this.drag = "resize"
+                this.RememberSelection()
+                return
+            }
+            var shape = this.ShapeAt(cx, cy)
+            if (shape != undefined) {
+                this.Select(shape.Line, "shape")
+                this.drag = "move"
+                this.RememberSelection()
+                return
+            }
+            var link = this.LinkAt(cx, cy)
+            if (link != undefined) {
+                this.Select(link.Line, "line")
+                this.drag = ""
+                return
+            }
+            var box = this.BoxAt(cx, cy)
+            if (box != undefined) {
+                this.Select(box.C.Line, "container")
+                // (one that is docked or stands in the text has no place of its own)
+                this.drag = box.Placed ? "" : "move"
+                this.RememberSelection()
+                return
+            }
+            this.Select(-1, "")
+            this.drag = ""
+        }
+
+        /// The line of the document (from 0) of the task whose box is at a point of the screen - in the text of a container or of the overview; -1: none.
+        public defined int TaskLineAt(UI.Root root, defined int px, defined int py) {
+            if (!this.layoutValid) { this.Layout(root) }
+            var cx = this.CX(px)
+            var cy = this.CY(py)
+            var box = this.BoxAt(cx, cy)
+            Spark.Services.OvContainer c = undefined
+            var text = this.TopText
+            defined float ox = 0.0
+            defined float oy = 0.0
+            defined float width = CanvasSurface.TopWidth()
+            var paper = this.GroundRgb(root)
+            if (box != undefined) {
+                if (box.C.Src() != undefined) { return -1 }
+                c = box.C
+                text = box.Text
+                ox = box.X + box.TextX
+                oy = box.Y + box.TextY
+                width = box.TextW
+                paper = this.PaperRgb(root)
+            }
+            var size = UI.M.Max(6, (13.0 * this.Zoom)!int)
+            var view = this.Pages.ViewFor(root, text, (width * this.Zoom)!int, size, this.BaseOf(text), paper, this.InkRgb(root))
+            if (view == undefined) { return -1 }
+            // (where DrawPage puts it)
+            view.Ax = this.SX(ox)!int - 1
+            view.Ay = this.SY(oy)!int - 1
+            var own = view.TaskAt(root, px, py)
+            if (own < 0) { return -1 }
+            var line = Spark.Services.OverviewSource.OwnLine(this.Lines, this.Doc, c, own)
+            if (line < 0 || line >= this.Lines.Count || Spark.Services.OverviewSource.TaskMarkOf(this.Lines[line]) == undefined) { return -1 }
+            return line
+        }
+
+        // A click on the box of a task in the text of a container or of the overview: the task moves on - open, in progress, done, open again (a blocked
+        // one becomes open), as in the Todo window - one step that changes the mark of its line only. False: the click is on no box.
+        bool TickAt(UI.Root root, defined int px, defined int py) {
+            // (the text of another page: not this document's to tick)
+            if (this.ContentText != undefined && this.BoxAt(this.CX(px), this.CY(py)) == undefined) { return false }
+            var line = this.TaskLineAt(root, px, py)
+            if (line < 0) { return false }
+            var mark = Spark.Services.OverviewSource.TaskMarkOf(this.Lines[line])
+            var next = Spark.Services.ProjectNotes.Mark(Spark.Services.ProjectNotes.Next(Spark.Services.ProjectNotes.StateOf(mark)))
+            var rows = new List<string>()
+            foreach (l in this.Lines) { rows.Add(l) }
+            rows[line] = Spark.Services.OverviewSource.SetTaskMark(rows[line], next)
+            var before = this.Text
+            var box = this.BoxAt(this.CX(px), this.CY(py))
+            if (box != undefined) { this.Select(box.C.Line, "container") }
+            this.Commit(before, rows)
+            return true
+        }
+
+        /// The line (from 0) of the task whose box is at a point of the screen, in the Markdown file a container shows with `src=`; -1: none there.
+        public defined int FileTaskLineAt(UI.Root root, defined int px, defined int py) {
+            if (!this.layoutValid) { this.Layout(root) }
+            var box = this.BoxAt(this.CX(px), this.CY(py))
+            if (box == undefined || box.C.Src() == undefined || box.Kind != "page") { return -1 }
+            var size = UI.M.Max(6, (13.0 * this.Zoom)!int)
+            // (the view DrawSource draws, where DrawPage puts it)
+            var view = this.Pages.ViewFor(root, box.Text, (box.TextW * this.Zoom)!int, size, this.BasePath, this.PaperRgb(root), this.InkRgb(root))
+            if (view == undefined) { return -1 }
+            view.Ax = this.SX(box.X + box.TextX)!int - 1
+            view.Ay = this.SY(box.Y + box.TextY)!int - 1
+            var line = view.TaskAt(root, px, py)
+            if (line < 0) { return -1 }
+            var rows = Spark.Services.OverviewSource.LinesOf(box.Text)
+            if (line >= rows.Count || Spark.Services.OverviewSource.TaskMarkOf(rows[line]) == undefined) { return -1 }
+            return line
+        }
+
+        // A click on the box of a task of a todo list (any Markdown file) that a container shows with `src=`: the task moves on in that file - open, in
+        // progress, done, open again, as in the Todo window and in the text of a container. The file is read now (it may have changed since it was
+        // shown): only when the line is still the one that is shown, its mark changes and the file is written through OnWriteFile - the host, which
+        // lets an open document of the file follow and refuses while that document has unsaved changes. This document does not change; Undo
+        // takes the mark back in that file (OnFileTicked, SetFileRow). False: the click is on no such box.
+        bool TickFileAt(UI.Root root, defined int px, defined int py) {
+            var line = this.FileTaskLineAt(root, px, py)
+            if (line < 0) { return false }
+            var box = this.BoxAt(this.CX(px), this.CY(py))
+            var name = IO.Path.GetFileName(box.Full)
+            var shown = Spark.Services.OverviewSource.LinesOf(box.Text)[line]
+            this.Select(box.C.Line, "container")
+            string text = undefined
+            try { text = IO.File.ReadAllText(box.Full) } catch (Exception e) { text = undefined }
+            var changed = text == undefined ? undefined : Spark.Services.OverviewSource.TickTask(text, line, shown)
+            var why = ""
+            if (changed == undefined) { why = I18n.Format("spark.markdown", "canvas.task.changed", "file", name) }
+            else {
+                var write = this.OnWriteFile
+                if (write == undefined) { return false }
+                why = write(box.Full, changed)
+                if (why == "") {
+                    this.FileTicks = this.FileTicks + 1
+                    var ticked = this.OnFileTicked
+                    if (ticked != undefined) { ticked(box.Full, line, shown, Spark.Services.OverviewSource.LinesOf(changed)[line]) }
+                }
+            }
+            if (why != "") {
+                var say = this.OnNotice
+                if (say != undefined) { say(why) }
+            }
+            // (the file is read again: the new mark, or what it holds now)
+            this.layoutValid = false
+            this.Invalidate()
+            return true
+        }
+
+        /// Undo and Redo of a tick in another file: the task whose line is `from` gets the line `to` - only when it is still recognisable in the file as it
+        /// is now (OverviewSource.ReplaceTask); everything else in the file stays. "" when it was written, "gone" when the task is not as it was left,
+        /// "refused" when the host did not write (a document of the file with unsaved changes, a fault of the disk). The status bar says the last two.
+        public string SetFileRow(string path, defined int line, string from, string to) {
+            var result = ""
+            var why = ""
+            string text = undefined
+            try { text = IO.File.ReadAllText(path) } catch (Exception e) { text = undefined }
+            var changed = text == undefined ? undefined : Spark.Services.OverviewSource.ReplaceTask(text, line, from, to)
+            var write = this.OnWriteFile
+            if (changed == undefined) {
+                why = I18n.Format("spark.markdown", "canvas.task.gone", "file", IO.Path.GetFileName(path))
+                result = "gone"
+            } else if (write == undefined) { return "refused" }
+            else {
+                why = write(path, changed)
+                if (why != "") { result = "refused" }
+            }
+            var say = this.OnNotice
+            if (why != "" && say != undefined) { say(why) }
+            this.layoutValid = false
+            this.Invalidate()
+            return result
+        }
+
+        // The numbers of the selection at the start of a drag.
+        undefined RememberSelection() {
+            var c = this.SelectedContainer()
+            if (c != undefined) {
+                this.startX = c.X()
+                this.startY = c.Y()
+                this.startW = c.W()
+                var h = c.H()
+                var b = this.BoxOf(c)
+                this.startH = h != undefined ? h : (b != undefined ? b.H : 100.0)
+                return
+            }
+            var s = this.SelectedShape()
+            if (s != undefined) {
+                var box = CanvasSurface.ShapeBox(s)
+                this.startX = box[0] ?? 0.0
+                this.startY = box[1] ?? 0.0
+                this.startW = box[2] ?? 0.0
+                this.startH = box[3] ?? 0.0
+            }
+        }
+
+        // A double click: a text is edited where it stands (a container, a text of a sketch, the text of the overview); a container with `src=` opens its file;
+        // another shape shows its line in the text.
+        undefined OpenAt(UI.Root root, defined int px, defined int py) {
+            var cx = this.CX(px)
+            var cy = this.CY(py)
+            var f = this.OnOpen
+            var shape = this.ShapeAt(cx, cy)
+            if (shape != undefined) {
+                this.Select(shape.Line, "shape")
+                if (shape.Kind == "text" && !this.ReadOnly) {
+                    this.BeginField(root, "shape", shape.Line, shape.Name == undefined ? "" : shape.Name, -1)
+                } else if (f != undefined) { f(shape.Line, undefined) }
+                return
+            }
+            var link = this.LinkAt(cx, cy)
+            if (link != undefined) {
+                this.Select(link.Line, "line")
+                if (!this.ReadOnly) { this.BeginField(root, "line", link.Line, link.Name == undefined ? "" : link.Name, -1) }
+                return
+            }
+            var box = this.BoxAt(cx, cy)
+            if (box != undefined) {
+                this.Select(box.C.Line, "container")
+                if (box.C.Src() != undefined) {
+                    if (f != undefined) { f(box.C.Line, box.C.Src()) }
+                } else if (!this.ReadOnly) {
+                    var caret = this.CaretAt(root, box.Text, box.X + box.TextX, box.Y + box.TextY, box.TextW, py)
+                    this.BeginField(root, "container", box.C.Line, box.Text, caret)
+                } else if (f != undefined) { f(box.C.Line, undefined) }
+                return
+            }
+            if (cx >= 0.0 && cx <= CanvasSurface.TopWidth() && cy >= 0.0 && cy <= Math.Max(this.TopHeight, 24.0) && !this.ReadOnly) {
+                this.Select(-1, "")
+                this.BeginField(root, "overview", -1, this.TopText, this.CaretAt(root, this.TopText, 0.0, 0.0, CanvasSurface.TopWidth(), py))
+                return
+            }
+            if (f != undefined) { f(0, undefined) }
+        }
+
+        // The offset in `text` (shown at `ox`, `oy`, `width` wide) at the end of the block that lies at the screen row `py`; the end of the text where there is none.
+        defined int CaretAt(UI.Root root, string text, defined float ox, defined float oy, defined float width, defined int py) {
+            var size = UI.M.Max(6, (13.0 * this.Zoom)!int)
+            var view = this.Pages.ViewFor(root, text, (width * this.Zoom)!int, size, this.BaseOf(text), this.PaperRgb(root), this.InkRgb(root))
+            if (view == undefined) { return text.Length }
+            var line = SparkMarkdown.CanvasPages.LineAt(view, py - this.SY(oy)!int)
+            if (line < 0) { return text.Length }
+            var lines = text.Split("\n")
+            defined int at = 0
+            for (var i = 0; i < lines.Length && i <= line; i = i + 1) { at = at + lines[i].Length + 1 }
+            return UI.M.Clamp(at - 1, 0, text.Length)
+        }
+
+        // ---- the text field ----
+
+        /// A text field is open.
+        public bool Editing { get { return this.Field != undefined } }
+
+        // The fields of Markdown (the text of a container, of the overview); the others are one line of plain text (a text of a sketch, the label of a line).
+        bool IsMarkdownKind(string kind) { return kind == "container" || kind == "overview" }
+
+        /// The open field is one of Markdown (the format tools act on it).
+        public bool FieldIsMarkdown() { return this.Field != undefined && this.IsMarkdownKind(this.FieldKind) }
+
+        /// Opens the field over a text; `caret` the offset in it (-1: all of it selected, for a one line text).
+        public undefined BeginField(UI.Root root, string kind, defined int line, string text, defined int caret) {
+            this.EndField(true)
+            if (this.ReadOnly) { return }
+            var f = new SparkMarkdown.FormatCode(text, 0, 0, 100, 100)
+            f.ShowLineNumbers = false
+            f.ShowMarkers = false
+            f.ShowFolding = false
+            f.HighlightCurrentLine = false
+            f.MatchBrackets = false
+            f.AutoComplete = false
+            f.WordWrap = this.IsMarkdownKind(kind)
+            // the Markdown of a container: what is in the container stays visible under the field at half opacity; the overview: the whole surface was
+            // faded already (Draw), the field lets it show
+            if (kind == "container") { f.Background = CanvasSurface.Half(this.PaperRgb(root)) }
+            else if (kind == "overview") { f.Background = new SolidBrush(UI.Fluent.Alpha(UI.Theme.FromRgb(this.GroundRgb(root)), 0)) }
+            f.TakeTo(this)
+            f.Parent = this
+            this.Field = f
+            this.FieldKind = kind
+            this.FieldLine = line
+            this.fieldOld = text
+            if (caret < 0) { f.SelectAll() } else { f.SetCaret(caret) }
+            f.OnFormatKey = func (UI.Keys key, UI.KeyMods mod) on this => { return this.FieldKey(key, mod) }
+            var host = this.Host
+            if (host != undefined) { host.SetFocus(f) }
+            this.Invalidate()
+            var cb = this.OnField
+            if (cb != undefined) { cb(f) }
+        }
+
+        // A key of the field before the field handles it: Enter ends the text of a sketch; in the Markdown of a container the format keys (lists, bold...).
+        bool FieldKey(UI.Keys key, UI.KeyMods mod) {
+            if (!this.IsMarkdownKind(this.FieldKind)) {
+                if (key == UI.Keys.Enter) {
+                    this.EndField(true)
+                    return true
+                }
+                return false
+            }
+            var cb = this.FormatKey
+            if (cb == undefined) { return false }
+            return cb(key, mod) == true
+        }
+
+        // the keys of the Markdown fields: the format keys of the editor
+        public bool lambda<UI.Keys, UI.KeyMods> FormatKey
+
+        /// Closes the field: `keep` writes its text (only if it changed, as one step), else it is dropped.
+        public undefined EndField(bool keep) {
+            var f = this.Field
+            if (f == undefined) { return }
+            var text = f.Text
+            var kind = this.FieldKind
+            var line = this.FieldLine
+            var old = this.fieldOld
+            this.CloseField()
+            if (keep) { this.WriteField(kind, line, old, text) }
+            // (the Text tool makes one text)
+            if (kind == "newtext") { this.SetTool("select") }
+        }
+
+        // The field goes without a trace (the focus returns to the surface).
+        undefined CloseField() {
+            var f = this.Field
+            if (f == undefined) { return }
+            this.Field = undefined
+            this.FieldKind = ""
+            this.FieldLine = -1
+            this.fieldOld = ""
+            var root = this.Host
+            if (root != undefined) {
+                var had = root.Holds(root.FocusedElement, f)
+                root.Forget(f)
+                if (had) { root.SetFocus(this) }
+            }
+            f.Parent = undefined
+            delete f
+            this.Invalidate()
+            var cb = this.OnField
+            if (cb != undefined) { cb(undefined) }
+        }
+
+        // The text of the field goes into the lines it comes from.
+        undefined WriteField(string kind, defined int line, string old, string text) {
+            var before = this.Text
+            if (kind == "newtext") {
+                var written = text.Replace("\r", "").Replace("\n", " ").Trim()
+                if (written.Length == 0) { return }
+                var scope = this.newScope >= 0 ? this.Doc.ContainerAt(this.newScope) : undefined
+                var def = "[text]: <" + CanvasSurface.N(this.newX) + " " + CanvasSurface.N(this.newY) + "> \"" + written.Replace("\"", "\\\"") + "\""
+                if (this.Ink != "") { def = Spark.Services.OverviewSource.SetAttributes(def, new List<string>(["color", this.Ink])) }
+                var made = Spark.Services.OverviewSource.AddShape(this.Lines, this.Doc, scope, def)
+                this.Commit(before, Spark.Services.OverviewSource.Apply(this.Lines, made))
+                this.Select(made.Line, "shape")
+                return
+            }
+            if (kind == "line") {
+                Spark.Services.OvLine link = undefined
+                foreach (l in this.Doc.Lines) { if (l.Line == line) { link = l } }
+                if (link == undefined) { return }
+                var label = text.Replace("\r", "").Replace("\n", " ").Trim()
+                if (label == old) { return }
+                var rows = new List<string>()
+                foreach (l in this.Lines) { rows.Add(l) }
+                if (label.Length == 0) {
+                    var head = Spark.Services.OvDef.Scan(rows[line])
+                    rows[line] = rows[line].Substring(0, head.DestEnd + 1)
+                } else {
+                    rows[line] = Spark.Services.OverviewSource.SetTitle(rows[line], label)
+                }
+                this.Commit(before, rows)
+                return
+            }
+            if (kind == "shape") {
+                Spark.Services.OvShape shape = undefined
+                foreach (sk in Spark.Services.OverviewSource.AllSketches(this.Doc.Children)) {
+                    foreach (sh in sk.Shapes) { if (sh.Line == line) { shape = sh } }
+                }
+                if (shape == undefined) { return }
+                var value = text.Replace("\r", "").Replace("\n", " ").Trim()
+                if (value == old) { return }
+                if (value.Length == 0) {
+                    var gone = Spark.Services.OverviewSource.RemoveShape(this.Lines, this.Doc, shape)
+                    if (gone == undefined) { return }
+                    this.Select(-1, "")
+                    this.Commit(before, Spark.Services.OverviewSource.Apply(this.Lines, gone))
+                    return
+                }
+                var lines = new List<string>()
+                foreach (l in this.Lines) { lines.Add(l) }
+                lines[line] = Spark.Services.OverviewSource.SetTitle(lines[line], value)
+                this.Commit(before, lines)
+                return
+            }
+            Spark.Services.OvContainer container = undefined
+            if (kind == "container") {
+                container = this.Doc.ContainerAt(line)
+                if (container == undefined) { return }
+            }
+            if (text.Trim() == old.Trim()) { return }
+            var change = Spark.Services.OverviewSource.ReplaceOwnText(this.Lines, this.Doc, container, text)
+            this.Commit(before, Spark.Services.OverviewSource.Apply(this.Lines, change))
+        }
+
+        // Where the field lies (canvas): the text area of its container, of the overview, or the text of the sketch.
+        undefined PlaceField(UI.Root root, defined int ax, defined int ay) {
+            var f = this.Field
+            if (f == undefined) { return }
+            defined float x = 0.0
+            defined float y = 0.0
+            defined float w = 100.0
+            defined float h = 40.0
+            if (this.FieldKind == "container") {
+                var c = this.Doc.ContainerAt(this.FieldLine)
+                var b = c == undefined ? undefined : this.BoxOf(c)
+                if (b == undefined) {
+                    this.CloseField()
+                    return
+                }
+                x = b.X + 4.0
+                y = b.Y + 16.0
+                w = b.W - 8.0
+                h = Math.Max(b.H - 20.0, 48.0)
+            } else if (this.FieldKind == "overview") {
+                x = -4.0
+                y = -4.0
+                w = CanvasSurface.TopWidth() + 8.0
+                h = Math.Max(this.TopHeight + 24.0, 72.0)
+            } else if (this.FieldKind == "newtext") {
+                x = this.newAbsX - 3.0
+                y = this.newAbsY - 3.0
+                w = 160.0
+                h = 13.0 * 1.5 + 8.0
+            } else if (this.FieldKind == "line") {
+                Spark.Services.OvLine link = undefined
+                foreach (l in this.Doc.Lines) { if (l.Line == this.FieldLine) { link = l } }
+                var ends = link == undefined ? undefined : this.LineEnds(link)
+                if (ends == undefined) {
+                    this.CloseField()
+                    return
+                }
+                x = (ends[0] + ends[2]) / 2.0
+                y = (ends[1] + ends[3]) / 2.0 - 22.0
+                w = 160.0
+                h = 13.0 * 1.5 + 8.0
+            } else {
+                Spark.Services.OvShape shape = undefined
+                foreach (sk in Spark.Services.OverviewSource.AllSketches(this.Doc.Children)) {
+                    foreach (sh in sk.Shapes) { if (sh.Line == this.FieldLine) { shape = sh } }
+                }
+                if (shape == undefined) {
+                    this.CloseField()
+                    return
+                }
+                var o = this.OriginOf(shape)
+                var box = CanvasSurface.ShapeBox(shape)
+                var size = CanvasSurface.Num(shape, "size", -1, 13.0)
+                x = o[0] + box[0] - 3.0
+                y = o[1] + box[1] - 3.0
+                w = Math.Max(box[2] + 80.0, 160.0)
+                h = size * 1.5 + 8.0
+            }
+            f.FontSize = UI.M.Max(6, (13.0 * this.Zoom)!int)
+            var pw = UI.M.Max(40, (w * this.Zoom)!int)
+            var ph = UI.M.Max(20, (h * this.Zoom)!int)
+            f.Width = pw
+            f.Height = ph
+            f.Measure(root, pw, ph)
+            f.Arrange(root, 0, 0, pw, ph)
+            this.fieldX = this.SX(x)!int
+            this.fieldY = this.SY(y)!int
+        }
+
+        defined int fieldX = 0
+        defined int fieldY = 0
+
+        undefined DrawField(UI.Root root) {
+            if (this.Field == undefined) { return }
+            this.PlaceField(root, this.Ax, this.Ay)
+            var f = this.Field
+            if (f == undefined) { return }
+            root.DrawChild(f, this.fieldX, this.fieldY)
+        }
+
+        public override undefined Poll(UI.Root root) {
+            base.Poll(root)
+            this.PollTrees(root)
+            var f = this.Field
+            if (f != undefined) {
+                f.Poll(root)
+                // (another field took the focus: this one is done; no focus at all - a click on a button of the tool bar - leaves it open)
+                var at = root.FocusedElement
+                if (at != undefined && at != this && !root.Holds(at, f)) { this.EndField(true) }
+            }
+        }
+
+        public override UI.Element HitTest(defined int px, defined int py) {
+            if (!this.Visible || !this.Contains(px, py)) { return undefined }
+            var f = this.Field
+            if (f != undefined) {
+                var hit = f.HitTest(px, py)
+                if (hit != undefined) { return hit }
+            }
+            return this
+        }
+
+        public override undefined Collect(List<UI.Element> list) {
+            if (!this.Visible || !this.Enabled) { return }
+            list.Add(this)
+            if (this.Field != undefined) { this.Field.Collect(list) }
+        }
+
+        // Escape in the field: it closes (the text of a sketch is dropped - there it is a name that was asked for; the Markdown stays).
+        public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            var f = this.Field
+            if (f == undefined || !f.Focused) { return false }
+            if (key == UI.Keys.Escape) {
+                this.EndField(this.IsMarkdownKind(this.FieldKind))
+                return true
+            }
+            return false
+        }
+
+        public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
+            if (this.drag == "") { return }
+            this.curX = px
+            this.curY = py
+            var free = UI.Keyboard.Alt(root.Modifiers)
+            if (this.drag == "draw") {
+                if (this.Tool == "pen") {
+                    this.stroke.Add(px - this.Ax)
+                    this.stroke.Add(py - this.Ay)
+                }
+                this.Invalidate()
+                return
+            }
+            if (UI.M.Abs(px - this.downX) + UI.M.Abs(py - this.downY) < 3 && !this.dragMoved) { return }
+            this.dragMoved = true
+            defined float dx = (px - this.downX) / this.Zoom
+            defined float dy = (py - this.downY) / this.Zoom
+            var lines = new List<string>()
+            foreach (l in this.dragLines) { lines.Add(l) }
+            var c = this.SelectedContainer()
+            var s = this.SelectedShape()
+            if (c != undefined && this.drag == "move") {
+                var set = new List<string>()
+                set.Add("x")
+                set.Add(Spark.Services.OvNumber.Text(CanvasSurface.Snap(this.startX + dx, free)))
+                set.Add("y")
+                set.Add(Spark.Services.OvNumber.Text(CanvasSurface.Snap(this.startY + dy, free)))
+                lines[c.Line] = Spark.Services.OverviewSource.SetAttributes(lines[c.Line], set)
+            } else if (c != undefined && this.drag == "resize") {
+                var set = new List<string>()
+                set.Add("w")
+                set.Add(Spark.Services.OvNumber.Text(Math.Max(40.0, CanvasSurface.Snap(this.startW + dx, free))))
+                set.Add("h")
+                set.Add(Spark.Services.OvNumber.Text(Math.Max(20.0, CanvasSurface.Snap(this.startH + dy, free))))
+                lines[c.Line] = Spark.Services.OverviewSource.SetAttributes(lines[c.Line], set)
+            } else if (s != undefined && this.drag == "move") {
+                var mx = CanvasSurface.Snap(this.startX + dx, free) - this.startX
+                var my = CanvasSurface.Snap(this.startY + dy, free) - this.startY
+                lines[s.Line] = Spark.Services.OverviewSource.MoveShape(lines[s.Line], s.Kind, mx, my)
+            } else if (s != undefined && this.drag == "resize") {
+                lines[s.Line] = Spark.Services.OverviewSource.ResizeShape(lines[s.Line], Math.Max(4.0, CanvasSurface.Snap(this.startW + dx, free)), Math.Max(4.0, CanvasSurface.Snap(this.startH + dy, free)))
+            }
+            this.Show(lines)
+        }
+
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
+            var was = this.drag
+            this.drag = ""
+            if (button != 1 || this.ReadOnly || was == "") { return }
+            this.curX = px
+            this.curY = py
+            if (was == "draw") {
+                this.Finish(root, px, py)
+                return
+            }
+            if (this.dragMoved) {
+                // the drag was shown as it went; now it is one change
+                var after = this.Text
+                var f = this.OnEdit
+                if (f != undefined && after != this.dragText) { f(this.dragText, after) }
+            }
+            this.dragMoved = false
+        }
+
+        // ---- the tools ----
+
+        // The container the first point of a tool lies in (undefined: the overview itself); a container that shows a document does not count.
+        Spark.Services.OvContainer ScopeAt(defined float cx, defined float cy) {
+            var b = this.BoxAt(cx, cy)
+            while (b != undefined && b.C.Src() != undefined) {
+                b = this.ParentBox(b)
+            }
+            return b == undefined ? undefined : b.C
+        }
+
+        CanvasBox ParentBox(CanvasBox inner) {
+            for (var i = this.Boxes.Count - 1; i >= 0; i = i - 1) {
+                var b = this.Boxes[i]
+                if (b.Level < inner.Level && b.X <= inner.X && b.Y <= inner.Y && b.X + b.W >= inner.X + inner.W - 0.5 && b.Y + b.H >= inner.Y + inner.H - 0.5 && this.IsInside(b, inner)) { return b }
+            }
+            return undefined
+        }
+
+        bool IsInside(CanvasBox outer, CanvasBox inner) {
+            foreach (child in outer.C.Containers()) {
+                if (child.Line == inner.C.Line) { return true }
+                var cb = this.BoxOf(child)
+                if (cb != undefined && this.IsInside(cb, inner)) { return true }
+            }
+            return false
+        }
+
+        static defined float Clamp(defined float v, defined float low, defined float high) { return Math.Min(high, Math.Max(low, v)) }
+
+        static string N(defined float v) { return Spark.Services.OvNumber.Text(v) }
+
+        // The tool ends: what it made goes into the text as one change.
+        undefined Finish(UI.Root root, defined int px, defined int py) {
+            var free = UI.Keyboard.Alt(root.Modifiers)
+            var tool = this.Tool
+            defined float x0 = this.CX(this.downX)
+            defined float y0 = this.CY(this.downY)
+            defined float x1 = this.CX(px)
+            defined float y1 = this.CY(py)
+            var scope = this.ScopeAt(x0, y0)
+            var box = scope == undefined ? undefined : this.BoxOf(scope)
+            defined float ox = box == undefined ? 0.0 : box.X
+            defined float oy = box == undefined ? 0.0 : box.Y
+            var lines = new List<string>()
+            foreach (l in this.dragLines) { lines.Add(l) }
+            Spark.Services.OvChange change = undefined
+            var kind = "container"
+            var select = -1
+            if (tool == "text") {
+                // (a click: a field opens at that place; what is typed becomes the text when the field closes)
+                this.stroke = new List<float>()
+                this.newScope = scope == undefined ? -1 : scope.Line
+                this.newX = CanvasSurface.Snap(x0 - ox, free)
+                this.newY = CanvasSurface.Snap(y0 - oy, free)
+                this.newAbsX = ox + this.newX
+                this.newAbsY = oy + this.newY
+                this.BeginField(root, "newtext", -1, "", 0)
+                return
+            }
+            if (tool == "container") {
+                defined float w = Math.Abs(x1 - x0) < 8.0 ? 300.0 : CanvasSurface.Snap(Math.Abs(x1 - x0), free)
+                var block = new List<string>()
+                block.Add("[container]: <x=" + CanvasSurface.N(CanvasSurface.Snap(Math.Min(x0, x1) - ox, free)) + " y=" + CanvasSurface.N(CanvasSurface.Snap(Math.Min(y0, y1) - oy, free)) + " w=" + CanvasSurface.N(Math.Max(40.0, w)) + ">")
+                block.Add("[/]: <>")
+                change = Spark.Services.OverviewSource.Insert(lines, scope, block)
+                select = change.Line
+            } else if (tool == "rect" || tool == "ellipse") {
+                defined float w = Math.Max(10.0, CanvasSurface.Snap(Math.Abs(x1 - x0), free))
+                defined float h = Math.Max(10.0, CanvasSurface.Snap(Math.Abs(y1 - y0), free))
+                var shape = "[" + tool + "]: <" + CanvasSurface.N(CanvasSurface.Snap(Math.Min(x0, x1) - ox, free)) + " " + CanvasSurface.N(CanvasSurface.Snap(Math.Min(y0, y1) - oy, free)) + " " + CanvasSurface.N(w) + " " + CanvasSurface.N(h) + ">"
+                shape = this.Colored(shape, true)
+                change = Spark.Services.OverviewSource.AddShape(lines, this.Doc, scope, shape)
+                select = change.Line
+                kind = "shape"
+            } else if (tool == "arrow" || tool == "pen") {
+                var data = ""
+                if (tool == "arrow") {
+                    if (Math.Abs(x1 - x0) + Math.Abs(y1 - y0) < 4.0) { return }
+                    data = "M " + CanvasSurface.N(CanvasSurface.Snap(x0 - ox, free)) + " " + CanvasSurface.N(CanvasSurface.Snap(y0 - oy, free)) + " L " + CanvasSurface.N(CanvasSurface.Snap(x1 - ox, free)) + " " + CanvasSurface.N(CanvasSurface.Snap(y1 - oy, free)) + " arrow=end"
+                } else {
+                    if (this.stroke.Count < 4) { return }
+                    var first = true
+                    for (var i = 0; i + 1 < this.stroke.Count; i = i + 2) {
+                        // (the points of a stroke: every few pixels, relative to the container)
+                        var sx = (this.stroke[i] - this.OffX) / this.Zoom - ox
+                        var sy = (this.stroke[i + 1] - this.OffY) / this.Zoom - oy
+                        data = data + (first ? "M " : " L ") + CanvasSurface.N(Math.Round(sx)) + " " + CanvasSurface.N(Math.Round(sy))
+                        first = false
+                    }
+                }
+                change = Spark.Services.OverviewSource.AddShape(lines, this.Doc, scope, this.Colored("[path]: <" + data + ">", false))
+                select = change.Line
+                kind = "shape"
+            } else if (tool == "connect") {
+                var a = this.fromLine >= 0 ? this.Doc.ContainerAt(this.fromLine) : undefined
+                var target = this.BoxAt(x1, y1)
+                if (a == undefined || target == undefined || target.C.Line == a.Line) { return }
+                var b = target.C
+                // both need names to refer to
+                var taken = new List<string>()
+                var nameA = a.Name
+                if (nameA == undefined) {
+                    nameA = Spark.Services.OverviewSource.UniqueName(this.Doc, "box", taken)
+                    taken.Add(nameA)
+                    lines[a.Line] = Spark.Services.OverviewSource.SetTitle(lines[a.Line], nameA)
+                }
+                var nameB = b.Name
+                if (nameB == undefined) {
+                    nameB = Spark.Services.OverviewSource.UniqueName(this.Doc, "box", taken)
+                    taken.Add(nameB)
+                    lines[b.Line] = Spark.Services.OverviewSource.SetTitle(lines[b.Line], nameB)
+                }
+                var block = new List<string>()
+                block.Add(this.Colored("[line]: <from=" + nameA + " to=" + nameB + " arrow=end>", false))
+                change = Spark.Services.OverviewSource.Insert(lines, undefined, block)
+                select = -1
+            }
+            if (change == undefined) { return }
+            var after = Spark.Services.OverviewSource.Apply(lines, change)
+            this.Tool = tool == "pen" ? "pen" : "select"
+            this.Commit(this.dragText, after)
+            this.Select(select, kind)
+            this.stroke = new List<float>()
+            // a new container: its text is written at once (an empty field that is closed again writes nothing)
+            if (tool == "container") { this.BeginField(root, "container", select, "", 0) }
+        }
+
+        // The definition with the colour (`stroke`) and, for a rect or an ellipse (`fillable`), the filling that are chosen.
+        string Colored(string def, bool fillable) {
+            var r = def
+            if (this.Ink != "") { r = Spark.Services.OverviewSource.SetAttributes(r, new List<string>(["stroke", this.Ink])) }
+            if (fillable && this.FillColor != "") { r = Spark.Services.OverviewSource.SetAttributes(r, new List<string>(["fill", this.FillColor])) }
+            return r
+        }
+
+        // One attribute of the line of a shape or a line between containers is set (`value` "": taken out), as one step.
+        undefined ChangeAttribute(defined int line, string key, string value) {
+            var rows = new List<string>()
+            foreach (l in this.Lines) { rows.Add(l) }
+            if (line < 0 || line >= rows.Count) { return }
+            var before = this.Text
+            if (value == "") { rows[line] = Spark.Services.OverviewSource.RemoveAttribute(rows[line], key) }
+            else { rows[line] = Spark.Services.OverviewSource.SetAttributes(rows[line], new List<string>([key, value])) }
+            if (rows[line] == this.Lines[line]) { return }
+            this.Commit(before, rows)
+        }
+
+        /// The colour of what is drawn next (#rrggbb, "": the default); the selected shape or line gets it, too.
+        public undefined SetInk(string rgb) {
+            this.Ink = rgb
+            if (this.ReadOnly) { return }
+            var s = this.SelectedShape()
+            var link = this.SelectedLine()
+            if (s != undefined) { this.ChangeAttribute(s.Line, s.Kind == "text" ? "color" : "stroke", rgb) }
+            else if (link != undefined) { this.ChangeAttribute(link.Line, "stroke", rgb) }
+        }
+
+        /// The filling of the next rect or ellipse (#rrggbb, "": none); a selected rect or ellipse gets it, too.
+        public undefined SetFillColor(string rgb) {
+            this.FillColor = rgb
+            if (this.ReadOnly) { return }
+            var s = this.SelectedShape()
+            if (s != undefined && (s.Kind == "rect" || s.Kind == "ellipse")) { this.ChangeAttribute(s.Line, "fill", rgb) }
+        }
+
+        /// A container that shows the file `src` (relative to the document; `name` its name) at the upper left of what is visible.
+        public bool EmbedFile(string src, string name) {
+            if (this.ReadOnly) { return false }
+            var free = false
+            var x = CanvasSurface.Snap(Math.Max(0.0, this.CX(this.Ax + 24)), free)
+            var y = CanvasSurface.Snap(Math.Max(0.0, this.CY(this.Ay + 24)), free)
+            var unique = Spark.Services.OverviewSource.UniqueName(this.Doc, name)
+            var block = new List<string>()
+            block.Add("[container]: <x=" + CanvasSurface.N(x) + " y=" + CanvasSurface.N(y) + " w=300 src=\"" + src.Replace("\"", "\\\"") + "\"> \"" + unique + "\"")
+            var before = this.Text
+            var change = Spark.Services.OverviewSource.Insert(this.Lines, undefined, block)
+            this.Commit(before, Spark.Services.OverviewSource.Apply(this.Lines, change))
+            this.Select(change.Line, "container")
+            return true
+        }
+
+        // Deletes the selected container, shape or line.
+        public bool DeleteSelection() {
+            if (this.ReadOnly) { return false }
+            var c = this.SelectedContainer()
+            Spark.Services.OvChange change = undefined
+            if (c != undefined) { change = Spark.Services.OverviewSource.Remove(this.Lines, c) }
+            var s = this.SelectedShape()
+            if (s != undefined) { change = Spark.Services.OverviewSource.RemoveShape(this.Lines, this.Doc, s) }
+            var link = this.SelectedLine()
+            if (link != undefined) { change = Spark.Services.OverviewSource.Remove(this.Lines, link) }
+            if (change == undefined) { return false }
+            var before = this.Text
+            this.Select(-1, "")
+            this.Commit(before, Spark.Services.OverviewSource.Apply(this.Lines, change))
+            return true
+        }
+
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (this.Field != undefined) { return }
+            if (key == UI.Keys.Delete) { this.DeleteSelection() }
+            else if (key == UI.Keys.Escape) {
+                if (this.drag != "") {
+                    this.drag = ""
+                    this.Show(this.dragLines)
+                } else if (this.Tool != "select") { this.SetTool("select") }
+                else { this.Select(-1, "") }
+            }
+        }
+    }
+
+    /// A step of the surface: the text of the canvas to go back to, or a task ticked off in another file (`Path` not ""): its line there, as it was and as it
+    /// became.
+    class CanvasStep {
+        public string Text = ""
+        public string Path = ""
+        public defined int Line = 0
+        public string Before = ""
+        public string After = ""
+        construct(string text) { this.Text = text }
+    }
+
+    /// What the Markdown editor has of the canvas: the surface (the view Surface, and beside the text in Split of a canvas), the tools of its tool bar, the steps of
+    /// the surface to undo, and the question that makes a Markdown document a canvas (the first tool). The editor (markdown.fire) calls it in a few places.
+    class CanvasPart {
+        public SparkMarkdown.MarkdownEditor Editor
+        public SparkMarkdown.CanvasSurface Surface
+        // a document that was never saved and was made a canvas: it has no file to rename
+        public bool Forced = false
+        // the question of the first tool was answered with No: the file stays `.md`, and is drawn on all the same
+        public bool Kept = false
+        public List<CanvasStep> UndoStack
+        public List<CanvasStep> RedoStack
+        Spark.Toolbar bar
+
+        construct(SparkMarkdown.MarkdownEditor editor, string text) {
+            this.Editor = editor
+            this.UndoStack = new List<CanvasStep>(Owns.Values)
+            this.RedoStack = new List<CanvasStep>(Owns.Values)
+            this.Surface = new SparkMarkdown.CanvasSurface()
+            this.Surface.Visible = false
+            this.Surface.ReadOnly = editor.Document.ReadOnly
+            this.Surface.BasePath = editor.Document.Path == "" ? "" : IO.Path.GetDirectoryName(editor.Document.Path)
+            this.Surface.OwnPath = SparkMarkdown.CanvasPart.FullOf(editor.Document.Path)
+            this.Surface.Tickable = !editor.Document.ReadOnly
+            this.Surface.Load(text)
+            this.Surface.OnEdit = func (string before, string after) on this => { this.SurfaceEdited(before, after) }
+            this.Surface.OnOpen = func (int line, string src) on this => { this.OpenAt(line, src) }
+            this.Surface.OnWriteFile = func (string path, string text) on this => { return this.Editor.Host.WriteFile(path, text) }
+            this.Surface.OnFileTicked = func (string path, int line, string before, string after) on this => { this.FileTicked(path, line, before, after) }
+            this.Surface.OnNotice = func (string text) on this => { this.Editor.Host.Status(text) }
+            this.Surface.OnState = func () on this => { this.Sync() }
+            this.Surface.OnField = func (SparkMarkdown.FormatCode field) on this => { this.FieldChanged(field) }
+            this.Surface.FormatKey = func (UI.Keys key, UI.KeyMods mod) on this => { return this.Editor.Format.Key(key, mod) }
+        }
+
+        // A text field opened on the surface (or closed: undefined): the format tools act on it (the Markdown of a container or the overview) while it is open, and
+        // are there only for it in the view Surface; a text of a sketch is plain text and has none.
+        undefined FieldChanged(SparkMarkdown.FormatCode field) {
+            var format = this.Editor.Format
+            var mode = this.Editor.Mode
+            if (field != undefined && this.Surface.FieldIsMarkdown()) {
+                field.OnCaret = func () on this => { this.Editor.Format.Sync() }
+                format.SetTarget(new SparkMarkdown.CodeTarget(field))
+                format.SetShown(true)
+                format.SetActive(true)
+            } else {
+                format.SetTarget(new SparkMarkdown.CodeTarget(this.Editor.Code))
+                format.SetShown(mode == 0 || mode == 1)
+                format.SetActive(mode == 0 || mode == 1)
+            }
+            this.Sync()
+        }
+
+        /// The text field of the surface writes its text (before a save, a change of the view).
+        public undefined Flush() { this.Surface.EndField(true) }
+
+        static string T(string key) { return I18n.Text("spark.markdown", key) }
+        public static List<string> ToolNames() { return new List<string>(["select", "container", "rect", "ellipse", "arrow", "pen", "text", "connect"]) }
+
+        // The colours of the Color and Fill tools (#rrggbb; "" the default: nothing is written) and the keys of their names
+        public static List<string> Colors() { return new List<string>(["", "#E5484D", "#F5A623", "#E8C547", "#3FB950", "#147AD0", "#A371F7", "#8B949E", "#FFFFFF"]) }
+        public static List<string> ColorNames() { return new List<string>(["default", "red", "orange", "yellow", "green", "blue", "purple", "gray", "white"]) }
+        // The choices of Color and Fill: the first one (nothing written) carries the name of the tool, so that the closed selector says what it is for
+        static string ColorList(string tool) {
+            var names = new List<string>()
+            foreach (n in SparkMarkdown.CanvasPart.ColorNames()) {
+                names.Add(n == "default" ? SparkMarkdown.CanvasPart.T("canvas." + tool) + " (" + SparkMarkdown.CanvasPart.T("canvas.default") + ")" : SparkMarkdown.CanvasPart.T("canvas." + n))
+            }
+            return "|".Join(names)
+        }
+
+        /// A canvas: a `.xmd`, a Markdown document with something that lies at a place of the surface (a container with x and y, a sketch, a line), or one that was
+        /// made a canvas in memory. A document whose containers are all docked or in the text is a page.
+        public bool IsCanvas() {
+            var path = this.Editor.Document.Path
+            if (this.Forced || this.Kept || path.ToLower().EndsWith(".xmd")) { return true }
+            return this.Surface.Doc != undefined && Spark.Services.OverviewParser.Parse(this.Editor.Code.Text).HasSurface()
+        }
+
+        /// The tools of the canvas in the tool bar of the editor (after what the editor has).
+        // The symbols of the tools (path data in a box of 16; closed figures are filled, open ones drawn), in the order of ToolNames.
+        public static List<string> ToolIcons() {
+            return new List<string>([
+                "M 3 1 L 3 13 L 6 10 L 9 15 L 11 14 L 8 9 L 12 9 Z",
+                "M 1 2 L 15 2 L 15 14 L 1 14 L 1 2 M 1 6 L 15 6",
+                "M 2 3 L 14 3 L 14 13 L 2 13 L 2 3",
+                "M 8 2 L 12 3 L 15 6 L 15 10 L 12 13 L 8 14 L 4 13 L 1 10 L 1 6 L 4 3 L 8 2",
+                "M 2 14 L 13 3 M 7 3 L 13 3 L 13 9",
+                "M 1 12 L 4 5 L 7 11 L 10 4 L 13 10 L 15 7",
+                "M 3 3 L 13 3 M 8 3 L 8 14 M 6 14 L 10 14",
+                "M 1 2 L 6 2 L 6 7 L 1 7 L 1 2 M 10 9 L 15 9 L 15 14 L 10 14 L 10 9 M 6 5 L 12 5 L 12 9"])
+        }
+
+        // The symbol of Color: the outline of a rectangle (drawn in the chosen colour); of Fill: a filled rectangle (in the chosen filling).
+        public static string ColorIcon() { return "M 2 3 L 14 3 L 14 13 L 2 13 L 2 3 M 3 4 L 13 4 L 13 12 L 3 12 L 3 4" }
+        public static string FillIcon() { return "M 2 3 L 14 3 L 14 13 L 2 13 Z" }
+
+        // "#rrggbb" as a number; -1 for "" (the default: the symbol in the colour of the text)
+        public static defined int[32] Rgb(string color) {
+            if (color == undefined || color.Length != 7 || !color.StartsWith("#")) { return -1 }
+            defined int[32] value = 0
+            for (var i = 1; i < 7; i = i + 1) {
+                var d = "0123456789ABCDEF".IndexOf(color.Substring(i, 1).ToUpper())
+                if (d < 0) { return -1 }
+                value = value * 16 + d
+            }
+            return value
+        }
+
+        public undefined AddTools(Spark.Toolbar bar) {
+            this.bar = bar
+            bar.AddSeparator()
+            // (spark.api 1.12) the tools as a row of symbols; in the small mode they stay in the title bar, at the right
+            var tool = bar.AddSelector("canvas.tool", SparkMarkdown.CanvasPart.T("canvas.tool"), SparkMarkdown.CanvasPart.T("canvas.select") + "|" + SparkMarkdown.CanvasPart.T("canvas.container") + "|" + SparkMarkdown.CanvasPart.T("canvas.rect") + "|" + SparkMarkdown.CanvasPart.T("canvas.ellipse") + "|" + SparkMarkdown.CanvasPart.T("canvas.arrow") + "|" + SparkMarkdown.CanvasPart.T("canvas.pen") + "|" + SparkMarkdown.CanvasPart.T("canvas.text") + "|" + SparkMarkdown.CanvasPart.T("canvas.connect"), 0, func (int i) on this => { this.ChooseTool(SparkMarkdown.CanvasPart.ToolNames()[i]) })
+            foreach (icon in SparkMarkdown.CanvasPart.ToolIcons()) { tool.ChoiceIcons.Add(icon) }
+            bar.AddCommand("canvas.embed", SparkMarkdown.CanvasPart.T("canvas.embed"), "File", SparkMarkdown.CanvasPart.T("canvas.embed.tip"), func () on this => { this.ChooseTool("embed") })
+            bar.AddCommand("canvas.fit", SparkMarkdown.CanvasPart.T("canvas.fit"), "Fit", SparkMarkdown.CanvasPart.T("canvas.fit.tip"), func () on this => { this.Surface.Fit() })
+            // what one edits with - the colour, the filling, Delete - is in the strip of the editor in the small mode (with the format tools)
+            var sep = bar.Items.Count
+            bar.AddSeparator()
+            var color = bar.AddSelector("canvas.color", SparkMarkdown.CanvasPart.T("canvas.color.tip"), SparkMarkdown.CanvasPart.ColorList("color"), 0, func (int i) on this => {
+                this.Surface.SetInk(SparkMarkdown.CanvasPart.Colors()[i])
+                this.Sync()
+            })
+            var fill = bar.AddSelector("canvas.fill", SparkMarkdown.CanvasPart.T("canvas.fill.tip"), SparkMarkdown.CanvasPart.ColorList("fill"), 0, func (int i) on this => {
+                this.Surface.SetFillColor(SparkMarkdown.CanvasPart.Colors()[i])
+                this.Sync()
+            })
+            color.Icon = SparkMarkdown.CanvasPart.ColorIcon()
+            color.IconOnly = true
+            fill.Icon = SparkMarkdown.CanvasPart.FillIcon()
+            fill.IconOnly = true
+            bar.AddCommand("canvas.delete", SparkMarkdown.CanvasPart.T("canvas.delete"), "Delete", SparkMarkdown.CanvasPart.T("canvas.delete.tip"), func () on this => { this.Surface.DeleteSelection() })
+            for (var i = sep; i < bar.Items.Count; i = i + 1) { bar.Items[i].Place = "editor" }
+        }
+
+        /// The view `mode` of the editor (0 text, 1 text and preview, 2 preview, 3 surface): which of the surface and the preview shows. For a canvas the surface
+        /// stands where the preview of other Markdown does (beside the text; alone, to look at); the view 3 is the surface to edit.
+        public bool ShowsSurface(defined int mode) {
+            if (mode == 3) { return true }
+            return (mode == 1 || mode == 2) && this.IsCanvas()
+        }
+
+        static string FullOf(string path) { return path == "" ? "" : IO.Path.GetFullPath(path) }
+
+        public undefined Apply(defined int mode) {
+            this.Surface.EndField(true)
+            this.Surface.ReadOnly = mode == 2 || this.Editor.Document.ReadOnly
+            this.Surface.Tickable = !this.Editor.Document.ReadOnly
+            // (a document renamed to .xmd: the file the canvas is)
+            this.Surface.SetOwnPath(SparkMarkdown.CanvasPart.FullOf(this.Editor.Document.Path))
+            this.Sync()
+        }
+
+        // The tools: enabled where the surface edits (Surface, and Split of a canvas), the selection shown
+        public undefined Sync() {
+            if (this.bar == undefined) { return }
+            var editable = this.Surface.Visible && !this.Surface.ReadOnly
+            var tool = this.bar.Find("canvas.tool")
+            // the tools are shown where they work: in Text and Preview they are not there, in Text and Preview of a document that can become a canvas and
+            // in Surface they are
+            var shown = this.Editor.Mode == 1 || this.Editor.Mode == 3
+            tool.Visible = shown
+            this.bar.Find("canvas.delete").Visible = shown
+            this.bar.Find("canvas.fit").Visible = shown
+            foreach (id in new List<string>(["canvas.embed", "canvas.color", "canvas.fill"])) { this.bar.Find(id).Visible = shown }
+            foreach (id in new List<string>(["canvas.embed", "canvas.color", "canvas.fill"])) { this.bar.SetEnabled(id, editable || (this.Editor.Mode == 1 && !this.Editor.Document.ReadOnly)) }
+            tool.Enabled = editable || (this.Editor.Mode == 1 && !this.Editor.Document.ReadOnly)
+            this.bar.SetEnabled("canvas.delete", editable && this.Surface.HasSelection())
+            this.bar.SetEnabled("canvas.fit", this.Surface.Visible)
+            // the symbols of Color and Fill show the colours that are chosen
+            var color = this.bar.Find("canvas.color")
+            var fill = this.bar.Find("canvas.fill")
+            color.IconColor = color.Selected < 0 ? -1 : SparkMarkdown.CanvasPart.Rgb(SparkMarkdown.CanvasPart.Colors()[color.Selected])
+            fill.IconColor = fill.Selected < 0 ? -1 : SparkMarkdown.CanvasPart.Rgb(SparkMarkdown.CanvasPart.Colors()[fill.Selected])
+            var at = SparkMarkdown.CanvasPart.ToolNames().IndexOf(this.Surface.Tool)
+            if (at >= 0 && tool.Selected != at) { tool.Selected = at }
+            this.bar.Changed()
+        }
+
+        /// A tool was chosen. The first one in a Markdown document asks whether it becomes a canvas (and is renamed to `.xmd`).
+        undefined ChooseTool(string name) {
+            if (name == "embed" && this.IsCanvas()) {
+                this.Embed()
+                return
+            }
+            if (name != "select" && !this.IsCanvas()) {
+                string buttons[] = [I18n.Text("spark", "dialog.yes"), I18n.Text("spark", "dialog.no"), I18n.Text("spark", "dialog.cancel")]
+                this.Editor.Host.Ask(SparkMarkdown.CanvasPart.T("canvas.convert.title"), SparkMarkdown.CanvasPart.T("canvas.convert.text"), buttons, func (int button) on this => { this.Converted(button, name) })
+                return
+            }
+            this.Surface.SetTool(name)
+        }
+
+        // Yes (0): the file becomes a `.xmd`; No (1): it stays `.md`, the tool is there all the same; Cancel (2, -1): nothing changes.
+        undefined Converted(int button, string tool) {
+            if (button != 0 && button != 1) {
+                this.Surface.SetTool("select")
+                this.Sync()
+                return
+            }
+            if (button == 1) {
+                this.Kept = true
+                this.Use(tool)
+                return
+            }
+            var doc = this.Editor.Document
+            var path = doc.Path
+            if (path == "") {
+                this.Forced = true
+                // (Save As proposes .xmd: the file is a canvas)
+                this.Editor.Host.SuggestSave(doc, ".xmd", SparkMarkdown.CanvasPart.T("canvas.save.hint"))
+            } else {
+                var ext = IO.Path.GetExtension(path)
+                var target = path.Substring(0, path.Length - ext.Length) + ".xmd"
+                var why = this.Editor.Host.RenameDocument(doc, target)
+                if (why != "") {
+                    this.Editor.Host.Message(SparkMarkdown.CanvasPart.T("canvas.convert.title"), I18n.Format("spark.markdown", "canvas.convert.failed", "file", IO.Path.GetFileName(path), "reason", why))
+                    this.Surface.SetTool("select")
+                    this.Sync()
+                    return
+                }
+                this.Editor.Host.Status(I18n.Format("spark.markdown", "canvas.convert.done", "file", IO.Path.GetFileName(target)))
+            }
+            this.Use(tool)
+        }
+
+        undefined Use(string tool) {
+            this.Editor.SetMode(this.Editor.Mode)
+            if (tool == "embed") { this.Embed() } else { this.Surface.SetTool(tool) }
+        }
+
+        /// Embed...: a file is chosen (spark's file dialog) and a container that shows it comes into the visible part of the surface.
+        public undefined Embed() {
+            if (this.Editor.Document.ReadOnly) { return }
+            var path = this.Editor.Document.Path
+            var folder = path == "" ? "" : IO.Path.GetDirectoryName(path)
+            this.Editor.Host.ChooseFile(SparkMarkdown.CanvasPart.T("canvas.embed.title"), "", folder, func (string file) on this => { this.Embedded(file) })
+        }
+
+        // The file that was chosen: its path as the document sees it (relative to its folder, with /), its name without the extension as the name of the container.
+        public undefined Embedded(string file) {
+            if (file == "") { return }
+            var path = this.Editor.Document.Path
+            var src = file
+            if (path != "") {
+                src = IO.Path.GetRelativePath(IO.Path.GetDirectoryName(path), file).Replace("\\", "/")
+            }
+            var name = IO.Path.GetFileNameWithoutExtension(file)
+            if (name == "") { name = "file" }
+            if (this.Editor.Mode == 0 || this.Editor.Mode == 2) { this.Editor.SetMode(3) }
+            if (this.Surface.EmbedFile(src, name)) { this.Editor.Host.Status(I18n.Format("spark.markdown", "canvas.embed.done", "file", src)) }
+        }
+
+        /// The text changed (typed in the code editor, read from the disk): the surface reads it again, its own steps start anew.
+        public undefined TextChanged(string text) {
+            this.UndoStack.Clear()
+            this.RedoStack.Clear()
+            this.Surface.Load(text)
+            this.Editor.ShowPage()
+            this.Sync()
+        }
+
+        // The surface changed the text: one step.
+        undefined SurfaceEdited(string before, string after) {
+            this.UndoStack.Add(new CanvasStep(before))
+            this.RedoStack.Clear()
+            this.SetText(after)
+            this.Editor.Document.MarkChanged()
+            this.Sync()
+        }
+
+        // A task of another file was ticked off: one step, too - the text of the canvas stays, so the document has no change to save.
+        undefined FileTicked(string path, defined int line, string before, string after) {
+            var step = new CanvasStep("")
+            step.Path = path
+            step.Line = line
+            step.Before = before
+            step.After = after
+            this.UndoStack.Add(take step)
+            this.RedoStack.Clear()
+            this.Sync()
+        }
+
+        // The last step of `from` goes to `to`, turned round. A tick in another file whose task is not as it was left can never be taken back: its step is
+        // dropped; one the host refuses (unsaved changes in a document of the file) stays for the next try.
+        undefined Move(List<CanvasStep> from, List<CanvasStep> to, bool undo) {
+            if (from.Count == 0) { return }
+            var step = from[from.Count - 1]
+            if (step.Path != "") {
+                var r = this.Surface.SetFileRow(step.Path, step.Line, undo ? step.After : step.Before, undo ? step.Before : step.After)
+                if (r == "") { to.Add(from.TakeAt(from.Count - 1)) }
+                else if (r == "gone") { from.RemoveAt(from.Count - 1) }
+                this.Sync()
+                return
+            }
+            var text = step.Text
+            from.RemoveAt(from.Count - 1)
+            to.Add(new CanvasStep(this.Editor.Code.Text))
+            this.SetText(text)
+            this.Editor.Document.MarkChanged()
+            this.Sync()
+        }
+
+        undefined SetText(string text) {
+            this.Editor.Code.SetText(text)
+            if (this.Surface.Text != text) { this.Surface.Load(text) }
+            this.Editor.ShowPage()
+        }
+
+        // A double click: a document shown in a container opens; anything else shows the text at its line.
+        undefined OpenAt(defined int line, string src) {
+            if (src != undefined && src != "") {
+                var folder = this.Editor.Document.Path == "" ? "" : IO.Path.GetDirectoryName(this.Editor.Document.Path)
+                var full = IO.Path.GetFullPath(folder == "" ? src : IO.Path.Combine(folder, src))
+                if (IO.File.Exists(full)) {
+                    this.Editor.Host.Open(full)
+                    return
+                }
+                this.Editor.Host.Status(I18n.Format("spark.markdown", "link.missing", "file", src))
+                return
+            }
+            if (this.Editor.Mode == 3 || this.Editor.Mode == 2) { this.Editor.SetMode(1) }
+            this.Editor.Code.GoTo(line, 0)
+        }
+
+        public bool CanUndo { get { return this.UndoStack.Count > 0 } }
+        public bool CanRedo { get { return this.RedoStack.Count > 0 } }
+
+        public undefined Undo() { this.Move(this.UndoStack, this.RedoStack, true) }
+
+        public undefined Redo() { this.Move(this.RedoStack, this.UndoStack, false) }
+    }
+}

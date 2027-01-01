@@ -15,6 +15,10 @@
 
 #include "fire_gpio_c.h"
 
+/* (the software PWM: a thread that writes the lines, below) */
+static void fire_gpio_pwmWrite(int fd, int level);
+#define FIRE_GPIO_PWM_LINUX_SET(line, level) fire_gpio_pwmWrite((line)->fd, (level))
+
 /* A failure from errno `e`: "<what>: <the text of the system>" (`what` as printf format). */
 static int fire_gpio_failErrno(FireGpioStatus* st, int e, const char* format, ...) {
     char what[176];
@@ -36,6 +40,7 @@ struct FireGpioLine {
     int chipFd;
     int fd;        /* the request of the pin (-1: not configured yet) */
     int direction;
+    struct FireGpioPwmLine* pwm;   /* a PWM line (NULL: none) */
 };
 
 static int fire_gpio_supported(void) { return 1; }
@@ -109,6 +114,8 @@ static int fire_gpio_configure(FireGpioLine* l, int direction, int pull, int edg
     struct gpio_v2_line_request req;
     __u64 flags;
     int flagsFd;
+    int drain = direction == 2;   /* (an output that only pulls low) */
+    if (drain) direction = 1;
     if (direction < 0 || direction > 1 || pull < 0 || pull > 2 || edge < 0 || edge > 3) return fire_gpio_fail(st, FIRE_GPIO_E_INVALID_ARGUMENT, "Invalid pin setup.");
     if (direction == 1 && edge != 0) return fire_gpio_fail(st, FIRE_GPIO_E_INVALID_ARGUMENT, "Edges can only be watched on an input.");
     fire_gpio_releaseRequest(l);   /* (the old request goes first: a line cannot be requested twice) */
@@ -120,6 +127,7 @@ static int fire_gpio_configure(FireGpioLine* l, int direction, int pull, int edg
     if (pull == 1) flags |= GPIO_V2_LINE_FLAG_BIAS_PULL_UP;
     else if (pull == 2) flags |= GPIO_V2_LINE_FLAG_BIAS_PULL_DOWN;
     else flags |= GPIO_V2_LINE_FLAG_BIAS_DISABLED;
+    if (drain) flags |= GPIO_V2_LINE_FLAG_OPEN_DRAIN;
     if (edge & 1) flags |= GPIO_V2_LINE_FLAG_EDGE_RISING;
     if (edge & 2) flags |= GPIO_V2_LINE_FLAG_EDGE_FALLING;
     req.config.flags = flags;
@@ -158,6 +166,14 @@ static int fire_gpio_write(FireGpioLine* l, int value, FireGpioStatus* st) {
     return fire_gpio_success(st);
 }
 
+/* (an error has nobody to tell it to: the thread of the PWM goes on with the other lines) */
+static void fire_gpio_pwmWrite(int fd, int level) {
+    struct gpio_v2_line_values v;
+    v.bits = level ? 1 : 0;
+    v.mask = 1;
+    ioctl(fd, GPIO_V2_LINE_SET_VALUES_IOCTL, &v);
+}
+
 static int fire_gpio_pollEdge(FireGpioLine* l, int* event, int64_t* micros, FireGpioStatus* st) {
     struct gpio_v2_line_event ev;
     ssize_t n;
@@ -182,5 +198,7 @@ static void fire_gpio_closeLine(FireGpioLine* l) {
     free(l->chip);
     free(l);
 }
+
+#include "fire_gpio_pwm_linux.h"
 
 #endif

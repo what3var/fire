@@ -1,0 +1,6 @@
+True False True False
+Cannot convert a value of type 'List<List<int>>' to 'List<List>'.
+Cannot convert a value of type 'List<List>' to 'List<List<int>>'.
+0
+Cannot convert a value of type 'List<string>' to 'List<int>'.
+2

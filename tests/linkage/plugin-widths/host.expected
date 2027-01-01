@@ -1,0 +1,3 @@
+The plugin 'Kit' cannot be loaded: it is built for int 16, float 64 and word 64, the program for int 64, float 64 and word 64 (#intwidth, #floatwidth, the target) - build it again with the widths of the program.
+The plugin 'Kit' cannot be loaded: it is built for int 64, float 32 and word 64, the program for int 64, float 64 and word 64 (#intwidth, #floatwidth, the target) - build it again with the widths of the program.
+90000

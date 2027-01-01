@@ -1,0 +1,6 @@
+error TC002: No overload of 'A' of 'S' takes (bool[]) - the candidates are A(int[]), A(string[]) (line 9)
+error TC002: No overload of 'A' of 'S' takes (float[]) - the candidates are A(int[]), A(string[]) (line 10)
+error TC001: Cannot assign the array literal to 's' of type 'string[]': its element 0 (a 'bool') is no string - a literal takes only values of its element type; 'copy!string[] [...]' converts the elements to their text (line 12)
+error TC001: Cannot assign the array literal to 't' of type 'string[]': its element 0 (1) is no string - a literal takes only values of its element type; 'copy!string[] [...]' converts the elements to their text (line 13)
+error TC001: Cannot assign the array literal to 'u' of type 'string[]': its element 1 (2) is no string - a literal takes only values of its element type; 'copy!string[] [...]' converts the elements to their text (line 14)
+error TC002: Cannot assign the array literal to parameter 'a' of 'One' of type 'string[]': its element 0 (1) is no string - a literal takes only values of its element type; 'copy!string[] [...]' converts the elements to their text (line 15)

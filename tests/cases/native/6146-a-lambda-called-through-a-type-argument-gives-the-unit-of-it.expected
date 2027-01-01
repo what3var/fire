@@ -1,0 +1,28 @@
+field: Expected unit 's', got: m.
+in: Expected unit 's', got: m.
+in2: Expected unit 's', got: m.
+plain field: Expected unit 'unitless', got: m.
+plain in2: Expected unit 'unitless', got: m.
+par: Expected unit 's', got: m.
+int: Expected unit 'unitless', got: m.
+field: Expected unit 's', got: (no unit).
+in: Expected unit 's', got: (no unit).
+in2: Expected unit 's', got: (no unit).
+plain field 3
+plain in2 3
+par: Expected unit 's', got: (no unit).
+int 3
+field 60s
+in 60s
+in2 60s
+plain field: Expected unit 'unitless', got: min.
+plain in2: Expected unit 'unitless', got: min.
+par 60s
+int: Expected unit 'unitless', got: min.
+field: The result of the lambda 'f' is an int, not String.
+in: Return value of 'In' is of type T (int : s), not String.
+in2: The result of the lambda 'f' is of type T (int : s), not String.
+plain field: The result of the lambda 'f' is an int, not String.
+plain in2: The result of the lambda 'f' is of type T (int), not String.
+par: Return value of 'Par' is of type T (int : s), not String.
+int: The lambda gives 'string', its declaration 'int' - a lambda gives at most what its declaration says.

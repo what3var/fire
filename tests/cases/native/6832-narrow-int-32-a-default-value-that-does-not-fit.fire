@@ -1,0 +1,4 @@
+#intwidth 32
+class C { public int F(int color = 4278190080) { return color } }
+print(new C().F())
+//# name: #intwidth 32: a default value that does not fit the parameter

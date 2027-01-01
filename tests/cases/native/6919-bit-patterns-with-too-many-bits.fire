@@ -1,0 +1,15 @@
+int[32] c = 0x55FF102030
+int[32] d = 4280295456
+int[8] b = 0x1FF
+int[8] n = -200
+int[8] m = 0b111111111
+class K { public static int[32] F(int[32] x) { return 0x1FFFFFFFF } }
+print(K.F(0x1FFFFFFFF))
+if (c == 0x1FF202020) { }
+switch (c) { case 0x1FF202020: print(1); break }
+int[16] q[] = [0x1FFFF]
+c &= 0xF00000000
+c += 0xFF000000
+c = c + 0xFF000000
+//# engine: vm
+//# name: A pattern with too many bits and a decimal number that does not fit are errors

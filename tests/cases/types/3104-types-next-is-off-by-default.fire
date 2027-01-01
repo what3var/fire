@@ -1,0 +1,9 @@
+// TYPING 4.2: a narrowing store that says which it means has no warning - '$' cuts the number, '!' checks it
+// (the same stores without a cast are errors: types/3101)
+int n = 300
+byte b = n$byte
+float f = 2.6
+int c = f!int
+print(b + " " + c)
+//# modes: Release
+//# name: types: a narrowing store with $ or ! has no warning

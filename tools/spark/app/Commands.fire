@@ -1,0 +1,757 @@
+#import "spark.api"
+#import "ui.docking"
+#import "dialogs"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // The handlers of the menus, the tool strips and the title bar (MainWindow.fxml): what they do lives in Workbench; what F1 does not have yet
+    // says so in the status bar (NotYet).
+    class MainWindow : Workbench {
+
+        private string filtersAll = "All supported files (Code, Ressources & Binary)|*.fire;*.fi;*.fxml;*.md;*.xmd;*.biscuit;*.fsim;*.fblocks;*.fmesh;*.png;*.bmp;*.jpg;*.jpeg;*.bin;*.obj;*.hex;*.firesln;*.fireproj"
+        private string filtersWorkspace = "Projects and solutions (*.firesln;*.fireproj)|*.firesln;*.fireproj"
+
+        private string filtersCode = "fire (*.fire;*.fi;*.fxml)|*.fire;*.fi;*.fxml|fire Code (*.fire;*.fi)|*.fire;*.fi|fire UI Markup (*.fxml)|*.fxml"
+        private string filtersMarkdown = "Markdown / Canvas (*.md;*.xmd)|*.md;*.xmd"
+        private string filtersBiscuit = "Biscuit (*.biscuit)|*.biscuit|Simulation (*.fsim)|*.fsim"
+        private string filtersModel = "Models (*.fblocks;*.fmesh)|*.fblocks;*.fmesh"
+        private string filtersImages = "Image File (*.png;*.bmp;*.jpg;*.jpeg)|*.png;*.bmp;*.jpg;*.jpeg"
+
+        private string filtersBinary = "Binary files (*.bin;*.obj;*.hex)|*.bin;*.obj;*.hex"
+
+        private string filtersAny = "All Files (*.*)|*.*"
+
+        private string allFileFilters {
+            get {
+                return filtersAll + "|" +
+                        filtersWorkspace + "|" +
+                        filtersCode + "|" +
+                        filtersBiscuit + "|" +
+                        filtersMarkdown + "|" +
+                        filtersModel + "|" +
+                        filtersBinary + "|" +
+                        filtersImages + "|" +
+                        filtersAll
+            }
+        }
+
+        construct(Settings settings = undefined) : base(try take settings) { }
+
+        // ---- File ----
+        public override undefined NewScript(any sender) { this.NewDocument(".fire") }
+        public override undefined NewMarkdown(any sender) { this.NewDocument(".md") }
+        // a model of blocks / a mesh model in its editor (spark.blocks, spark.mesh: an empty text is the model of a new file)
+        public override undefined NewBlocks(any sender) { this.NewDocument(".fblocks") }
+        public override undefined NewMesh(any sender) { this.NewDocument(".fmesh") }
+        public override undefined NewCircuit(any sender) { this.NewDocument(".biscuit") }
+        public override undefined NewDataModel(any sender) { this.NewDocument(".fdata") }
+        // a picture without a file: the dialog asks name, size and background, the pixel editor opens it ("Untitled 1.png", changed)
+        public override undefined NewRasterImage(any sender) { this.ShowDialog(new NewImageDialog(this, "")) }
+
+        // File > Templates: open a template's files as text, copy a template to the user's own, the folder of those
+        public override undefined TemplatesOpen(any sender) { this.Templates.Ask(false) }
+        public override undefined TemplatesCopy(any sender) { this.Templates.Ask(true) }
+        public override undefined TemplatesFolder(any sender) { this.Templates.ShowFolder() }
+
+        // File > Open: one file or several (Ctrl/Shift+click, Ctrl+A in the dialog), each in its own tab; the tests answer with a path or a List<string> of them
+        public override undefined OpenFile(any sender) {
+            var paths = new List<string>()
+            if (this.Answer is of string) { paths.Add(this.Answer) }
+            else if (this.Answer is generic List) { foreach (p in this.Answer) { paths.Add(p) } }
+            else {
+                var d = new Dialogs.OpenFileDialog()
+                d.MultiSelect = true
+                d.Filter = allFileFilters
+                if (d.ShowDialog() == Dialogs.DialogResult.OK) { paths = copy d.FileNames }   // (the list of the dialog goes with the dialog: a copy of the caller's own)
+            }
+            var opened = 0
+            var projects = new List<string>()
+            foreach (p in paths) {
+                string path = p
+                // (the small mode has no "Open Project or Solution": its Open takes a project or a solution, too - the full mode comes with it, as with
+                // File > Open Project or Solution; the full mode asks: the project, or the file as text - OpenProjectDialog)
+                if (this.Small && Workbench.IsWorkspaceFile(path)) {
+                    this.Explorer.Open(path)
+                    return
+                }
+                if (Workbench.IsWorkspaceFile(path) && IO.File.Exists(path)) {
+                    projects.Add(path)
+                    continue
+                }
+                if (this.OpenPath(path)) { opened = opened + 1 }
+            }
+            if (opened > 1) { this.Status(I18n.Format("spark", "status.openedMany", "count", opened)) }
+            if (projects.Count > 0) { this.AskOpenProject(projects) }
+        }
+
+        // a folder, a project or a solution: the full mode (E4), the solution explorer from its plan (forge plan --json)
+        public override undefined OpenWorkspace(any sender) {
+            string path = this.Answer is of string ? this.Answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "dialog.workspaceFilter"))
+            if (path != undefined) { this.Explorer.Open(path) }
+        }
+
+        public override undefined CloseWorkspace(any sender) { this.Explorer.Close() }
+        public override undefined NewSolution(any sender) { this.Explorer.NewProject(true) }
+        public override undefined NewProject(any sender) { this.Explorer.NewProject(false) }
+        // ---- Project > Add: on the project of the command (selected node, else the active document, else the startup project; Explorer.CommandProject) - the
+        // same actions as the Add entries of the Solution Explorer's context menu, in the folder of the selected node or the project's folder ----
+        public override undefined NewProjectFile(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.Explorer.NewFile(this.Explorer.CommandFolder(p)) }
+        }
+
+        public override undefined ProjectAddClass(any sender) { this.ProjectAddTemplate("Code/Fire Class") }
+        public override undefined ProjectAddWindow(any sender) { this.ProjectAddTemplate("Code/FXML Window") }
+        public override undefined ProjectAddView(any sender) { this.ProjectAddTemplate("Code/FXML View") }
+        public override undefined ProjectAddMarkdown(any sender) { this.ProjectAddTemplate("Code/Markdown") }
+
+        undefined ProjectAddTemplate(string template) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.Explorer.Menu.AddFromTemplate(template, this.Explorer.CommandFolder(p)) }
+        }
+
+        // Add Existing File: a file of the disk is copied into the project (the projects of spark in fire have no list of files: the folder is the list)
+        public override undefined ProjectAddExisting(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.Explorer.Menu.ImportExisting(this.Explorer.CommandFolder(p)) }
+        }
+
+        public override undefined ProjectAddReference(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.Explorer.AddReferenceTo(p) }
+        }
+
+        // Add New > Raster Image...: the same dialog, the picture is a file of the project (its folder: as the other Add New rows)
+        public override undefined ProjectAddImage(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.ShowDialog(new NewImageDialog(this, this.Explorer.CommandFolder(p))) }
+        }
+
+        public override undefined ProjectAddProject(any sender) { this.Explorer.Menu.AddExistingProject() }
+
+        public override undefined ProjectSetStartup(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p == undefined) { return }
+            var why = this.Explorer.SetStartup(p.Name)
+            if (why != "") { this.Status(why) }
+        }
+
+        Spark.Services.PlanProject CommandProjectOrSay() {
+            var p = this.Explorer.CommandProject()
+            if (p == undefined) { this.Status(I18n.Text("spark", "project.addNeedsProject")) }
+            return p
+        }
+        public override undefined ReloadProject(any sender) { this.Explorer.Refresh() }
+
+        // ---- the solution explorer (its tool bar is made by the code: Explorer.MakeTools) ----
+        public undefined ExplorerNewFile(any sender) { this.Explorer.NewFile() }
+        public undefined ExplorerNewFolder(any sender) { this.Explorer.NewFolder() }
+        public undefined ExplorerRename(any sender) { this.Explorer.Rename() }
+        public undefined ExplorerDelete(any sender) { this.Explorer.Delete() }
+        public undefined ExplorerRefresh(any sender) { this.Explorer.Refresh() }
+        public undefined ExplorerSync(any sender) { this.Explorer.SyncWithActiveDocument() }
+        public undefined ExplorerShowAll(any sender) { this.Explorer.SetShowAllFiles(!this.Explorer.ShowAllFiles) }
+        public undefined ExplorerCollapseAll(any sender) { this.Explorer.CollapseAll() }
+        public undefined ExplorerExpandAll(any sender) { this.Explorer.ExpandAll() }
+        public undefined ExplorerTrack(any sender) { this.Explorer.SetTrackActive(!this.Explorer.TrackActive) }
+        public undefined ExplorerProperties(any sender) { this.Explorer.Properties() }
+        public override undefined ExplorerFilterChanged(any sender) { this.Explorer.SetFilter(this.solutionFilter.Text) }
+        public override undefined ExplorerFilterEntered(any sender) { this.Explorer.FilterEntered() }
+        public override undefined SolutionActivated(any sender) { this.Explorer.Activated() }
+        public override undefined OutlineActivated(any sender) { this.OutlineChosen() }
+        public override undefined Save(any sender) { this.SaveDocument(this.Active, false) }
+        public override undefined SaveAs(any sender) { this.SaveDocument(this.Active, true) }
+
+        public override undefined SaveAll(any sender) {
+            foreach (d in this.Open) {
+                if (d.Doc.IsDirty) { this.SaveDocument(d, false) }
+            }
+        }
+
+        public override undefined CloseDocument(any sender) {
+            var docs = this.dock.Documents()
+            var tab = docs.ActiveDocument
+            if (tab != undefined) { docs.Close(tab) }
+        }
+
+        // Close All But Pinned: every document that is not pinned closes (one with changes asks first, like Close Document).
+        public override undefined CloseAllDocuments(any sender) { this.dock.Documents().CloseAllButPinned() }
+
+        // Pin / Unpin Document: the active document's tab goes to the front of its group (or after the pinned ones); the workspace remembers it.
+        public override undefined PinDocument(any sender) {
+            var docs = this.dock.Documents()
+            var tab = docs.ActiveDocument
+            if (tab == undefined) { return }
+            var pinned = !tab.IsPinned
+            docs.Pin(tab, pinned)
+            this.Status(I18n.Format("spark", pinned ? "status.pinned" : "status.unpinned", "file", tab.Header))
+        }
+
+        public override undefined Exit(any sender) { this.CloseRequested(sender) }
+
+        // The window closes when every document with changes was saved or let go, and - when something the user started still runs (the program
+        // under Run or Debug, a build, the tests) - the user agreed to end it (MayStopRunning; no: spark stays open and it runs on). Then everything
+        // spark started ends (docs/tools/spark.md "Process ownership"): what the user started with everything it started, and spark's own background
+        // processes (forge serve, the plan, git, ...) without a question.
+        public override undefined CloseRequested(any sender) {
+            if (!this.AskToClose(this.Open)) { return }
+            if (!this.MayStopRunning()) { return }
+            this.SaveLayoutIfChanged()
+            this.Workspaces.Save(false)
+            this.Runner.Stop()
+            // (the assistant hears that this spark goes; it ends when no other spark is open)
+            this.Assistant.Stop()
+            this.Mcp.Stop()
+            this.Services.Shutdown()
+            this.Settings.Save()
+            this.Closed = true
+            if (this.Window != undefined) { this.Window.Close() }
+        }
+
+        // Whether the window was closed (CloseRequested went through; the tests).
+        public bool Closed = false
+
+        // What the user started that still runs, for the question at the end ("" nothing): the program (Run, Debug, a native program), a build, the tests.
+        public string RunningWork() {
+            if (this.Services.Tests.IsRunning) { return "tests" }
+            if (this.Services.Build.IsRunning || this.Runner.State == "building") { return "build" }
+            if (this.Runner.IsBusy) { return "program" }
+            return ""
+        }
+
+        // Asks whether what the user started and still runs is to be ended (yes: true - CloseRequested ends it; no: false, spark stays open and it runs
+        // on). Nothing runs: true without a question. The tests answer with Answer (Dialogs.DialogResult.Yes / No).
+        public bool MayStopRunning() {
+            var what = this.RunningWork()
+            if (what == "") { return true }
+            any r = this.Answer
+            if (r == undefined || r is of string) {
+                var shown = this.UIRoot.ShowMessage(I18n.Format("spark", "dialog.running.text", "what", I18n.Text("spark", "dialog.running." + what)), I18n.Text("spark", "dialog.running.title"), UI.MessageButtons.YesNo, UI.MessageIcon.Warning)
+                r = shown == UI.MessageResult.Yes ? Dialogs.DialogResult.Yes : Dialogs.DialogResult.No
+            }
+            this.Said.Add("running " + what + " " + (r == Dialogs.DialogResult.Yes ? "end" : "keep"))
+            return r == Dialogs.DialogResult.Yes
+        }
+
+        // ---- Edit: the active editor (its own undo, or the document's) ----
+        public override undefined Undo(any sender) {
+            var d = this.Active
+            if (d == undefined) { return }
+            if (d.Editor.OwnUndo) { this.Guard(d, func () on this => { this.Active.Editor.Undo() }) } else { d.Doc.Undo.Undo() }
+        }
+
+        public override undefined Redo(any sender) {
+            var d = this.Active
+            if (d == undefined) { return }
+            if (d.Editor.OwnUndo) { this.Guard(d, func () on this => { this.Active.Editor.Redo() }) } else { d.Doc.Undo.Redo() }
+        }
+
+        undefined EditCommand(string command) {
+            var d = this.Active
+            if (d == undefined) { return }
+            this.Guard(d, func () on this => { this.Active.Editor.Edit(command) })
+        }
+
+        public override undefined Cut(any sender) { this.EditCommand("cut") }
+        // (a list has the focus: its row; else the editor)
+        public override undefined Copy(any sender) { if (!this.CopyRows.CopyFocused()) { this.EditCommand("copy") } }
+        public override undefined Paste(any sender) { this.EditCommand("paste") }
+        public override undefined Delete(any sender) { this.EditCommand("delete") }
+        public override undefined SelectAll(any sender) {
+            // (the Solution Explorer has the focus: all its rows; else the editor)
+            if (this.solutionTree.Focused && this.solutionTree.SelectionMode == UI.SelectionMode.Multiple) {
+                this.solutionTree.SelectAll()
+                return
+            }
+            this.EditCommand("selectAll")
+        }
+        public override undefined Find(any sender) { this.EditCommand("find") }
+        public override undefined FindReplace(any sender) { this.EditCommand("replace") }
+        public override undefined FindNext(any sender) { this.EditCommand("findNext") }
+        public override undefined FindPrevious(any sender) { this.EditCommand("findPrevious") }
+        // Edit > Find in Files (Ctrl+Shift+F): the Find Results with the selection (else the word at the caret) of the active editor to look for
+        public override undefined FindInFiles(any sender) { this.Finder.Show(this.FindInFilesText()) }
+
+        // What Find in Files looks for first: the selection of the active editor, else the word at the caret of a code editor.
+        public string FindInFilesText() {
+            var d = this.Active
+            if (d == undefined) { return "" }
+            string text = ""
+            try { text = d.Editor.SelectedText() } catch (Exception e) { text = "" }
+            if ((text == undefined || text == "") && d.Editor is of TextEditor) {
+                TextEditor t = d.Editor!TextEditor
+                text = t.WordAtCaret()
+            }
+            return text == undefined ? "" : text
+        }
+        public override undefined GoToLine(any sender) { this.EditCommand("goToLine") }
+        public override undefined GoToDefinition(any sender) { this.EditCommand("goToDefinition") }
+        public override undefined FindReferences(any sender) { this.EditCommand("findReferences") }
+        public override undefined RenameSymbol(any sender) { this.EditCommand("renameSymbol") }
+        // Edit > Refactor: the file of the active document
+        public override undefined SplitIntoClasses(any sender) { this.Splitter.AskActive() }
+        public override undefined MoveToNamespace(any sender) { this.EditCommand("moveToNamespace") }
+        public override undefined UndoRefactoring(any sender) {
+            var why = this.Renamer.UndoLast()
+            if (why != "") { this.Status(why) }
+        }
+        public override undefined ToggleComment(any sender) { this.EditCommand("toggleComment") }
+        public override undefined FormatDocument(any sender) { this.EditCommand("formatDocument") }
+        public override undefined FormatSelection(any sender) { this.EditCommand("formatSelection") }
+
+        // ---- Run, Build and Test (spark.services: RunClient, BuildClient, TestClient, DebugRun) ----
+        public override undefined Start(any sender) { this.Runner.Start() }
+        public override undefined StartWithoutDebugging(any sender) { this.Runner.Start(false) }
+        public override undefined Restart(any sender) { this.Runner.Restart() }
+        public override undefined Stop(any sender) { this.Runner.Stop() }
+
+        // F10/F11: a step of the paused thread; before a run they start it under the debugger at the first line of the program
+        undefined DebugStep(string kind) {
+            if (this.Debugger.HasSession) { this.Debugger.Step(kind) }
+            else if (kind != "out") { this.Runner.StartAtFirstLine() }
+        }
+
+        public override undefined StepOver(any sender) { this.DebugStep("line") }
+        public override undefined StepInto(any sender) { this.DebugStep("into") }
+        public override undefined StepOut(any sender) { this.DebugStep("out") }
+        public override undefined Continue(any sender) {
+            if (this.Debugger.IsPaused) { this.Debugger.Continue() } else { this.Runner.Start() }
+        }
+        public override undefined RunToCursor(any sender) { this.Debugger.RunToCursor() }
+        public override undefined PauseDebugging(any sender) { this.Debugger.Pause() }
+        public override undefined RunToEnd(any sender) {
+            if (this.Debugger.IsPaused) { this.Debugger.Run.Client.Continue(undefined, false) }
+        }
+        public override undefined IgnoreException(any sender) { this.Debugger.IgnoreException() }
+
+        public override undefined Build(any sender) { this.Runner.Build() }
+        public override undefined BuildVirtual(any sender) { this.Runner.BuildVirtual() }
+        public override undefined BuildSolution(any sender) { this.Runner.BuildSolution() }
+        public override undefined Clean(any sender) { this.Runner.Clean(false) }
+        public override undefined CleanSolution(any sender) { this.Runner.Clean(true) }
+        public override undefined Publish(any sender) { this.Runner.Publish(false) }
+        public override undefined PublishSolution(any sender) { this.Runner.Publish(true) }
+        public override undefined Pack(any sender) { this.Runner.Pack() }
+        public override undefined QuickBuild(any sender) { this.Bar.SetQuick(this.menuQuickBuild.IsChecked) }
+        // the hare of the Run tool strip (a checkable button: it has toggled already)
+        public override undefined QuickBuildTool(any sender) { this.Bar.SetQuick(this.toolQuick.IsChecked) }
+        // the statistics of a native build: Run > Build Statistics and its button in the Run tool strip (both have toggled already)
+        public override undefined BuildStatistics(any sender) { this.Bar.SetStatistics(this.menuBuildStats.IsChecked) }
+        public override undefined StatisticsTool(any sender) { this.Bar.SetStatistics(this.toolStats.IsChecked) }
+        // the console of the program: the Output panel or a console window of its own (per target, Runner.ToggleConsole)
+        public override undefined ToggleConsole(any sender) { this.Runner.ToggleConsole() }
+        public override undefined CancelBuild(any sender) { this.Runner.CancelBuild() }
+
+        // ---- the panels of the debugger ----
+        public override undefined ThreadActivated(any sender) { this.Debugger.ThreadChosen(this.threads.SelectedIndex) }
+        public override undefined FrameActivated(any sender) { this.Debugger.FrameChosen(this.callStack.SelectedIndex) }
+        public override undefined AddWatch(any sender) {
+            var text = this.watchInput.Text
+            this.watchInput.Text = ""
+            this.Debugger.AddWatch(text)
+        }
+        public override undefined ViewStack(any sender) { this.Toggle(this.panelStack, this.menuViewStack) }
+        public override undefined ViewWatch(any sender) { this.ShowPanel(this.panelWatch) }
+        public override undefined ViewExceptions(any sender) { this.ShowPanel(this.panelExceptions) }
+        public override undefined ViewBreakpoints(any sender) {
+            this.Debugger.RefreshBreakpoints()
+            this.ShowPanel(this.panelBreakpoints)
+        }
+        public override undefined BreakpointActivated(any sender) { this.Debugger.BreakpointChosen(this.breakpointsList.SelectedIndex) }
+        public override undefined ViewProfile(any sender) { this.ShowPanel(this.panelProfile) }
+        public override undefined ViewExtensions(any sender) {
+            this.FillExtensionRows()
+            this.ShowPanel(this.panelExtensions)
+        }
+        public override undefined ExtensionChosen(any sender) { this.ExtensionSelected() }
+        public override undefined OpenWithMenu(any sender) { this.AskOpenWith("") }
+        public override undefined Profile(any sender) { this.Runner.StartProfiled() }
+        public override undefined SaveProfile(any sender) { this.Debugger.SaveProfile() }
+        public override undefined ProfileChosen(any sender) {
+            if (this.UIRoot.FocusedElement == this.profileGrid) { this.Debugger.ProfileChosen(this.profileGrid.SelectedIndex) }
+        }
+
+        // ---- project settings, toolchains, the standard packages ----
+        public override undefined ProjectProperties(any sender) {
+            var plan = this.Explorer.Plan
+            if (!this.Explorer.IsOpen || plan == undefined) {
+                this.Status(I18n.Text("spark", "project.needsProject"))
+                return
+            }
+            var name = this.Runner.ContextProject(plan)
+            foreach (p in plan.Projects) {
+                if (p.Name == name && p.Path != undefined) {
+                    this.ShowDialog(new ProjectSettingsDialog(this, p.Name, p.Path, plan.SolutionPath))
+                    return
+                }
+            }
+            this.Status(I18n.Text("spark", "project.needsProject"))
+        }
+        public override undefined Toolchains(any sender) { this.ShowDialog(new ToolchainDialog(this)) }
+        // Tools > Install Additional Targets: the page of the targets of the Setup Wizard on its own
+        public override undefined InstallTargets(any sender) { this.ShowTargets() }
+        // Tools > Open the Package Sources Folder: the folder of forge's standard package sources (Source/ next to forge) in the file manager
+        public override undefined OpenPackageSources(any sender) {
+            var folder = this.Setup.PackageSourcesFolder()
+            if (folder == "") {
+                this.Status(I18n.Text("spark", "build.noForge"))
+                return
+            }
+            if (!IO.Directory.Exists(folder)) {
+                this.Status(I18n.Format("spark", "status.sourcesMissing", "folder", folder))
+                return
+            }
+            this.Status(I18n.Format("spark", "status.sourcesOpened", "folder", folder))
+            this.Explorer.Menu.OpenFolder(folder)
+        }
+        // Tools > Install Changed Package Sources: forge install-standard (the packages of Source/ that changed are packed and installed), in the progress popup
+        public override undefined InstallStandard(any sender) { this.Setup.InstallStandard() }
+        // Tools > Install Changed Packages of the Solution: the libraries of the open solution against the package store, a CheckList of the ones to install
+        public override undefined InstallSources(any sender) {
+            var plan = this.Explorer.Plan
+            if (!this.Explorer.IsOpen || plan == undefined) {
+                this.Status(I18n.Text("spark", "packages.needsSolution"))
+                return
+            }
+            if (this.Services.ForgePath == undefined) {
+                this.Status(I18n.Text("spark", "build.noForge"))
+                return
+            }
+            var sources = this.Setup.Sources()
+            var list = sources.Scan(plan)
+            if (list.Count == 0) {
+                this.Status(I18n.Text("spark", "packages.noLibraries"))
+                return
+            }
+            this.ShowDialog(new SourceInstallDialog(this, list, sources.StoreRoot))
+        }
+        // Project > Install Library: the library that is chosen (the Solution Explorer's selection, else the active document's project, else the only library) is
+        // checked, packed and installed with forge install - in the progress popup with Cancel and the Build Log; a version raised by versionAutoIncrement is written back
+        public override undefined InstallLibrary(any sender) {
+            var plan = this.Explorer.Plan
+            if (!this.Explorer.IsOpen || plan == undefined) {
+                this.Status(I18n.Text("spark", "packages.needsSolution"))
+                return
+            }
+            var libraries = 0
+            foreach (p in plan.Projects) { if (p.IsLibrary) { libraries = libraries + 1 } }
+            if (libraries == 0) {
+                this.Status(I18n.Text("spark", "packages.noLibraries"))
+                return
+            }
+            var chosen = this.Runner.InstallCandidate(plan)
+            if (chosen == undefined) {
+                this.Status(I18n.Text("spark", "packages.chooseLibrary"))
+                return
+            }
+            if (!chosen.IsLibrary) {
+                this.Status(I18n.Format("spark", "packages.notLibrary", "name", chosen.Name))
+                return
+            }
+            var names = new List<string>()
+            names.Add(chosen.Name)
+            this.Setup.InstallSources(names)
+        }
+        // Tools > Install Package File (.fpk)...: a file dialog, then forge install <file>.fpk (the tests answer with the path)
+        // Git > Clone Repository: the address and the folder; the clone runs in the background, then the solution in it opens
+        public override undefined GitClone(any sender) { this.ShowDialog(new CloneDialog(this)) }
+        // Git (Git.fire, docs/tools/git.md): the git of the system - the panel shows the state, the commands run as jobs
+        public override undefined GitInit(any sender) { this.GitWindow.Init() }
+        public override undefined GitCommit(any sender) {
+            this.ShowGitPanel()
+            this.GitWindow.FocusCommit()
+        }
+        public override undefined GitPull(any sender) { this.GitWindow.Pull() }
+        public override undefined GitPush(any sender) { this.GitWindow.Push() }
+        public override undefined GitFetch(any sender) { this.GitWindow.Fetch() }
+        public override undefined GitServer(any sender) { this.GitWindow.Server() }
+        public override undefined GitHistory(any sender) { this.GitWindow.History("") }
+        public override undefined GitFileHistory(any sender) {
+            var path = this.GitWindow.ActivePath()
+            if (path == "") { this.Status(I18n.Text("spark", "git.noFile")) }
+            else { this.GitWindow.History(path) }
+        }
+        public override undefined GitFileChanges(any sender) { this.GitWindow.FileChanges() }
+        public override undefined GitFileDiscard(any sender) { this.GitWindow.FileDiscard() }
+        public override undefined GitBranches(any sender) { this.GitWindow.Branches() }
+        public override undefined GitRepository(any sender) { this.GitWindow.OpenRepository() }
+        public override undefined GitIdentity(any sender) { this.GitWindow.AskIdentity(false) }
+        // Git > Show File States in the Explorer (the letters of the changed files and the stars of their folders)
+        public override undefined GitMarks(any sender) { this.Explorer.SetShowGitMarks(this.menuGitMarks.IsChecked) }
+        public override undefined GitShowPanel(any sender) { this.ShowGitPanel() }
+        public override undefined GitRefresh(any sender) { this.GitWindow.RefreshNow() }
+        // View > Git (shows and hides the panel)
+        public override undefined ViewGit(any sender) {
+            this.Toggle(this.panelGit, this.menuViewGit)
+            if (this.menuViewGit.IsChecked) { this.GitWindow.Reveal() }
+        }
+        // The Git panel in front, its state read
+        public undefined ShowGitPanel() {
+            this.ShowPanel(this.panelGit)
+            this.menuViewGit.IsChecked = true
+            this.GitWindow.Reveal()
+        }
+        // Tools > Package Manager: search the package sources, install, update and remove packages with ember
+        public override undefined PackageManager(any sender) { this.ShowDialog(new PackageManagerDialog(this)) }
+        public override undefined InstallPackageFile(any sender) {
+            string path = this.Answer is of string ? this.Answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "packages.fileFilter"))
+            if (path == undefined || path == "") { return }
+            this.Setup.InstallFile(path)
+        }
+        public override undefined RunTests(any sender) { this.Runner.RunTests() }
+        public override undefined StopTests(any sender) { this.Runner.StopTests() }
+        public override undefined RunFileTests(any sender) { this.Runner.RunFileTests() }
+        public override undefined RunFailedTests(any sender) { this.Runner.RunFailedTests() }
+        public override undefined TestScopeSolution(any sender) { this.Runner.SetTestScope(0) }
+        public override undefined TestScopeProject(any sender) { this.Runner.SetTestScope(1) }
+        public override undefined TestScopeFile(any sender) { this.Runner.SetTestScope(2) }
+        public override undefined DebugTest(any sender) { this.Runner.DebugSelectedTest() }
+
+        // the input line of the Output panel: a line for the program's stdin
+        public override undefined SendInput(any sender) {
+            var line = this.input.Text
+            this.input.Text = ""
+            this.Runner.Input(line)
+        }
+
+        // a row of the Error List / of the References panel: its file at its line
+        // (only a choice of the user - the grid has the focus -, not a selection that moved because the rows were made anew)
+        public override undefined ErrorChosen(any sender) {
+            if (this.UIRoot.FocusedElement == this.errors) { this.ErrorChosenAt(this.errors.SelectedIndex) }
+        }
+
+        public override undefined ReferenceChosen(any sender) {
+            if (this.UIRoot.FocusedElement == this.references) { this.ReferenceChosenAt(this.references.SelectedIndex) }
+        }
+
+        public override undefined ToggleBreakpoint(any sender) { this.Debugger.Toggle() }
+
+        undefined Mode(defined int which) { this.Bar.SetMode(which) }
+
+        public override undefined ModeDebug(any sender) { this.Mode(0) }
+        public override undefined ModeRelease(any sender) { this.Mode(1) }
+        public override undefined ModePerformance(any sender) { this.Mode(2) }
+
+        // Run > Run Engine: this computer with the VM or natively - the first two entries of the target box (BuildBar.ChooseLocal: the menu, the box, the
+        // selectors of the scripts and the settings say the same)
+        public override undefined EngineVm(any sender) { this.Bar.ChooseLocal(0) }
+        public override undefined EngineNative(any sender) { this.Bar.ChooseLocal(1) }
+
+        // ---- View ----
+        undefined Toggle(UI.Docking.ToolWindow w, UI.MenuItem row) {
+            if (row.IsChecked) { w.Show() } else { w.Hide() }
+        }
+
+        // the Todo window (View: shows and hides it; Project > Todo List: shows it in front, following the active project)
+        public override undefined ViewTodo(any sender) {
+            this.Toggle(this.panelTodo, this.menuViewTodo)
+            if (this.menuViewTodo.IsChecked) { this.Todo.Reveal() }
+        }
+        public override undefined ProjectTodo(any sender) {
+            this.Todo.Follow()
+            this.ShowTodo()
+        }
+        // Project > Overview: the canvas notes/overview.xmd of the project of the active document (made, with its folder, when it is not there yet)
+        public override undefined ProjectOverview(any sender) { this.Notes.OpenOverview(undefined) }
+
+        public override undefined ViewOutput(any sender) { this.Toggle(this.panelOutput, this.menuViewOutput) }
+        public override undefined ViewBuildLog(any sender) { this.Toggle(this.panelBuildLog, this.menuViewBuildLog) }
+        public override undefined ViewErrors(any sender) { this.Toggle(this.panelErrors, this.menuViewErrors) }
+        public override undefined ViewThreads(any sender) { this.Toggle(this.panelThreads, this.menuViewThreads) }
+        public override undefined ViewScope(any sender) { this.Toggle(this.panelScope, this.menuViewScope) }
+        public override undefined ViewDevices(any sender) { this.Toggle(this.panelDevices, this.menuViewDevices) }
+        public override undefined ViewSolution(any sender) { this.Toggle(this.panelSolution, this.menuViewSolution) }
+        public override undefined ViewProperties(any sender) { this.Toggle(this.panelProperties, this.menuViewProperties) }
+        public override undefined ViewRuntime(any sender) { this.Toggle(this.panelRuntime, this.menuViewRuntime) }
+
+        public override undefined ViewTests(any sender) {
+            this.ShowPanel(this.panelTests)
+            if (this.TestExplorer.Catalog.Tests.Count == 0 && !this.TestExplorer.Discovery.IsBusy) { this.TestExplorer.Discover() }
+        }
+        public override undefined ViewReferences(any sender) { this.ShowPanel(this.panelReferences) }
+        public override undefined ViewFindResults(any sender) { this.ShowFindPanel() }
+        public override undefined ViewOutline(any sender) { this.ShowPanel(this.panelOutline) }
+        public override undefined ViewGenerated(any sender) { this.ShowGenerated() }
+
+        public override undefined ViewToolbars(any sender) {
+            foreach (strip in this.dock.ToolStrips()) { strip.Visible = this.menuViewToolbars.IsChecked && !this.Small }
+            // (the Remote strip only for a remote target)
+            this.Bar.ShowRemote()
+        }
+
+        public override undefined SmallMode(any sender) { this.SetSmallMode(true) }
+        public override undefined FullMode(any sender) { this.SetSmallMode(false) }
+        public override undefined ThemeSystem(any sender) { this.SetTheme("system") }
+        public override undefined ThemeDark(any sender) { this.SetTheme("dark") }
+        public override undefined ThemeLight(any sender) { this.SetTheme("light") }
+        public override undefined ResetLayout(any sender) { this.ResetPanels() }
+
+        // ---- Tools, Help ----
+        public override undefined CultureSystem(any sender) { this.SetCulture("") }
+        public override undefined CultureEn(any sender) { this.SetCulture("en") }
+        public override undefined CultureDe(any sender) { this.SetCulture("de") }
+        public override undefined CultureFr(any sender) { this.SetCulture("fr") }
+        public override undefined CultureEs(any sender) { this.SetCulture("es") }
+        public override undefined CulturePl(any sender) { this.SetCulture("pl") }
+        public override undefined CultureRu(any sender) { this.SetCulture("ru") }
+        public override undefined Options(any sender) { this.ShowDialog(new SettingsDialog(this)) }
+        // Tools > Assistant > Enabled: switches the assistant on or off (spark.assistant: also at the next start; Assistant.fire) - with it the MCP server
+        public override undefined ToggleAssistant(any sender) { this.Assistant.SetOn(this.menuAssistant.IsChecked) }
+        // Tools > Assistant > Settings...: Tools > Options at its page AI Tools (the assistant at the start, spark's MCP server)
+        public override undefined AssistantSettings(any sender) {
+            var d = new SettingsDialog(this)
+            d.ShowPage(d.PageNamed(I18n.Text("spark", "settings.mcp")))
+            this.ShowDialog(d)
+        }
+
+        // Tools > MCP Server (for AI Tools): switches spark's MCP server on or off (spark.mcpServer: also at the next start; Mcp.fire)
+        public override undefined McpServer(any sender) {
+            this.Settings.Set("spark", "mcpServer", this.menuMcp.IsChecked)
+            this.Mcp.Apply()
+        }
+        public override undefined FirstStartAssistant(any sender) { this.ShowFirstStart() }
+        public override undefined ShowWelcome(any sender) { this.OpenWelcome() }
+        // Help > Samples: the sample projects that ship with fire, copied into a folder of the user's and opened
+        public override undefined HelpSamples(any sender) { SamplesActions.Show(this) }
+        // View > Toggle Markdown / Design Preview (Ctrl+Shift+V): the editor of the tab, when it has views to toggle
+        public override undefined ViewPreview(any sender) { this.EditCommand("togglePreview") }
+        // Help > The fire Language: the reference of the language (docs/language) in the Markdown preview, from the docs of the installation
+        public override undefined HelpLanguage(any sender) { this.OpenDocsPage("language", "README.md") }
+        // Help > First Steps (F1): docs/tools/first-steps.md, found like the rest of the docs (FIRE_DOCS, else docs/ next to spark or above it)
+        public override undefined HelpFirstSteps(any sender) { this.OpenDocsPage("tools", "first-steps.md") }
+
+        // A page of the documentation in the Markdown preview: `folder`/`file` of the docs folder, scrolled to the heading with `anchor` when there is one
+        // ("" the top); without the docs the status bar says so and nothing opens
+        public undefined OpenDocsPage(string folder, string file, string anchor = "") {
+            var docs = SparkMarkdown.HelpCommand.DocsFolder()
+            var page = docs == "" ? "" : IO.Path.Combine(IO.Path.Combine(docs, folder), file)
+            if (page == "" || !IO.File.Exists(page)) {
+                this.Status(I18n.Text("spark.markdown", "help.missing"))
+                return
+            }
+            this.OpenAt(page, anchor)
+        }
+        // Help > About spark: the version, what spark is built with, the license texts
+        public override undefined HelpAbout(any sender) { this.ShowDialog(new AboutDialog(this)) }
+
+        // ---- the title bar ----
+
+        // The menu of the small mode: the rows of the context menu of the button (in the markup), below the button.
+        public override undefined OpenHamburger(any sender) {
+            var b = this.hamburger
+            var popup = this.UIRoot.ShowMenu(b.ContextMenu, b.Ax, b.Ay + b.ActualHeight, b)
+            popup.Keyboard = this.UIRoot.Modifiers != UI.KeyMods.None
+            popup.Hot = popup.FirstRow()
+        }
+
+        // ---- panels ----
+        public override undefined PropertiesCategorized(any sender) { this.properties.Categorized = true }
+        public override undefined PropertiesSorted(any sender) { this.properties.Categorized = false }
+
+        // the graphs of the runtime panel: empty until a program runs (the run client of spark.services) - the sum of each sample stacked: the base
+        // (`fire exec` of a console window, the VM at the start of the program) under the program's own share (ProcessStats)
+        public override undefined PaintCpu(any sender, UI.DrawingCanvas canvas) {
+            var totals = new List<float>()
+            var bases = new List<float>()
+            foreach (v in this.Runner.Stats.CpuHistory) { totals.Add(v) }
+            foreach (v in this.Runner.Stats.BaseCpuHistory) { bases.Add(v) }
+            float most = 100.0
+            foreach (v in totals) { if (v > most) { most = v } }
+            this.PaintGraph(canvas, totals, bases, most)
+        }
+
+        public override undefined PaintMemory(any sender, UI.DrawingCanvas canvas) {
+            var totals = new List<float>()
+            var bases = new List<float>()
+            float most = 1.0
+            foreach (v in this.Runner.Stats.MemoryHistory) {
+                float x = v
+                totals.Add(x)
+                if (x > most) { most = x }
+            }
+            foreach (v in this.Runner.Stats.BaseMemoryHistory) {
+                float x = v
+                bases.Add(x)
+            }
+            this.PaintGraph(canvas, totals, bases, most * 1.25)
+        }
+
+        // The colours of the two shares of the graphs (spark's palette, UI.SparkTheme): the base in the grey of the comments (light: the dim text),
+        // the program in the magenta of the fire (light: the accent).
+        public defined int[32] GraphBaseColor() { return (this.UIRoot.Dark ?? false) ? 0x8B7F93 : 0xA094A8 }
+        public defined int[32] GraphProgramColor() { return (this.UIRoot.Dark ?? false) ? 0xF2479E : 0xB70052 }
+
+        // A graph of the runtime panel: the grid, then the samples from the right edge leftwards (newest right), 0 .. `top`: each a column of the
+        // base and the program's share on it (`totals` the sums, `bases` the base under each).
+        undefined PaintGraph(UI.DrawingCanvas canvas, List<float> totals, List<float> bases, float top) {
+            var r = canvas.Renderer
+            if (r == undefined) { return }
+            var w = canvas.Framebuffer.Width()
+            var h = canvas.Framebuffer.Height()
+            var dark = this.UIRoot.Dark
+            r.FillRect(0, 0, w, h, new SolidBrush(UI.Theme.FromRgb((dark ?? false) ? 0x1E1A22 : 0xF4F1F6)))
+            var grid = new Pen(UI.Theme.FromRgb((dark ?? false) ? 0x2E2935 : 0xE2DCE6), 1)
+            for (var y = h / 4; y < h; y = y + h / 4) { r.DrawLine(0, y, w - 1, y, grid) }
+            if (totals.Count < 1 || top <= 0.0) { return }
+            var baseBrush = new SolidBrush(UI.Theme.FromRgb(this.GraphBaseColor()))
+            var programBrush = new SolidBrush(UI.Theme.FromRgb(this.GraphProgramColor()))
+            defined int step = 3
+            var n = totals.Count
+            for (var i = 0; i < n; i = i + 1) {
+                var x = w - (n - i) * step
+                if (x + step <= 0) { continue }
+                float b = 0.0
+                if (i < bases.Count) { b = bases[i] }
+                if (b > totals[i]) { b = totals[i] }
+                defined int full = Math.Round(totals[i] / top * (h - 2))!int
+                defined int under = Math.Round(b / top * (h - 2))!int
+                if (full > h - 2) { full = h - 2 }
+                if (under > full) { under = full }
+                if (under > 0) { r.FillRect(x, h - 1 - under, step - 1, under, baseBrush) }
+                if (full > under) { r.FillRect(x, h - 1 - full, step - 1, full - under, programBrush) }
+            }
+        }
+
+        public override undefined RunSettings(any sender) { this.Runner.AskArguments() }
+
+        // a double click in the Test Explorer: to the test (the strip runs it again)
+        public override undefined TestActivated(any sender) { this.Runner.GoToSelectedTest() }
+        public override undefined TestFrameActivated(any sender) { this.TestExplorer.GoToFrame(this.testStack.SelectedIndex) }
+
+        // the Devices menu (Devices.fire): on the device chosen in the Devices panel
+        public override undefined DevicesSearch(any sender) {
+            this.ShowDevices()
+            this.Devices.Search()
+        }
+        public override undefined DevicesConnect(any sender) { this.Devices.Connect() }
+        public override undefined DevicesDisconnect(any sender) { this.Devices.Disconnect() }
+        public override undefined DevicesSetDefault(any sender) { this.Devices.SetDefault() }
+        public override undefined DevicesClearDefault(any sender) { this.Devices.ClearDefault() }
+        public override undefined DevicesSetProjectDefault(any sender) { this.Devices.SetProjectDefault() }
+        public override undefined DevicesClearProjectDefault(any sender) { this.Devices.ClearProjectDefault() }
+        public override undefined DevicesReload(any sender) {
+            this.ShowDevices()
+            this.Devices.ReloadDrivers()
+        }
+        public override undefined DevicesTrace(any sender) { this.Devices.Trace() }
+        public override undefined DevicesLoopback(any sender) {
+            this.Devices.SetLoopback(this.menuDevicesLoopback.IsChecked)
+            if (this.menuDevicesLoopback.IsChecked) { this.ShowDevices() }
+        }
+
+        // (no menu item of MainWindow.fxml names it any more - so its generated base has no NotYet to override; a handler for menus that are still to come)
+        public undefined NotYet(any sender) {
+            var what = ""
+            if (sender is of UI.MenuItem) { what = UI.MenuItem.LabelOf(sender.Header) }
+            this.Status(I18n.Format("spark", "status.notYet", "what", what))
+            this.Said.Add("notYet " + what)
+        }
+
+        undefined NotYetNamed(string key) {
+            var what = UI.MenuItem.LabelOf(I18n.Text("spark", key))
+            this.Status(I18n.Format("spark", "status.notYet", "what", what))
+            this.Said.Add("notYet " + what)
+        }
+    }
+}

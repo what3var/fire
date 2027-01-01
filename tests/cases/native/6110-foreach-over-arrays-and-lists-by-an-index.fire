@@ -1,0 +1,92 @@
+// foreach over arrays and lists counts an index: what the loop saw before it still sees - the count of the start, the array of the collection as it is now
+class T {
+    public static undefined Try(string what, undefined lambda f) { try { f() } catch (Exception e) { print(what + ": " + e.Message) } }
+    public static undefined int First(List<int> l) { foreach (v in l) { if (v != undefined && v > 2) return v }; return undefined }
+    public static int FirstOf(int a[]) { foreach (v in a) { foreach (w in a) { if (w == 3) return v + w } }; return -1 }
+    public static List<int> Make(int n) { var l = new List<int>(); for (var i = 0; i < n; i++) l.Add(i); return l }
+    public static int Fin(int a[]) { foreach (v in a) { try { foreach (w in a) { try { return v * 10 + w } finally { print("inner") } } } finally { print("outer") } }; return -1 }
+}
+class Dog {
+    public string name
+    construct(string n) { this.name = n }
+    destruct() { print("bye " + this.name) }
+}
+// break, continue, return, two levels, out of catch and finally
+var a = [1, 2, 3, 4, 5]
+foreach (v in a) { if (v == 2) continue; if (v == 4) break; print(v) }
+foreach (v in a) { foreach (w in T.Make(4)) { if (w == 1) continue 2; if (v == 3) break 2; print(v * 10 + w) } }
+foreach (v in a) {
+    foreach (w in T.Make(4)) {
+        try { if (w == 1) throw new Exception("x"); print("w" + w) }
+        catch (Exception e) { if (v == 3) break 2; continue 2 }
+        finally { print("f" + v + w) }
+    }
+}
+print(T.First(T.Make(6)))
+print(T.FirstOf(a))
+print(T.Fin(a))
+// the list grows, shrinks, is cleared, the variable is assigned
+var l = T.Make(3)
+foreach (v in l) { for (var i = 0; i < 10; i++) l.Add(100 + i); print(v) }
+print(l.Count)
+l = T.Make(5)
+foreach (v in l) { print(v); l.RemoveAt(0) }
+print(l.Count)
+T.Try("clear", () => { var c = T.Make(12); foreach (v in c) { print(v); if (v == 9) c.Clear() } })
+l = T.Make(3)
+foreach (v in l) { l = T.Make(1); print(v) }
+var ld = new List<defined int>()
+for (var i = 0; i < 4; i++) ld.Add(i)
+T.Try("defined", () => { foreach (v in ld) { print(v); ld.RemoveAt(0) } })
+var ls = new List<string>()
+for (var i = 0; i < 4; i++) ls.Add("s" + i)
+foreach (v in ls) { print(v); ls[3] = "new"; ls.RemoveAt(0) }
+// undefined elements, undefined and destroyed collections
+var lu = new List<int>()
+lu.Add(1); lu.Add(undefined); lu.Add(3)
+foreach (v in lu) print(v)
+T.Try("undefined list", () => { List<int> n = undefined; foreach (v in n) print(v) })
+T.Try("undefined array", () => { int n[] = undefined; foreach (v in n) print(v) })
+T.Try("dead list", () => { var n = T.Make(3); delete n; foreach (v in n) print(v) })
+T.Try("dead array", () => { var n = [1, 2]; delete n; foreach (v in n) print(v) })
+T.Try("list dies", () => { var n = T.Make(3); foreach (v in n) { print(v); delete n } })
+T.Try("array dies", () => { var n = [1, 2]; foreach (v in n) { print(v); delete n } })
+T.Try("any array dies", () => { any n[] = [1, "2"]; foreach (v in n) { print(v); delete n } })
+// objects: temporaries, elements destroyed in the loop
+foreach (d in [new Dog("a"), new Dog("b")]) print(d.name)
+print("-")
+{
+    var dogs = new List<Dog>()
+    dogs.Add(new Dog("c")); dogs.Add(new Dog("d")); dogs.Add(new Dog("e"))
+    foreach (d in dogs) { if (d is alive) { print(d.name); if (d.name == "c") delete dogs[1] } else print("dead") }
+    print("--")
+}
+Dog arr[] = [new Dog("f"), undefined, new Dog("g")]
+foreach (d in arr) { print(d == undefined ? "none" : d.name) }
+T.Try("dead element", () => { delete arr[0]; foreach (d in arr) { print(d is alive); Dog x = d } })
+// buffers, words, floats, strings, bools, enums, nested lists
+byte buf[] = new byte[4]
+buf[1] = 200
+foreach (b in buf) { print(b); buf[3] = 7 }
+foreach (c in "abc") print(c)
+foreach (f in [1.5, 2.5m]) print(f)
+foreach (x in [true, false]) print(x)
+int m[][] = [[1, 2], [3]]
+foreach (r in m) foreach (v in r) print(v)
+var ll = new List<List<int>>()
+ll.Add(T.Make(2)); ll.Add(T.Make(3))
+foreach (r in ll) foreach (v in r) print(v)
+foreach (v in new int[0]) print(v)
+foreach (v in new List<int>()) print(v)
+any q = T.Make(2)
+foreach (v in q) print(v)
+any qa = [7, 8]
+foreach (v in qa) print(v)
+IEnumerable<int> ie = T.Make(2)
+foreach (v in ie) print(v)
+// closures over the variable, assignment to it
+var fs = new List<int lambda>()
+foreach (v in a) fs.Add(() => taking v)
+foreach (f in fs) print(f())
+foreach (v in a) { v = v * 2; print(v) }
+//# name: foreach over arrays and lists by an index

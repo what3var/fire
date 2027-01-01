@@ -1,0 +1,22 @@
+hello transport=uart target=bios16 engine=native
+stopped breakpoint line 5
+scope a=0 b=1
+eval a + b = 1
+eval name = World
+stopped step line 6
+scope a=0 b=1 s=1
+eval a + b = 1
+eval name = World
+stopped breakpoint line 5
+scope a=1 b=2
+eval a + b = 3
+eval name = World
+stopped breakpoint line 5
+scope a=3 b=3
+eval a + b = 6
+eval name = World
+console: name?
+console: hi World
+console: total 6
+exited 0
+bad frames 0

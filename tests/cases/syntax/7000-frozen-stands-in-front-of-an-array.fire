@@ -1,0 +1,2 @@
+// 'frozen' of an array: stands in front of an array
+frozen int x = 1

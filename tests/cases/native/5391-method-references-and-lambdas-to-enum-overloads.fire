@@ -1,0 +1,28 @@
+// A method reference to an overloaded method with an enum parameter: the target type chooses the overload (SPEC 4.2.2) - `lambda<ColorMode>` the enum
+// one, `lambda<int>` the int one, `lambda<Shade>` the other enum's - and calls exactly that one, also with a value only `any` knows.
+enum ColorMode { Rgba, Palette }
+enum Shade { Light, Dark }
+class Show {
+    public string tag = "s"
+    public string Of(ColorMode m) { return this.tag + " color " + m }
+    public string Of(Shade s) { return this.tag + " shade " + s }
+    public string Of(int n) { return this.tag + " int " + n }
+    public static string Two(int a, ColorMode m) { return "two enum " + a + " " + m }
+    public static string Two(int a, int b = 9) { return "two int " + a + " " + b }
+}
+var s = new Show()
+string lambda<ColorMode> colors = s.Of
+string lambda<Shade> shades = s.Of
+string lambda<int> ints = s.Of
+print(colors(ColorMode.Palette))
+print(shades(Shade.Dark))
+print(ints(42))
+string lambda<int, ColorMode> twoEnum = Show.Two
+string lambda<int, int> twoInt = Show.Two
+string lambda<int> oneInt = Show.Two
+print(twoEnum(1, ColorMode.Rgba) + " / " + twoInt(1, 2) + " / " + oneInt(3))
+// a lambda that calls the overloaded method: the static type of its parameter chooses
+var viaLambda = (ColorMode m) => s.Of(m)
+var viaIntLambda = (int n) => s.Of(n)
+print(viaLambda(ColorMode.Rgba) + " / " + viaIntLambda(7))
+//# name: native: method references and lambdas to overloads on enum parameters

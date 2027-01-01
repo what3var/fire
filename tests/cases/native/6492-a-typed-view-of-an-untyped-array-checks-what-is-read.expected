@@ -1,0 +1,7 @@
+3
+The element of 'IReadOnlyList<int>' is an int, not String.
+The element of 'IReadOnlyList<int>' is an int, not String.
+undefined
+rex
+The element of 'IReadOnlyList<Dog>' is of type Dog, not Int.
+5

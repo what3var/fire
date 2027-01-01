@@ -1,0 +1,49 @@
+// SPEC 5.4.3: the width and the unit of the numbers of an array inside a type argument, and the unit inside an array of arrays, at run time (feature level 9)
+class C { public static string A(int[8] x[]) { return "a" + x[1] }  public static string B(int[8] x[][]) { return "b" + x[0][1] }
+  public static string O(List<int[8][]> x) { return "l8" } public static string O(List<int[]> x) { return "l" } public static string O(List<int[16][]> x) { return "l16" }
+  public static string U(float:m x[][]) { return "m" } public static string U(float:s x[][]) { return "s" } public static string U(float x[][]) { return "-" }
+  public static string V(List<float:m[]> x) { return "m" } public static string V(List<float:s[]> x) { return "s" } public static string V(List<float[]> x) { return "-" }
+  public static string W(List<float:m> x) { return "m" } public static string W(List<float:s> x) { return "s" } public static string W(List<float> x) { return "-" }
+  public static string X(int[16]:km x[][]) { return "kmh" } public static string X(int[16]:m x[][]) { return "m" } }
+any l = [3, 400]
+try { print(C.A(l)) } catch (e) { print(e.Message) }
+any l2 = [3, 400]
+try { int[8] z[] = l2; print("z" + z[1]) } catch (e) { print(e.Message) }
+any g = [[3, 400]]
+try { print(C.B(g)) } catch (e) { print(e.Message) }
+int[8] h[][] = [[1, 2]]; any ah = h; any l3 = [3, 400]
+try { ah[0] = l3; print("h" + h[0][1]) } catch (e) { print(e.Message) }
+print(C.O(new List<int[8][]>()) + C.O(new List<int[]>()) + C.O(new List<int[16][]>()))
+any a8 = new List<int[8][]>(); any a1 = new List<int[]>(); any a16 = new List<int[16][]>()
+print(C.O(a8) + C.O(a1) + C.O(a16))
+float:m um[][] = [[1m]]; float:s us[][] = [[1s]]; float uf[][] = [[1.5]]; any am = um; any aus = us; any af = uf
+print(C.U(um) + C.U(us) + C.U(uf) + C.U(am) + C.U(aus) + C.U(af))
+any vm = new List<float:m[]>(); any vs = new List<float:s[]>(); any vf = new List<float[]>()
+print(C.V(new List<float:m[]>()) + C.V(vm) + C.V(vs) + C.V(vf))
+any wm = new List<float:m>(); any ws = new List<float:s>(); any wf = new List<float>()
+print(C.W(new List<float:m>()) + C.W(wm) + C.W(ws) + C.W(wf))
+int[16]:km k[][] = [[5km]]; int[16]:m km[][] = [[5m]]; any ak = k; any akm = km
+print(C.X(k) + C.X(ak) + C.X(akm))
+try { vm.Add([1.5m]); vm.Add(um[0]); print("ok"); vm.Add(us[0]) } catch (e) { print(e.Message) }
+List<float:m[]> lm = new List<float:m[]>(); lm.Add(um[0])
+print(lm[0][0])
+List<float:km[]> lk = new List<float:km[]>(); any alk = lk
+try { alk.Add(us[0]) } catch (e) { print(e.Message) }
+class Box<T> { public T a[]; public T[] Mk(int n) { return new T[n] } }
+Box<int[8]> box = new Box<int[8]>()
+int[8] small[] = [1, 2]
+box.a = small
+any made = box.Mk(2)
+print("" + box.a[1] + (made is of int[8][]) + (made is of int[]))
+List<int[8][]> rows = new List<int[8][]>()
+rows.Add(small); rows.Add([3, 4])
+print("" + rows[1][1])
+try { any r = rows; r.Add([300]) } catch (e) { print(e.Message) }
+int[8] s9[][] = [[1]]; any q = s9
+try { IEnumerable<int[]> a = q!IEnumerable<int[]>; print("bad") } catch (e) { print(e.Message) }
+try { IEnumerable<int[8][]> a = q!IEnumerable<int[8][]>; print("good") } catch (e) { print(e.Message) }
+any l9 = new List<int[8][]>()
+try { IEnumerable<int[]> a = l9!IEnumerable<int[]>; print("bad") } catch (e) { print(e.Message) }
+float:m f9[][] = [[1m]]; q = f9
+try { IEnumerable<float[]> a = q!IEnumerable<float[]>; print("bad") } catch (e) { print(e.Message) }
+try { IEnumerable<float:m[]> a = q!IEnumerable<float:m[]>; print("good") } catch (e) { print(e.Message) }

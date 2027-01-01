@@ -1,0 +1,4 @@
+class A { public undefined F(List<int> a) { }
+ public undefined F(List<defined int> a) { } }
+A a = new A()
+//# name: overloads that differ by the defined of a type argument alone

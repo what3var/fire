@@ -1,0 +1,77 @@
+// `catch expr` (SPEC 7.7): the value of expr, or undefined when it throws. It binds weaker than every operator but `??`, `? :` and the assignments.
+class Bad : Exception { construct(string m) : base(m) { } }
+class T {
+    public static int Port(int n) { if (n < 0) { throw new Bad("n") } return n }
+    public static string Name(int n) { if (n < 0) { throw new Bad("n") } return "name" + n }
+    public static bool Up(int n) { if (n < 0) { throw new Bad("n") } return n > 0 }
+    public static float Rate(int n) { if (n < 0) { throw new Bad("n") } return n / 2.0 }
+    public static byte Small(int n) { if (n < 0) { throw new Bad("n") } return n$byte }
+    public static any Any(int n) { if (n < 0) { throw new Bad("n") } return n == 0 ? "zero" : n }
+    public static undefined Show(any a, any b, any c) { print($"{a} {b} {c}") }
+    public static int First(int n) { return catch Port(n) ?? 1 }
+    public static int Second(int n) { return (catch Port(n)) }
+}
+defined int port = catch T.Port(-1) ?? 8080
+print(port)
+defined int same = catch T.Port(443) ?? 8080
+print(same)
+
+// the operand reaches over arithmetic, comparisons, logic and bits
+print(catch 1 + 2 * T.Port(3) ?? 0)
+print(catch 1 + 2 * T.Port(-3) ?? 0)
+print(catch T.Port(3) > 2 && T.Port(1) == 1 ?? false)
+print(catch T.Port(3) > 2 && T.Port(-1) == 1 ?? false)
+print(catch T.Port(6) & 3 | 8 ?? 0)
+print(catch -T.Port(6) ?? 0)
+print(catch T.Port(1) < 5 ? "low" : "high")
+print((catch T.Port(2)) ?? 5)
+print(catch (T.Port(-1) ?? 5) ?? 6)
+print(catch T.Port(-1) ?? catch T.Port(-2) ?? 7)
+print(catch T.Port(-1) ?? catch T.Port(2) ?? 7)
+// a prefix operator: whatever stands before it takes the whole
+print(10 + (catch T.Port(-1) ?? 5))
+print(!(catch T.Up(1)))
+
+// every kind of value
+print(catch T.Name(1) ?? "none")
+print(catch T.Name(-1) ?? "none")
+print(catch T.Name(1) + "/" + T.Name(2) ?? "none")
+print(catch T.Name(1) + "/" + T.Name(-2) ?? "none")
+print(catch T.Up(1))
+print(catch T.Up(-1))
+print(catch T.Rate(5) ?? 0.5)
+print(catch T.Rate(-5) ?? 0.5)
+print(catch T.Small(300))
+print(catch T.Small(-1))
+print(catch T.Any(0))
+print(catch T.Any(4))
+print(catch T.Any(-4))
+print(T.First(-1) + T.First(4))
+print(T.Second(-1))
+
+// arguments, elements, interpolation, conditions
+T.Show(catch T.Port(1), catch T.Port(-1), catch T.Name(-1) ?? "c")
+int a[] = [catch T.Port(1), catch T.Port(-1), catch T.Port(3) ?? 4]
+print($"{a[0]} {a[1]} {a[2]} {catch T.Port(-1)} {catch T.Port(5)} {catch T.Port(-1) ?? 6}")
+if ((catch T.Port(-1)) == undefined) { print("undefined") }
+while (catch T.Up(-1) ?? false) { print("never") }
+print(a[catch T.Port(-1) ?? 2])
+var o = catch T.Port(-1)
+print(o == undefined)
+o = catch T.Port(9)
+print(o)
+o = catch T.Port(-1)
+print(o == undefined)
+
+// the errors of the runtime
+int zero = 0
+print(catch 5 / zero ?? -1)
+print(catch a[7] ?? -2)
+print(catch int.Parse("x") ?? -3)
+string text = undefined
+print(catch text.Length ?? -4)
+
+// what cannot throw needs no handler
+print(catch 5)
+print(catch port)
+print(catch "text" ?? "x")

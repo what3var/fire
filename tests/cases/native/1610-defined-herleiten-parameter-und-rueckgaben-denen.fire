@@ -1,14 +1,14 @@
 class Grid {
-    int w
+    public int w
     construct(int w) { this.w = w }
-    int Index(int col, int row) { return row * this.w + col }
-    int Clamp(int v, int lo, int hi) { if (v < lo) { return lo } if (v > hi) { return hi } return v }
-    int Loose(int v) { if (v == undefined) { return -1 } return v }
-    int ByAny(int v) { if (v == undefined) { return -2 } return v }
-    int Named(int v = 7) { return v * 2 }
+    public int Index(int col, int row) { return row * this.w + col }
+    public int Clamp(int v, int lo, int hi) { if (v < lo) { return lo } if (v > hi) { return hi } return v }
+    public int Loose(int v) { if (v == undefined) { return -1 } return v }
+    public int ByAny(int v) { if (v == undefined) { return -2 } return v }
+    public int Named(int v = 7) { return v * 2 }
 }
-class Base { int F(int x) { if (x == undefined) { return 0 } return x } }
-class Derived : Base { override int F(int x) { if (x == undefined) { return 100 } return x + 1 } }
+class Base { public int F(int x) { if (x == undefined) { return 0 } return x } }
+class Derived : Base { public override int F(int x) { if (x == undefined) { return 100 } return x + 1 } }
 var g = new Grid(10)
 print(g.Index(g.Clamp(12, 0, 9), 3))
 print(g.Loose(4))

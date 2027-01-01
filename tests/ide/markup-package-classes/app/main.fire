@@ -1,0 +1,3 @@
+#import "Vendor"
+var w = new Win()
+print(w.g.Level)

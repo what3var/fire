@@ -1,0 +1,45 @@
+// SPEC 3.5, 5.8, DECISIONS Nachtrag 25.12.2026 (5): the unit of the last value of a 'var' and an 'any' variable, and where it is not known
+class U {
+	public static List<T> ListOf<T>(T x) { return new List<T>() }
+	public static undefined Cm(List<int:cm> l) { }
+	public static undefined Plain(List<int> l) { }
+	public static undefined Set(ref any x) { x = 3 }
+	public undefined Known(bool b) {
+		any u = 3
+		U.Plain(U.ListOf(u!int))
+		U.Cm(U.ListOf(u!int))           // TC002: List<int>
+		u = 5cm
+		U.Cm(U.ListOf(u!int))
+		U.Plain(U.ListOf(u!int))        // TC002: List<int : cm>
+		var v = 3
+		U.Plain(U.ListOf(v))
+		v = 5cm
+		U.Plain(U.ListOf(v))            // TC002
+		if (u is of int i) { U.Plain(U.ListOf(i)) }  // TC002: the pattern variable has the unit of u
+		if (b) { v = 1cm } else { v = 2cm }
+		U.Plain(U.ListOf(v))            // (after a branch that assigns it the unit is not known)
+		List<int> l = U.ListOf(u!int)   // TC001
+		List<int:any> m = U.ListOf(u!int)       // TC001: 'int : any' is written, not inferred
+		List<int:any> n = U.ListOf<int:any>(u!int)
+	}
+	public undefined Unknown(bool b, any p) {
+		U.Plain(U.ListOf(p!int))
+		U.Cm(U.ListOf(p!int))
+		any u = 3
+		if (b) { u = 5cm }
+		U.Plain(U.ListOf(u!int))
+		U.Cm(U.ListOf(u!int))
+		u = 3
+		while (b) {
+			U.Cm(U.ListOf(u!int))
+			u = 5cm
+		}
+		any w = 5cm
+		U.Set(w)
+		U.Plain(U.ListOf(w!int))
+		List<int> l = U.ListOf(p!int)
+		List<List<int:cm>> d = U.ListOf(U.ListOf(p!int))
+		List<int:any> n = U.ListOf(p!int)       // TC001: whatever the unit is, the list has one
+	}
+}
+//# name: types: the unit of a value the checker knows and one it does not

@@ -1,6 +1,6 @@
 # Native code
 
-fire programs can call functions of native libraries, work with pointers in `unsafe` blocks and be translated into native C++ programs.
+fire programs can call functions of native libraries, work with pointers in `unsafe` blocks and be translated into C and built as native programs.
 
 ## Calling a native library: `extern`
 
@@ -27,12 +27,12 @@ print(strlen("hello"))  // 5
 `extern` names its functions when the program is written. `Library.Load(path)` loads a native library (C ABI) while the program runs - a path, or a
 name the system finds - and `Get(name, signature)` gives one of its functions as a lambda:
 
-```fire
+```fire norun
 #if linux
 var libm = Library.Load("libm.so.6")
-lambda<float> cos = libm.Get("cos", "float(float)")
+any cos = libm.Get("cos", "float(float)")
 print(cos(0.0))                                     // 1
-lambda<int, int> add = Library.Load("./libmine.so").Get("add", "int[32](int[32], int[32])")
+any add = Library.Load("./libmine.so").Get("add", "int[32](int[32], int[32])")
 print(add(40, 2))                                   // 42
 #endif
 ```
@@ -40,8 +40,8 @@ print(add(40, 2))                                   // 42
 - The **signature** is the result type, then the parameter types in parentheses, in C order: `"int[32](string, float)"`, `"void(int*)"`, `"string()"`.
   The types are those of `extern`: `bool` (a C `bool`), `int` (64 bits) and `int[8]`/`int[16]`/`int[32]`/`int[64]`, `float` (a C `double`) and `float[32]`
   (a C `float`), `char` (a UTF-16 unit), `string` (UTF-8 both ways: passed as `const char*`, a returned `const char*` is copied and not freed - see `release:`
-  below), pointers with `*` (a pointer of `unsafe`, an address as `int` or a `NativeHandle`; `void*` too) and `void` as the result. At most 8 parameters.
-- `Get` gives the function as `any`: declare it (`lambda<float> cos`, or `any`) - a `var` would be `any` with the warning `TC020`.
+  below), pointers with `*` (a pointer of `unsafe`, an address as `int[64]` or a `NativeHandle`; `void*` too) and `void` as the result. At most 8 parameters.
+- `Get` gives the function as `any`: declare it (`float lambda<float> cos`, or `any`) - a `var` would be `any` with the warning `TC020`.
 - `lib.Path` is what it was loaded from. A library is not unloaded.
 - Errors are a `LibraryException`: the library cannot be loaded, it has no function of that name, the signature is not one.
 
@@ -70,7 +70,7 @@ print(strdup("copied"))                            // copied - the C copy is alr
 - A returned **pointer** becomes a `NativeHandle`, an object that follows [ownership](13-ownership.md): `delete h` calls the release function at once,
   the end of its owner (the block, the object it belongs to, the global scope at the end of the program) calls it too - always exactly once. Afterwards
   the handle is destroyed: passing it to a function or reading `h.Address` throws a `DestroyedException`, and a second `delete h` does nothing (no double free).
-- A function of the library that expects a pointer takes the handle (`fputs("...", f)`); `h.Address` is the address as an `int`.
+- A function of the library that expects a pointer takes the handle (`fputs("...", f)`); `h.Address` is the address as an `int[64]`.
 - A returned NULL is `undefined`, not a handle - nothing to free.
 - A returned **string** is copied into a fire string and the C memory is freed at once with the release function: there is nothing to delete.
 - Without `release:` nothing changes: a pointer is an `int`, a string is copied and never freed.
@@ -97,7 +97,7 @@ namespace Api {
 // the plugin (kit.fire, or a project with "linkage": "plugin"): forge build kit.fire --linkage plugin --host bin/app -o plugins/kit
 #import "Api"
 namespace Kit {
-    class MyDriver : Api.IDriver { string Name() { return "my driver" } }
+    class MyDriver : Api.IDriver { public string Name() { return "my driver" } }
 }
 
 // the program ("linkage": "shared" for a native build)
@@ -115,8 +115,8 @@ print(d.Name())                            // my driver
 - A native program can load plugins when it is built with **linkage `"shared"`** (Linux, macOS, Windows with MinGW). The plugin is built for it:
   `--host <program>` takes the switches of the program and (Windows) the DLLs it imports from (`<program>.firehost`, written next to the program).
 - The plugin is checked when it is loaded (only by hashes): the libraries and packages it was built against must have the same **interface** in the
-  program (classes, fields, members - not the code of the methods), and a native plugin must be built for the same configuration of the runtime (switches,
-  target, version of fire). Otherwise `Load` throws a `LibraryException` that says why ("The plugin 'Kit' cannot be loaded: it was built against another
+  program (classes, fields, members - not the code of the methods). A plugin for the VM must have the program's widths of numbers (`#intwidth`,
+  `#floatwidth`), a native plugin must be built for the same configuration of the runtime (switches, target, version of fire). Otherwise `Load` throws a `LibraryException` that says why ("The plugin 'Kit' cannot be loaded: it was built against another
   interface of the module 'Api' ..."). A program without linkage "shared" says that it cannot load plugins.
 - `lib.Classes()` are the names of the plugin's classes (empty for a C library), `lib.IsPlugin` says whether it is one. Loading the same plugin again gives
   the same classes.
@@ -149,23 +149,13 @@ print(d.Name())                            // my driver
 - Not yet: named arguments in calls of a native program on objects of a plugin;
   in a native program `Reflect.Get`/`Set` of a plugin's own fields unless the plugin imports `reflection` itself.
 
-### Functions that can fail: `try Name(...)`
-
-Some functions of the host or of packages are registered as *tryable*: they can only be called with `try` and return `undefined` instead of
-throwing when they fail or time out:
-
-```
-var value = try ReadSensor(500ms)
-if (value == undefined) { print("timeout") }
-```
-
 ## C in the program: `inline c`
 
 A function can have a body in C. The body goes to the C compiler unchanged - also `#if`/`#define` of C and assembler in the dialect of the compiler:
 
 ```fire
 inline c int Add(int a, int b) { return a + b; }
-inline c int Sum(byte data[]) { FireInt s = 0; for (uint32_t i = 0; i < data_length; i++) s += data[i]; return s; }
+inline c int Sum(byte data[]) { FireInt s = 0; for (FireLen i = 0; i < data_length; i++) s += data[i]; return s; }
 #if watcom
 inline c undefined Beep(int hz) { _asm { mov al, 0B6h
                                         out 43h, al } }
@@ -174,7 +164,7 @@ inline c undefined Beep(int hz) { _asm { mov al, 0B6h
 #if native
 print(Add(40, 2))       // 42
 #else
-print(40 + 2)           // the virtual machine cannot run C
+print(40 + 2)           // 42 (the virtual machine cannot run C)
 #endif
 ```
 
@@ -182,7 +172,7 @@ print(40 + 2)           // the virtual machine cannot run C
   `#if native ... #else ... #endif`.
 - The C types of parameters and result: `int` is a `FireInt` (`int[8|16|32|64]` the C type of that width), `float` a `Real` (`float[32|64]`: `float`/`double`),
   `bool` a `bool`, `char` a `uint32_t`, `string` UTF-8 (`const char*`; a returned text is copied), `any` the `Value` itself (`fire_rt.h`), a pointer a `void*`.
-  `byte name[]` gives the bytes of the buffer, `uint8_t* name`, and their number as a second parameter `uint32_t name_length`. A result `undefined` (or none)
+  `byte name[]` gives the bytes of the buffer, `uint8_t* name`, and their number as a second parameter `FireLen name_length` (`uint64_t` on a system with 64 bits, else `uint32_t`). A result `undefined` (or none)
   is `void`. Other types are an error when compiling; `ref` parameters are not possible (take a pointer).
 - In a class, `inline c` declares a **static method** (`[public|private] [static] inline c int Add(...) { ... }`; C has no `this`). It is called like
   any static method (`M.Add(1, 2)`); the virtual machine gets its alternative as a normal method in `#if native ... #else ... #endif`.
@@ -210,6 +200,7 @@ print(x)            // 7
 - `p + n` and `p - n` move by `n` **elements** (not bytes); `p1 - p2` is the distance of two pointers into the same array.
 - A pointer to a variable behaves like a pointer to an array of one element. Reading outside the bounds throws an `IndexOutOfBoundsException`
   (not checked with `#performance`).
+- A write is checked like the assignment: `*p = "x"` throws where `p` leads to an `int`, an `int[]` or an object, also when the pointer came through `any`.
 - Pointers are mainly for native functions that expect an address (`extern int GetValue(int* out)`).
 
 For the common case "let a method change my variable" you do not need pointers - use a `ref` parameter
@@ -218,7 +209,7 @@ For the common case "let a method change my variable" you do not need pointers -
 ```fire
 var arr = [1, 2, 3]
 class U {
-    static undefined Twice(ref int v) { v = v * 2 }
+    public static undefined Twice(ref int v) { v = v * 2 }
 }
 U.Twice(arr[1])
 print(arr[1])       // 4
@@ -226,13 +217,13 @@ print(arr[1])       // 4
 
 ## Natives in packages
 
-A package (installed with `ember`) can bring native functions written in C++ together with a fire prelude that declares them. A native build compiles
-the C++ into the program; the VM uses a shared library that is built from the same source for the machine. See Packages (`docs/packages/README.md`)
+A package (installed with `ember`) can bring native functions written in C or C++ together with a fire prelude that declares them. A native build compiles
+them into the program; the VM uses a shared library that is built from the same source for the machine. See Packages (`docs/packages/README.md`)
 and Natives of packages (`docs/packages/natives.md`) in the repository.
 
 ## Native programs
 
-The same fire program runs in the VM (in the editor, with debugger) and can be translated into C++ and compiled into a native program - for the
+The same fire program runs in the VM (in the editor, with debugger) and can be translated into C and compiled into a native program - for the
 desktop, for the browser (WebAssembly) and for microcontrollers like the ESP32:
 
 ```
@@ -241,8 +232,7 @@ forge build program.fire --engine native -t esp32
 ```
 
 - The behaviour is the same in both engines; the conformance tests of the project check this.
-- Differences: errors of the native program that the VM reports as exceptions can end a native program (e.g. a calculation with a value of the wrong
-  type); `#if native` / `#if vm` select code per engine (see [Preprocessor](17-preprocessor.md#conditional-compilation)).
+- `#if native` / `#if vm` select code per engine (see [Preprocessor](17-preprocessor.md#conditional-compilation)).
 - `#floatwidth 32` and the bit widths (`int[8]`, `float[32]`) make the program fit small targets.
 
 ## Exercises

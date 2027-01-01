@@ -1,0 +1,143 @@
+#import "platform"
+#import "filesystem"
+#import "setup"
+#include "../../../tools/setup/Setup/Product.fire"
+
+// An installation as setup-fire.iss (InnoSetup) leaves it, taken over by the Product.fire of the new Setup.
+class T {
+    public static string Root = Environment.Get("ROOT").Replace("/", "\\")
+    public static string Old = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{6D4B3DC7-04D7-47A4-B766-EE0DD166DBAE}_is1"
+    public static string New = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\what3var.spark"
+
+    // (D:\ - the old one can be in a folder that holds everything else, too)
+    public static string Drive = ""
+    public static string App(Platform.Scope scope) { return T.Drive != "" ? T.Drive : Platform.Folders.ForProgram("spark", scope) }
+    public static string In(Platform.Scope scope, string path) { return IO.Path.Combine(T.App(scope), path) }
+    public static string Menu(Platform.Scope scope) { return Platform.Folders.Get(Platform.Place.Menu, scope) }
+    public static string Desktop(Platform.Scope scope) { return Platform.Folders.Get(Platform.Place.Desktop, scope) + "\\spark.lnk" }
+
+    public static undefined Prepare(Platform.Scope scope) {
+        var app = T.App(scope)
+        T.Clear(app)
+        foreach (f in ["unins000.exe", "Samples\\old.fire", "Samples\\mine.fire", "Samples\\before.fire", "docs\\my own.txt", "docs\\old.md", "native\\gone\\x.c", "Packages\\fire-y\\package.json", "Toolchains\\w64devkit\\bin\\gcc.exe", "Toolchain\\tcc.exe",
+            // of the spark before, a .NET program
+            "System.Console.dll", "coreclr.dll", "patched.dll", "zh-Hans\\Grid.resources.dll", "runtime.exe", "runtime.runtimeconfig.json", "Help\\First Steps.md", "NotNamed.dll"]) { T.File(scope, f, "inno") }
+        T.File(scope, "spark.deps.json", "{ \"targets\": { \"x\": { \"a\": { \"runtime\": { \"System.Console.dll\": {}, \"lib/net10.0/patched.dll\": {}, \"mine.txt\": {} }, \"native\": { \"coreclr.dll\": {} }, \"resources\": { \"lib/zh-Hans/Grid.resources.dll\": { \"locale\": \"zh-Hans\" } } } } } }")
+        IO.File.Copy(T.Root + "\\old.exe", T.In(scope, "spark.exe"))
+        T.File(scope, "unins000.dat", "inno")
+        // what the user has beside and in it since
+        Sleep(50ms)
+        foreach (f in ["mine.txt", "Work\\deep\\essay.txt", "unins001.exe", "LICENSE", "Samples\\mine.fire", "Samples\\new.fire", "patched.dll"]) { T.File(scope, f, "of the user") }
+        var p = new Platform.InstalledProgram("what3var.spark")
+        p.Folder = app
+        p.Scope = scope
+        p.Register().Undo()
+        foreach (pair in [["DisplayName", "spark version alpha-2611"], ["DisplayVersion", "alpha-2611"], ["DisplayIcon", T.In(scope, "spark.exe")], ["Publisher", "what3var"], ["InstallLocation", app.EndsWith("\\") ? app : app + "\\"],
+            ["UninstallString", "\"" + T.In(scope, "unins000.exe") + "\""], ["QuietUninstallString", "\"" + T.In(scope, "unins000.exe") + "\" /SILENT"], ["Inno Setup: App Path", app], ["Inno Setup: Icon Group", "spark"]]) {
+            Platform.Primitives.SetValue(scope, T.Old, pair[0], pair[1])
+        }
+        Platform.Primitives.SetValue(scope, T.Old, "NoModify", "1", Platform.Primitives.Number)
+        // (setup-sharp.iss, [Registry]: without the mark of spark; one of them opens something else since)
+        foreach (pair in [["firescript.fire", T.In(scope, "spark.exe")], ["firemarkdown.md", "C:\\other\\spark.exe"]]) {
+            Platform.Primitives.DeleteKey(scope, "Software\\Classes\\" + pair[0])
+            Platform.Primitives.SetValue(scope, "Software\\Classes\\" + pair[0], "", "fire")
+            Platform.Primitives.SetValue(scope, "Software\\Classes\\" + pair[0] + "\\DefaultIcon", "", pair[1] + ",3")
+            Platform.Primitives.SetValue(scope, "Software\\Classes\\" + pair[0] + "\\shell\\open\\command", "", "\"" + pair[1] + "\" \"%1\"")
+        }
+        Platform.Primitives.SetValue(scope, "Software\\Classes\\.fire\\OpenWithProgids", "firescript.fire", "")
+        // (setup-fire.iss: {group}\spark and {autodesktop}\spark)
+        var link = new Platform.Shortcut("spark", T.In(scope, "spark.exe"))
+        Platform.Primitives.Remove(T.Menu(scope) + "\\spark.lnk")
+        link.Create(Platform.Place.Menu, scope)
+        IO.Directory.CreateDirectory(T.Menu(scope) + "\\spark")
+        Platform.Primitives.Move(T.Menu(scope) + "\\spark.lnk", T.Menu(scope) + "\\spark\\spark.lnk", true)
+        link.Create(Platform.Place.Desktop, scope)
+    }
+    static undefined File(Platform.Scope scope, string path, string text) {
+        IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(T.In(scope, path)))
+        IO.File.WriteAllText(T.In(scope, path), text)
+    }
+    public static undefined Clear(string folder) {
+        if (!IO.Directory.Exists(folder)) { return }
+        foreach (f in IO.Directory.GetFileSystemEntries(folder)) { if (IO.Directory.Exists(f)) { IO.Directory.Delete(f, true) } else { IO.File.Delete(f) } }
+    }
+    // the file types, as spark registers them itself
+    public static Platform.FileTypeSet Types(Platform.Scope scope) {
+        return new Platform.FileTypeSet("spark", T.In(scope, "spark.exe"), Setup.FileType.Parse("fire fileTypes 1\nid=script\textensions=.fire .script\tname=fire script\tprogId=fire.script\n"))
+    }
+    public static Platform.Installation Make() {
+        var product = Installer.Product.Describe()
+        product.Version = "alpha-2612"
+        return new Platform.Installation(take product, Platform.Payload.FromFolder(T.Root + "\\new"))
+    }
+
+    // which of the two programs it is, else what is in it
+    static string Kind(string file) {
+        if (!file.EndsWith("spark.exe")) { return IO.File.ReadAllText(file) }
+        return IO.File.ReadAllBytes(file).length == IO.File.ReadAllBytes(T.Root + "\\old.exe").length ? "the old one" : "the new one"
+    }
+    // the files, the shortcuts, both entries
+    public static string Look(Platform.Scope scope) {
+        var r = new StringBuilder()
+        var app = T.App(scope)
+        var files = IO.Directory.GetFiles(app, "*", IO.SearchOption.AllDirectories)
+        files.Sort()
+        foreach (f in files) { if (!f.EndsWith("log.txt") && !f.EndsWith("manifest.json")) { r.Append(f.Substring(app.length + (app.EndsWith("\\") ? 0 : 1)) + " " + T.Kind(f) + "\n") } }
+        foreach (f in [T.Menu(scope) + "\\spark\\spark.lnk", T.Menu(scope) + "\\spark.lnk", T.Desktop(scope)]) { r.Append(IO.File.Exists(f) + " ") }
+        foreach (key in [T.Old, T.New]) { r.Append("\n" + Platform.Primitives.Value(scope, key, "DisplayName") + " | " + Platform.Primitives.Value(scope, key, "InstallLocation") + " | " + Platform.Primitives.Value(scope, key, "NoModify")) }
+        foreach (type in ["firescript.fire", "firemarkdown.md"]) { r.Append("\n" + type + " | " + Platform.Primitives.Value(scope, "Software\\Classes\\" + type, "RegisteredBy") + " | " + Platform.Primitives.Value(scope, "Software\\Classes\\" + type + "\\DefaultIcon", "")) }
+        r.Append("\n.fire: " + (Platform.Primitives.ValueType(scope, "Software\\Classes\\.fire\\OpenWithProgids", "firescript.fire") != 0))
+        return r.ToString()
+    }
+}
+
+// (a first call only makes the prefix, so that it can get a drive D:)
+if (Environment.Get("WHAT") == "nothing") { terminate(0) }
+foreach (where in ["User", "Machine", "D"]) {
+    var scope = where == "Machine" ? Platform.Scope.Machine : Platform.Scope.User
+    T.Drive = where == "D" ? "D:\\" : ""
+    print("== " + where)
+    T.Prepare(scope)
+    var old = T.Look(scope)
+    var i = T.Make()
+    print(i.TakesOver + " " + i.Operation + " " + i.Scope + " " + (i.Folder == T.App(scope)) + " " + i.Has("desktop"))
+    print("goes: " + ", ".Join(i.Obsolete()))
+    print("aside: " + ", ".Join(i.SetAside()))
+    Platform.Points.Reset()
+    print("done: " + i.Run() + " " + i.Error)
+    var points = Platform.Points.Count
+    var fresh = T.Look(scope)
+    print(fresh.Replace(T.App(scope), T.Drive != "" ? "<app>\\" : "<app>"))
+
+    // cut off in the middle: the next start has the old installation or the new one, whole
+    var olds = 0
+    var news = 0
+    var wrong = 0
+    for (int n = 5; n <= points; n += n < points - 20 ? 9 : 3) {
+        T.Prepare(scope)
+        Platform.Points.Reset(n)
+        i = T.Make()
+        var died = false
+        try { i.Run() } catch (Platform.PlatformException e) { died = true }
+        Platform.Points.Reset()
+        i = T.Make()
+        if (!died || i.Recover() != Platform.Result.Done) { print("point " + n + ": " + died + " " + i.Error + " " + i.FailedFile) }
+        var now = T.Look(scope)
+        if (now == old) { olds = olds + 1 } else if (now == fresh) { news = news + 1 } else {
+            wrong = wrong + 1
+            print("point " + n + ":\n" + now)
+        }
+    }
+    print("cut off: old " + (olds > 10) + ", new " + (news > 1) + ", wrong " + wrong)
+
+    T.Prepare(scope)
+    T.Make().Run()
+    var types = T.Types(scope)
+    types.Apply(types.Ids())
+    print("types: " + types.Registered().Count)
+    i = Platform.Installation.ToRemove(new Platform.Product("what3var.spark", "spark"), T.App(scope))
+    print("remove: " + i.Run() + " " + i.Error + " " + ", ".Join(i.LeftOver))
+    print("types: " + types.Registered().Count + " " + (Platform.Primitives.Value(scope, "Software\\Classes\\.fire", "") == undefined))
+    foreach (line in T.Look(scope).Split("\n")) { if (line.StartsWith("fire") || line.StartsWith(".fire")) { print("left: " + line) } }
+    T.Clear(T.App(scope))
+}

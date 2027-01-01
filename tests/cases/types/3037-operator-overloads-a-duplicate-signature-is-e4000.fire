@@ -1,0 +1,22 @@
+// Operators are overloaded by the types of their parameters like methods (SPEC 5.11, 5.4.3): `operator*(int)` beside `operator*(Color)` and
+// `operator[](Color)` beside `operator[](int)` are overloads; the same signature twice - also the same enum spelled `Side` and `Geo.Side` - is the
+// declaration error E4000 (an operator is a method of its name: 'operator*', 'GetIndex'/'SetIndex' for `operator[]`).
+enum Color { Red, Green }
+namespace Geo {
+    enum Side { Left, Right }
+    class K {
+        K operator*(int n) { return this }
+        K operator*(Color c) { return this }
+        K operator*(Side s) { return this }
+        K operator*(Geo.Side s) { return this }
+        bool operator==(Color c) { return true }
+        bool operator==(Color other) { return false }
+        int operator[](int i) { return i }
+        int operator[](Side s) { return 1 }
+        int operator[](Geo.Side s) { return 2 }
+        undefined operator[](Side s, int v) { }
+        undefined operator[](Side t, int w) { }
+    }
+}
+//# modes: Release
+//# name: types: operator overloads - the same signature twice is a duplicate (E4000)

@@ -1,0 +1,6 @@
+<!-- Binding="strict": a member that the parent does not have (found at run time). -->
+<Window Class="MarkupBrokenParent" Binding="strict" Title="Strict" Width="200" Height="150">
+  <Stack>
+    <Label Name="a" Text="{Binding Nmae, RelativeSource=Parent}"/>
+  </Stack>
+</Window>

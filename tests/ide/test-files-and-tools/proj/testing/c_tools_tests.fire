@@ -1,0 +1,16 @@
+#import "testing"
+
+// forge test gives the program FIRE_FORGE (this forge) and FIRE_VM (fire next to it) unless they are set; the steps set FIRE_VM to a value of their own
+class ToolsTests {
+    [Test "FIRE_FORGE names the forge that runs the tests"]
+    undefined Forge() {
+        any forge = Environment.Get("FIRE_FORGE")
+        Testing.Assert.IsTrue(forge != undefined && forge != "", "FIRE_FORGE is not set")
+        print("forge: " + forge)
+    }
+
+    [Test "FIRE_VM that is set stays"]
+    undefined Vm() {
+        Testing.Assert.AreEqual("/given/fire", Environment.Get("FIRE_VM"))
+    }
+}

@@ -1,6 +1,7 @@
 // The parts of the dialogs that need no window: `forge test packages/dialogs/dialogs.fireproj`. The dialogs themselves are tested with a fake window in the
-// suite (src/fire.Testing/DialogTests.cs).
+// suite (tests/cases).
 #import "testing"
+#import "reflection"
 
 class GlobTests {
     [Test]
@@ -22,12 +23,12 @@ class FileDialogTests {
         d.Filter = "Text|*.txt|Pictures|*.png;*.bmp|All|*.*"
         d.FilterIndex = 2
         d.ParseFilter()
-        Testing.Assert.AreEqual(3, d.filterNames.Count)
-        Testing.Assert.AreEqual("Pictures", d.filterNames[d.filterAt])
-        Testing.Assert.AreEqual("*.png;*.bmp", d.filterPatterns[1])
+        Testing.Assert.AreEqual(3, d.FilterNames.Count)
+        Testing.Assert.AreEqual("Pictures", d.FilterNames[d.FilterAt])
+        Testing.Assert.AreEqual("*.png;*.bmp", d.FilterPatterns[1])
         var none = new Dialogs.SaveFileDialog()
         none.ParseFilter()
-        Testing.Assert.AreEqual(1, none.filterNames.Count)
+        Testing.Assert.AreEqual(1, none.FilterNames.Count)
     }
 
     [Test]
@@ -37,9 +38,467 @@ class FileDialogTests {
         d.ParseFilter()
         Testing.Assert.AreEqual("a/b.txt", d.WithExtension("a/b"))
         Testing.Assert.AreEqual("a/b.md", d.WithExtension("a/b.md"))
-        d.filterAt = 1
+        d.FilterAt = 1
         Testing.Assert.AreEqual("a/b", d.WithExtension("a/b"))
         d.DefaultExt = "log"
         Testing.Assert.AreEqual("a/b.log", d.WithExtension("a/b"))
+    }
+    // the columns of the file list read the entries by name (UI.M.Member): their fields are public
+    [Test]
+    undefined ColumnsReadEntries() {
+        var e = new Dialogs.Entry("a.txt", "/x/a.txt", false, "1 KB", "today")
+        Testing.Assert.AreEqual("a.txt", UI.M.Text(UI.M.Member(e, "Name")))
+        Testing.Assert.AreEqual("1 KB", UI.M.Text(UI.M.Member(e, "Size")))
+        Testing.Assert.AreEqual("today", UI.M.Text(UI.M.Member(e, "Modified")))
+    }
+}
+
+// Several files in the open dialog (OpenFileDialog.MultiSelect): Ctrl/Shift+click, Shift+arrows and Ctrl+A mark files (never folders), the name box shows the
+// names in quotes, the result is FileNames; the save and the folder dialog have no such option. Built in a dialog window of the tests, never run.
+class MultiSelectTests {
+    static string Make(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "dialogs-multi-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "sub"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "a.txt"), "a")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "b.txt"), "b")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "c.txt"), "c")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "d.log"), "d")
+        return dir
+    }
+
+    // a dialog on the folder, filtered to *.txt (so d.log is not in the list): rows are sub, a.txt, b.txt, c.txt
+    static Dialogs.OpenFileDialog Open(string dir, bool multi) {
+        var d = new Dialogs.OpenFileDialog()
+        d.MultiSelect = multi
+        d.AllowMulti = multi
+        d.Filter = "Text|*.txt|All|*.*"
+        d.ParseFilter()
+        d.Dialog = new Dialogs.DialogWindow("Open", 920, 580)
+        d.Build()
+        d.Navigate(dir)
+        d.Dialog.Root.Draw()
+        return d
+    }
+
+    [Test]
+    undefined MarksAreFilesOnly() {
+        var dir = MultiSelectTests.Make("marks")
+        var d = MultiSelectTests.Open(dir, true)
+        var list = d.LstFiles
+        Testing.Assert.IsTrue(list.Multi)
+        Testing.Assert.AreEqual(4, list.Count)
+        // Ctrl+A: the three files, not the folder, not the file of the other type; the name box shows them in quotes
+        list.MarkAll()
+        Testing.Assert.AreEqual(3, list.Marks.Count)
+        Testing.Assert.AreEqual("\"a.txt\" \"b.txt\" \"c.txt\"", d.NameBox.Text)
+        // Ctrl+click on a marked file takes it out; on the folder: nothing
+        list.Toggle(2)
+        Testing.Assert.AreEqual("\"a.txt\" \"c.txt\"", d.NameBox.Text)
+        list.Toggle(0)
+        Testing.Assert.AreEqual(2, list.Marks.Count)
+        list.Toggle(2)
+        Testing.Assert.AreEqual(3, list.Marks.Count)
+        // one file: its name alone
+        list.MarkRange(3, 3)
+        Testing.Assert.AreEqual("c.txt", d.NameBox.Text)
+        // a range over the folder skips it
+        list.MarkRange(0, 2)
+        Testing.Assert.AreEqual("\"a.txt\" \"b.txt\"", d.NameBox.Text)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test]
+    undefined MouseAndKeys() {
+        var dir = MultiSelectTests.Make("mouse")
+        var d = MultiSelectTests.Open(dir, true)
+        var list = d.LstFiles
+        var root = d.Dialog.Root
+        var top = list.Ay + 1 + list.HeaderHeight
+        var rh = list.RowHeight(root)
+        var x = list.Ax + 60
+        // a click marks the row alone (b.txt); Ctrl+click adds c.txt; Shift+click widens from the anchor (c.txt) up to a.txt
+        list.MouseDown(root, 1, x, top + rh * 2 + 2)
+        Testing.Assert.AreEqual("b.txt", d.NameBox.Text)
+        root.Modifiers = UI.KeyMods.LeftCtrl
+        list.MouseDown(root, 1, x, top + rh * 3 + 2)
+        Testing.Assert.AreEqual("\"b.txt\" \"c.txt\"", d.NameBox.Text)
+        root.Modifiers = UI.KeyMods.LeftShift
+        list.MouseDown(root, 1, x, top + rh * 1 + 2)
+        root.Modifiers = UI.KeyMods.None
+        Testing.Assert.AreEqual(3, list.Marks.Count)
+        Testing.Assert.AreEqual("a.txt", list.Marks[0].Name)
+        // a click on the folder marks nothing (and the caret is on it, so Enter opens it)
+        list.MouseDown(root, 1, x, top + 2)
+        Testing.Assert.AreEqual(0, list.Marks.Count)
+        Testing.Assert.AreEqual(0, list.SelectedIndex)
+        // Down moves the caret and marks the row; Shift+Down widens
+        list.KeyDown(root, UI.Keys.Down, UI.KeyMods.None)
+        Testing.Assert.AreEqual("a.txt", d.NameBox.Text)
+        list.KeyDown(root, UI.Keys.Down, UI.KeyMods.LeftShift)
+        list.KeyDown(root, UI.Keys.Down, UI.KeyMods.LeftShift)
+        Testing.Assert.AreEqual("\"a.txt\" \"b.txt\" \"c.txt\"", d.NameBox.Text)
+        list.KeyDown(root, UI.Keys.Up, UI.KeyMods.LeftShift)
+        Testing.Assert.AreEqual("\"a.txt\" \"b.txt\"", d.NameBox.Text)
+        // without MultiSelect the same click selects one row as always and marks nothing
+        var single = MultiSelectTests.Open(dir, false)
+        single.LstFiles.MouseDown(single.Dialog.Root, 1, single.LstFiles.Ax + 60, single.LstFiles.Ay + 1 + single.LstFiles.HeaderHeight + single.LstFiles.RowHeight(single.Dialog.Root) * 2 + 2)
+        Testing.Assert.AreEqual(0, single.LstFiles.Marks.Count)
+        Testing.Assert.AreEqual("b.txt", single.NameBox.Text)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test]
+    undefined LongSelectionIsCounted() {
+        var dir = MultiSelectTests.Make("long")
+        for (var i = 0; i < 12; i = i + 1) { IO.File.WriteAllText(IO.Path.Combine(dir, "a-rather-long-file-name-" + i + ".txt"), "x") }
+        var d = MultiSelectTests.Open(dir, true)
+        d.LstFiles.MarkAll()
+        Testing.Assert.AreEqual("15 files", d.NameBox.Text)
+        d.AcceptName()
+        Testing.Assert.IsTrue(d.Dialog.Result == Dialogs.DialogResult.OK)
+        Testing.Assert.AreEqual(15, d.FileNames.Count)
+        Testing.Assert.AreEqual(d.FileNames[0], d.FileName)
+        I18n.Culture = "de"
+        d.LstFiles.MarkAll()
+        Testing.Assert.AreEqual("15 Dateien", d.NameBox.Text)
+        I18n.Culture = "en"
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test]
+    undefined ResultIsTheListOfFiles() {
+        var dir = MultiSelectTests.Make("result")
+        var d = MultiSelectTests.Open(dir, true)
+        d.LstFiles.MarkRange(1, 2)
+        // Enter in the name box takes the marked files, in the order of the list
+        d.AcceptName()
+        Testing.Assert.IsTrue(d.Dialog.Result == Dialogs.DialogResult.OK)
+        Testing.Assert.AreEqual(2, d.FileNames.Count)
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "a.txt"), d.FileNames[0])
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "a.txt"), d.FileName)
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "b.txt"), d.FileNames[1])
+        // typed names in quotes work too (also one that is not in the list), and a file that is not there stops the dialog with its message
+        var typed = MultiSelectTests.Open(dir, true)
+        typed.NameBox.SetText("\"c.txt\" \"d.log\"")
+        typed.AcceptName()
+        Testing.Assert.AreEqual(2, typed.FileNames.Count)
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "d.log"), typed.FileNames[1])
+        var missing = MultiSelectTests.Open(dir, true)
+        missing.NameBox.SetText("\"c.txt\" \"nope.txt\"")
+        missing.AcceptName()
+        Testing.Assert.IsTrue(missing.Dialog.Result == Dialogs.DialogResult.None)
+        Testing.Assert.AreEqual(0, missing.FileNames.Count)
+        Testing.Assert.IsTrue(missing.Status.Text.Contains("nope.txt"))
+        // one file: FileNames has it alone
+        var one = MultiSelectTests.Open(dir, true)
+        one.NameBox.SetText("c.txt")
+        one.AcceptName()
+        Testing.Assert.AreEqual(1, one.FileNames.Count)
+        Testing.Assert.AreEqual(one.FileName, one.FileNames[0])
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test]
+    undefined SaveAndFolderDialogsStaySingle() {
+        var save = new Dialogs.SaveFileDialog()
+        save.ParseFilter()
+        Testing.Assert.IsFalse(save.AllowMulti)
+        var folder = new Dialogs.FolderBrowserDialog()
+        Testing.Assert.IsFalse(folder.AllowMulti)
+        // the open dialog without the option: one file as before
+        var open = new Dialogs.OpenFileDialog()
+        Testing.Assert.IsFalse(open.MultiSelect)
+        Testing.Assert.IsFalse(open.AllowMulti)
+        Testing.Assert.AreEqual(0, open.FileNames.Count)
+    }
+}
+
+class DialogTextTests {
+    [Test]
+    undefined TextsFollowTheCulture() {
+        I18n.Culture = "de"
+        var save = new Dialogs.SaveFileDialog()
+        Testing.Assert.AreEqual("Speichern", save.AcceptText)
+        Testing.Assert.AreEqual("Speichern unter", save.DefaultTitle)
+        save.ParseFilter()
+        Testing.Assert.AreEqual("Alle Dateien (*.*)", save.FilterNames[0])
+        I18n.Culture = "es"
+        Testing.Assert.AreEqual("La carpeta «x» no existe.", Dialogs.Texts.Format("folder.notFound", "folder", "x"))
+        I18n.Culture = "fr"
+        var open = new Dialogs.OpenFileDialog()
+        Testing.Assert.AreEqual("Ouvrir", open.AcceptText)
+        I18n.Culture = "en"
+        Testing.Assert.AreEqual("Select Folder", new Dialogs.FolderBrowserDialog().AcceptText)
+    }
+
+    [Test]
+    undefined TranslationsComplete() {
+        Dialogs.Texts.Ensure()
+        foreach (c in ["de", "fr", "es", "pl", "ru"]) {
+            var missing = I18n.Untranslated("dialogs", c)
+            Testing.Assert.AreEqual(0, missing.length, c + ": " + ", ".Join(missing))
+        }
+    }
+}
+
+// OwnTitleBar: the dialog window draws its title bar itself (the title and close), keeps the desktop's frame and is as much higher as the bar.
+class OwnTitleBarTests {
+    [Test]
+    undefined BarWithTitleAndClose() {
+        Dialogs.DialogWindow.OwnTitleBar = true
+        var d = new Dialogs.DialogWindow("Question", 300, 200)
+        Dialogs.DialogWindow.OwnTitleBar = false
+        Testing.Assert.IsTrue(d.TitleBar != undefined)
+        Testing.Assert.AreEqual(232, d.Root.Framebuffer.Height())
+        d.TitleBar.ButtonRule = "windows"
+        d.Body.Add(new UI.Label("Really?"))
+        d.Root.Draw()
+        Testing.Assert.AreEqual(32, d.TitleBar.ActualHeight)
+        Testing.Assert.AreEqual(1, d.TitleBar.Shown(d.Root).Count)
+        Testing.Assert.IsTrue(d.HostWindow.CustomTitleBar)
+        Testing.Assert.IsFalse(d.HostWindow.CanMinimize)
+        // close: cancelled
+        d.Root.Dispatch([9, 300 - 20, 10])
+        d.Root.Dispatch([8, 1, 300 - 20, 10])
+        d.Root.Dispatch([11, 1, 300 - 20, 10])
+        Testing.Assert.AreEqual("close", d.TitleBar.LastAction)
+        Testing.Assert.IsTrue(d.Result == Dialogs.DialogResult.Cancel)
+        // without: no bar, the height as asked
+        var plain = new Dialogs.DialogWindow("Question", 300, 200)
+        Testing.Assert.IsTrue(plain.TitleBar == undefined)
+        Testing.Assert.AreEqual(200, plain.Root.Framebuffer.Height())
+    }
+}
+
+// The parts of the look of Windows 11: the kinds of files, the places of Linux, the address bar, the order of the rows.
+class FluentLookTests {
+    // The text boxes of the dialogs draw their own frame: the frame of UI.TextBox (also while focused) is a transparent pen, the box keeps its text.
+    [Test]
+    undefined TextBoxesOfTheirOwn() {
+        var box = new Dialogs.FluentTextBox()
+        Testing.Assert.IsTrue(box is of UI.TextBox)
+        Testing.Assert.IsTrue(box.FocusPen != undefined)
+        Testing.Assert.AreEqual(0, (box.FocusPen.Color!int >> 24) & 255)
+        Testing.Assert.AreEqual(32, box.Height)
+        box.Text = "notes.txt"
+        Testing.Assert.AreEqual("notes.txt", box.Text)
+    }
+
+    [Test]
+    undefined KindsOfFiles() {
+        Testing.Assert.AreEqual("Folder", Dialogs.FileKinds.Icon("src", true))
+        Testing.Assert.AreEqual("FileImage", Dialogs.FileKinds.Icon("Photo.JPG", false))
+        Testing.Assert.AreEqual("Fire", Dialogs.FileKinds.Icon("main.fire", false))
+        Testing.Assert.AreEqual("FileCode", Dialogs.FileKinds.Icon("MainWindow.fxml", false))
+        Testing.Assert.AreEqual("File", Dialogs.FileKinds.Icon(".bashrc", false))
+        Testing.Assert.AreEqual("", Dialogs.FileKinds.Extension("Makefile"))
+        I18n.Culture = "en"
+        Testing.Assert.AreEqual("PNG File", Dialogs.FileKinds.TypeText("a.png", false))
+        Testing.Assert.AreEqual("File folder", Dialogs.FileKinds.TypeText("a", true))
+        I18n.Culture = "de"
+        Testing.Assert.AreEqual("PNG-Datei", Dialogs.FileKinds.TypeText("a.png", false))
+        I18n.Culture = "en"
+        // every symbol the dialogs name is a glyph of the font "ui icons" (and has a shape without it)
+        foreach (name in ["Folder", "FileImage", "Fire", "FileCode", "File", "Desktop", "Downloads", "Removable", "Drive", "ChevronRight", "Search"]) {
+            string n = name!string
+            Testing.Assert.IsTrue(UI.Icons.Names().IndexOf(n) >= 0, n)
+            Testing.Assert.IsTrue(Dialogs.Look.Icon(n) != undefined, n)
+        }
+        Testing.Assert.IsTrue(UI.Icons.Glyph("Folder") != undefined)
+        Testing.Assert.IsTrue(UI.Icons.Glyph("NoSuchSymbol") == undefined)
+    }
+
+    [Test]
+    undefined PlacesOfLinux() {
+        var dirs = "# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Schreibtisch\"\nXDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\nXDG_MUSIC_DIR=\"$HOME/\"\n"
+        Testing.Assert.AreEqual("/home/ann/Schreibtisch", Dialogs.Places.UserDir(dirs, "/home/ann", "DESKTOP"))
+        Testing.Assert.AreEqual("/home/ann/Downloads", Dialogs.Places.UserDir(dirs, "/home/ann", "DOWNLOAD"))
+        // the home itself: none; not there: none
+        Testing.Assert.AreEqual("", Dialogs.Places.UserDir(dirs, "/home/ann", "MUSIC"))
+        Testing.Assert.AreEqual("", Dialogs.Places.UserDir(dirs, "/home/ann", "VIDEOS"))
+        var mounts = "/dev/nvme0n1p2 / ext4 rw 0 0\nproc /proc proc rw 0 0\n/dev/nvme0n1p1 /boot/efi vfat rw 0 0\n/dev/sdb1 /media/ann/USB\\040STICK vfat rw 0 0\n/dev/sda1 /mnt/data ext4 rw 0 0\ntmpfs /run tmpfs rw 0 0\n/dev/loop3 /snap/core/1 squashfs ro 0 0\n"
+        var points = Dialogs.Places.Mounts(mounts)
+        Testing.Assert.AreEqual(3, points.Count)
+        Testing.Assert.AreEqual("/", points[0])
+        Testing.Assert.AreEqual("/media/ann/USB STICK", points[1])
+        Testing.Assert.AreEqual("/mnt/data", points[2])
+        Testing.Assert.AreEqual("Removable", Dialogs.Places.DriveIcon(points[1]))
+        Testing.Assert.AreEqual("Drive", Dialogs.Places.DriveIcon(points[2]))
+        Testing.Assert.AreEqual(1, Dialogs.Places.Mounts("").Count)
+    }
+
+    // Only the drives a file manager shows: "/", /media, /run/media, /mnt and the home folder - no mounts of the system, of containers or of packages.
+    [Test]
+    undefined MountsAsFileManagersShowThem() {
+        var mounts = "/dev/vda / ext4 rw 0 0\n" +
+            "/dev/vdb /opt/rclone squashfs ro 0 0\n" +
+            "/dev/vdc /opt/claude-code ext4 ro 0 0\n" +
+            "/dev/vdd /opt/env-runner ext4 ro 0 0\n" +
+            "/dev/vde /mnt/skills/public squashfs ro 0 0\n" +
+            "overlay /var/lib/docker/overlay2/abc/merged overlay rw 0 0\n" +
+            "/dev/sda2 /var/lib/containers ext4 rw 0 0\n" +
+            "/dev/sda3 /etc/hosts ext4 rw 0 0\n" +
+            "sysfs /sys sysfs rw 0 0\n" +
+            "/dev/loop7 /snap/firefox/1 squashfs ro 0 0\n" +
+            "/dev/sdc1 /run/media/ann/Backup ext4 rw 0 0\n" +
+            "/dev/sdd1 /media/USB vfat rw 0 0\n" +
+            "server:/export /mnt/nas nfs4 rw 0 0\n" +
+            "//pc/share /mnt/share cifs rw 0 0\n" +
+            "tmpfs /mnt/ram tmpfs rw 0 0\n" +
+            "/dev/sde1 /home/ann/Data ext4 rw 0 0\n" +
+            "/dev/sdf1 /home/bob/Data ext4 rw 0 0\n"
+        var points = Dialogs.Places.Mounts(mounts, "/home/ann/")
+        Testing.Assert.AreEqual(6, points.Count)
+        Testing.Assert.AreEqual("/", points[0])
+        Testing.Assert.AreEqual("/run/media/ann/Backup", points[1])
+        Testing.Assert.AreEqual("/media/USB", points[2])
+        Testing.Assert.AreEqual("/mnt/nas", points[3])
+        Testing.Assert.AreEqual("/mnt/share", points[4])
+        Testing.Assert.AreEqual("/home/ann/Data", points[5])
+        // without a home folder: not the one under /home
+        Testing.Assert.AreEqual(5, Dialogs.Places.Mounts(mounts).Count)
+    }
+
+    [Test]
+    undefined AddressParts() {
+        var parts = Dialogs.Crumbs.Of("/home/ann/Pictures")
+        Testing.Assert.AreEqual(4, parts.Count)
+        Testing.Assert.AreEqual("/", parts[0])
+        Testing.Assert.AreEqual("/home/ann", parts[2])
+        Testing.Assert.AreEqual("/", Dialogs.Crumbs.Label(parts[0]))
+        Testing.Assert.AreEqual("Pictures", Dialogs.Crumbs.Label(parts[3]))
+        Testing.Assert.AreEqual(1, Dialogs.Crumbs.Of("/").Count)
+    }
+
+    [Test]
+    undefined FoldersFirstThenTheColumn() {
+        var rows = new List<Dialogs.Entry>()
+        rows.Add(new Dialogs.Entry("b.txt", "/x/b.txt", false, "", ""))
+        rows.Add(new Dialogs.Entry("Zeta", "/x/Zeta", true, "", ""))
+        rows.Add(new Dialogs.Entry("a.png", "/x/a.png", false, "", ""))
+        rows.Add(new Dialogs.Entry("alpha", "/x/alpha", true, "", ""))
+        rows[0].Bytes = 10
+        rows[2].Bytes = 500
+        var byName = Dialogs.FileDialog.Sorted(rows, "Name", false)
+        Testing.Assert.AreEqual("alpha", byName[0].Name)
+        Testing.Assert.AreEqual("Zeta", byName[1].Name)
+        Testing.Assert.AreEqual("a.png", byName[2].Name)
+        var bySize = Dialogs.FileDialog.Sorted(rows, "Size", true)
+        Testing.Assert.AreEqual("b.txt", bySize[3].Name)
+        Testing.Assert.AreEqual("a.png", bySize[2].Name)
+        var byType = Dialogs.FileDialog.Sorted(rows, "Kind", false)
+        Testing.Assert.AreEqual("a.png", byType[2].Name)
+    }
+}
+
+// The look of the dialog windows: the material (DefaultBackdrop, or the dialog's own), light or dark, and the likeness where the desktop draws none.
+class BackdropTests {
+    [Test]
+    undefined DialogsFollowTheDefaults() {
+        Dialogs.DialogWindow.DefaultBackdrop = Backdrop.Acrylic
+        Dialogs.DialogWindow.DarkMode = 1
+        var d = new Dialogs.DialogWindow("Look", 300, 200)
+        Testing.Assert.IsTrue(d.Backdrop == Backdrop.Acrylic)
+        Testing.Assert.IsTrue(d.Root.Dark)
+        Testing.Assert.IsTrue(d.Root.BackdropEmulation)
+        Dialogs.DialogWindow.DarkMode = 0
+        Dialogs.DialogWindow.DefaultBackdrop = Backdrop.None
+        var light = new Dialogs.DialogWindow("Look", 300, 200)
+        Testing.Assert.IsFalse(light.Root.Dark)
+        Testing.Assert.IsFalse(light.Root.BackdropEmulated())
+        Dialogs.DialogWindow.DefaultBackdrop = Backdrop.Mica
+        Dialogs.DialogWindow.DarkMode = -1
+        // a file dialog takes the default when it is made, and can have its own
+        var open = new Dialogs.OpenFileDialog()
+        Testing.Assert.IsTrue(open.Backdrop == Backdrop.Mica)
+        open.Backdrop = Backdrop.Acrylic
+        Testing.Assert.IsTrue(open.Backdrop == Backdrop.Acrylic)
+        // spark's look: its accent
+        Dialogs.DialogWindow.SparkLook = true
+        var spark = new Dialogs.DialogWindow("Look", 300, 200)
+        Dialogs.DialogWindow.SparkLook = false
+        Testing.Assert.AreEqual(0xB70052, spark.Root.Accent)
+    }
+
+    [Test]
+    undefined LikenessWhereTheDesktopDrawsNone() {
+        Dialogs.DialogWindow.DarkMode = 1
+        var d = new Dialogs.DialogWindow("Look", 320, 200)
+        Dialogs.DialogWindow.DarkMode = -1
+        var root = d.Root
+        root.Transparency = true
+        // (the window of the tests gives no material: the dialog paints its likeness - not the plain colour of the theme, and opaque)
+        Testing.Assert.IsTrue(root.BackdropEmulated())
+        Testing.Assert.IsTrue(root.BackdropShown())
+        root.Draw()
+        defined int[32] plain = UI.Theme.ColorOf(root.Theme.Back, 0) & 0xFFFFFF
+        defined int[32] corner = root.Renderer.GetPixel(4, 4) & 0xFFFFFF
+        Testing.Assert.IsTrue(corner != plain)
+        Testing.Assert.AreEqual(255, (root.Renderer.GetPixel(300, 180) >> 24) & 255)
+        // without transparency: the plain background
+        root.Transparency = false
+        Testing.Assert.IsFalse(root.BackdropEmulated())
+        root.Draw()
+        Testing.Assert.AreEqual(plain, root.Renderer.GetPixel(4, 4) & 0xFFFFFF)
+    }
+}
+
+// Message boxes: a symbol of their kind (Automatic: a question for Yes/No), in the colours of Fluent, centred over their owner; the box of ui
+// (UI.MessageBox, which UI.Root.ShowMessage shows) with the enums of dialogs.
+class MessageBoxTests {
+    [Test]
+    undefined SymbolOfTheKind() {
+        Testing.Assert.IsTrue(Dialogs.MessageBox.KindOf(Dialogs.MessageBoxButtons.YesNoCancel, Dialogs.MessageBoxIcon.Automatic) == Dialogs.MessageBoxIcon.Question)
+        Testing.Assert.IsTrue(Dialogs.MessageBox.KindOf(Dialogs.MessageBoxButtons.OK, Dialogs.MessageBoxIcon.Automatic) == Dialogs.MessageBoxIcon.Information)
+        Testing.Assert.IsTrue(Dialogs.MessageBox.KindOf(Dialogs.MessageBoxButtons.OK, Dialogs.MessageBoxIcon.Warning) == Dialogs.MessageBoxIcon.Warning)
+        Testing.Assert.AreEqual("MessageError", Dialogs.MessageBox.GlyphOf(Dialogs.MessageBoxIcon.Error))
+        Testing.Assert.AreEqual("", Dialogs.MessageBox.GlyphOf(Dialogs.MessageBoxIcon.None))
+        // the glyphs are in the font of ui
+        Testing.Assert.IsTrue(UI.Icons.Names().IndexOf("MessageQuestion") >= 0)
+        // (the same numbers as UI.MessageIcon and UI.MessageResult - Dialogs.MessageBox passes them on)
+        Testing.Assert.AreEqual(UI.MessageIcon.Warning!int, Dialogs.MessageBoxIcon.Warning!int)
+        Testing.Assert.AreEqual(UI.MessageResult.No!int, Dialogs.DialogResult.No!int)
+    }
+
+    [Test]
+    undefined BoxWithItsSymbol() {
+        Dialogs.DialogWindow.DarkMode = 0
+        var box = Dialogs.MessageBox.Build("The file is gone.", "Editor", Dialogs.MessageBoxButtons.OK, Dialogs.MessageBoxIcon.Error)
+        Dialogs.DialogWindow.DarkMode = -1
+        UI.Element symbol = box.Body.FindName("messageIcon")
+        Testing.Assert.IsTrue(symbol != undefined)
+        UI.DialogSymbol s = symbol!UI.DialogSymbol
+        Testing.Assert.AreEqual(0xC42B1C, s.Color)
+        Testing.Assert.AreEqual(32, s.Size)
+        Testing.Assert.IsTrue(box.Body.FindName("messageText") != undefined)
+        // without a symbol: none
+        var plain = Dialogs.MessageBox.Build("Done.", "", Dialogs.MessageBoxButtons.OK, Dialogs.MessageBoxIcon.None)
+        Testing.Assert.IsTrue(plain.Body.FindName("messageIcon") == undefined)
+    }
+
+    [Test]
+    undefined CentredOverTheOwner() {
+        var box = Dialogs.MessageBox.Build("Hello", "", Dialogs.MessageBoxButtons.OK, Dialogs.MessageBoxIcon.Automatic)
+        Testing.Assert.IsTrue(box.HostWindow.StartupPosition == StartupPosition.ParentCenter)
+        var main = new Window(new Framebuffer(400, 300), "main")
+        box.Owner = main
+        Testing.Assert.IsTrue(box.HostWindow.Owner == main)
+    }
+
+    // Dialogs.DialogWindow is UI.DialogWindow with the results of dialogs: the statics are the same, Escape gives cancelResult, Close the result.
+    [Test]
+    undefined TheBoxOfUi() {
+        Dialogs.DialogWindow.DarkMode = 1
+        Testing.Assert.AreEqual(1, UI.DialogWindow.DarkMode)
+        var box = Dialogs.MessageBox.Build("Save?", "Editor", Dialogs.MessageBoxButtons.YesNo, Dialogs.MessageBoxIcon.Automatic)
+        Dialogs.DialogWindow.DarkMode = -1
+        Testing.Assert.IsTrue(box.Root.Dark)
+        Testing.Assert.IsTrue(box.CancelResult == Dialogs.DialogResult.No)
+        Testing.Assert.IsTrue(box.CancelAnswer == UI.MessageResult.No)
+        Testing.Assert.IsTrue(box.Result == Dialogs.DialogResult.None)
+        box.Close(Dialogs.DialogResult.Yes)
+        Testing.Assert.IsTrue(box.Result == Dialogs.DialogResult.Yes)
+        Testing.Assert.IsTrue(box.Answer == UI.MessageResult.Yes)
     }
 }

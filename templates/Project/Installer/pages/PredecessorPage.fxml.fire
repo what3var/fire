@@ -1,0 +1,50 @@
+#import "ui"
+#import "i18n"
+#import "platform"
+#import "filesystem"
+
+namespace Installer {
+    [Markup]
+    class PredecessorPage : PredecessorPageBase {
+        public override string Title() { return "predecessor.title" }
+        public override bool IsShown() { return this.State.Installation.TakesOver }
+
+        public override undefined Enter() {
+            var installation = this.State.Installation
+            var gone = installation.Obsolete()
+            this.goes = gone.Count
+            this.libraries = false
+            foreach (file in gone) { if (!file.ToLower().StartsWith("unins")) { this.libraries = true } }
+            this.obsolete.ItemsSource = PredecessorPage.Short(gone, 10)
+            this.obsoletePart.Visible = this.goes > 0
+            var kept = installation.SetAside()
+            this.makesWay = kept.Count
+            this.aside.ItemsSource = PredecessorPage.Short(kept, 100)
+            if (this.aside.Items.Count < 3) { this.aside.Height = this.obsolete.Height }
+            this.asidePart.Visible = this.makesWay > 0
+        }
+        int goes = 0
+        int makesWay = 0
+        bool libraries = false
+        // More than `most` files: the first ones in one line, and how many there are besides. (The log names all of them.)
+        public static List<string> Short(List<string> files, int most) {
+            if (files.Count <= most) {
+                var all = new List<string>()
+                foreach (file in files) { all.Add(file) }
+                return all
+            }
+            return new List<string>([files[0] + ", " + files[1] + ", " + files[2] + ", ...", I18n.Format("setup", "predecessor.more", "count", files.Count - 3)])
+        }
+
+        // What the installer never touches: everything of others in the folder, and the folders in Product.fire that belong to the user or that others fill.
+        public override undefined Refresh() {
+            var product = this.State.Installation.Product
+            var names = new List<string>()
+            foreach (list in [product.Shared, product.OpenFolders, product.KeepExisting]) { foreach (name in list) { names.Add(name) } }
+            this.stays.Text = names.Count == 0 ? Texts.Text("predecessor.others") : I18n.Format("setup", "predecessor.stays", "names", ", ".Join(names))
+            var kept = IO.Path.Combine(this.State.Installation.Folder, ".install", "changed")
+            this.asideText.Text = I18n.Format("setup", "predecessor.aside", "count", this.makesWay, "folder", kept)
+            this.obsoleteText.Text = this.libraries ? I18n.Format("setup", "predecessor.libraries", "count", this.goes) : Texts.Text("predecessor.obsolete")
+        }
+    }
+}

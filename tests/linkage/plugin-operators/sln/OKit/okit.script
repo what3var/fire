@@ -1,0 +1,12 @@
+#import "OApi"
+// (a method for a class of the library: what the VM found for its classes is asked again. An operator cannot come that way, only with a class of the plugin)
+class extends OApi.Part { public string Tag() { return "tag " + this.Size } }
+namespace OKit {
+    class Bolt : OApi.IPart { construct() { } public string Name() { return "bolt" } }
+    class Tiny : OApi.Fine {
+        construct() : base(1) { }
+        public override string Name() { return "tiny" }
+        bool operator==(class o) { return this.Size == o.Size }
+        int operator+(int k) { return this.Size + k }
+    }
+}

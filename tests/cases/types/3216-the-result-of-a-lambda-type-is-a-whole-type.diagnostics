@@ -1,0 +1,6 @@
+warning TC034: A value of type 'int' goes into 'wrong4', which is a 'string': it becomes its text (ToString()) - write '.ToString()' or '"" + ...' where that is meant (line 16)
+error TC003: Cannot assign a value of type 'List<int>' to the return value of type 'List<string>': its type argument 'int' is no 'string' - the type arguments of 'List' are invariant (line 13)
+error TC001: Cannot assign a value of type 'List<int>' to 'wrong2' of type 'List<string>': its type argument 'int' is no 'string' - the type arguments of 'List' are invariant (line 14)
+error TC001: Cannot assign a value of type 'int[]' to 'wrong3' of type 'string[]': an array of 'int' is no array of 'string' - arrays are invariant: an array keeps the element type it was made with (line 15)
+error TC001: Cannot assign a value of type 'Dictionary<string, int> lambda' to 'wrong5' of type 'List<int> lambda<int>': the lambda takes 0 parameters, the target 1 (line 17)
+error TC001: Cannot assign a value of type 'Dictionary<string, int> lambda' to 'wrong6' of type 'List<generic List> lambda': the lambda gives 'Dictionary<string, int>', the target 'List<generic List>' - a lambda gives at most what its target gives (lambda types are '<in P..., out R>') (line 18)

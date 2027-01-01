@@ -1,0 +1,19 @@
+// A lambda's types are remembered per place: threads that pass different lambdas at the same place each get the right answer, and the wrong lambda its exception
+class C {
+    public static int Use(int lambda<int> f, int v) { return f(v) }
+    public static int Sum(int start) {
+        int r = 0
+        any wrong = (string s) => 1
+        for (int i = 0; i < 3000; i++) {
+            r += C.Use(x => x + 1, start) + C.Use((int y) => y * 2, i % 3)
+            if (i % 100 == 0) { try { r += C.Use(wrong, 1) } catch (Exception e) { r += 1000 } }
+        }
+        return r
+    }
+}
+int total = 0
+int done = 0
+for (int t = 0; t < 4; t++) { fire { int s = C.Sum(t); sync global { total += s; done += 1 } } }
+while (done < 4) { int w = 0; w += 1 }
+print(total)
+//# name: Threads: the lambda remembered at one place

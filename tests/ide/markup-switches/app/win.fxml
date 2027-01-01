@@ -1,0 +1,17 @@
+<Window Class="Win" namespace="App" Width="300" Height="200" Resizable>
+  <Resources>
+    <Style Key="hidden" Target="Label">
+      <Setter Property="Visible" Value="false"/>
+    </Style>
+  </Resources>
+  <Panel Docked>
+    <local:Lamp Name="a" Lit !Warm/>
+    <local:Lamp Name="b" !Lit
+                Warm
+                Text="on">
+    </local:Lamp>
+    <CheckBox Name="c" !Enabled IsChecked Text="x" Docked></CheckBox>
+    <CheckBox Name="d" IsChecked/>
+    <Label Name="e" Style="hidden" Docked HorizontalAlign="End"/>
+  </Panel>
+</Window>

@@ -1,0 +1,5 @@
+{
+  "format": 1, "name": "Off", "type": "exe", "entry": "main.fire", "tag": "installer",
+  "settings": { "engine": "vm" },
+  "publish": { "enabled": false }
+}

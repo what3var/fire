@@ -1,10 +1,23 @@
-/* fire VM in C: JSON (`#import "json"`, docs/stdlib/json.md; phase B step 5) - the engine of a native build (native/runtime/fire_json.h, the same as
- * fire.Standard.JsonMethods of the C# VM) on tables the VM builds from the program when JSON is first used, the way CppGenerator.Json.cs writes them:
- * per class its fields as JSON sees them (JsonMethods.JsonFieldsOf: base class first, `[NonSerialized]` left out, `[JsonName]`), the `defined` fields behind
+/* fire VM in C: JSON (`#import "json"`, docs/stdlib/json.md) - the engine of a native build (native/runtime/fire_json.h)
+ * on tables the VM builds from the program when JSON is first used, the way the generator writes them (forge/gen/json.c):
+ * per class its fields as JSON sees them (base class first, `[NonSerialized]` left out, `[JsonName]`), the `defined` fields behind
  * them, the flags (actor, OnDeserialized, List, JsonObject, not serializable), the slots of List and JsonObject, and the texts of the type arguments (those of
  * the VM are texts: VmTArg). Every class of the program is in the table (`"$type"` can name any). */
 #define FIRE_JSON_IMPLEMENTATION 1
+static int vmJsonFits(Value v, const char* type);
+#define FIRE_JSON_FITS vmJsonFits
+#define FIRE_JSON_HOLDS(v, t, type) ((void)(t), vmHolds(g_vmCur, v, type, strlen(type)))
 #include "../runtime/fire_json.h"
+
+/* Does a value read from JSON fit the type text it is read for (FIRE_JSON_FITS, TYPING 8 phase 4): the class by `is of`, its type arguments as a
+ * declaration checks them (vmObjFitsTText) - what `x!List<int>` asks (vmCastTypeArgs). */
+static int vmJsonFits(Value v, const char* type) {
+    Vm* vm = g_vmCur;
+    const char* t;
+    if (!vm || v.kind == K_Undefined) return vm ? 1 : -1;
+    t = vmName(vm->prog, type);
+    return vmIsOfName(vm, v, t) && vmObjFitsTText(vm, v, t) ? 1 : 0;
+}
 
 static JsonClassInfo* g_vmJson = NULL;   /* by the VM's index of the class (id - firstId) */
 static uint32_t g_vmJsonCount = 0, g_vmJsonFirst = 0;
@@ -35,8 +48,10 @@ static const VmFieldInfo* vmFieldInfoOf(VmClass* c, const char* name) {
     for (k = c; k; k = k->base) for (i = 0; i < k->nfinfo; i++) if (k->finfo[i].name == name) return &k->finfo[i];
     return NULL;
 }
-static bool vmJsonEnumNamed(const char* name) {
+static bool vmJsonEnumNamed(Vm* vm, const char* name) {
     uint32_t i;
+    for (i = 0; i < g_enumCount; i++) if (strcmp(g_enums[i].name, name) == 0) return true;
+    if (vmClassNamed(vm->prog, name)) return false;   /* (a class of this name goes before an enum `App.Name`, as in the native build) */
     for (i = 0; i < g_enumCount; i++) {
         const char* e = g_enums[i].name;
         const char* dot = strrchr(e, '.');
@@ -44,7 +59,7 @@ static bool vmJsonEnumNamed(const char* name) {
     }
     return false;
 }
-/* DeclaredType.Parse(text).SingleName of a `defined` declaration (\x04 in front): the one class or base type it names, NULL for another. */
+/* the type of a `defined` declaration (\x04 in front): the one class or base type it names, NULL for another. */
 static const char* vmJsonSingleName(Vm* vm, const char* text) {
     VmSpec* sp = vmSpec(vm, text);
     if (sp->typeParam >= 0 || !sp->alts[0] || strpbrk(sp->alts, "|&") || !strncmp(sp->alts, "in:", 3)) return NULL;
@@ -55,7 +70,7 @@ static uint8_t vmJsonDefined(Vm* vm, const VmFieldInfo* fi) {
     if (!fi) return 0;
     if (fi->requiredType && fi->requiredType[0] == '\x04') {
         const char* name = vmJsonSingleName(vm, fi->requiredType);
-        if (name) return !strcmp(name, "string") ? 0x41 : vmJsonEnumNamed(name) ? 0x42 : 0x43;
+        if (name) return !strcmp(name, "string") ? 0x41 : vmJsonEnumNamed(vm, name) ? 0x42 : 0x43;
     }
     if (fi->requiredKind && (fi->requiredKind & 0x20)) {
         static const uint8_t kinds[] = {K_Bool, K_Int, K_Float, K_Char, K_String, K_Word};
@@ -77,8 +92,29 @@ static uint32_t vmJsonUnit(Vm* vm, const VmFieldInfo* fi) {
 static int vmJsonParamCount(VmClass* c, const JsonFieldInfo* rows, uint32_t n) {
     int count = c->typeParams;
     uint32_t i;
-    for (i = 0; i < n; i++) if (rows[i].type && rows[i].type[0] == '$' && rows[i].type[1] >= '0' && rows[i].type[1] <= '9') { int k = atoi(rows[i].type + 1) + 1; if (k > count) count = k; }
+    const char* t;
+    for (i = 0; i < n; i++) for (t = rows[i].type; t && (t = strchr(t, '$')) != NULL; t++) { int k = atoi(t + 1) + 1; if (k > count) count = k; }
     return count > 255 ? 255 : count;
+}
+
+/* The type of a field that the base class `of` of `c` declares, in the type parameters of `c` (`class Ints : Rows<int>`: "List<$0>" is "List<int>"). */
+static const char* vmJsonInherited(Vm* vm, VmClass* c, VmClass* of, const char* type) {
+    static const char* const own[] = {"$0", "$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$10", "$11", "$12", "$13", "$14", "$15"};
+    const char* args[16];
+    char out[1024];
+    uint32_t n = 16, i;
+    if (c == of || !strchr(type, '$')) return type;
+    memcpy(args, own, sizeof args);
+    for (; c && c != of; c = c->base) {
+        const char* next[16];
+        uint32_t m = c->baseTypeArgs ? c->nbaseTypeArgs : 0;
+        if (m > 16) m = 16;
+        for (i = 0; i < m; i++) next[i] = vmTTextSubst(vm, c->baseTypeArgs[i], strlen(c->baseTypeArgs[i]), args, n);
+        memcpy(args, next, m * sizeof args[0]);
+        n = m;
+    }
+    n = (uint32_t)jsSubstAt(&type, args, n, false, out, 0, sizeof out);
+    return n ? vmIntern(vm->prog, out, n) : "";
 }
 
 static void vmJsonRow(Vm* vm, VmClass* c, JsonClassInfo* row) {
@@ -113,7 +149,7 @@ static void vmJsonRow(Vm* vm, VmClass* c, JsonClassInfo* row) {
             memset(&rows[n], 0, sizeof rows[n]);
             rows[n].name = renamed && vmJsonAttrString(vm, renamed->json) ? vmJsonAttrString(vm, renamed->json) : name;
             rows[n].slot = (uint32_t)slot;
-            rows[n].type = fi && fi->typeText ? fi->typeText : "";
+            rows[n].type = fi && fi->typeText ? vmJsonInherited(vm, c, r, fi->typeText) : "";
             rows[n].unit = vmJsonUnit(vm, fi);
             rows[n].half = -1;
             names[n++] = name;
@@ -139,10 +175,11 @@ static void vmJsonRow(Vm* vm, VmClass* c, JsonClassInfo* row) {
     for (k = 0; k < n; k++) {
         const char* name = names[k];
         const VmFieldInfo* fi = vmFieldInfoOf(c, name);
-        bool unitless = !fi || !fi->requiredUnit;
+        /* (an array whose numbers have a unit: a program made before "int:any[]" was written has no text for it) */
+        bool known = fi && !vmArrTextOfParam(fi->requiredArrayType) && ((fi->requiredArray & 0x3F) == 13 || !fi->requiredUnit || (fi->typeText && strchr(fi->typeText, ':')));
         rows[k].defined = vmJsonDefined(vm, fi);
-        rows[k].arr = (uint16_t)(unitless && fi ? fi->requiredArray : 0);
-        rows[k].arrClass = unitless && fi && fi->requiredArrayType ? vmArrClassOf(vm, fi->requiredArrayType) : 0;
+        rows[k].arr = (uint16_t)(known ? fi->requiredArray : 0);   /* (`List<T> ls[]`: typed by the first declaration it goes to, as `T ls[]`) */
+        rows[k].arrClass = rows[k].arr && (fi->requiredArray & 0x3F) == 13 && fi->requiredArrayType ? vmArrClassOf(vm, fi->requiredArrayType) : 0;
     }
     memset(&rows[n], 0, sizeof rows[n]);
     rows[n].half = -1;
@@ -172,7 +209,7 @@ static void vmJsonTables(Vm* vm) {
     free(g_vmJson);
     g_vmJsonCount = vm->nids;
     g_vmJsonFirst = vm->firstId;
-    g_vmJson = (JsonClassInfo*)calloc(g_vmJsonCount + 1, sizeof(JsonClassInfo));
+    g_vmJson = (JsonClassInfo*)fire_calloc(g_vmJsonCount + 1, sizeof(JsonClassInfo));
     if (!g_vmJson) outOfMemory();
     g_vmJsonSpecial.listCls = g_vmJsonSpecial.listItems = g_vmJsonSpecial.listCount = -1;
     g_vmJsonSpecial.objCls = g_vmJsonSpecial.objKeys = g_vmJsonSpecial.objValues = g_vmJsonSpecial.objCount = -1;
@@ -214,7 +251,7 @@ const TArg* jsonTArgFor(const char* text) { Vm* vm = g_vmCur; return vm && text 
 const JsonSpecial* jsonSpecial(void) { return &g_vmJsonSpecial; }
 
 static Value vmJsonCall(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) {
-    const char* callType = fr->ctargs && fr->ctargs[0] ? jsonTArgText(fr->ctargs[0]) : NULL;
+    const char* callType = vmTArgTextAt(fr->ctargs, 0);
     vmJsonTables(vm);
     return fire_jsonCall((int)argc, a[0], a[1], argc > 2 ? a[2] : Undef(), callType, list);
 }

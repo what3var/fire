@@ -1,0 +1,5 @@
+rounds 20000
+ids stay low: True
+a kept id is not the id of the next brush: True
+the next brush lives: True
+50 live brushes with 50 different ids and their own colours: True

@@ -1,11 +1,11 @@
-Parameter 'v' is a T (int), not String.
+Parameter 'v' is of type T (int), not String.
 True
-Parameter 'v' is a T (int), not String.
+Parameter 'v' is of type T (int), not String.
 1
-Parameter 'a' is a T (Dog), not Animal.
-Parameter 'v' is a T (int), not String.
-Parameter 'v' is a T (int), not String.
+Parameter 'a' is of type T (Dog), not Animal.
+Parameter 'v' is of type T (int), not String.
+Parameter 'v' is of type T (int), not String.
 7854
 0.5 b 3.5
 5cm
-Parameter 'b' is a V (int), not String.
+Parameter 'b' is of type V (int), not String.

@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "name": "App",
+  "type": "exe",
+  "entry": "src/main.fire",
+  "includedDirectories": ["data"],
+  "excludedDirectories": ["gen", "tmp*"],
+  "syncGitignore": false,
+  "settings": { "version": "0.1.0" }
+}

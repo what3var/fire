@@ -1,0 +1,11 @@
+namespace App {
+    [Markup]
+    class Toolbar : UI.StackPanel {
+        public string Caption
+        public int Count = 2
+        construct() : base() { }
+    }
+    class Plain : UI.StackPanel {
+        construct() : base() { }
+    }
+}

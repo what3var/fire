@@ -1,4 +1,4 @@
-warning TC001: Cannot assign a value of type 'float' to 'w1' of type 'bool' (line 10)
-warning TC001: Cannot assign a value of type 'string' to 'w2' of type 'bool' (line 11)
-warning TC001: Cannot assign a value of type 'int' to 'w3' of type 'bool' (line 12)
-warning TC001: Cannot assign a value of type 'string' to 'w4' of type 'bool' (line 15)
+warning TC001: Cannot assign a value of type 'any' to 'w1' of type 'bool' without a cast - write 'w1A!bool' where the value certainly is one (or test it: 'if (w1A is of bool b)') (line 10)
+warning TC001: Cannot assign a value of type 'any' to 'w2' of type 'bool' without a cast - write 'w2A!bool' where the value certainly is one (or test it: 'if (w2A is of bool b)') (line 11)
+warning TC001: Cannot assign a value of type 'any' to 'w3' of type 'bool' without a cast - write 'w3A!bool' where the value certainly is one (or test it: 'if (w3A is of bool b)') (line 12)
+warning TC001: Cannot assign a value of type 'any' to 'w4' of type 'bool' without a cast - write 'w4A!bool' where the value certainly is one (or test it: 'if (w4A is of bool b)') (line 15)

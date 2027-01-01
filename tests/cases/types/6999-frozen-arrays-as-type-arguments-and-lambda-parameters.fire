@@ -1,0 +1,23 @@
+// docs/spec/FROZEN_ARRAYS.md: frozen int[] and int[] are two types as a type argument, a lambda parameter and a result
+class Dog { public int A = 1 }
+class Box<T> { public frozen T V[] = [] }
+var l = new List<frozen Dog[]>()
+var m = new List<frozen byte[]>()
+var n = new List<frozen int[]>()
+int p[] = [1]
+n.Add(p)
+int q[] = n[0]
+n[0][0] = 4
+int lambda<frozen int[]> f = (int a[]) => a[0]
+int lambda<int[]> g = (frozen int a[]) => a[0]
+print(f(p))
+int lambda<IReadOnlyList<int>> h = (IReadOnlyList<int> a) => a[0]
+int lambda<frozen int[]> ok = h
+List<int[]> w = n
+IReadOnlyList<IReadOnlyList<int>> ro = n
+IReadOnlyList<int[]> bad = n
+frozen int[] lambda<int> mk = i => [i, i + 1]
+int z[] = mk(1)
+int[] lambda<int> mk2 = mk
+n.Where(r => r[0] > 1)
+n.Each(r => { r[0] = 1 })

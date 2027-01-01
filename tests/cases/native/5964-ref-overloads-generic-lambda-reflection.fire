@@ -1,0 +1,22 @@
+#import "reflection"
+class Reflected { public string I(ref int x) { return "int" } public string I(string x) { return "string " + x } }
+class Sort {
+    public static string Each(ref int x, any lambda<int> f) { return "int " + f(x) }
+    public static string Each(ref int x, any lambda<string> f) { return "string " + f("q") }
+    public static string Each(ref string x, any lambda<string> f) { return "text " + f(x) }
+}
+class Def {
+    public static string D(ref int x, int k = 5) { return "int " + k }
+    public static string D(ref string x) { return "text" }
+    public static string D(string x, int k) { return "value " + k }
+}
+class Named { public string X(ref int a, string b) { return "ab " + b } public string X(string a, int b) { return "ba " + b } }
+any o = new Reflected()
+int i = 1
+string s = "s"
+print(Sort.Each(i, (int q) => q + 1)); print(Sort.Each(i, (string q) => q + "1")); print(Sort.Each(s, (string q) => q + "1"))
+print(Def.D(i)); print(Def.D(s)); print(Def.D(i, 3)); print(Def.D(s, 4))
+any n = new Named()
+print(n.X(i, "z")); print(n.X(s, 2))
+print(Reflect.Call(o, "I", [s])); try { print(Reflect.Call(o, "I", [i])) } catch (Exception e) { print(e.Message) }
+//# name: ref overloads with lambdas, default values, reflection

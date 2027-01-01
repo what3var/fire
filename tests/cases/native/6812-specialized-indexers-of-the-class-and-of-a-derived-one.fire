@@ -1,0 +1,41 @@
+// The specializations of `operator[]` (`operator[]<int>`): which one runs, for objects of the class, of a derived one, with values of type any, after a resume
+#import "time"
+class Item { public int n; construct(int n) { this.n = n } destruct() { print("~" + this.n) } }
+class Slots<T> {
+    T items[] = new T[4]
+    public T operator[](int i) { print("general"); return this.items[i] }
+    public int operator[]<int>(int i) { print("int"); return this.items[i] }
+    public undefined operator[](int i, T v) { print("set"); this.items[i] = v }
+    public undefined operator[]<int>(int i, int v) { print("set int"); this.items[i] = v }
+    public undefined operator[]<string>(int i, string v) { print("set string"); this.items[i] = v }
+}
+class More : Slots<int> { public override int operator[](int i) { return 77 } }
+class T {
+    public static undefined Run(Slots<int> a, any v) {
+        a[1] = 5; print(a[1]); a[2] = v; print(a[2])
+        try { any t = "text"; a[3] = t; print("goes on " + a[3]) } catch (e) { print(e.Message); e.resume() }
+        try { a[9] = 1; print("goes on") } catch (e) { print(e.Message); e.resume() }
+        try { print(a[9]) } catch (e) { print("read: " + e.Message); e.resume() }
+    }
+    public static undefined Lists(List<int> l, List<float> f, List<string> s, any v) {
+        l[0] = 3; l[1] = v; f[0] = 2.5; f[1] = v; s[0] = "a"; print(l[0] + l[1] + " " + f[0] + " " + f[1] + " " + s[0])
+        try { l[9] = 3; print("goes on") } catch (e) { print(e.Message); e.resume() }
+        try { print(l[9]) } catch (e) { print(e.Message); e.resume() }
+        try { any t = "text"; l[0] = t; print("goes on " + l[0]) } catch (e) { print(e.Message); e.resume() }
+        try { delete l; l[0] = 1; print("gone") } catch (e) { print(e.Message) }
+    }
+}
+var a = new Slots<int>(); T.Run(a, 6)
+try { T.Run(new More(), 6) } catch (e) { print(e.Message) }
+var s = new Slots<string>(); s[0] = "x"; print(s[0])
+var l = new List<int>(); l.Add(1); l.Add(2); var f = new List<float>(); f.Add(1); f.Add(2); var t = new List<string>(); t.Add("q")
+T.Lists(l, f, t, 7)
+var o = new List<Item>(); o.Add(new Item(1)); o[0] = new Item(2); print(o[0].n)
+var g = new List<int>(); g.Add(1)
+fire { sync global { g[0] = 4 } }
+while (g[0] != 4) { sync globals; Sleep(1ms) }
+g[0] = g[0] + 1
+print(g[0])
+List<int> none
+try { none[0] = 1; print("on") } catch (e) { print(e.Message); e.resume() }
+print("end")

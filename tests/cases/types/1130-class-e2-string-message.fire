@@ -1,6 +1,6 @@
 class E2 { string message }
-class P { int x
-    undefined M(int a, int b = 2) { }
+class P { public int x
+    public undefined M(int a, int b = 2) { }
 }
 var p = new P()
 var e = new E2()

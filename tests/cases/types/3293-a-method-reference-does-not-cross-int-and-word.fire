@@ -1,0 +1,14 @@
+// TC038: neither a word nor another number becomes the other without a cast (TC001 for a variable) - also through a method used as a lambda
+class T { construct() { }
+    public static int Big() { return 70000 }
+    public static word W() { return 1 }
+    public static undefined P(word a) { }
+    public static undefined N(int a) { } }
+word lambda a = T.Big
+float lambda b = T.W
+int lambda c = T.W
+undefined lambda<int> p = T.P
+undefined lambda<word> n = T.N
+word lambda w = T.W
+float lambda g = T.Big
+undefined lambda<word> q = T.P

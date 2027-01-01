@@ -1,136 +1,210 @@
 #import "ui"
 #import "filesystem"
+#import "i18n"
 
-// Dialogs (docs/ui/dialogs.md): open, save and folder dialogs and message boxes, like the common dialogs of Windows - built with the user interface library, so they look
-// and work the same on every system that has windows (also in a native program). A dialog is modal for the code that opens it: ShowDialog() returns when the user is
-// done. The quick way:
+// Dialogs (docs/ui/dialogs.md): open, save and folder dialogs and message boxes in the look of Windows 11 - built with the user interface library, so they look
+// and work the same on every system that has windows (also in a native program), on Mica or acrylic where the desktop gives it and on a likeness of it where
+// it does not (UI.Root.BackdropEmulation). A dialog is modal for the code that opens it: ShowDialog() returns when the user is done. The quick way:
 //
 //     var path = Dialogs.OpenFileDialog.Show("Pictures|*.png;*.bmp|All files|*.*")    // undefined when cancelled
 //     if (Dialogs.MessageBox.Show("Save the changes?", "Editor", Dialogs.MessageBoxButtons.YesNo) == Dialogs.DialogResult.Yes) { ... }
 namespace Dialogs {
-    enum DialogResult { None, OK, Cancel, Yes, No }
-    enum MessageBoxButtons { OK, OKCancel, YesNo, YesNoCancel }
 
-    // A modal window: its own framebuffer, window and UI.Root on WindowManager.Default, shown with Window.Show(true) until Close() (closing the window with its
-    // frame or Escape cancels).
-    class DialogWindow {
-        Framebuffer framebuffer
-        Window window
-        UI.Root root
-        UI.DockPanel body
-        Dialogs.DialogResult result = Dialogs.DialogResult.None
-        bool done = false
+
+    // A modal window (UI.DialogWindow): its own framebuffer, window and UI.Root on WindowManager.Default, shown with Window.Show(true) until Close() (closing
+    // the window with its frame or Escape cancels). Its look - OwnTitleBar, TitleBarHeight, TitleBarColor, DefaultBackdrop, DarkMode, AccentColor,
+    // SparkLook - are the statics of UI.DialogWindow (Dialogs.DialogWindow.DarkMode = 1 sets them as well): message boxes of `ui` look the same.
+    class DialogWindow : UI.DialogWindow {
+        construct(string title, defined int width, defined int contentHeight) : base(title, width, contentHeight) { }
+
         // what Escape and closing the window give
-        Dialogs.DialogResult cancelResult = Dialogs.DialogResult.Cancel
-
-        construct(string title, defined int width, defined int height) {
-            this.framebuffer = new Framebuffer(width, height)
-            this.window = new Window(this.framebuffer, title)
-            this.root = new UI.Root(this.framebuffer, this.window)
-            this.body = new UI.DockPanel(0, 0, width, height)
-            this.root.Add(this.body)
-            this.root.onResize = func (int w, int h) on this => {
-                this.body.Width = w
-                this.body.Height = h
-            }
-            this.root.onKeyPreview = func (int key, int mod) on this => {
-                if (key == UI.Keys.Escape()) {
-                    this.Close(this.cancelResult)
-                    return true
-                }
-                return false
-            }
+        public Dialogs.DialogResult CancelResult {
+            get { return this.CancelAnswer!int!Dialogs.DialogResult }
+            set { this.CancelAnswer = value!int!UI.MessageResult }
         }
+        // the result so far (None while it is open)
+        public Dialogs.DialogResult Result { get { return this.Answer!int!Dialogs.DialogResult } }
 
         // Shows the window modal (Window.Show(true)) until the dialog is closed; its result. Closing the window with its frame cancels.
-        Dialogs.DialogResult Run() {
-            this.window.Show(true)
-            if (!this.done) {
-                this.result = this.cancelResult
-                this.done = true
-            }
-            return this.result
-        }
+        public Dialogs.DialogResult Run() { return this.RunModal()!int!Dialogs.DialogResult }
 
-        undefined Close(Dialogs.DialogResult result) {
-            this.result = result
-            this.done = true
-            this.window.Close()
-        }
+        public undefined Close(Dialogs.DialogResult result) { this.Finish(result!int!UI.MessageResult) }
+    }
+
+    // A button of the Fluent look (UI.FluentButton): a control fill with a hairline - or, `Accent` true, the accent with the text on it (the primary
+    // button of a dialog: Open, Save, the first one of a message box).
+    class FluentButton : UI.FluentButton {
+        construct(string text, defined int width = -1, defined int height = 32) : base(text, width, height) { }
     }
 
     // A button that closes its dialog with a result.
-    class DialogButton : UI.Button {
+    class DialogButton : Dialogs.FluentButton {
         Dialogs.DialogWindow dialog
         Dialogs.DialogResult result
 
-        construct(string text, Dialogs.DialogWindow dialog, Dialogs.DialogResult result) : base(text, 0, 0, 96, 28) {
+        construct(string text, Dialogs.DialogWindow dialog, Dialogs.DialogResult result) : base(text, -1, 32) {
+            this.MinWidth = 104
             this.dialog = dialog
             this.result = result
             this.OnClick = func () on this => { this.dialog.Close(this.result) }
         }
     }
 
-    // A message with buttons: MessageBox.Show("Text", "Caption", Dialogs.MessageBoxButtons.YesNo) gives the DialogResult of the button (Escape: Cancel, No or OK).
-    class MessageBox {
-        static Dialogs.DialogResult Show(string text, string caption = "", Dialogs.MessageBoxButtons buttons = Dialogs.MessageBoxButtons.OK) {
-            any lines = text.Replace("\r", "").Split("\n")
-            var longest = 0
-            for (var i = 0; i < lines.length; i++) { if (lines[i].length > longest) { longest = lines[i].length } }
-            var width = UI.M.Clamp(longest * 8 + 64, 340, 960)
-            var height = UI.M.Clamp(lines.length * 16 + 110, 150, 700)
-            var dialog = new Dialogs.DialogWindow(caption == "" ? "Message" : caption, width, height)
+    // A flat button with only a symbol (the navigation of the file dialogs): nothing until the pointer is over it, then a subtle rounded fill.
+    class FlatButton : UI.Button {
+        construct(string icon, string tip) : base("", 0, 0, 32, 32) {
+            this.Icon = Dialogs.Look.Icon(icon)
+            this.IconSize = 16
+            this.ToolTip = tip
+        }
 
-            var row = new UI.StackPanel(0, 0, -1, -1, true, 8, 10)
-            row.HorizontalAlign = UI.HAlign.Right
-            if (buttons == Dialogs.MessageBoxButtons.OK) {
-                row.Add(new Dialogs.DialogButton("OK", dialog, Dialogs.DialogResult.OK))
-                dialog.cancelResult = Dialogs.DialogResult.OK
-            } else if (buttons == Dialogs.MessageBoxButtons.OKCancel) {
-                row.Add(new Dialogs.DialogButton("OK", dialog, Dialogs.DialogResult.OK))
-                row.Add(new Dialogs.DialogButton("Cancel", dialog, Dialogs.DialogResult.Cancel))
-            } else if (buttons == Dialogs.MessageBoxButtons.YesNo) {
-                row.Add(new Dialogs.DialogButton("Yes", dialog, Dialogs.DialogResult.Yes))
-                row.Add(new Dialogs.DialogButton("No", dialog, Dialogs.DialogResult.No))
-                dialog.cancelResult = Dialogs.DialogResult.No
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var theme = root.Theme
+            defined int radius = UI.M.Min(theme.Radius, 4)
+            if (this.Enabled && this.Hover) { root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(Dialogs.Look.Subtle(root, (this.Pressed ?? false) ? 2 : 1)), undefined, radius) }
+            if (this.Focused) { root.Box(ax, ay, this.ActualWidth, this.ActualHeight, undefined, theme.BorderFocus, radius) }
+            Brush color = theme.Text
+            if (!this.Enabled) { color = theme.TextDisabled }
+            if (this.Icon != undefined) { this.Icon.DrawSymbol(root, ax + (this.ActualWidth - this.IconSize) / 2, ay + (this.ActualHeight - this.IconSize) / 2, this.IconSize, color) }
+        }
+    }
+
+    // A button that opens a list (the file types): the text on the left, a chevron on the right.
+    class DropButton : Dialogs.FluentButton {
+        construct(string text) : base(text, -1, 32) { }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var theme = root.Theme
+            defined int radius = UI.M.Min(theme.Radius, 4)
+            defined int[32] fill = Dialogs.Look.Control(root, this.Hover && this.Enabled)
+            if (this.Pressed && this.Hover) { fill = Dialogs.Look.Subtle(root, 2) }
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(fill), new Pen(Dialogs.Look.Stroke(root), 1), radius)
+            if (this.Focused) { root.Box(ax - 2, ay - 2, this.ActualWidth + 4, this.ActualHeight + 4, undefined, new Pen(UI.Theme.ColorOf(theme.Text, 0), 1), radius + 2) }
+            Brush text = theme.Text
+            if (!this.Enabled) { text = theme.TextDisabled }
+            root.PushClip(ax + 1, ay + 1, UI.M.Max(0, this.ActualWidth - 34), UI.M.Max(0, this.ActualHeight - 2))
+            this.DrawString(root, ax + 11, ay + (this.ActualHeight - this.TextHeight(root)) / 2, this.Text, text)
+            root.PopClip()
+            Dialogs.Look.Icon("ChevronDown").DrawSymbol(root, ax + this.ActualWidth - 26, ay + (this.ActualHeight - 14) / 2, 14, text)
+        }
+    }
+
+    // A text box in the look of Windows 11: the filling of a control with a faint outline and a darker line along the bottom, which turns into a
+    // line of the accent while it has the focus.
+    class FluentTextBox : UI.TextBox {
+        construct(defined int height = 32) : base("", 0, 0, -1, height) {
+            this.Background = new SolidBrush(0x00FFFFFF)
+            this.Pen = new Pen(0x00FFFFFF, 1)
+            this.FocusPen = new Pen(0x00FFFFFF, 1)
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var theme = root.Theme
+            defined int radius = UI.M.Min(theme.Radius, 4)
+            defined int w = this.ActualWidth
+            defined int h = this.ActualHeight
+            defined int[32] fill = (this.Focused ?? false) ? Dialogs.Look.Layer(root) : Dialogs.Look.Control(root, false)
+            root.Box(ax, ay, w, h, new SolidBrush(fill), new Pen(Dialogs.Look.Stroke(root), 1), radius)
+            if (this.Focused && this.Enabled) {
+                root.Renderer.FillRect(ax + 1, ay + h - 2, w - 2, 2, new SolidBrush(UI.Theme.ColorOf(theme.Accent, 0)))
             } else {
-                row.Add(new Dialogs.DialogButton("Yes", dialog, Dialogs.DialogResult.Yes))
-                row.Add(new Dialogs.DialogButton("No", dialog, Dialogs.DialogResult.No))
-                row.Add(new Dialogs.DialogButton("Cancel", dialog, Dialogs.DialogResult.Cancel))
+                root.Renderer.FillRect(ax + radius / 2, ay + h - 1, w - radius, 1, new SolidBrush(Dialogs.Look.Alpha(UI.Theme.ColorOf(theme.Text, 0), (root.Dark ?? false) ? 0x60 : 0x70)))
             }
-            any first = row.children[0]
-            dialog.body.AddDocked(row, UI.Dock.Bottom)
+            base.Draw(root, ax, ay)
+        }
+    }
 
-            var message = new UI.StackPanel(0, 0, -1, -1, false, 2, 16)
-            for (var i = 0; i < lines.length; i++) { message.Add(new UI.Label(lines[i])) }
-            dialog.body.Add(message)
-            dialog.root.SetFocus(first)
+    // A symbol of a given size in a colour (0xRRGGBB; -1: the secondary text): the magnifier of the search box (UI.DialogSymbol).
+    class Symbol : UI.DialogSymbol {
+        construct(UI.Geometry shape, defined int size, defined int[32] color = -1) : base(shape, size, color) { }
+    }
+
+    // A surface of the dialog: the layer the content lies on (UI.Fluent.Layer), rounded, with a hairline.
+    class LayerPanel : UI.LayerPanel {
+        construct() : base() { }
+    }
+
+    // A message with buttons: MessageBox.Show("Text", "Caption", Dialogs.MessageBoxButtons.YesNo) gives the DialogResult of the button (Escape: Cancel, No or OK).
+    // The box is UI.MessageBox of `ui` (the same as UI.Root.ShowMessage shows); this is its form with the enums of `dialogs` (the same order as
+    // UI.MessageButtons, UI.MessageIcon and UI.MessageResult).
+    class MessageBox {
+        // Shows the message modal, centred over `owner` (undefined: the window whose event opens it; none - on the screen), with the symbol `icon` (Automatic:
+        // a question for YesNo and YesNoCancel, information else); the button pressed (Escape and the frame: Cancel - OK alone: OK, YesNo: No).
+        public static Dialogs.DialogResult Show(string text, string caption = "", Dialogs.MessageBoxButtons buttons = Dialogs.MessageBoxButtons.OK, Dialogs.MessageBoxIcon icon = Dialogs.MessageBoxIcon.Automatic, Window owner = undefined) {
+            var dialog = Dialogs.MessageBox.Build(text, caption, buttons, icon)
+            if (owner != undefined) { dialog.Owner = owner }
             return dialog.Run()
+        }
+
+        // The symbol a message box shows: Automatic as above.
+        public static Dialogs.MessageBoxIcon KindOf(Dialogs.MessageBoxButtons buttons, Dialogs.MessageBoxIcon icon) {
+            return UI.Messages.IconFor(buttons!int!UI.MessageButtons, icon!int!UI.MessageIcon)!int!Dialogs.MessageBoxIcon
+        }
+
+        // The glyph of the symbol (UI.Icons.Glyph: filled, as in Windows 11) - "" for None.
+        public static string GlyphOf(Dialogs.MessageBoxIcon kind) { return UI.MessageBox.GlyphOf(kind!int!UI.MessageIcon) }
+
+        // The colour of the symbol (0xRRGGBB): information and question the accent, the warning amber, the error red.
+        public static defined int[32] ColorOf(UI.Root root, Dialogs.MessageBoxIcon kind) { return UI.MessageBox.ColorOf(root, kind!int!UI.MessageIcon) }
+
+        // The dialog of the message, not yet shown (Show runs it; the tests look at it).
+        public static Dialogs.DialogWindow Build(string text, string caption, Dialogs.MessageBoxButtons buttons, Dialogs.MessageBoxIcon icon) {
+            if (text == undefined) { text = "" }
+            if (caption == undefined || caption == "") { caption = UI.MessageBox.DefaultCaption() }
+            var kind = Dialogs.MessageBox.KindOf(buttons, icon)
+            var dialog = new Dialogs.DialogWindow(caption, UI.MessageBox.WidthFor(text, Dialogs.MessageBox.GlyphOf(kind) != ""), UI.MessageBox.HeightFor(text))
+            UI.MessageBox.Fill(dialog, text, buttons!int!UI.MessageButtons, kind!int!UI.MessageIcon)
+            return dialog
         }
     }
 
     // A row of the file list.
     class Entry {
-        string name
-        string path
-        bool folder
-        string size
-        string modified
+        public string Name
+        public string Path
+        public bool Folder
+        public string Size
+        public string Modified
+        // the column "Type", the symbol (a name of UI.Icons.Glyph), and what the columns sort by: the bytes, the time of the last change
+        public string Kind
+        public string Icon
+        public defined int[64] Bytes = 0
+        public any Stamp
 
         construct(string name, string path, bool folder, string size, string modified) {
-            this.name = name
-            this.path = path
-            this.folder = folder
-            this.size = size
-            this.modified = modified
+            this.Name = name
+            this.Path = path
+            this.Folder = folder
+            this.Size = size
+            this.Modified = modified
+            this.Kind = Dialogs.FileKinds.TypeText(name, folder)
+            this.Icon = Dialogs.FileKinds.Icon(name, folder)
+        }
+    }
+
+    // A place of the navigation pane (a separator has no path).
+    class Place {
+        public string Text
+        public string Path
+        public string Icon
+        public bool Separator = false
+
+        construct(string text, string path, string icon) {
+            this.Text = text
+            this.Path = path
+            this.Icon = icon
+            this.Separator = path == ""
         }
     }
 
     // Patterns like "*.txt" (`*` any text, `?` one character), without case.
     class Glob {
-        static bool Match(string pattern, string name) {
-            any p = pattern.Trim().ToLower()
-            any n = name.ToLower()
+        public static bool Match(string pattern, string name) {
+            var p = pattern.Trim().ToLower()
+            var n = name.ToLower()
             if (p == "" || p == "*" || p == "*.*") { return true }
             var pi = 0
             var ni = 0
@@ -157,7 +231,7 @@ namespace Dialogs {
         }
 
         // One of the patterns separated by ";".
-        static bool MatchAny(string patterns, string name) {
+        public static bool MatchAny(string patterns, string name) {
             foreach (p in patterns.Split(";")) {
                 if (Dialogs.Glob.Match(p, name)) { return true }
             }
@@ -165,299 +239,1088 @@ namespace Dialogs {
         }
     }
 
-    // The common part of OpenFileDialog, SaveFileDialog and FolderBrowserDialog: a window with the places on the left, the folder on top, its content in the middle
-    // and the name and the file type below. Double click or Enter on a folder opens it, on a file chooses it; Backspace on the list goes up.
+    // The navigation pane: the places with their symbols, the selected one with the pill of the accent (as in Explorer); a subtle fill under the pointer.
+    class NavPane : UI.ListBox {
+        construct() : base(0, 0, 208, -1) {
+            this.Background = new SolidBrush(UI.Color.Transparent())
+            this.Pen = new Pen(UI.Color.Transparent(), 1)
+            this.FocusPen = new Pen(UI.Color.Transparent(), 1)
+        }
+
+        public override defined int RowHeight(UI.Root root) { return this.TextHeight(root) + 14 }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            var t = root.Theme
+            // (the selection and the hover of Fluent: subtle fills, the text stays; no frame for the focus - the pill shows the place)
+            defined int[32] selection = UI.Theme.ColorOf(t.Selection, 0)
+            defined int[32] selectionText = UI.Theme.ColorOf(t.SelectionText, 0)
+            defined int[32] hover = UI.Theme.ColorOf(t.FaceHover, 0)
+            UI.Theme.Paint(t.Selection, Dialogs.Look.Subtle(root, 2))
+            UI.Theme.Paint(t.SelectionText, UI.Theme.ColorOf(t.Text, 0))
+            UI.Theme.Paint(t.FaceHover, Dialogs.Look.Subtle(root, 1))
+            base.Draw(root, ax, ay)
+            UI.Theme.Paint(t.Selection, selection)
+            UI.Theme.Paint(t.SelectionText, selectionText)
+            UI.Theme.Paint(t.FaceHover, hover)
+        }
+
+        public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+            Dialogs.Place place = item!Dialogs.Place
+            if (place.Separator) {
+                root.Renderer.DrawLine(x + 12, y + h / 2, x + w - 12, y + h / 2, new Pen(Dialogs.Look.Stroke(root), 1))
+                return
+            }
+            if (index == this.SelectedIndex) { root.Box(x + 3, y + h / 2 - 8, 3, 16, root.Theme.Accent, undefined, 1) }
+            Dialogs.Look.Icon(place.Icon).DrawSymbol(root, x + 14, y + (h - 16) / 2, 16, Dialogs.Look.IconBrush(root, place.Icon))
+            root.PushClip(x, y, UI.M.Max(0, w - 4), h)
+            this.DrawString(root, x + 40, y + (h - this.TextHeight(root)) / 2, place.Text, textColor)
+            root.PopClip()
+        }
+    }
+
+    // The content of the folder on the layer of the dialog: the name with the symbol of its kind, the date, the type and the size; a header without a band
+    // (a click sorts: folders always first); subtle selection and hover; a line in the middle when the folder is empty.
+    class FileList : UI.ListView {
+        Dialogs.FileDialog fileDialog
+        public string EmptyText = ""
+        // Multiple selection (OpenFileDialog.MultiSelect): `marks` are the files chosen, the selected row (SelectedIndex) is only the caret; `anchor` is where
+        // a range with Shift starts. Folders are never marked: a click on one only moves the caret (so Enter or a double click opens it).
+        public bool Multi = false
+        public List<Dialogs.Entry> Marks
+        public defined int SelectAnchor = -1
+        Brush markBrush
+
+        construct(Dialogs.FileDialog owner) : base(0, 0, -1, -1) {
+            this.fileDialog = owner
+            this.Marks = new List<Dialogs.Entry>()
+            this.Background = new SolidBrush(UI.Color.Transparent())
+            this.Pen = new Pen(UI.Color.Transparent(), 1)
+            this.FocusPen = new Pen(UI.Color.Transparent(), 1)
+        }
+
+        public override defined int RowHeight(UI.Root root) { return this.TextHeight(root) + 12 }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            var t = root.Theme
+            defined int[32] selection = UI.Theme.ColorOf(t.Selection, 0)
+            defined int[32] selectionText = UI.Theme.ColorOf(t.SelectionText, 0)
+            defined int[32] hover = UI.Theme.ColorOf(t.FaceHover, 0)
+            defined int[32] accent = UI.Theme.RgbOf(UI.Theme.ColorOf(t.Accent, 0))
+            // (the selected row: the accent faintly over the layer - stronger while the list has the keyboard)
+            // (`replace`: a new brush in the field with `=` would leave the one of the last frame behind - the list is painted again and again)
+            replace this.markBrush = new SolidBrush(Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), (this.Focused ?? false) ? 0x40 : 0x2C))
+            UI.Theme.Paint(t.Selection, Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), (this.Multi ?? false) ? 0 : ((this.Focused ?? false) ? 0x40 : 0x2C)))
+            UI.Theme.Paint(t.SelectionText, UI.Theme.ColorOf(t.Text, 0))
+            UI.Theme.Paint(t.FaceHover, Dialogs.Look.Subtle(root, 1))
+            base.Draw(root, ax, ay)
+            UI.Theme.Paint(t.Selection, selection)
+            UI.Theme.Paint(t.SelectionText, selectionText)
+            UI.Theme.Paint(t.FaceHover, hover)
+            if (this.Count == 0 && this.EmptyText != "" && root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)) {
+                defined int tw = this.TextWidth(root, this.EmptyText)
+                this.DrawString(root, ax + (this.ActualWidth - tw) / 2, ay + this.HeaderHeight + 24, this.EmptyText, new SolidBrush(UI.Theme.FromRgb(Dialogs.Look.Secondary(root))))
+            }
+        }
+
+        public override undefined DrawHeader(UI.Root root, defined int x, defined int y, defined int w) {
+            var h = this.HeaderHeight
+            Brush dim = new SolidBrush(UI.Theme.FromRgb(Dialogs.Look.Secondary(root)))
+            var line = new Pen(Dialogs.Look.Stroke(root), 1)
+            var cx = x
+            for (var i = 0; i < this.Columns.Count; i = i + 1) {
+                var column = this.Columns[i]
+                var cwid = this.ColumnWidthOf(i, w)
+                root.PushClip(cx, y, cwid, h)
+                defined int indent = i == 0 ? 40 : 10
+                this.DrawString(root, cx + indent, y + (h - this.TextHeight(root)) / 2, column.Header, dim)
+                if (column.Member != "" && column.Member == this.SortedBy) {
+                    // the direction: a small chevron at the top in the middle of the title (as Explorer)
+                    var mx = cx + cwid / 2
+                    if (this.SortDescending) { root.Renderer.FillTriangle(mx - 4, y + 2, mx + 4, y + 2, mx, y + 6, dim) }
+                    else { root.Renderer.FillTriangle(mx - 4, y + 6, mx + 4, y + 6, mx, y + 2, dim) }
+                }
+                root.PopClip()
+                cx = cx + cwid
+                if (i < this.Columns.Count - 1) { root.Renderer.DrawLine(cx - 1, y + 6, cx - 1, y + h - 7, line) }
+            }
+            root.Renderer.DrawLine(x + 8, y + h - 1, x + w - 9, y + h - 1, line)
+        }
+
+        // The width of the column `index` (the one with -1 takes the rest).
+        defined int ColumnWidthOf(defined int index, defined int total) {
+            defined int w = this.Columns[index].Width
+            if (w >= 0) { return w }
+            var used = 0
+            for (var i = 0; i < this.Columns.Count; i = i + 1) { used = used + UI.M.Max(this.Columns[i].Width, 0) }
+            return UI.M.Max(40, total - used)
+        }
+
+        public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+            Dialogs.Entry entry = item!Dialogs.Entry
+            Brush dim = new SolidBrush(UI.Theme.FromRgb(Dialogs.Look.Secondary(root)))
+            if (this.Multi && this.markBrush != undefined && this.IsMarked(entry)) { root.Box(x + 2, y, w - 4, h, this.markBrush, undefined, 3) }
+            var cx = x
+            for (var i = 0; i < this.Columns.Count; i = i + 1) {
+                var column = this.Columns[i]
+                var cwid = this.ColumnWidthOf(i, w)
+                root.PushClip(cx, y, UI.M.Max(0, cwid - 6), h)
+                var ty = y + (h - this.TextHeight(root)) / 2
+                if (i == 0) {
+                    Dialogs.Look.Icon(entry.Icon).DrawSymbol(root, cx + 14, y + (h - 16) / 2, 16, Dialogs.Look.IconBrush(root, entry.Icon))
+                    this.DrawString(root, cx + 40, ty, entry.Name, textColor)
+                } else {
+                    var value = UI.M.Text(UI.M.Member(entry, column.Member))
+                    if (column.Member == "Size") {
+                        // (sizes to the right, as numbers are)
+                        this.DrawString(root, cx + cwid - 16 - this.TextWidth(root, value), ty, value, dim)
+                    } else { this.DrawString(root, cx + 10, ty, value, dim) }
+                }
+                root.PopClip()
+                cx = cx + cwid
+            }
+        }
+
+        // ---- multiple selection ----
+        public bool IsMarked(Dialogs.Entry entry) {
+            foreach (m in this.Marks) {
+                Dialogs.Entry e = m
+                if (e.Path == entry.Path) { return true }
+            }
+            return false
+        }
+
+        // Forgets the marks (the folder or the rows changed); nobody is told.
+        public undefined ClearMarks() {
+            this.Marks.Clear()   // (the entries belong to the rows; the list stays)
+            this.SelectAnchor = -1
+        }
+
+        // The marks are the files of the rows `a` to `b` (the folders between are skipped).
+        public undefined MarkRange(defined int a, defined int b) {
+            var from = UI.M.Max(UI.M.Min(a, b), 0)
+            var to = UI.M.Max(a, b)
+            var found = new List<Dialogs.Entry>()
+            for (var i = from; i <= to && i < this.Items.Count; i = i + 1) {
+                Dialogs.Entry e = this.Items[i]!Dialogs.Entry
+                if (!e.Folder) { found.Add(e) }
+            }
+            replace this.Marks = take found
+            this.fileDialog.MarksChanged()
+        }
+
+        // Ctrl+A: all files of the rows shown.
+        public undefined MarkAll() {
+            this.MarkRange(0, this.Items.Count - 1)
+            if (this.SelectAnchor < 0) { this.SelectAnchor = 0 }
+        }
+
+        // Ctrl+click: the file of the row is marked or not (a folder: nothing).
+        public undefined Toggle(defined int index) {
+            if (index < 0 || index >= this.Items.Count) { return }
+            Dialogs.Entry entry = this.Items[index]!Dialogs.Entry
+            if (entry.Folder) { return }
+            var found = new List<Dialogs.Entry>()
+            var was = false
+            foreach (m in this.Marks) {
+                Dialogs.Entry e = m
+                if (e.Path == entry.Path) { was = true } else { found.Add(e) }
+            }
+            if (!was) { found.Add(entry) }
+            replace this.Marks = take found
+            this.fileDialog.MarksChanged()
+        }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            if (!this.Multi || button != 1 || this.OverBar(px, py)) {
+                base.MouseDown(root, button, px, py)
+                return
+            }
+            var index = this.RowAt(root, px, py)
+            var shift = UI.Keyboard.Shift(root.Modifiers)
+            var ctrl = UI.Keyboard.Shortcut(root.Modifiers)
+            if (index >= 0 && shift) {
+                if (this.SelectAnchor < 0) { this.SelectAnchor = this.SelectedIndex >= 0 ? this.SelectedIndex : index }
+                this.Select(index)
+                this.MarkRange(this.SelectAnchor, index)
+                return
+            }
+            if (index >= 0 && ctrl) {
+                this.Select(index)
+                this.SelectAnchor = index
+                this.Toggle(index)
+                return
+            }
+            // (a plain click: the row alone; a double click is the base's, it activates)
+            base.MouseDown(root, button, px, py)
+            this.SelectAnchor = index
+            this.MarkRange(index, index)
+        }
+
+        // Shift+arrows, Home, End, PageUp and PageDown widen the marks from the anchor; the same without Shift mark the row alone.
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (!this.Multi || key == UI.Keys.Enter) {
+                base.KeyDown(root, key, mod)
+                return
+            }
+            var before = this.SelectedIndex
+            base.KeyDown(root, key, mod)
+            if (key != UI.Keys.Down && key != UI.Keys.Up && key != UI.Keys.Home && key != UI.Keys.End && key != UI.Keys.PageUp && key != UI.Keys.PageDown) { return }
+            var index = this.SelectedIndex
+            if (UI.Keyboard.Shift(mod)) {
+                if (this.SelectAnchor < 0) { this.SelectAnchor = before >= 0 ? before : index }
+                this.MarkRange(this.SelectAnchor, index)
+            } else {
+                this.SelectAnchor = index
+                this.MarkRange(index, index)
+            }
+        }
+
+        // A click on a title sorts by the column (again: the other way round) - the dialog sorts, folders stay first.
+        public override undefined HeaderClick(UI.Root root, defined int px, defined int py) {
+            if (py < this.Ay + 1 || py >= this.Ay + 1 + this.HeaderHeight) { return }
+            var x = this.Ax + 1
+            for (var i = 0; i < this.Columns.Count; i = i + 1) {
+                var w = this.ColumnWidthOf(i, this.ViewW)
+                if (px >= x && px < x + w) {
+                    this.fileDialog.SortBy(this.Columns[i].Member)
+                    return
+                }
+                x = x + w
+            }
+        }
+    }
+
+    // The address bar: the folders from the root to the open one as parts with chevrons between them ("Home > ann > Pictures"); a click on a part opens
+    // that folder, a click beside the parts (or Ctrl+L, Alt+D) turns it into a text field for a path. When the parts do not fit, the first ones give way to
+    // "..." (which opens the folder before the first one shown).
+    class AddressBar : UI.Element {
+        Dialogs.FileDialog fileDialog
+        public List<string> Paths
+        // where the parts were drawn (screen x and width; -1: not shown), and the part under the pointer
+        List<int> partX
+        List<int> partW
+        defined int hot = -1
+        defined int moreX = -1
+        defined int moreW = 0
+        string morePath = ""
+
+        construct(Dialogs.FileDialog owner) : base(0, 0, -1, 32) {
+            this.fileDialog = owner
+            this.Paths = new List<string>()
+            this.partX = new List<int>()
+            this.partW = new List<int>()
+        }
+
+        public undefined SetPath(string path) {
+            replace this.Paths = Dialogs.Crumbs.Of(path)
+            this.Invalidate()
+        }
+
+        public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
+            this.Cw = 120
+            this.Ch = 32
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            if (!this.NeedsDraw(root, ax, ay)) { return }
+            var theme = root.Theme
+            defined int radius = UI.M.Min(theme.Radius, 4)
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(Dialogs.Look.Control(root, false)), new Pen(Dialogs.Look.Stroke(root), 1), radius)
+            var h = this.ActualHeight
+            Brush text = theme.Text
+            Brush dim = new SolidBrush(UI.Theme.FromRgb(Dialogs.Look.Secondary(root)))
+            var first = "Folder"
+            if (this.Paths.Count == 1) { first = "Drive" }
+            Dialogs.Look.Icon(first).DrawSymbol(root, ax + 10, ay + (h - 16) / 2, 16, Dialogs.Look.IconBrush(root, first))
+            // which parts fit: from the last one backwards
+            var room = this.ActualWidth - 40 - 24
+            defined int start = this.Paths.Count
+            var used = 0
+            while (start > 0) {
+                var wPart = this.TextWidth(root, Dialogs.Crumbs.Label(this.Paths[start - 1])) + 16 + 18
+                if (used + wPart > room && start < this.Paths.Count) { break }
+                used = used + wPart
+                start = start - 1
+            }
+            // (the lists stay and are filled again: a new list in the field with `=` would keep every old one until the bar goes - it is painted again and again)
+            this.partX.Clear()
+            this.partW.Clear()
+            var x = ax + 34
+            this.moreX = -1
+            if (start > 0) {
+                var more = "..."
+                var mw = this.TextWidth(root, more) + 16
+                if (this.Hover && this.hot == -2) { root.Box(x, ay + 4, mw, h - 8, new SolidBrush(Dialogs.Look.Subtle(root, 1)), undefined, radius) }
+                this.DrawString(root, x + 8, ay + (h - this.TextHeight(root)) / 2, more, text)
+                this.moreX = x
+                this.moreW = mw
+                this.morePath = this.Paths[start - 1]
+                x = x + mw
+                Dialogs.Look.Icon("ChevronRight").DrawSymbol(root, x + 2, ay + (h - 14) / 2, 14, dim)
+                x = x + 18
+            }
+            root.PushClip(ax + 1, ay + 1, UI.M.Max(0, this.ActualWidth - 2), UI.M.Max(0, h - 2))
+            for (var i = 0; i < this.Paths.Count; i = i + 1) {
+                if (i < start) {
+                    this.partX.Add(-1)
+                    this.partW.Add(0)
+                    continue
+                }
+                var label = Dialogs.Crumbs.Label(this.Paths[i])
+                var pw = this.TextWidth(root, label) + 16
+                if (this.Hover && this.hot == i) { root.Box(x, ay + 4, pw, h - 8, new SolidBrush(Dialogs.Look.Subtle(root, (this.Pressed ?? false) ? 2 : 1)), undefined, radius) }
+                this.DrawString(root, x + 8, ay + (h - this.TextHeight(root)) / 2, label, text)
+                this.partX.Add(x)
+                this.partW.Add(pw)
+                x = x + pw
+                if (i < this.Paths.Count - 1) {
+                    Dialogs.Look.Icon("ChevronRight").DrawSymbol(root, x + 2, ay + (h - 14) / 2, 14, dim)
+                    x = x + 18
+                }
+            }
+            root.PopClip()
+        }
+
+        // The part at the screen position: its index, -2 for "...", -1 beside the parts.
+        defined int PartAt(defined int px) {
+            if (this.moreX >= 0 && px >= this.moreX && px < this.moreX + this.moreW) { return -2 }
+            for (var i = 0; i < this.partX.Count; i = i + 1) {
+                if (this.partX[i] >= 0 && px >= this.partX[i] && px < this.partX[i] + this.partW[i]) { return i }
+            }
+            return -1
+        }
+
+        public override undefined Hover(UI.Root root, defined int px, defined int py) {
+            var at = this.PartAt(px)
+            if (at != this.hot) {
+                this.hot = at
+                this.Invalidate()
+            }
+        }
+
+        public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
+            this.Pressed = false
+            if (button != 1 || !this.Contains(px, py)) { return }
+            var at = this.PartAt(px)
+            if (at == -2) { this.fileDialog.Navigate(this.morePath) }
+            else if (at >= 0) { this.fileDialog.Navigate(this.Paths[at]) }
+            else { this.fileDialog.EditAddress() }
+        }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            if (button == 1) { this.Pressed = true }
+        }
+    }
+
+    // The common part of OpenFileDialog, SaveFileDialog and FolderBrowserDialog, in the look of the file dialogs of Windows 11: on top Back, Forward, Up and
+    // Refresh, the address bar and the search box; on the left the navigation pane (home, the user's folders, the current and the temporary folder, the drives
+    // or mount points); on the right the content of the folder (name, date, type, size); below the name, the file type, the primary button and Cancel.
+    // Double click or Enter on a folder opens it, on a file chooses it; Backspace on the list or Alt+Up goes up, Alt+Left/Right back and forward, F5 reads
+    // the folder again, Ctrl+L or Alt+D edits the address, Ctrl+F or Ctrl+E searches.
     class FileDialog {
         // The caption of the window.
-        string Title = ""
+        public string Title = ""
         // The file types: pairs of a text and patterns, "Text files|*.txt|Pictures|*.png;*.bmp|All files|*.*" ("" = all files).
-        string Filter = ""
+        public string Filter = ""
         // The type chosen at the start and at the end (counted from 1, like in .NET).
-        defined int FilterIndex = 1
-        // The chosen file (full path) - also a name or path to start with.
-        string FileName = ""
+        public defined int FilterIndex = 1
+        // The chosen file (full path) - also a name or path to start with. With OpenFileDialog.MultiSelect: the first of FileNames.
+        public string FileName = ""
+        // All files chosen (full paths): the one of FileName, or - with OpenFileDialog.MultiSelect - the whole selection in the order of the list. Empty until OK.
+        // The list belongs to the dialog and goes with it: whoever needs the names longer keeps a list of his own, `var names = copy dialog.FileNames`
+        // (`OpenFileDialog.ShowMultiple` does that and gives the copy to its caller).
+        public List<string> FileNames
         // The folder to start in ("" = the folder of FileName, else the current directory).
-        string InitialDirectory = ""
+        public string InitialDirectory = ""
         // Appended to a name without an extension ("txt" or ".txt"); "" = the extension of the chosen type if it has exactly one.
-        string DefaultExt = ""
+        public string DefaultExt = ""
         // Also names that start with "."
-        bool ShowHiddenFiles = false
+        public bool ShowHiddenFiles = false
+        // The material behind the dialog (Backdrop.Mica, Acrylic, None): Dialogs.DialogWindow.DefaultBackdrop unless it is set.
+        public Backdrop Backdrop = Dialogs.DialogWindow.DefaultBackdrop
 
-        Dialogs.DialogWindow dialog
-        string current = ""
-        UI.ListView list
-        UI.TextBox nameBox
-        UI.TextBox placeBox
-        UI.Label status
-        UI.Button typeButton
-        UI.ListBox places
-        List placePaths
+        public Dialogs.DialogWindow Dialog
+        public string Current = ""
+        public Dialogs.FileList LstFiles
+        public UI.TextBox NameBox
+        public UI.TextBox TxtPlace
+        public UI.TextBox SearchBox
+        public Dialogs.AddressBar AddressBar
+        public UI.Label Status
+        public Dialogs.DropButton TypeButton
+        public Dialogs.NavPane NavPlaces
+        public Dialogs.FlatButton BtnBack
+        public Dialogs.FlatButton BtnForward
+        public Dialogs.FlatButton BtnUp
         // the rows of the file type menu while it is open (the menu does not own them)
-        List typeRows
-        List filterNames
-        List filterPatterns
-        defined int filterAt = 0
-        bool foldersOnly = false
-        string acceptText = "Open"
-        string defaultTitle = "Open"
+        List<UI.MenuItem> typeRows
+        public List<string> FilterNames
+        public List<string> FilterPatterns
+        public defined int FilterAt = 0
+        public bool FoldersOnly = false
+        // Several files can be chosen (set by OpenFileDialog from MultiSelect; never by the others)
+        public bool AllowMulti = false
+        // the text that stands for the selection in the name box when the names are too long ("3 files")
+        string multiText = ""
+        public string AcceptText = "Open"
+        public string DefaultTitle = "Open"
+        // the folders before and after the open one (Back, Forward)
+        public List<string> BackStack
+        public List<string> ForwardStack
+        // the rows of the open folder (all of them; the list shows those that match the search) and how they are sorted
+        public List<Dialogs.Entry> Rows
+        public string SortMember = "Name"
+        public bool SortDescending = false
+        bool syncingPlaces = false
+        bool isEditing = false
+
+        construct() {
+            this.BackStack = new List<string>()
+            this.ForwardStack = new List<string>()
+            this.Rows = new List<Dialogs.Entry>()
+            this.FileNames = new List<string>()
+        }
 
         // Shows the dialog; Dialogs.DialogResult.OK when a file was chosen (then in FileName), else Cancel.
-        Dialogs.DialogResult ShowDialog() {
+        public Dialogs.DialogResult ShowDialog() {
             this.ParseFilter()
-            this.dialog = new Dialogs.DialogWindow(this.Title == "" ? this.defaultTitle : this.Title, 760, 480)
+            this.FileNames.Clear()
+            this.Dialog = new Dialogs.DialogWindow(this.Title == "" ? this.DefaultTitle : this.Title, 920, 580)
+            if (this.Backdrop != this.Dialog.Backdrop) { this.Dialog.Backdrop = this.Backdrop }
             this.Build()
             var start = this.InitialDirectory
             if (start == "" && this.FileName != "" && IO.Path.GetDirectoryName(this.FileName) != "") { start = IO.Path.GetDirectoryName(this.FileName) }
             if (start == "" || !this.Navigate(start)) { this.Navigate(IO.Directory.GetCurrentDirectory()) }
-            if (this.FileName != "") { this.nameBox.SetText(IO.Path.GetFileName(this.FileName)) }
-            this.dialog.root.SetFocus(this.nameBox)
-            var result = this.dialog.Run()
-            this.FilterIndex = this.filterAt + 1
-            this.dialog = undefined
+            // (where the dialog started is no step back)
+            replace this.BackStack = new List<string>()
+            this.UpdateButtons()
+            if (this.FileName != "") { this.NameBox.SetText(IO.Path.GetFileName(this.FileName)) }
+            this.Dialog.Root.SetFocus(this.NameBox)
+            var result = this.Dialog.Run()
+            this.FilterIndex = this.FilterAt + 1
+            this.Dialog = undefined
             return result
         }
 
-        undefined Build() {
-            var body = this.dialog.body
+        public undefined Build() {
+            var root = this.Dialog.Root
+            var frame = new UI.Grid()
 
-            // top: up, home, the folder
-            var top = new UI.Grid()
-            top.Margin = new UI.Thickness(8, 8, 8, 4)
-            top.SetColumns("auto, auto, *")
-            top.SetRows("auto")
-            var up = new UI.Button("Up", 0, 0, 64, 26)
-            up.Icon = UI.Icons.Up()
-            up.IconSize = 12
-            up.OnClick = func () on this => { this.GoUp() }
-            var home = new UI.Button("Home", 0, 0, 80, 26)
-            home.Icon = UI.Icons.Home()
-            home.IconSize = 12
-            home.OnClick = func () on this => { this.Navigate(this.Home()) }
-            this.placeBox = new UI.TextBox("", 0, 0, -1, 26)
-            this.placeBox.Margin = new UI.Thickness(6, 0, 0, 0)
-            this.placeBox.OnEnter = func () on this => { this.Navigate(this.placeBox.Text) }
-            top.AddAt(up, 0, 0)
-            top.AddAt(home, 0, 1)
-            top.AddAt(this.placeBox, 0, 2)
-            body.AddDocked(top, UI.Dock.Top)
+            frame.SetColumns("*")
+            frame.SetRows("auto, *, auto")
 
-            // bottom: name, type, the buttons, a line for problems
+            // on top: the navigation, the address, the search
+            var gridTop = new UI.Grid()
+            gridTop.Margin = new UI.Thickness(10, 10, 14, 8)
+            gridTop.SetColumns("auto, auto, auto, auto, *, 240")
+            gridTop.SetRows("auto")
+
+            this.BtnBack = new Dialogs.FlatButton("Back", Dialogs.Texts.Get("file.back"))
+            this.BtnBack.OnClick = func () on this => { this.GoBack() }
+            this.BtnForward = new Dialogs.FlatButton("Forward", Dialogs.Texts.Get("file.forward"))
+            this.BtnForward.OnClick = func () on this => { this.GoForward() }
+            this.BtnUp = new Dialogs.FlatButton("Up", Dialogs.Texts.Get("file.up"))
+            this.BtnUp.OnClick = func () on this => { this.GoUp() }
+
+            var btnRefresh = new Dialogs.FlatButton("Refresh", Dialogs.Texts.Get("file.refresh"))
+            btnRefresh.OnClick = func () on this => { this.Refresh() }
+            btnRefresh.Margin = new UI.Thickness(0, 0, 8, 0)
+
+            this.AddressBar = new Dialogs.AddressBar(this)
+
+            this.TxtPlace = new Dialogs.FluentTextBox()
+            this.TxtPlace.Visible = false
+            this.TxtPlace.OnEnter = func () on this => {
+                if (this.Navigate(this.TxtPlace.Text)) { this.EndEdit() }
+            }
+
+            this.SearchBox = new Dialogs.FluentTextBox()
+            this.SearchBox.Margin = new UI.Thickness(8, 0, 0, 0)
+            this.SearchBox.OnChange = func () on this => { this.ShowRows() }
+
+            var magnifier = new Dialogs.Symbol(Dialogs.Look.Icon("Search"), 16)
+            magnifier.Width = 32
+            magnifier.Height = 32
+            magnifier.HorizontalAlign = UI.HAlign.End
+
+            gridTop.AddAt(this.BtnBack, 0, 0)
+            gridTop.AddAt(this.BtnForward, 0, 1)
+            gridTop.AddAt(this.BtnUp, 0, 2)
+            gridTop.AddAt(btnRefresh, 0, 3)
+            gridTop.AddAt(this.AddressBar, 0, 4)
+            gridTop.AddAt(this.TxtPlace, 0, 4)
+            gridTop.AddAt(this.SearchBox, 0, 5)
+            gridTop.AddAt(magnifier, 0, 5)
+            frame.AddAt(gridTop, 0, 0)
+
+            // the middle: the places, the content of the folder
+            var gridMiddle = new UI.Grid()
+            gridMiddle.SetColumns("auto, *")
+            gridMiddle.SetRows("*")
+
+            this.NavPlaces = new Dialogs.NavPane()
+            this.NavPlaces.Margin = new UI.Thickness(6, 0, 6, 0)
+            this.FillPlacesPane()
+            this.NavPlaces.OnSelect = func () on this => {
+                if (this.syncingPlaces) { return }
+                var i = this.NavPlaces.SelectedIndex
+                if (i < 0) { return }
+                Dialogs.Place place = this.NavPlaces.Items[i]!Dialogs.Place
+                if (!place.Separator) { this.Navigate(place.Path) }
+            }
+
+            gridMiddle.AddAt(this.NavPlaces, 0, 0)
+
+            var layer = new Dialogs.LayerPanel()
+            layer.Margin = new UI.Thickness(0, 0, 12, 0)
+
+            this.LstFiles = new Dialogs.FileList(this)
+            this.LstFiles.Margin = new UI.Thickness(4, 4, 4, 4)
+            this.LstFiles.AddColumn(Dialogs.Texts.Get("column.name"), "Name", -1)
+            this.LstFiles.AddColumn(Dialogs.Texts.Get("column.modified"), "Modified", 172)
+            if (!this.FoldersOnly) {
+                this.LstFiles.AddColumn(Dialogs.Texts.Get("column.type"), "Kind", 130)
+                this.LstFiles.AddColumn(Dialogs.Texts.Get("column.size"), "Size", 90)
+            }
+            this.LstFiles.Multi = this.AllowMulti && !this.FoldersOnly
+            this.LstFiles.OnSelect = func () on this => { this.Selected() }
+            this.LstFiles.OnActivate = func () on this => { this.Activated() }
+
+            layer.Add(this.LstFiles)
+
+            gridMiddle.AddAt(layer, 0, 1)
+            frame.AddAt(gridMiddle, 1, 0)
+
+            // below: the name and the type, the buttons, a line for problems
             var bottom = new UI.Grid()
-            bottom.Margin = new UI.Thickness(8, 4, 8, 8)
+            bottom.Margin = new UI.Thickness(16, 14, 14, 14)
             bottom.SetColumns("auto, *, auto")
-            bottom.SetRows("auto, auto, auto")
-            var nameLabel = new UI.Label(this.foldersOnly ? "Folder:" : "File name:")
+            bottom.SetRows("auto, auto")
+
+            var nameLabel = new UI.Label(this.FoldersOnly ? Dialogs.Texts.Get("file.folderLabel") : Dialogs.Texts.Get("file.nameLabel"))
             nameLabel.VerticalAlign = UI.VAlign.Center
-            this.nameBox = new UI.TextBox("", 0, 0, -1, 26)
-            this.nameBox.Margin = new UI.Thickness(6, 2, 6, 2)
-            this.nameBox.OnEnter = func () on this => { this.AcceptName() }
-            var accept = new UI.Button(this.acceptText, 0, 0, 96, 28)
+            nameLabel.Margin = new UI.Thickness(0, 0, 12, 0)
+
+            this.NameBox = new Dialogs.FluentTextBox()
+            this.NameBox.OnEnter = func () on this => { this.AcceptName() }
+
+            this.TypeButton = new Dialogs.DropButton(this.FilterNames[this.FilterAt])
+            this.TypeButton.Width = 232
+            this.TypeButton.Margin = new UI.Thickness(8, 0, 0, 0)
+            this.TypeButton.OnClick = func () on this => { this.OpenFiletypeChoice() }
+
+            var accept = new Dialogs.FluentButton(this.AcceptText, 112, 32)
+            accept.Accent = true
             accept.OnClick = func () on this => { this.AcceptName() }
-            var typeLabel = new UI.Label("Type:")
-            typeLabel.VerticalAlign = UI.VAlign.Center
-            this.typeButton = new UI.Button(this.filterNames[this.filterAt], 0, 0, -1, 28)
-            this.typeButton.Margin = new UI.Thickness(6, 2, 6, 2)
-            this.typeButton.OnClick = func () on this => { this.ChooseType() }
-            var cancel = new Dialogs.DialogButton("Cancel", this.dialog, Dialogs.DialogResult.Cancel)
-            this.status = new UI.Label("")
-            this.status.Color = new SolidBrush(UI.Color.Rgb(230, 90, 90))
+
+            var cancel = new Dialogs.DialogButton(UI.Texts.Get("button.cancel"), this.Dialog, Dialogs.DialogResult.Cancel)
+            cancel.Width = 112
+
+            var buttonPanel = new UI.StackPanel(0, 0, -1, -1, true, 8, 0)
+            buttonPanel.HorizontalAlign = UI.HAlign.End
+            buttonPanel.Margin = new UI.Thickness(0, 12, 0, 0)
+            buttonPanel.Add(accept)
+            buttonPanel.Add(cancel)
+
+            this.Status = new UI.Label("")
+            this.Status.Color = new SolidBrush(UI.Color.Rgb(230, 90, 90))
+            this.Status.VerticalAlign = UI.VAlign.Center
+            this.Status.Margin = new UI.Thickness(0, 12, 0, 0)
+
             bottom.AddAt(nameLabel, 0, 0)
-            bottom.AddAt(this.nameBox, 0, 1)
-            bottom.AddAt(accept, 0, 2)
-            if (!this.foldersOnly) {
-                bottom.AddAt(typeLabel, 1, 0)
-                bottom.AddAt(this.typeButton, 1, 1)
+
+            if (this.FoldersOnly) {
+                bottom.AddAt(this.NameBox, 0, 1, 1, 2)
+            } else {
+                bottom.AddAt(this.NameBox, 0, 1)
+                bottom.AddAt(this.TypeButton, 0, 2)
             }
-            bottom.AddAt(cancel, 1, 2)
-            bottom.AddAt(this.status, 2, 0, 1, 3)
-            body.AddDocked(bottom, UI.Dock.Bottom)
 
-            // left: the places
-            this.places = new UI.ListBox(0, 0, 150, -1)
-            this.places.Margin = new UI.Thickness(8, 4, 4, 4)
-            this.FillPlaces()
-            this.places.OnSelect = func () on this => {
-                var i = this.places.SelectedIndex
-                if (i >= 0) { this.Navigate(this.placePaths[i]) }
-            }
-            body.AddDocked(this.places, UI.Dock.Left)
+            bottom.AddAt(this.Status, 1, 0, 1, 2)
+            bottom.AddAt(buttonPanel, 1, 2)
+            frame.AddAt(bottom, 2, 0)
+            this.Dialog.Body.Add(frame)
 
-            // the content of the folder
-            this.list = new UI.ListView(0, 0, -1, -1)
-            this.list.Margin = new UI.Thickness(4, 4, 8, 4)
-            this.list.AddColumn("Name", "name", -1)
-            if (!this.foldersOnly) { this.list.AddColumn("Size", "size", 80) }
-            this.list.AddColumn("Modified", "modified", 140)
-            this.list.OnSelect = func () on this => { this.Selected() }
-            this.list.OnActivate = func () on this => { this.Activated() }
-            body.Add(this.list)
-
-            this.dialog.root.onKeyPreview = func (int key, int mod) on this => {
-                if (key == UI.Keys.Escape()) {
-                    this.dialog.Close(Dialogs.DialogResult.Cancel)
-                    return true
-                }
-                if (key == UI.Keys.Backspace() && this.dialog.root.focusElement == this.list) {
-                    this.GoUp()
-                    return true
-                }
-                return false
+            root.OnKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.HandleKeyPress(key, mod) }
+            root.OnTick = func () on this => {
+                // (the address goes back to its parts when the text field lost the keyboard)
+                if (this.isEditing && this.Dialog != undefined && this.Dialog.Root.FocusedElement != this.TxtPlace) { this.EndEdit() }
             }
         }
 
-        undefined ParseFilter() {
-            this.filterNames = new List()
-            this.filterPatterns = new List()
+        // The keys of the dialog (before the element with the keyboard gets them).
+        bool HandleKeyPress(UI.Keys key, UI.KeyMods mod) {
+            var root = this.Dialog.Root
+            if (key == UI.Keys.Escape) {
+                if (this.isEditing) {
+                    this.EndEdit()
+                    root.SetFocus(this.LstFiles)
+                    return true
+                }
+                this.Dialog.Close(Dialogs.DialogResult.Cancel)
+                return true
+            }
+            if (this.LstFiles.Multi && root.FocusedElement == this.LstFiles && key == UI.Keys.A && UI.Keyboard.Shortcut(mod)) {
+                this.LstFiles.MarkAll()
+                return true
+            }
+            if (key == UI.Keys.Backspace && root.FocusedElement == this.LstFiles) {
+                this.GoUp()
+                return true
+            }
+            var alt = UI.Keyboard.Alt(mod)
+            var ctrl = UI.Keyboard.Shortcut(mod)
+            if (alt && key == UI.Keys.Left) {
+                this.GoBack()
+                return true
+            }
+            if (alt && key == UI.Keys.Right) {
+                this.GoForward()
+                return true
+            }
+            if (alt && key == UI.Keys.Up) {
+                this.GoUp()
+                return true
+            }
+            if (key == UI.Keys.F5) {
+                this.Refresh()
+                return true
+            }
+            if ((ctrl && key == UI.Keys.L) || (alt && key == UI.Keys.D)) {
+                this.EditAddress()
+                return true
+            }
+            if (ctrl && (key == UI.Keys.F || key == UI.Keys.E)) {
+                root.SetFocus(this.SearchBox)
+                return true
+            }
+            return false
+        }
+
+        public undefined ParseFilter() {
+            replace this.FilterNames = new List<string>()
+            replace this.FilterPatterns = new List<string>()
+
             if (this.Filter != "") {
-                any parts = this.Filter.Split("|")
+                var parts = this.Filter.Split("|")
                 for (var i = 0; i + 1 < parts.length; i = i + 2) {
-                    this.filterNames.Add(parts[i])
-                    this.filterPatterns.Add(parts[i + 1])
+                    this.FilterNames.Add(take parts[i])
+                    this.FilterPatterns.Add(take parts[i + 1])
                 }
             }
-            if (this.filterNames.Count == 0) {
-                this.filterNames.Add("All files (*.*)")
-                this.filterPatterns.Add("*")
+
+            if (this.FilterNames.Count == 0) {
+                this.FilterNames.Add(Dialogs.Texts.Get("filter.all"))
+                this.FilterPatterns.Add("*")
             }
-            this.filterAt = UI.M.Clamp(this.FilterIndex - 1, 0, this.filterNames.Count - 1)
+
+            this.FilterAt = UI.M.Clamp(this.FilterIndex - 1, 0, this.FilterNames.Count - 1)
         }
 
         // The user's folder: the home directory, else the current one.
-        string Home() {
+        string GetHomeDirectory() {
             var home = IO.Directory.GetHomeDirectory()
             if (home == "") { return IO.Directory.GetCurrentDirectory() }
             return home
         }
 
-        undefined FillPlaces() {
-            this.placePaths = new List()
+        // The places: home and the user's folders (the names of user-dirs.dirs on Linux), the current and the temporary folder, then the drives.
+        undefined FillPlacesPane() {
             var home = IO.Directory.GetHomeDirectory()
+
             if (home != "") {
-                this.AddPlace("Home", home)
-                foreach (sub in ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"]) {
-                    var folder = IO.Path.Combine(home, sub)
-                    if (IO.Directory.Exists(folder)) { this.AddPlace(sub, folder) }
+                this.AddPlace(Dialogs.Texts.Get("place.home"), home, "Home")
+                this.AddPlace("", "", "")
+
+                string dirs = ""
+
+                try {
+                    var file = IO.Path.Combine(home, ".config/user-dirs.dirs")
+                    if (IO.File.Exists(file)) { dirs = IO.File.ReadAllText(file) }
+                }
+                catch (IO.IOException e)
+                {
+                    dirs = ""
+                }
+
+                var keys = ["DESKTOP", "DOWNLOAD", "DOCUMENTS", "PICTURES", "MUSIC", "VIDEOS"]
+                var subs = ["Desktop", "Downloads", "Documents", "Pictures", "Music", "Videos"]
+
+                for (var i = 0; i < subs.length; i++) {
+                    string sub = subs[i]
+                    var folder = Dialogs.Places.UserDir(dirs, home, keys[i])
+                    if (folder == "")
+                    { folder = IO.Path.Combine(home, sub) }
+                    if (IO.Directory.Exists(folder))
+                    { this.AddPlace(Dialogs.Texts.Get("place." + sub.ToLower()), folder, sub) }
                 }
             }
-            this.AddPlace("Current folder", IO.Directory.GetCurrentDirectory())
-            this.AddPlace("Temporary", IO.Path.GetTempPath())
-            foreach (drive in IO.Directory.GetLogicalDrives()) { this.AddPlace(drive == "/" ? "Root (/)" : drive, drive) }
+
+            this.AddPlace(Dialogs.Texts.Get("place.current"), IO.Directory.GetCurrentDirectory(), "Current")
+            this.AddPlace(Dialogs.Texts.Get("place.temporary"), IO.Path.GetTempPath(), "Temporary")
+            this.AddPlace("", "", "")
+
+            var drives = IO.Directory.GetLogicalDrives()
+
+            if (drives.Count == 1 && drives[0] == "/") {
+                string mounts = ""
+                try {
+                    if (IO.File.Exists("/proc/mounts")) { mounts = IO.File.ReadAllText("/proc/mounts") }
+                } catch (IO.IOException e) { mounts = "" }
+                foreach (point in Dialogs.Places.Mounts(mounts, IO.Directory.GetHomeDirectory())) {
+                    string p = point
+                    this.AddPlace(p == "/" ? Dialogs.Texts.Get("place.root") : IO.Path.GetFileName(p), p, Dialogs.Places.DriveIcon(p))
+                }
+            } else {
+                foreach (drive in drives) {
+                    string d = drive!string
+                    this.AddPlace(d == "/" ? Dialogs.Texts.Get("place.root") : Dialogs.Crumbs.Label(d), d, "Drive")
+                }
+            }
         }
 
-        undefined AddPlace(string text, string path) {
-            this.places.Add(text)
-            this.placePaths.Add(path)
+        undefined AddPlace(string text, string path, string icon)
+        { this.NavPlaces.Add(new Dialogs.Place(text, path, icon)) }
+
+        // Selects the place of the open folder in the navigation pane (none when it is no place) - without opening it again.
+        undefined SyncPlaces() {
+            var found = -1
+
+            for (var i = 0; i < this.NavPlaces.Count; i = i + 1) {
+                Dialogs.Place place = this.NavPlaces.Items[i]!Dialogs.Place
+                if (!place.Separator && Dialogs.FileDialog.IsSameFolder(place.Path, this.Current)) {
+                    found = i
+                    break
+                }
+            }
+
+            this.syncingPlaces = true
+            this.NavPlaces.Select(found)
+            this.syncingPlaces = false
         }
 
-        undefined GoUp() {
-            var parent = IO.Directory.GetParent(this.current)
+        static bool IsSameFolder(string a, string b) {
+            var x = a
+            var y = b
+            while (x.Length > 1 && (x.EndsWith("/") || x.EndsWith("\\"))) { x = x.Substring(0, x.Length - 1) }
+            while (y.Length > 1 && (y.EndsWith("/") || y.EndsWith("\\"))) { y = y.Substring(0, y.Length - 1) }
+            return x == y
+        }
+
+        public undefined GoUp() {
+            var parent = IO.Directory.GetParent(this.Current)
             if (parent != undefined) { this.Navigate(parent) }
         }
 
+        public undefined GoBack() {
+            if (this.BackStack.Count == 0) { return }
+            string to = this.BackStack[this.BackStack.Count - 1]
+            this.BackStack.RemoveAt(this.BackStack.Count - 1)
+            var from = this.Current
+            if (this.ShowFolder(to)) { this.ForwardStack.Add(from) }
+            this.UpdateButtons()
+        }
+
+        public undefined GoForward() {
+            if (this.ForwardStack.Count == 0) { return }
+
+            string to = this.ForwardStack[this.ForwardStack.Count - 1]
+            this.ForwardStack.RemoveAt(this.ForwardStack.Count - 1)
+
+            var from = this.Current
+
+            if (this.ShowFolder(to))
+            {
+                this.BackStack.Add(from)
+            }
+
+            this.UpdateButtons()
+        }
+
+        // Reads the open folder again.
+        public undefined Refresh()
+        { this.ShowFolder(this.Current) }
+
+        undefined UpdateButtons() {
+            if (this.BtnBack == undefined) { return }
+            this.BtnBack.Enabled = this.BackStack.Count > 0
+            this.BtnForward.Enabled = this.ForwardStack.Count > 0
+            this.BtnUp.Enabled = this.Current != "" && IO.Directory.GetParent(this.Current) != undefined
+        }
+
+        // The address as a text field (Ctrl+L): Enter opens the path, Escape gives the parts back.
+        public undefined EditAddress() {
+            this.isEditing = true
+            this.AddressBar.Visible = false
+            this.TxtPlace.Visible = true
+            this.TxtPlace.SetText(this.Current)
+            this.TxtPlace.SelectAll()
+            this.Dialog.Root.SetFocus(this.TxtPlace)
+        }
+
+        public undefined EndEdit() {
+            this.isEditing = false
+            this.TxtPlace.Visible = false
+            this.AddressBar.Visible = true
+        }
+
+        // Opens the folder (a step for Back); false (and a message below) if it cannot be read.
+        public bool Navigate(string folder) {
+            var from = this.Current
+            if (!this.ShowFolder(folder)) { return false }
+            if (from != "" && !Dialogs.FileDialog.IsSameFolder(from, this.Current)) {
+                this.BackStack.Add(from)
+                this.ForwardStack.Clear()
+            }
+            this.UpdateButtons()
+            return true
+        }
+
         // Shows the folder; false (and a message below) if it cannot be read.
-        bool Navigate(string folder) {
+        bool ShowFolder(string folder) {
             var full = ""
             try { full = IO.Path.GetFullPath(folder) } catch (IO.IOException e) {
-                this.status.Text = e.message
+                this.Status.Text = e.Message
                 return false
             }
-            var rows = new List()
+            var found = new List<Dialogs.Entry>()
             try {
                 foreach (dir in IO.Directory.GetDirectories(full)) {
-                    var name = IO.Path.GetFileName(dir)
+                    string path = dir!string
+                    var name = IO.Path.GetFileName(path)
                     if (this.ShowHiddenFiles || !name.StartsWith(".")) {
-                        rows.Add(new Dialogs.Entry(name + IO.Path.DirectorySeparatorChar, dir, true, "", Dialogs.FileDialog.Time(dir, true)))
+                        var entry = new Dialogs.Entry(name, path, true, "", Dialogs.FileDialog.Time(path, true))
+                        entry.Stamp = Dialogs.FileDialog.Stamp(path, true)
+                        found.Add(take entry)
                     }
                 }
-                if (!this.foldersOnly) {
-                    any patterns = this.filterPatterns[this.filterAt]
+                if (!this.FoldersOnly) {
+                    string patterns = this.FilterPatterns[this.FilterAt]!string
                     foreach (file in IO.Directory.GetFiles(full)) {
-                        var name = IO.Path.GetFileName(file)
+                        string path = file!string
+                        var name = IO.Path.GetFileName(path)
                         if ((this.ShowHiddenFiles || !name.StartsWith(".")) && Dialogs.Glob.MatchAny(patterns, name)) {
-                            rows.Add(new Dialogs.Entry(name, file, false, Dialogs.FileDialog.Size(file), Dialogs.FileDialog.Time(file, false)))
+                            var entry = new Dialogs.Entry(name, path, false, Dialogs.FileDialog.Size(path), Dialogs.FileDialog.Time(path, false))
+                            entry.Bytes = Dialogs.FileDialog.Bytes(path)
+                            entry.Stamp = Dialogs.FileDialog.Stamp(path, false)
+                            found.Add(take entry)
                         }
                     }
                 }
             } catch (IO.IOException e) {
-                this.status.Text = e.message
+                this.Status.Text = e.Message
                 return false
             }
-            this.current = full
-            this.placeBox.SetText(full)
-            this.list.SetItems(rows)
-            this.status.Text = ""
+            this.Current = full
+            // (the rows of the folder before go when the list shows the new ones - not before: the list still holds them and tells the selection that goes)
+            any before = this.Rows
+            this.Rows = take found
+            this.TxtPlace.SetText(full)
+            this.AddressBar.SetPath(full)
+            this.SearchBox.Hint = Dialogs.Texts.Format("file.search", "folder", Dialogs.Crumbs.Label(full))
+            if (this.SearchBox.Text != "") { this.SearchBox.SetText("") }
+            this.ShowRows()
+            this.Status.Text = ""
+            this.SyncPlaces()
+            if (before is alive && before is from this) { delete before }
             return true
         }
 
+        // The rows that match the search (a part of the name, without case), sorted: folders first, then by the column chosen.
+        public undefined ShowRows() {
+            var search = ""
+            if (this.SearchBox != undefined) { search = this.SearchBox.Text.Trim().ToLower() }
+            var shown = new List<any>()
+            foreach (e in Dialogs.FileDialog.Sorted(this.Rows, this.SortMember, this.SortDescending)) {
+                Dialogs.Entry entry = e
+                if (search == "" || entry.Name.ToLower().Contains(search)) { shown.Add(entry) }
+            }
+            if (this.LstFiles == undefined) { return }
+            this.LstFiles.SortedBy = this.SortMember
+            this.LstFiles.SortDescending = this.SortDescending
+            if (shown.Count == 0) { this.LstFiles.EmptyText = search == "" ? Dialogs.Texts.Get("file.empty") : Dialogs.Texts.Get("file.noMatch") }
+            this.LstFiles.SetItems(take shown)
+            this.LstFiles.ClearMarks()
+            if (this.multiText != "" && this.NameBox != undefined && this.NameBox.Text == this.multiText) { this.NameBox.SetText("") }
+            this.LstFiles.Select(-1)
+        }
+
+        // Sorts by the column (the same again: the other way round).
+        public undefined SortBy(string member) {
+            if (member == this.SortMember) { this.SortDescending = !this.SortDescending }
+            else {
+                this.SortMember = member
+                this.SortDescending = false
+            }
+            this.ShowRows()
+        }
+
+        // The rows sorted by `member` ("Name", "Modified", "Kind", "Size"): folders before files, names without case; the same key: by name.
+        public static List<Dialogs.Entry> Sorted(List<Dialogs.Entry> rows, string member, bool descending) {
+            var list = new List<Dialogs.Entry>()
+            foreach (e in rows) { list.Add(e) }
+            // (insertion sort: a folder has a few hundred rows at most, and it is stable)
+            for (var i = 1; i < list.Count; i = i + 1) {
+                Dialogs.Entry item = list[i]
+                var j = i - 1
+                while (j >= 0 && Dialogs.FileDialog.Order(list[j], item, member, descending) > 0) {
+                    list[j + 1] = list[j]
+                    j = j - 1
+                }
+                list[j + 1] = item
+            }
+            return list
+        }
+
+        static defined int Order(Dialogs.Entry a, Dialogs.Entry b, string member, bool descending) {
+            if (a.Folder != b.Folder) { return (a.Folder ?? false) ? -1 : 1 }
+            defined int result = 0
+            if (member == "Size") { result = UI.M.Compare(a.Bytes, b.Bytes) }
+            else if (member == "Modified") { result = UI.M.Compare(a.Stamp, b.Stamp) }
+            else if (member == "Kind") { result = UI.M.CompareText(a.Kind.ToLower(), b.Kind.ToLower()) }
+            if (result == 0) { result = UI.M.CompareText(a.Name.ToLower(), b.Name.ToLower()) }
+            if (descending) { result = -result }
+            return result
+        }
+
         static string Size(string file) {
-            var n = 0
+            int[64] n = 0
             try { n = IO.File.Size(file) } catch (IO.IOException e) { return "" }
-            if (n < 1024) { return n + " B" }
-            if (n < 1024 * 1024) { return (n + 512) / 1024 + " KB" }
-            if (n < 1024 * 1024 * 1024) { return (n + 524288) / 1048576 + " MB" }
-            return (n + 536870912) / 1073741824 + " GB"
+            return I18n.Size(n)
+        }
+
+        static defined int[64] Bytes(string file) {
+            try { return IO.File.Size(file) } catch (IO.IOException e) { return 0 }
         }
 
         static string Time(string path, bool folder) {
             try {
-                if (folder) { return IO.Directory.GetLastWriteTime(path).ToString("yyyy-MM-dd HH:mm") }
-                return IO.File.GetLastWriteTime(path).ToString("yyyy-MM-dd HH:mm")
+                if (folder) { return I18n.DateAndTime(IO.Directory.GetLastWriteTime(path)) }
+                return I18n.DateAndTime(IO.File.GetLastWriteTime(path))
             } catch (IO.IOException e) { return "" }
+        }
+
+        // The time of the last change as a number (for sorting; undefined when it cannot be read).
+        static any Stamp(string path, bool folder) {
+            try {
+                if (folder) { return IO.Directory.GetLastWriteTime(path).Ticks }
+                return IO.File.GetLastWriteTime(path).Ticks
+            } catch (IO.IOException e) { return undefined }
         }
 
         // A row was selected: a file's name goes into the name box (a folder's too in the folder dialog).
         undefined Selected() {
-            any entry = this.list.selectedItem
-            if (entry == undefined) { return }
-            if (!entry.folder || this.foldersOnly) { this.nameBox.SetText(IO.Path.GetFileName(entry.path)) }
+            // (several files: the marks of the list say what the name box shows, see MarksChanged)
+            if (this.LstFiles.Multi) { return }
+            any selected = this.LstFiles.SelectedItem
+            if (selected == undefined) { return }
+            Dialogs.Entry entry = selected!Dialogs.Entry
+            if (!entry.Folder || this.FoldersOnly) { this.NameBox.SetText(IO.Path.GetFileName(entry.Path)) }
         }
 
-        // Double click or Enter on a row: a folder opens, a file is chosen.
-        undefined Activated() {
-            any entry = this.list.selectedItem
-            if (entry == undefined) { return }
-            if (entry.folder) {
-                this.Navigate(entry.path)
-                if (this.foldersOnly) { this.nameBox.SetText("") }
+        // The marks of the list changed (Ctrl/Shift+click, Shift+arrows, Ctrl+A): the name box shows them like Windows 11 - the names in quotes
+        // ("a.fire" "b.fire"), or, when that is long, their number ("12 files"); one file: its name.
+        public undefined MarksChanged() {
+            var marks = this.LstFiles.Marks
+            this.multiText = ""
+            if (marks.Count == 0) {
+                this.NameBox.SetText("")
                 return
             }
-            this.Choose(entry.path)
+            if (marks.Count == 1) {
+                this.NameBox.SetText(marks[0].Name)
+                return
+            }
+            var text = ""
+            foreach (m in marks) {
+                Dialogs.Entry e = m
+                text = text + (text == "" ? "" : " ") + "\"" + e.Name + "\""
+            }
+            if (text.Length > 80) {
+                text = Dialogs.Texts.Format("file.many", "count", marks.Count)
+                this.multiText = text
+            }
+            this.NameBox.SetText(text)
+        }
+
+        // The files of the name box or of the marks: the names in quotes ("a.fire" "b.fire"), made full paths in the open folder.
+        public List<string> QuotedNames(string text) {
+            var found = new List<string>()
+            var at = 0
+            while (at < text.Length) {
+                var open = text.IndexOf("\"", at)
+                if (open < 0) { break }
+                var close = text.IndexOf("\"", open + 1)
+                if (close < 0) { close = text.Length }
+                var name = text.Substring(open + 1, close - open - 1).Trim()
+                if (name != "") { found.Add(IO.Path.GetFullPath(IO.Path.IsPathRooted(name) ? name : IO.Path.Combine(this.Current, name))) }
+                at = close + 1
+            }
+            return found
+        }
+
+        // Double click or Enter on a row: a folder opens, a file is chosen (with several marked: all of them).
+        undefined Activated() {
+            if (this.LstFiles.Multi && this.LstFiles.Marks.Count > 1) {
+                this.ChooseMarked()
+                return
+            }
+            any selected = this.LstFiles.SelectedItem
+            if (selected == undefined) { return }
+            Dialogs.Entry entry = selected!Dialogs.Entry
+            if (entry.Folder) {
+                this.Navigate(entry.Path)
+                if (this.FoldersOnly) { this.NameBox.SetText("") }
+                return
+            }
+            this.Choose(entry.Path)
         }
 
         // The name box: a folder opens, a pattern ("*.log") filters, anything else is the file.
-        undefined AcceptName() {
-            any text = this.nameBox.Text.Trim()
+        public undefined AcceptName() {
+            var text = this.NameBox.Text.Trim()
+            if (this.LstFiles.Multi && text != "") {
+                if (this.multiText != "" && text == this.multiText && this.LstFiles.Marks.Count > 1) {
+                    this.ChooseMarked()
+                    return
+                }
+                if (text.StartsWith("\"")) {
+                    var typed = this.QuotedNames(text)
+                    this.ChooseMany(take typed)
+                    return
+                }
+            }
             if (text == "") {
-                if (this.foldersOnly) { this.Choose(this.current) }
+                if (this.FoldersOnly) { this.Choose(this.Current) }
                 return
             }
-            any path = IO.Path.IsPathRooted(text) ? text : IO.Path.Combine(this.current, text)
+            var path = IO.Path.IsPathRooted(text) ? text : IO.Path.Combine(this.Current, text)
             if (text.Contains("*") || text.Contains("?")) {
-                this.filterNames.Add(text)
-                this.filterPatterns.Add(text)
-                this.filterAt = this.filterNames.Count - 1
-                this.typeButton.Text = text
-                this.nameBox.SetText("")
-                this.Navigate(this.current)
+                this.FilterNames.Add(text)
+                this.FilterPatterns.Add(text)
+                this.FilterAt = this.FilterNames.Count - 1
+                this.TypeButton.Text = text
+                this.NameBox.SetText("")
+                this.ShowFolder(this.Current)
                 return
             }
             if (IO.Directory.Exists(path)) {
-                if (this.foldersOnly) {
+                if (this.FoldersOnly) {
                     this.Choose(IO.Path.GetFullPath(path))
                     return
                 }
-                if (this.Navigate(path)) { this.nameBox.SetText("") }
+                if (this.Navigate(path)) { this.NameBox.SetText("") }
                 return
             }
             this.Choose(IO.Path.GetFullPath(this.WithExtension(path)))
         }
 
         // Appends DefaultExt (or the extension of the chosen type) to a name without one.
-        string WithExtension(string path) {
-            if (this.foldersOnly || IO.Path.HasExtension(path)) { return path }
+        public string WithExtension(string path) {
+            if (this.FoldersOnly || IO.Path.HasExtension(path)) { return path }
             var ext = this.DefaultExt
             if (ext == "") {
-                any patterns = this.filterPatterns[this.filterAt]
+                string patterns = this.FilterPatterns[this.FilterAt]!string
                 if (!patterns.Contains(";") && patterns.StartsWith("*.") && patterns.IndexOf("*", 2) < 0 && patterns != "*.*") { ext = patterns.Substring(1) }
             }
             if (ext == "") { return path }
@@ -468,27 +1331,54 @@ namespace Dialogs {
         undefined Choose(string path) {
             if (!this.Confirm(path)) { return }
             this.FileName = path
-            this.dialog.Close(Dialogs.DialogResult.OK)
+            this.FileNames.Clear()
+            this.FileNames.Add(path)
+            this.Dialog.Close(Dialogs.DialogResult.OK)
+        }
+
+        // Ends the dialog with the files marked in the list (in the order of the list).
+        undefined ChooseMarked() {
+            var paths = new List<string>()
+            foreach (m in this.LstFiles.Marks) {
+                Dialogs.Entry e = m
+                paths.Add(e.Path)
+            }
+            this.ChooseMany(take paths)
+        }
+
+        // Ends the dialog with these files if Confirm allows each of them (the first that it does not allow stays in the status line). The dialog keeps the list as
+        // `FileNames` (and destroys the one before): give it with `take` (`dialog.ChooseMany(take paths)`) - a list that is not given goes with the call.
+        public undefined ChooseMany(List<string> paths) {
+            if (paths.Count == 0) { return }
+            foreach (p in paths) {
+                string path = p
+                if (!this.Confirm(path)) { return }
+            }
+            this.FileName = paths[0]
+            replace this.FileNames = take paths
+            this.Dialog.Close(Dialogs.DialogResult.OK)
         }
 
         // Whether the path may be chosen (the subclasses check: the file is there, may be overwritten).
-        bool Confirm(string path) { return true }
+        public bool Confirm(string path) { return true }
 
-        // The file types as a menu below the type button.
-        undefined ChooseType() {
-            var items = new List()
-            for (var i = 0; i < this.filterNames.Count; i++) {
-                items.Add(new Dialogs.TypeItem(this, i))
+        // The file types as a menu below the type button (the chosen one checked).
+        undefined OpenFiletypeChoice() {
+            var items = new List<UI.MenuItem>()
+            for (var i = 0; i < this.FilterNames.Count; i = i + 1) {
+                var item = new Dialogs.TypeItem(this, i)
+                item.IsChecked = i == this.FilterAt
+                items.Add(take item)
             }
-            var b = this.typeButton
+            var b = this.TypeButton
             this.typeRows = take items
-            this.dialog.root.ShowMenu(this.typeRows, b.ax, b.ay + b.actualHeight, b)
+            this.Dialog.Root.ShowMenu(this.typeRows, b.Ax, b.Ay + b.ActualHeight + 2, b)
         }
 
-        undefined SetType(defined int index) {
-            this.filterAt = index
-            this.typeButton.Text = this.filterNames[index]
-            this.Navigate(this.current)
+        public undefined SetType(defined int index) {
+            this.FilterAt = index
+            this.TypeButton.Text = this.FilterNames[index]
+            this.ShowFolder(this.Current)
         }
     }
 
@@ -497,7 +1387,7 @@ namespace Dialogs {
         Dialogs.FileDialog owner
         defined int index
 
-        construct(Dialogs.FileDialog owner, defined int index) : base(owner.filterNames[index]) {
+        construct(Dialogs.FileDialog owner, defined int index) : base(owner.FilterNames[index]) {
             this.owner = owner
             this.index = index
             this.OnClick = func () on this => { this.owner.SetType(this.index) }
@@ -507,23 +1397,32 @@ namespace Dialogs {
     // Chooses an existing file: `var d = new Dialogs.OpenFileDialog(); d.Filter = "..."; if (d.ShowDialog() == Dialogs.DialogResult.OK) { use(d.FileName) }`.
     class OpenFileDialog : FileDialog {
         // Only a file that is there can be chosen.
-        bool CheckFileExists = true
+        public bool CheckFileExists = true
+        // Several files can be chosen (Ctrl/Shift+click, Shift+arrows, Ctrl+A; only files - a folder is only opened): the result is FileNames (FileName is the
+        // first of them). Without it (the default) one file, as before.
+        public bool MultiSelect = false
 
         construct() {
-            this.acceptText = "Open"
-            this.defaultTitle = "Open"
+            this.AcceptText = Dialogs.Texts.Get("file.open")
+            this.DefaultTitle = Dialogs.Texts.Get("file.openTitle")
         }
 
-        override bool Confirm(string path) {
+        public override Dialogs.DialogResult ShowDialog() {
+            this.AllowMulti = this.MultiSelect
+            any result = base.ShowDialog()
+            return result!Dialogs.DialogResult
+        }
+
+        public override bool Confirm(string path) {
             if (this.CheckFileExists && !IO.File.Exists(path)) {
-                this.status.Text = "The file '" + IO.Path.GetFileName(path) + "' does not exist."
+                this.Status.Text = Dialogs.Texts.Format("file.notFound", "file", IO.Path.GetFileName(path))
                 return false
             }
             return true
         }
 
         // The quick way: the chosen file, or undefined.
-        static string Show(string filter = "", string title = "", string initialDirectory = "") {
+        public static string Show(string filter = "", string title = "", string initialDirectory = "") {
             var d = new Dialogs.OpenFileDialog()
             d.Filter = filter
             d.Title = title
@@ -531,33 +1430,45 @@ namespace Dialogs {
             if (d.ShowDialog() == Dialogs.DialogResult.OK) { return d.FileName }
             return undefined
         }
+
+        // The quick way for several files: the files chosen (full paths, in the order of the list), or undefined when cancelled. The list belongs to the caller: the
+        // dialog goes at the end of the call with its own `FileNames`, so what is given back is a copy of it.
+        public static List<string> ShowMultiple(string filter = "", string title = "", string initialDirectory = "") {
+            var d = new Dialogs.OpenFileDialog()
+            d.MultiSelect = true
+            d.Filter = filter
+            d.Title = title
+            d.InitialDirectory = initialDirectory
+            if (d.ShowDialog() == Dialogs.DialogResult.OK) { return copy d.FileNames }
+            return undefined
+        }
     }
 
     // Chooses a file to write: a file that is there is only taken after asking (OverwritePrompt).
     class SaveFileDialog : FileDialog {
-        bool OverwritePrompt = true
+        public bool OverwritePrompt = true
         // The folder of the file must exist.
-        bool CheckPathExists = true
+        public bool CheckPathExists = true
 
         construct() {
-            this.acceptText = "Save"
-            this.defaultTitle = "Save As"
+            this.AcceptText = Dialogs.Texts.Get("file.save")
+            this.DefaultTitle = Dialogs.Texts.Get("file.saveTitle")
         }
 
-        override bool Confirm(string path) {
+        public override bool Confirm(string path) {
             if (this.CheckPathExists && !IO.Directory.Exists(IO.Path.GetDirectoryName(path))) {
-                this.status.Text = "The folder '" + IO.Path.GetDirectoryName(path) + "' does not exist."
+                this.Status.Text = Dialogs.Texts.Format("folder.notFound", "folder", IO.Path.GetDirectoryName(path))
                 return false
             }
             if (this.OverwritePrompt && IO.File.Exists(path)) {
-                var answer = Dialogs.MessageBox.Show(IO.Path.GetFileName(path) + " already exists.\nDo you want to replace it?", "Confirm Save As", Dialogs.MessageBoxButtons.YesNo)
+                var answer = Dialogs.MessageBox.Show(Dialogs.Texts.Format("file.replace", "file", IO.Path.GetFileName(path)), Dialogs.Texts.Get("file.replaceTitle"), Dialogs.MessageBoxButtons.YesNo)
                 return answer == Dialogs.DialogResult.Yes
             }
             return true
         }
 
         // The quick way: the chosen file, or undefined. `fileName`: the name proposed.
-        static string Show(string filter = "", string fileName = "", string title = "", string initialDirectory = "") {
+        public static string Show(string filter = "", string fileName = "", string title = "", string initialDirectory = "") {
             var d = new Dialogs.SaveFileDialog()
             d.Filter = filter
             d.FileName = fileName
@@ -571,35 +1482,35 @@ namespace Dialogs {
     // Chooses a folder: the list shows only folders; "Select Folder" takes the selected one (or, with nothing selected, the folder that is open).
     class FolderBrowserDialog : FileDialog {
         // The folder chosen (full path) - also where to start.
-        string SelectedPath = ""
+        public string SelectedPath = ""
         // A text for the caption.
-        string Description = ""
+        public string Description = ""
 
         construct() {
-            this.foldersOnly = true
-            this.acceptText = "Select Folder"
-            this.defaultTitle = "Select Folder"
+            this.FoldersOnly = true
+            this.AcceptText = Dialogs.Texts.Get("folder.select")
+            this.DefaultTitle = Dialogs.Texts.Get("folder.selectTitle")
         }
 
-        override Dialogs.DialogResult ShowDialog() {
+        public override Dialogs.DialogResult ShowDialog() {
             if (this.Title == "" && this.Description != "") { this.Title = this.Description }
             if (this.InitialDirectory == "" && this.SelectedPath != "") { this.InitialDirectory = this.SelectedPath }
             any result = base.ShowDialog()
             if (result == Dialogs.DialogResult.OK) { this.SelectedPath = this.FileName }
-            return result
+            return result!Dialogs.DialogResult
         }
 
         // The name box names a folder in the open one; empty: the open folder.
-        override bool Confirm(string path) {
+        public override bool Confirm(string path) {
             if (!IO.Directory.Exists(path)) {
-                this.status.Text = "The folder '" + path + "' does not exist."
+                this.Status.Text = Dialogs.Texts.Format("folder.notFound", "folder", path)
                 return false
             }
             return true
         }
 
         // The quick way: the chosen folder, or undefined.
-        static string Show(string description = "", string selectedPath = "") {
+        public static string Show(string description = "", string selectedPath = "") {
             var d = new Dialogs.FolderBrowserDialog()
             d.Description = description
             d.SelectedPath = selectedPath

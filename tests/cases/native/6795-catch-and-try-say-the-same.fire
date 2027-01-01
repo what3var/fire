@@ -1,0 +1,764 @@
+// Every kind of value through `catch expr` and through the `try` that says the same (SPEC 7.7): made by a script, each line compares the two.
+class Bad : Exception { construct(string m) : base(m) { } }
+enum Mode { A, B, C }
+frozen Point { public int x; public int y; construct(int x, int y) { this.x = x; this.y = y } }
+interface IThing { int N() }
+class A : IThing {
+    public static int alive = 0
+    public int n
+    construct(int n) { this.n = n; alive++ }
+    destruct() { alive-- }
+    public int N() { return this.n }
+}
+class T {
+    public static int checks = 0
+    public static undefined Check(int k) { checks++; if (k < 0) { throw new Bad("check") } }
+    public static List<int> L(int n) { var l = new List<int>(); for (int i = 0; i < n; i++) { l.Add(i) } return l }
+    public static string Show(any v) {
+        if (v == undefined) { return "undefined" }
+        if (v is of A) { return "A" + (v!A).n }
+        if (v is of List<int>) { return "list " + (v!List<int>).Count }
+        return "" + v
+    }
+    public static undefined Same(string name, any a, any b) { if (Show(a) != Show(b)) { print("DIFFERENT " + name + ": " + Show(a) + " / " + Show(b)) } else { print(name + " " + Show(a)) } }
+    public static int Get0(int k) { Check(k); return 4 }
+    public static int Take0(int a) { return a }
+    public int f0
+    public static int s0
+    public static undefined Run0(int k) {
+        var t = new T()
+        int call1 = catch Get0(k)
+        int call2
+        try { call2 = Get0(k) } catch (e) { call2 = undefined }
+        Same("int call " + k, call1, call2)
+        int arg1 = catch Take0(Get0(k))
+        int arg2
+        try { arg2 = Take0(Get0(k)) } catch (e) { arg2 = undefined }
+        Same("int arg " + k, arg1, arg2)
+        int cond1 = catch (k > 5 ? Get0(k) : Get0(k))
+        int cond2
+        try { cond2 = (k > 5 ? Get0(k) : Get0(k)) } catch (e) { cond2 = undefined }
+        Same("int cond " + k, cond1, cond2)
+        int op1 = catch Get0(k) + 3
+        int op2
+        try { op2 = Get0(k) + 3 } catch (e) { op2 = undefined }
+        Same("int op " + k, op1, op2)
+        t.f0 = catch Get0(k)
+        s0 = catch Get0(k)
+        Same("int field " + k, t.f0, s0)
+        int arr[] = [catch Get0(k), catch Get0(1), catch Get0(-1)]
+        Same("int element " + k, arr[0], catch Get0(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        int lambda<int> f = x => catch Get0(x)
+        Same("int lambda " + k, f(k), catch f(k))
+        Same("int other " + k, catch Get0(k) ?? Get0(1), (catch Get0(k)) == undefined ? Get0(1) : Get0(k))
+    }
+    public static float Get1(int k) { Check(k); return 2.5 }
+    public static float Take1(float a) { return a }
+    public float f1
+    public static float s1
+    public static undefined Run1(int k) {
+        var t = new T()
+        float call1 = catch Get1(k)
+        float call2
+        try { call2 = Get1(k) } catch (e) { call2 = undefined }
+        Same("float call " + k, call1, call2)
+        float arg1 = catch Take1(Get1(k))
+        float arg2
+        try { arg2 = Take1(Get1(k)) } catch (e) { arg2 = undefined }
+        Same("float arg " + k, arg1, arg2)
+        float cond1 = catch (k > 5 ? Get1(k) : Get1(k))
+        float cond2
+        try { cond2 = (k > 5 ? Get1(k) : Get1(k)) } catch (e) { cond2 = undefined }
+        Same("float cond " + k, cond1, cond2)
+        float op1 = catch Get1(k) * 2
+        float op2
+        try { op2 = Get1(k) * 2 } catch (e) { op2 = undefined }
+        Same("float op " + k, op1, op2)
+        t.f1 = catch Get1(k)
+        s1 = catch Get1(k)
+        Same("float field " + k, t.f1, s1)
+        float arr[] = [catch Get1(k), catch Get1(1), catch Get1(-1)]
+        Same("float element " + k, arr[0], catch Get1(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        float lambda<int> f = x => catch Get1(x)
+        Same("float lambda " + k, f(k), catch f(k))
+        Same("float other " + k, catch Get1(k) ?? Get1(1), (catch Get1(k)) == undefined ? Get1(1) : Get1(k))
+    }
+    public static string Get2(int k) { Check(k); return "s" }
+    public static string Take2(string a) { return a }
+    public string f2
+    public static string s2
+    public static undefined Run2(int k) {
+        var t = new T()
+        string call1 = catch Get2(k)
+        string call2
+        try { call2 = Get2(k) } catch (e) { call2 = undefined }
+        Same("string call " + k, call1, call2)
+        string arg1 = catch Take2(Get2(k))
+        string arg2
+        try { arg2 = Take2(Get2(k)) } catch (e) { arg2 = undefined }
+        Same("string arg " + k, arg1, arg2)
+        string cond1 = catch (k > 5 ? Get2(k) : Get2(k))
+        string cond2
+        try { cond2 = (k > 5 ? Get2(k) : Get2(k)) } catch (e) { cond2 = undefined }
+        Same("string cond " + k, cond1, cond2)
+        string op1 = catch Get2(k) + "t"
+        string op2
+        try { op2 = Get2(k) + "t" } catch (e) { op2 = undefined }
+        Same("string op " + k, op1, op2)
+        t.f2 = catch Get2(k)
+        s2 = catch Get2(k)
+        Same("string field " + k, t.f2, s2)
+        string arr[] = [catch Get2(k), catch Get2(1), catch Get2(-1)]
+        Same("string element " + k, arr[0], catch Get2(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        string lambda<int> f = x => catch Get2(x)
+        Same("string lambda " + k, f(k), catch f(k))
+        Same("string other " + k, catch Get2(k) ?? Get2(1), (catch Get2(k)) == undefined ? Get2(1) : Get2(k))
+    }
+    public static char Get3(int k) { Check(k); return 'c' }
+    public static char Take3(char a) { return a }
+    public char f3
+    public static char s3
+    public static undefined Run3(int k) {
+        var t = new T()
+        char call1 = catch Get3(k)
+        char call2
+        try { call2 = Get3(k) } catch (e) { call2 = undefined }
+        Same("char call " + k, call1, call2)
+        char arg1 = catch Take3(Get3(k))
+        char arg2
+        try { arg2 = Take3(Get3(k)) } catch (e) { arg2 = undefined }
+        Same("char arg " + k, arg1, arg2)
+        char cond1 = catch (k > 5 ? Get3(k) : Get3(k))
+        char cond2
+        try { cond2 = (k > 5 ? Get3(k) : Get3(k)) } catch (e) { cond2 = undefined }
+        Same("char cond " + k, cond1, cond2)
+        t.f3 = catch Get3(k)
+        s3 = catch Get3(k)
+        Same("char field " + k, t.f3, s3)
+        char arr[] = [catch Get3(k), catch Get3(1), catch Get3(-1)]
+        Same("char element " + k, arr[0], catch Get3(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        char lambda<int> f = x => catch Get3(x)
+        Same("char lambda " + k, f(k), catch f(k))
+        Same("char other " + k, catch Get3(k) ?? Get3(1), (catch Get3(k)) == undefined ? Get3(1) : Get3(k))
+    }
+    public static bool Get4(int k) { Check(k); return true }
+    public static bool Take4(bool a) { return a }
+    public bool f4
+    public static bool s4
+    public static undefined Run4(int k) {
+        var t = new T()
+        bool call1 = catch Get4(k)
+        bool call2
+        try { call2 = Get4(k) } catch (e) { call2 = undefined }
+        Same("bool call " + k, call1, call2)
+        bool arg1 = catch Take4(Get4(k))
+        bool arg2
+        try { arg2 = Take4(Get4(k)) } catch (e) { arg2 = undefined }
+        Same("bool arg " + k, arg1, arg2)
+        bool cond1 = catch (k > 5 ? Get4(k) : Get4(k))
+        bool cond2
+        try { cond2 = (k > 5 ? Get4(k) : Get4(k)) } catch (e) { cond2 = undefined }
+        Same("bool cond " + k, cond1, cond2)
+        bool op1 = catch !Get4(k)
+        bool op2
+        try { op2 = !Get4(k) } catch (e) { op2 = undefined }
+        Same("bool op " + k, op1, op2)
+        t.f4 = catch Get4(k)
+        s4 = catch Get4(k)
+        Same("bool field " + k, t.f4, s4)
+        bool arr[] = [catch Get4(k), catch Get4(1), catch Get4(-1)]
+        Same("bool element " + k, arr[0], catch Get4(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        bool lambda<int> f = x => catch Get4(x)
+        Same("bool lambda " + k, f(k), catch f(k))
+        Same("bool other " + k, catch Get4(k) ?? Get4(1), (catch Get4(k)) == undefined ? Get4(1) : Get4(k))
+    }
+    public static byte Get5(int k) { Check(k); return 200 }
+    public static byte Take5(byte a) { return a }
+    public byte f5
+    public static byte s5
+    public static undefined Run5(int k) {
+        var t = new T()
+        byte call1 = catch Get5(k)
+        byte call2
+        try { call2 = Get5(k) } catch (e) { call2 = undefined }
+        Same("byte call " + k, call1, call2)
+        byte arg1 = catch Take5(Get5(k))
+        byte arg2
+        try { arg2 = Take5(Get5(k)) } catch (e) { arg2 = undefined }
+        Same("byte arg " + k, arg1, arg2)
+        byte cond1 = catch (k > 5 ? Get5(k) : Get5(k))
+        byte cond2
+        try { cond2 = (k > 5 ? Get5(k) : Get5(k)) } catch (e) { cond2 = undefined }
+        Same("byte cond " + k, cond1, cond2)
+        t.f5 = catch Get5(k)
+        s5 = catch Get5(k)
+        Same("byte field " + k, t.f5, s5)
+        byte arr[] = [catch Get5(k), catch Get5(1), catch Get5(-1)]
+        Same("byte element " + k, arr[0], catch Get5(k) ?? 0)
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        byte lambda<int> f = x => catch Get5(x)
+        Same("byte lambda " + k, f(k), catch f(k))
+        Same("byte other " + k, catch Get5(k) ?? Get5(1), (catch Get5(k)) == undefined ? Get5(1) : Get5(k))
+    }
+    public static word Get6(int k) { Check(k); return 7 }
+    public static word Take6(word a) { return a }
+    public word f6
+    public static word s6
+    public static undefined Run6(int k) {
+        var t = new T()
+        word call1 = catch Get6(k)
+        word call2
+        try { call2 = Get6(k) } catch (e) { call2 = undefined }
+        Same("word call " + k, call1, call2)
+        word arg1 = catch Take6(Get6(k))
+        word arg2
+        try { arg2 = Take6(Get6(k)) } catch (e) { arg2 = undefined }
+        Same("word arg " + k, arg1, arg2)
+        word cond1 = catch (k > 5 ? Get6(k) : Get6(k))
+        word cond2
+        try { cond2 = (k > 5 ? Get6(k) : Get6(k)) } catch (e) { cond2 = undefined }
+        Same("word cond " + k, cond1, cond2)
+        word op1 = catch Get6(k) << 2
+        word op2
+        try { op2 = Get6(k) << 2 } catch (e) { op2 = undefined }
+        Same("word op " + k, op1, op2)
+        t.f6 = catch Get6(k)
+        s6 = catch Get6(k)
+        Same("word field " + k, t.f6, s6)
+        word arr[] = [catch Get6(k), catch Get6(1), catch Get6(-1)]
+        Same("word element " + k, arr[0], catch Get6(k) ?? 0)
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        word lambda<int> f = x => catch Get6(x)
+        Same("word lambda " + k, f(k), catch f(k))
+        Same("word other " + k, catch Get6(k) ?? Get6(1), (catch Get6(k)) == undefined ? Get6(1) : Get6(k))
+    }
+    public static int[8] Get7(int k) { Check(k); return -7 }
+    public static int[8] Take7(int[8] a) { return a }
+    public int[8] f7
+    public static int[8] s7
+    public static undefined Run7(int k) {
+        var t = new T()
+        int[8] call1 = catch Get7(k)
+        int[8] call2
+        try { call2 = Get7(k) } catch (e) { call2 = undefined }
+        Same("int[8] call " + k, call1, call2)
+        int[8] arg1 = catch Take7(Get7(k))
+        int[8] arg2
+        try { arg2 = Take7(Get7(k)) } catch (e) { arg2 = undefined }
+        Same("int[8] arg " + k, arg1, arg2)
+        int[8] cond1 = catch (k > 5 ? Get7(k) : Get7(k))
+        int[8] cond2
+        try { cond2 = (k > 5 ? Get7(k) : Get7(k)) } catch (e) { cond2 = undefined }
+        Same("int[8] cond " + k, cond1, cond2)
+        t.f7 = catch Get7(k)
+        s7 = catch Get7(k)
+        Same("int[8] field " + k, t.f7, s7)
+        int[8] arr[] = [catch Get7(k), catch Get7(1), catch Get7(-1)]
+        Same("int[8] element " + k, arr[0], catch Get7(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        int lambda<int> f = x => catch Get7(x)
+        Same("int[8] lambda " + k, f(k), catch f(k))
+        Same("int[8] other " + k, catch Get7(k) ?? Get7(1), (catch Get7(k)) == undefined ? Get7(1) : Get7(k))
+    }
+    public static int[16] Get8(int k) { Check(k); return 300 }
+    public static int[16] Take8(int[16] a) { return a }
+    public int[16] f8
+    public static int[16] s8
+    public static undefined Run8(int k) {
+        var t = new T()
+        int[16] call1 = catch Get8(k)
+        int[16] call2
+        try { call2 = Get8(k) } catch (e) { call2 = undefined }
+        Same("int[16] call " + k, call1, call2)
+        int[16] arg1 = catch Take8(Get8(k))
+        int[16] arg2
+        try { arg2 = Take8(Get8(k)) } catch (e) { arg2 = undefined }
+        Same("int[16] arg " + k, arg1, arg2)
+        int[16] cond1 = catch (k > 5 ? Get8(k) : Get8(k))
+        int[16] cond2
+        try { cond2 = (k > 5 ? Get8(k) : Get8(k)) } catch (e) { cond2 = undefined }
+        Same("int[16] cond " + k, cond1, cond2)
+        int op1 = catch Get8(k) - 1
+        int op2
+        try { op2 = Get8(k) - 1 } catch (e) { op2 = undefined }
+        Same("int[16] op " + k, op1, op2)
+        t.f8 = catch Get8(k)
+        s8 = catch Get8(k)
+        Same("int[16] field " + k, t.f8, s8)
+        int[16] arr[] = [catch Get8(k), catch Get8(1), catch Get8(-1)]
+        Same("int[16] element " + k, arr[0], catch Get8(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        int lambda<int> f = x => catch Get8(x)
+        Same("int[16] lambda " + k, f(k), catch f(k))
+        Same("int[16] other " + k, catch Get8(k) ?? Get8(1), (catch Get8(k)) == undefined ? Get8(1) : Get8(k))
+    }
+    public static int[32] Get9(int k) { Check(k); return 70000 }
+    public static int[32] Take9(int[32] a) { return a }
+    public int[32] f9
+    public static int[32] s9
+    public static undefined Run9(int k) {
+        var t = new T()
+        int[32] call1 = catch Get9(k)
+        int[32] call2
+        try { call2 = Get9(k) } catch (e) { call2 = undefined }
+        Same("int[32] call " + k, call1, call2)
+        int[32] arg1 = catch Take9(Get9(k))
+        int[32] arg2
+        try { arg2 = Take9(Get9(k)) } catch (e) { arg2 = undefined }
+        Same("int[32] arg " + k, arg1, arg2)
+        int[32] cond1 = catch (k > 5 ? Get9(k) : Get9(k))
+        int[32] cond2
+        try { cond2 = (k > 5 ? Get9(k) : Get9(k)) } catch (e) { cond2 = undefined }
+        Same("int[32] cond " + k, cond1, cond2)
+        int op1 = catch Get9(k) * 3
+        int op2
+        try { op2 = Get9(k) * 3 } catch (e) { op2 = undefined }
+        Same("int[32] op " + k, op1, op2)
+        t.f9 = catch Get9(k)
+        s9 = catch Get9(k)
+        Same("int[32] field " + k, t.f9, s9)
+        int[32] arr[] = [catch Get9(k), catch Get9(1), catch Get9(-1)]
+        Same("int[32] element " + k, arr[0], catch Get9(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        int lambda<int> f = x => catch Get9(x)
+        Same("int[32] lambda " + k, f(k), catch f(k))
+        Same("int[32] other " + k, catch Get9(k) ?? Get9(1), (catch Get9(k)) == undefined ? Get9(1) : Get9(k))
+    }
+    public static int[64] Get10(int k) { Check(k); return 30000 }
+    public static int[64] Take10(int[64] a) { return a }
+    public int[64] f10
+    public static int[64] s10
+    public static undefined Run10(int k) {
+        var t = new T()
+        int[64] call1 = catch Get10(k)
+        int[64] call2
+        try { call2 = Get10(k) } catch (e) { call2 = undefined }
+        Same("int[64] call " + k, call1, call2)
+        int[64] arg1 = catch Take10(Get10(k))
+        int[64] arg2
+        try { arg2 = Take10(Get10(k)) } catch (e) { arg2 = undefined }
+        Same("int[64] arg " + k, arg1, arg2)
+        int[64] cond1 = catch (k > 5 ? Get10(k) : Get10(k))
+        int[64] cond2
+        try { cond2 = (k > 5 ? Get10(k) : Get10(k)) } catch (e) { cond2 = undefined }
+        Same("int[64] cond " + k, cond1, cond2)
+        int op1 = catch Get10(k) / 7
+        int op2
+        try { op2 = Get10(k) / 7 } catch (e) { op2 = undefined }
+        Same("int[64] op " + k, op1, op2)
+        t.f10 = catch Get10(k)
+        s10 = catch Get10(k)
+        Same("int[64] field " + k, t.f10, s10)
+        int[64] arr[] = [catch Get10(k), catch Get10(1), catch Get10(-1)]
+        Same("int[64] element " + k, arr[0], catch Get10(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        int lambda<int> f = x => catch Get10(x)
+        Same("int[64] lambda " + k, f(k), catch f(k))
+        Same("int[64] other " + k, catch Get10(k) ?? Get10(1), (catch Get10(k)) == undefined ? Get10(1) : Get10(k))
+    }
+    public static float[32] Get11(int k) { Check(k); return 0.5 }
+    public static float[32] Take11(float[32] a) { return a }
+    public float[32] f11
+    public static float[32] s11
+    public static undefined Run11(int k) {
+        var t = new T()
+        float[32] call1 = catch Get11(k)
+        float[32] call2
+        try { call2 = Get11(k) } catch (e) { call2 = undefined }
+        Same("float[32] call " + k, call1, call2)
+        float[32] arg1 = catch Take11(Get11(k))
+        float[32] arg2
+        try { arg2 = Take11(Get11(k)) } catch (e) { arg2 = undefined }
+        Same("float[32] arg " + k, arg1, arg2)
+        float[32] cond1 = catch (k > 5 ? Get11(k) : Get11(k))
+        float[32] cond2
+        try { cond2 = (k > 5 ? Get11(k) : Get11(k)) } catch (e) { cond2 = undefined }
+        Same("float[32] cond " + k, cond1, cond2)
+        float op1 = catch Get11(k) + 1
+        float op2
+        try { op2 = Get11(k) + 1 } catch (e) { op2 = undefined }
+        Same("float[32] op " + k, op1, op2)
+        t.f11 = catch Get11(k)
+        s11 = catch Get11(k)
+        Same("float[32] field " + k, t.f11, s11)
+        float[32] arr[] = [catch Get11(k), catch Get11(1), catch Get11(-1)]
+        Same("float[32] element " + k, arr[0], catch Get11(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        float lambda<int> f = x => catch Get11(x)
+        Same("float[32] lambda " + k, f(k), catch f(k))
+        Same("float[32] other " + k, catch Get11(k) ?? Get11(1), (catch Get11(k)) == undefined ? Get11(1) : Get11(k))
+    }
+    public static float[64] Get12(int k) { Check(k); return 0.25 }
+    public static float[64] Take12(float[64] a) { return a }
+    public float[64] f12
+    public static float[64] s12
+    public static undefined Run12(int k) {
+        var t = new T()
+        float[64] call1 = catch Get12(k)
+        float[64] call2
+        try { call2 = Get12(k) } catch (e) { call2 = undefined }
+        Same("float[64] call " + k, call1, call2)
+        float[64] arg1 = catch Take12(Get12(k))
+        float[64] arg2
+        try { arg2 = Take12(Get12(k)) } catch (e) { arg2 = undefined }
+        Same("float[64] arg " + k, arg1, arg2)
+        float[64] cond1 = catch (k > 5 ? Get12(k) : Get12(k))
+        float[64] cond2
+        try { cond2 = (k > 5 ? Get12(k) : Get12(k)) } catch (e) { cond2 = undefined }
+        Same("float[64] cond " + k, cond1, cond2)
+        float op1 = catch Get12(k) - 1
+        float op2
+        try { op2 = Get12(k) - 1 } catch (e) { op2 = undefined }
+        Same("float[64] op " + k, op1, op2)
+        t.f12 = catch Get12(k)
+        s12 = catch Get12(k)
+        Same("float[64] field " + k, t.f12, s12)
+        float[64] arr[] = [catch Get12(k), catch Get12(1), catch Get12(-1)]
+        Same("float[64] element " + k, arr[0], catch Get12(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        float lambda<int> f = x => catch Get12(x)
+        Same("float[64] lambda " + k, f(k), catch f(k))
+        Same("float[64] other " + k, catch Get12(k) ?? Get12(1), (catch Get12(k)) == undefined ? Get12(1) : Get12(k))
+    }
+    public static int:cm Get13(int k) { Check(k); return 4cm }
+    public static int:cm Take13(int:cm a) { return a }
+    public int:cm f13
+    public static int:cm s13
+    public static undefined Run13(int k) {
+        var t = new T()
+        int:cm call1 = catch Get13(k)
+        int:cm call2
+        try { call2 = Get13(k) } catch (e) { call2 = undefined }
+        Same("int:cm call " + k, call1, call2)
+        int:cm arg1 = catch Take13(Get13(k))
+        int:cm arg2
+        try { arg2 = Take13(Get13(k)) } catch (e) { arg2 = undefined }
+        Same("int:cm arg " + k, arg1, arg2)
+        int:cm cond1 = catch (k > 5 ? Get13(k) : Get13(k))
+        int:cm cond2
+        try { cond2 = (k > 5 ? Get13(k) : Get13(k)) } catch (e) { cond2 = undefined }
+        Same("int:cm cond " + k, cond1, cond2)
+        int:cm op1 = catch Get13(k) + 1m
+        int:cm op2
+        try { op2 = Get13(k) + 1m } catch (e) { op2 = undefined }
+        Same("int:cm op " + k, op1, op2)
+        t.f13 = catch Get13(k)
+        s13 = catch Get13(k)
+        Same("int:cm field " + k, t.f13, s13)
+        int:cm arr[] = [catch Get13(k), catch Get13(1), catch Get13(-1)]
+        Same("int:cm element " + k, arr[0], catch Get13(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        int:cm lambda<int> f = x => catch Get13(x)
+        Same("int:cm lambda " + k, f(k), catch f(k))
+        Same("int:cm other " + k, catch Get13(k) ?? Get13(1), (catch Get13(k)) == undefined ? Get13(1) : Get13(k))
+    }
+    public static float:s Get14(int k) { Check(k); return 1.5s }
+    public static float:s Take14(float:s a) { return a }
+    public float:s f14
+    public static float:s s14
+    public static undefined Run14(int k) {
+        var t = new T()
+        float:s call1 = catch Get14(k)
+        float:s call2
+        try { call2 = Get14(k) } catch (e) { call2 = undefined }
+        Same("float:s call " + k, call1, call2)
+        float:s arg1 = catch Take14(Get14(k))
+        float:s arg2
+        try { arg2 = Take14(Get14(k)) } catch (e) { arg2 = undefined }
+        Same("float:s arg " + k, arg1, arg2)
+        float:s cond1 = catch (k > 5 ? Get14(k) : Get14(k))
+        float:s cond2
+        try { cond2 = (k > 5 ? Get14(k) : Get14(k)) } catch (e) { cond2 = undefined }
+        Same("float:s cond " + k, cond1, cond2)
+        float:s op1 = catch Get14(k) * 2
+        float:s op2
+        try { op2 = Get14(k) * 2 } catch (e) { op2 = undefined }
+        Same("float:s op " + k, op1, op2)
+        t.f14 = catch Get14(k)
+        s14 = catch Get14(k)
+        Same("float:s field " + k, t.f14, s14)
+        float:s arr[] = [catch Get14(k), catch Get14(1), catch Get14(-1)]
+        Same("float:s element " + k, arr[0], catch Get14(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        float:s lambda<int> f = x => catch Get14(x)
+        Same("float:s lambda " + k, f(k), catch f(k))
+        Same("float:s other " + k, catch Get14(k) ?? Get14(1), (catch Get14(k)) == undefined ? Get14(1) : Get14(k))
+    }
+    public static Mode Get15(int k) { Check(k); return Mode.B }
+    public static Mode Take15(Mode a) { return a }
+    public Mode f15
+    public static Mode s15
+    public static undefined Run15(int k) {
+        var t = new T()
+        Mode call1 = catch Get15(k)
+        Mode call2
+        try { call2 = Get15(k) } catch (e) { call2 = undefined }
+        Same("Mode call " + k, call1, call2)
+        Mode arg1 = catch Take15(Get15(k))
+        Mode arg2
+        try { arg2 = Take15(Get15(k)) } catch (e) { arg2 = undefined }
+        Same("Mode arg " + k, arg1, arg2)
+        Mode cond1 = catch (k > 5 ? Get15(k) : Get15(k))
+        Mode cond2
+        try { cond2 = (k > 5 ? Get15(k) : Get15(k)) } catch (e) { cond2 = undefined }
+        Same("Mode cond " + k, cond1, cond2)
+        t.f15 = catch Get15(k)
+        s15 = catch Get15(k)
+        Same("Mode field " + k, t.f15, s15)
+        Mode arr[] = [catch Get15(k), catch Get15(1), catch Get15(-1)]
+        Same("Mode element " + k, arr[0], catch Get15(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        Mode lambda<int> f = x => catch Get15(x)
+        Same("Mode lambda " + k, f(k), catch f(k))
+        Same("Mode other " + k, catch Get15(k) ?? Get15(1), (catch Get15(k)) == undefined ? Get15(1) : Get15(k))
+    }
+    public static any Get16(int k) { Check(k); return "any" }
+    public static any Take16(any a) { return a }
+    public any f16
+    public static any s16
+    public static undefined Run16(int k) {
+        var t = new T()
+        any call1 = catch Get16(k)
+        any call2
+        try { call2 = Get16(k) } catch (e) { call2 = undefined }
+        Same("any call " + k, call1, call2)
+        any arg1 = catch Take16(Get16(k))
+        any arg2
+        try { arg2 = Take16(Get16(k)) } catch (e) { arg2 = undefined }
+        Same("any arg " + k, arg1, arg2)
+        any cond1 = catch (k > 5 ? Get16(k) : Get16(k))
+        any cond2
+        try { cond2 = (k > 5 ? Get16(k) : Get16(k)) } catch (e) { cond2 = undefined }
+        Same("any cond " + k, cond1, cond2)
+        t.f16 = catch Get16(k)
+        s16 = catch Get16(k)
+        Same("any field " + k, t.f16, s16)
+        any arr[] = [catch Get16(k), catch Get16(1), catch Get16(-1)]
+        Same("any element " + k, arr[0], catch Get16(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        any lambda<int> f = x => catch Get16(x)
+        Same("any lambda " + k, f(k), catch f(k))
+        Same("any other " + k, catch Get16(k) ?? Get16(1), (catch Get16(k)) == undefined ? Get16(1) : Get16(k))
+    }
+    public static Point Get17(int k) { Check(k); return new Point(1, 2) }
+    public static Point Take17(Point a) { return a }
+    public Point f17
+    public static Point s17
+    public static undefined Run17(int k) {
+        var t = new T()
+        Point call1 = catch Get17(k)
+        Point call2
+        try { call2 = Get17(k) } catch (e) { call2 = undefined }
+        Same("Point call " + k, call1, call2)
+        Point arg1 = catch Take17(Get17(k))
+        Point arg2
+        try { arg2 = Take17(Get17(k)) } catch (e) { arg2 = undefined }
+        Same("Point arg " + k, arg1, arg2)
+        Point cond1 = catch (k > 5 ? Get17(k) : Get17(k))
+        Point cond2
+        try { cond2 = (k > 5 ? Get17(k) : Get17(k)) } catch (e) { cond2 = undefined }
+        Same("Point cond " + k, cond1, cond2)
+        t.f17 = catch Get17(k)
+        s17 = catch Get17(k)
+        Same("Point field " + k, t.f17, s17)
+        Point arr[] = [catch Get17(k), catch Get17(1), catch Get17(-1)]
+        Same("Point element " + k, arr[0], catch Get17(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        Point lambda<int> f = x => catch Get17(x)
+        Same("Point lambda " + k, f(k), catch f(k))
+        Same("Point other " + k, catch Get17(k) ?? Get17(1), (catch Get17(k)) == undefined ? Get17(1) : Get17(k))
+    }
+    public static A Get18(int k) { Check(k); return new A(3) }
+    public static A Take18(A a) { return a }
+    public A f18
+    public static A s18
+    public static undefined Run18(int k) {
+        var t = new T()
+        A call1 = catch Get18(k)
+        A call2
+        try { call2 = Get18(k) } catch (e) { call2 = undefined }
+        Same("A call " + k, call1, call2)
+        A arg1 = catch Take18(Get18(k))
+        A arg2
+        try { arg2 = Take18(Get18(k)) } catch (e) { arg2 = undefined }
+        Same("A arg " + k, arg1, arg2)
+        A cond1 = catch (k > 5 ? Get18(k) : Get18(k))
+        A cond2
+        try { cond2 = (k > 5 ? Get18(k) : Get18(k)) } catch (e) { cond2 = undefined }
+        Same("A cond " + k, cond1, cond2)
+        t.f18 = catch Get18(k)
+        s18 = catch Get18(k)
+        Same("A field " + k, t.f18, s18)
+        A arr[] = [catch Get18(k), catch Get18(1), catch Get18(-1)]
+        Same("A element " + k, arr[0], catch Get18(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        A lambda<int> f = x => catch Get18(x)
+        Same("A lambda " + k, f(k), catch f(k))
+        Same("A other " + k, catch Get18(k) ?? Get18(1), (catch Get18(k)) == undefined ? Get18(1) : Get18(k))
+    }
+    public static List<int> Get19(int k) { Check(k); return T.L(3) }
+    public static List<int> Take19(List<int> a) { return a }
+    public List<int> f19
+    public static List<int> s19
+    public static undefined Run19(int k) {
+        var t = new T()
+        List<int> call1 = catch Get19(k)
+        List<int> call2
+        try { call2 = Get19(k) } catch (e) { call2 = undefined }
+        Same("List<int> call " + k, call1, call2)
+        List<int> arg1 = catch Take19(Get19(k))
+        List<int> arg2
+        try { arg2 = Take19(Get19(k)) } catch (e) { arg2 = undefined }
+        Same("List<int> arg " + k, arg1, arg2)
+        List<int> cond1 = catch (k > 5 ? Get19(k) : Get19(k))
+        List<int> cond2
+        try { cond2 = (k > 5 ? Get19(k) : Get19(k)) } catch (e) { cond2 = undefined }
+        Same("List<int> cond " + k, cond1, cond2)
+        t.f19 = catch Get19(k)
+        s19 = catch Get19(k)
+        Same("List<int> field " + k, t.f19, s19)
+        List<int> arr[] = [catch Get19(k), catch Get19(1), catch Get19(-1)]
+        Same("List<int> element " + k, arr[0], catch Get19(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        List<int> lambda<int> f = x => catch Get19(x)
+        Same("List<int> lambda " + k, f(k), catch f(k))
+        Same("List<int> other " + k, catch Get19(k) ?? Get19(1), (catch Get19(k)) == undefined ? Get19(1) : Get19(k))
+    }
+    public static IThing Get20(int k) { Check(k); return new A(5) }
+    public static IThing Take20(IThing a) { return a }
+    public IThing f20
+    public static IThing s20
+    public static undefined Run20(int k) {
+        var t = new T()
+        IThing call1 = catch Get20(k)
+        IThing call2
+        try { call2 = Get20(k) } catch (e) { call2 = undefined }
+        Same("IThing call " + k, call1, call2)
+        IThing arg1 = catch Take20(Get20(k))
+        IThing arg2
+        try { arg2 = Take20(Get20(k)) } catch (e) { arg2 = undefined }
+        Same("IThing arg " + k, arg1, arg2)
+        IThing cond1 = catch (k > 5 ? Get20(k) : Get20(k))
+        IThing cond2
+        try { cond2 = (k > 5 ? Get20(k) : Get20(k)) } catch (e) { cond2 = undefined }
+        Same("IThing cond " + k, cond1, cond2)
+        t.f20 = catch Get20(k)
+        s20 = catch Get20(k)
+        Same("IThing field " + k, t.f20, s20)
+        IThing arr[] = [catch Get20(k), catch Get20(1), catch Get20(-1)]
+        Same("IThing element " + k, arr[0], catch Get20(k))
+        print(Show(arr[1]) + " " + Show(arr[2]))
+        IThing lambda<int> f = x => catch Get20(x)
+        Same("IThing lambda " + k, f(k), catch f(k))
+        Same("IThing other " + k, catch Get20(k) ?? Get20(1), (catch Get20(k)) == undefined ? Get20(1) : Get20(k))
+    }
+    public static undefined Runtime(int k) {
+        int zero = k - k
+        int a[] = [1, 2, 3]
+        byte small = 250
+        any text = "x"
+        A dead = new A(1)
+        delete dead
+        A none = undefined
+        any length = 1cm
+        any time = 1s
+        int division_1 = catch k / zero
+        int division_2
+        try { division_2 = k / zero } catch (e) { division_2 = undefined }
+        Same("division", division_1, division_2)
+        int index_1 = catch a[k + 5]
+        int index_2
+        try { index_2 = a[k + 5] } catch (e) { index_2 = undefined }
+        Same("index", index_1, index_2)
+        byte overflow_1 = catch (small + k)!byte
+        byte overflow_2
+        try { overflow_2 = (small + k)!byte } catch (e) { overflow_2 = undefined }
+        Same("overflow", overflow_1, overflow_2)
+        int cast_1 = catch text!int
+        int cast_2
+        try { cast_2 = text!int } catch (e) { cast_2 = undefined }
+        Same("cast", cast_1, cast_2)
+        int dead_1 = catch dead.n
+        int dead_2
+        try { dead_2 = dead.n } catch (e) { dead_2 = undefined }
+        Same("dead", dead_1, dead_2)
+        int nothing_1 = catch none.n
+        int nothing_2
+        try { nothing_2 = none.n } catch (e) { nothing_2 = undefined }
+        Same("nothing", nothing_1, nothing_2)
+        int nothing_called_1 = catch none.N()
+        int nothing_called_2
+        try { nothing_called_2 = none.N() } catch (e) { nothing_called_2 = undefined }
+        Same("nothing called", nothing_called_1, nothing_called_2)
+        int parse_1 = catch int.Parse("q")
+        int parse_2
+        try { parse_2 = int.Parse("q") } catch (e) { parse_2 = undefined }
+        Same("parse", parse_1, parse_2)
+        A class_1 = catch text!A
+        A class_2
+        try { class_2 = text!A } catch (e) { class_2 = undefined }
+        Same("class", class_1, class_2)
+        any size_1 = catch new int[zero - k]
+        any size_2
+        try { size_2 = new int[zero - k] } catch (e) { size_2 = undefined }
+        Same("size", size_1, size_2)
+        any unit_1 = catch length + time
+        any unit_2
+        try { unit_2 = length + time } catch (e) { unit_2 = undefined }
+        Same("unit", unit_1, unit_2)
+        int fine_1 = catch a[1] + k
+        int fine_2
+        try { fine_2 = a[1] + k } catch (e) { fine_2 = undefined }
+        Same("fine", fine_1, fine_2)
+    }
+}
+T.Run0(1)
+T.Run0(-1)
+T.Run1(1)
+T.Run1(-1)
+T.Run2(1)
+T.Run2(-1)
+T.Run3(1)
+T.Run3(-1)
+T.Run4(1)
+T.Run4(-1)
+T.Run5(1)
+T.Run5(-1)
+T.Run6(1)
+T.Run6(-1)
+T.Run7(1)
+T.Run7(-1)
+T.Run8(1)
+T.Run8(-1)
+T.Run9(1)
+T.Run9(-1)
+T.Run10(1)
+T.Run10(-1)
+T.Run11(1)
+T.Run11(-1)
+T.Run12(1)
+T.Run12(-1)
+T.Run13(1)
+T.Run13(-1)
+T.Run14(1)
+T.Run14(-1)
+T.Run15(1)
+T.Run15(-1)
+T.Run16(1)
+T.Run16(-1)
+T.Run17(1)
+T.Run17(-1)
+T.Run18(1)
+T.Run18(-1)
+T.Run19(1)
+T.Run19(-1)
+T.Run20(1)
+T.Run20(-1)
+T.Runtime(3)
+print(A.alive)
+print(T.checks)

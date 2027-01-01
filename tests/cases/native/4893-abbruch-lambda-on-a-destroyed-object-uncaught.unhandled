@@ -1,0 +1,2 @@
+Unhandled exception of type 'DestroyedException': Access to a destroyed object.
+   at <main> (4893-abbruch-lambda-on-a-destroyed-object-uncaught.fire:11)

@@ -1,0 +1,73 @@
+str True False
+  eq
+str False True
+  ne
+  ne2
+str True False
+  eq
+str False True
+  ne
+  ne2
+str False True
+  ne
+  ne2
+str True False
+  eq
+chr True False
+  eq
+  < FalseTrueFalseTrue
+chr False True
+  < TrueTrueFalseFalse
+  lt
+chr False True
+  Type Undefined is not numeric.
+chr False True
+  Type Char is not numeric.
+chr True False
+  eq
+  Type Undefined is not numeric.
+enum True False False True
+  eq
+  < FalseTrue
+  red
+enum False True True False
+  < TrueFalse
+  other
+enum False True False False
+  Type Undefined is not numeric.
+  other
+enum True False False False
+  eq
+  Type Undefined is not numeric.
+  other
+obj True False False True
+  same
+obj False True False True
+obj False True False False
+obj False True True True
+obj True False True False
+  same
+obj False True False False
+dead FalseTrueFalseTrue
+obj False True False True
+over True False True
+  False
+over False True False
+  False
+over False True False
+over False True False
+  False
+der True False True
+der False False True
+rec True False
+rec False True
+rec False True
+if False TrueFalse
+if True FalseFalse
+if False TrueFalse
+if False TrueTrue
+flags TrueFalseTrueFalse A, B
+True True True
+True undefined 195 ab ab
+42
+String index 9 out of range (length 5).

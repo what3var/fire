@@ -120,18 +120,18 @@ player.Play()
 print("player " + Audio.Sim.Played() + " " + (Audio.Sim.Played() == whole.Length) + " " + player.Ended)
 out.Close()
 
-try { Tracker.Song.Load(pcm) } catch (Tracker.BadFormatException e) { print("bad " + e.code) }
+try { Tracker.Song.Load(pcm) } catch (Tracker.BadFormatException e) { print("bad " + e.Code) }
 var shortFile = new byte[100]
-try { Tracker.Song.Load(shortFile) } catch (Tracker.TrackerException e) { print("short " + e.code) }
+try { Tracker.Song.Load(shortFile) } catch (Tracker.TrackerException e) { print("short " + e.Code) }
 var cut = new byte[1100]
 for (var i = 0; i < 1084; i++) { cut[i] = m[i] }
 cut[950] = 1
-try { Tracker.Song.Load(cut) } catch (Tracker.BadFormatException e) { print("truncated " + e.code) }
+try { Tracker.Song.Load(cut) } catch (Tracker.BadFormatException e) { print("truncated " + e.Code) }
 m[1083] = 56
 m[1082] = 84
 m[1081] = 76
 m[1080] = 70                 // FLT8
-try { Tracker.Song.Load(m) } catch (Tracker.UnsupportedException e) { print("flt8 " + e.code) }
+try { Tracker.Song.Load(m) } catch (Tracker.UnsupportedException e) { print("flt8 " + e.Code) }
 song.Close()
-try { song.Order } catch (Tracker.TrackerException e) { print("closed " + e.code) }
+try { song.Order } catch (Tracker.TrackerException e) { print("closed " + e.Code) }
 //# name: Tracker: Modul im Speicher - Laden, Rendern, Seek, Mute, Stereo, Player auf dem simulierten Geraet, Fehler

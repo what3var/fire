@@ -1,0 +1,29 @@
+#import "json"
+
+namespace Circuits {
+    /// <summary>A circuit as a drawing: elements on a grid (circuit.Schematic(), or a `.biscuit` file). Every change is applied at once: the parts of changed
+    /// elements are made again, and when something moved, all ports are connected again from the drawing.</summary>
+    /// <summary>An input or output of a circuit: a port of the circuit (seen from outside) bound to a pin of an element ("R1.2", counted from 1, or the name of
+    /// the port of its part: "Q1.B"). Its color marks the pin in the drawing and the member in the source.</summary>
+    class PortDefinition {
+        public string Name
+        /// <summary>"input" or "output".</summary>
+        public string Direction = "input"
+        public string Pin = ""
+        /// <summary>"#RRGGBB".</summary>
+        public string Color = ""
+        /// <summary>What is wrong with it ("" if nothing): set when the schematic connects.</summary>
+        public string Error = ""
+        /// <summary>The element and the pin (from 0) it is bound to, set when the schematic connects ("", -1 if none).</summary>
+        public string Element = ""
+        public defined int Slot = -1
+
+        construct(string name, string direction, string pin, string color) {
+            this.Name = name
+            this.Direction = direction
+            this.Pin = pin
+            this.Color = color
+        }
+
+    }
+}

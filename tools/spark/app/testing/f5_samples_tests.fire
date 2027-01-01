@@ -1,0 +1,220 @@
+// F5: Help > Samples (Samples.fire): the tiles of the sample projects, the categories, the description, the folder of the copy, Copy and Open, a folder that
+// is not empty, the link of the welcome dialog. Headless; the samples are a small folder of their own (FIRE_SAMPLES), the catalog itself is tested in
+// spark.services: SamplesTests.
+#import "testing"
+#import "filesystem"
+
+class F5Samples {
+    // The samples: Circuits (2), Graphics and UI (2), Language (3) - each a project file, a code file, sample.json (title, description, order, open).
+    public static string Make(string name) {
+        var root = IO.Path.Combine(IO.Path.GetTempPath(), "spark-f5-samples-" + name)
+        if (IO.Directory.Exists(root)) { IO.Directory.Delete(root, true) }
+        F5Samples.Add(root, "Circuits/RcFilter", "Circuit: an RC filter in a program", "A low-pass filter as a circuit that a program calls: the resistor and the capacitor, a square wave in, the smoothed one out.", 10)
+        F5Samples.Add(root, "Circuits/AudioFuzz", "Circuit: sound through a fuzz pedal", "A fuzz pedal drawn as a circuit; the program sends a tone through it.", 20)
+        F5Samples.Add(root, "Graphics and UI/Scene3D", "Scene3D", "A rotating cube with light and a camera: the smallest 3D program.", 30)
+        F5Samples.Add(root, "Graphics and UI/UI", "User Interface", "Windows, buttons, a list and a text box in markup.", 40)
+        F5Samples.Add(root, "Language/HelloWorld", "Hello, World", "The smallest program.", 50)
+        F5Samples.Add(root, "Language/Classes", "Classes and Exceptions", "A class, its constructor and a failing call that is caught.", 60)
+        F5Samples.Add(root, "Language/Ownership", "Ownership", "Who destroys an object: take, and the end of the scope.", 70)
+        return root
+    }
+
+    static undefined Add(string root, string rel, string title, string description, defined int order) {
+        var dir = IO.Path.Combine(root, rel)
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "src"))
+        var name = IO.Path.GetFileName(dir)
+        IO.File.WriteAllText(IO.Path.Combine(dir, name + ".fireproj"), "{ \"format\": 1, \"name\": \"" + name + "\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(\"" + name + "\")\n")
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(dir, "src"), "util.fire"), "class U { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "sample.json"), "{ \"title\": \"" + title + "\", \"description\": \"" + description + "\", \"order\": " + order + ", \"open\": [\"main.fire\"] }\n")
+    }
+
+    // The window with FIRE_SAMPLES pointing at the samples folder.
+    public static SparkApp.MainWindow Window(string name, string samples) {
+        Environment.Set("FIRE_SAMPLES", samples)
+        var w = SparkShots.Make("f5-samples-" + name)
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        return w
+    }
+
+    public static SparkApp.SamplesDialog Open(SparkApp.MainWindow w) {
+        w.HelpSamples(w)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.SamplesDialog, "no samples dialog")
+        return w.OpenDialog!SparkApp.SamplesDialog
+    }
+
+    public static string Target(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-f5-copy-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        return dir
+    }
+
+    // The picture of a dialog in a window of its own against references/<name>.png (FIRE_UPDATE_REFERENCES=1 writes it anew).
+    public static undefined CheckDialog(SparkApp.MainWindow w, SparkApp.SparkDialog d, string name) {
+        SparkShots.Settle(w)
+        var host = d.WindowHost
+        host.Root.Draw()
+        var fb = host.Root.Framebuffer
+        var cwd = IO.Directory.GetCurrentDirectory()
+        var folder = IO.Path.Combine(IO.Path.Combine(cwd, "tools/spark/app/testing"), "references")
+        if (!IO.Directory.Exists(IO.Path.Combine(cwd, "tools/spark/app/testing"))) { folder = IO.Path.Combine(IO.Path.Combine(cwd, "testing"), "references") }
+        var path = IO.Path.Combine(folder, name + ".png")
+        if (Environment.Get("FIRE_UPDATE_REFERENCES") == "1" || !IO.File.Exists(path)) {
+            if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            IO.File.WriteAllBytes(path, fb.ToPng())
+            print("wrote " + path)
+            return
+        }
+        var want = Framebuffer.FromFile(path)
+        Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
+        Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
+        var a = new Renderer(want)
+        var b = new Renderer(fb)
+        var differ = 0
+        for (var y = 0; y < fb.Height(); y = y + 2) {
+            for (var x = 0; x < fb.Width(); x = x + 2) {
+                if (a.GetPixel(x, y) != b.GetPixel(x, y)) { differ = differ + 1 }
+            }
+        }
+        if (differ > 0) { IO.File.WriteAllBytes(IO.Path.Combine(folder, name + ".actual.png"), fb.ToPng()) }
+        Testing.Assert.AreEqual(0, differ, name + ": pixels that differ")
+    }
+}
+
+class F5SamplesTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "Help > Samples: the categories as rows (All first), the samples of the chosen one as tiles in their order, the first one chosen with its description and the proposed folder; a window of its own"]
+    undefined TilesAndCategories() {
+        var w = F5Samples.Window("tiles", F5Samples.Make("tiles"))
+        var d = F5Samples.Open(w)
+        Testing.Assert.IsTrue(d.WindowHost != undefined)
+        Testing.Assert.AreEqual("Samples", d.WindowHost.Window.Title)
+        Testing.Assert.AreEqual(4, d.CategoryRows.Count)
+        Testing.Assert.AreEqual("All|Circuits|Graphics and UI|Language", "|".Join(new List<string>([d.CategoryRows[0].Text, d.CategoryRows[1].Text, d.CategoryRows[2].Text, d.CategoryRows[3].Text])))
+        Testing.Assert.AreEqual(7, d.Tiles.Count)
+        Testing.Assert.AreEqual("Circuit: an RC filter in a program", d.Tiles[0].Text)
+        Testing.Assert.AreEqual(0, d.Selected)
+        Testing.Assert.IsTrue(d.Description.Text.StartsWith("A low-pass filter"), d.Description.Text)
+        Testing.Assert.IsTrue(d.Description.Text.IndexOf("Circuits") >= 0)
+        Testing.Assert.IsTrue(d.Folder.Text.EndsWith("RcFilter"), d.Folder.Text)
+        Testing.Assert.IsTrue(d.Folder.Text.IndexOf("samples") >= 0)
+        // a category
+        d.ChooseCategory("Language")
+        Testing.Assert.AreEqual(3, d.Tiles.Count)
+        Testing.Assert.AreEqual("Hello, World|Classes and Exceptions|Ownership", d.Tiles[0].Text + "|" + d.Tiles[1].Text + "|" + d.Tiles[2].Text)
+        d.Select(2)
+        Testing.Assert.IsTrue(d.Description.Text.StartsWith("Who destroys"), d.Description.Text)
+        Testing.Assert.IsTrue(d.Folder.Text.EndsWith("Ownership"), d.Folder.Text)
+        // a click on a tile chooses it (as the mouse does)
+        SparkShots.Settle(w)
+        var root = d.WindowHost.Root
+        root.Draw()
+        var t = d.Tiles[1]
+        var x = t.Ax + t.ActualWidth / 2
+        var y = t.Ay + t.ActualHeight / 2
+        root.Dispatch([9, x, y])
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+        Testing.Assert.AreEqual(1, d.Selected)
+        Testing.Assert.IsTrue(d.Folder.Text.EndsWith("Classes"), d.Folder.Text)
+        d.Press("cancel")
+        Environment.Set("FIRE_SAMPLES", "")
+    }
+
+    [Test "Copy and Open: the sample is copied without sample.json into the folder, the project is opened (the full mode, its plan) and the files of \"open\" open as documents; Cancel copies nothing"]
+    undefined CopyAndOpen() {
+        var w = F5Samples.Window("copy", F5Samples.Make("copy"))
+        var target = F5Samples.Target("copy")
+        var d = F5Samples.Open(w)
+        d.ChooseCategory("Language")
+        d.Select(0)
+        d.Folder.Text = target
+        d.Press("ok")
+        Testing.Assert.IsTrue(d.IsClosed)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(target, "HelloWorld.fireproj")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(IO.Path.Combine(target, "src"), "util.fire")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(target, "sample.json")))
+        Testing.Assert.AreEqual(IO.Path.Combine(target, "HelloWorld.fireproj"), w.Explorer.Workspace)
+        Testing.Assert.IsFalse(w.IsSmall)
+        Testing.Assert.AreEqual(IO.Path.Combine(target, "main.fire"), w.ActiveDocument.Doc.Path)
+        Testing.Assert.IsTrue(w.statusText.Text.IndexOf("Hello, World") >= 0, w.statusText.Text)
+        // Cancel: nothing is copied
+        var other = F5Samples.Target("copy-cancelled")
+        var d2 = F5Samples.Open(w)
+        d2.Folder.Text = other
+        d2.Press("cancel")
+        Testing.Assert.IsFalse(IO.Directory.Exists(other))
+        Environment.Set("FIRE_SAMPLES", "")
+    }
+
+    [Test "a folder that is not empty (or no folder) is refused in the dialog, which stays open with the reason; \"Choose...\" proposes a folder of the sample's name in the folder chosen"]
+    undefined RefusedAndBrowse() {
+        var w = F5Samples.Window("refuse", F5Samples.Make("refuse"))
+        var d = F5Samples.Open(w)
+        var full = F5Samples.Target("full")
+        IO.Directory.CreateDirectory(full)
+        IO.File.WriteAllText(IO.Path.Combine(full, "mine.txt"), "x")
+        d.Folder.Text = full
+        d.Press("ok")
+        Testing.Assert.IsFalse(d.IsClosed)
+        Testing.Assert.IsTrue(d.Problem.Text.IndexOf("not empty") >= 0, d.Problem.Text)
+        Testing.Assert.AreEqual("x", IO.File.ReadAllText(IO.Path.Combine(full, "mine.txt")))
+        d.Folder.Text = " "
+        d.Press("ok")
+        Testing.Assert.IsFalse(d.IsClosed)
+        Testing.Assert.AreEqual("Enter the folder for the copy.", d.Problem.Text)
+        // Choose...: the dialog of the folders answers (the tests: Answer)
+        var parent = F5Samples.Target("parent")
+        IO.Directory.CreateDirectory(parent)
+        w.Answer = parent
+        d.Browse()
+        w.Answer = undefined
+        Testing.Assert.AreEqual(IO.Path.Combine(parent, "RcFilter"), d.Folder.Text)
+        // a second copy of the same sample: the proposal counts on (the first name is taken)
+        IO.Directory.CreateDirectory(IO.Path.Combine(parent, "RcFilter"))
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(parent, "RcFilter"), "x"), "x")
+        w.Answer = parent
+        d.Browse()
+        w.Answer = undefined
+        Testing.Assert.AreEqual(IO.Path.Combine(parent, "RcFilter2"), d.Folder.Text)
+        d.Press("cancel")
+        Environment.Set("FIRE_SAMPLES", "")
+    }
+
+    [Test "no samples next to the program: the status bar says so; the welcome dialog has a link to the samples"]
+    undefined NoneAndWelcomeLink() {
+        var empty = IO.Path.Combine(IO.Path.GetTempPath(), "spark-f5-samples-empty")
+        if (IO.Directory.Exists(empty)) { IO.Directory.Delete(empty, true) }
+        IO.Directory.CreateDirectory(empty)
+        var w = F5Samples.Window("none", empty)
+        w.HelpSamples(w)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.IsTrue(w.statusText.Text.IndexOf("No samples") >= 0, w.statusText.Text)
+        // the welcome dialog: its link opens the samples (the welcome dialog is closed by it)
+        Environment.Set("FIRE_SAMPLES", F5Samples.Make("link"))
+        w.ShowWelcome()
+        SparkShots.Settle(w)
+        SparkApp.WelcomeDialog wd = w.OpenDialog!SparkApp.WelcomeDialog
+        wd.Press("samples")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.SamplesDialog)
+        w.OpenDialog.Press("cancel")
+        Environment.Set("FIRE_SAMPLES", "")
+    }
+
+    [Test "the picture of the Samples dialog (the categories at the left, the tiles, the chosen one in the accent colour, its description, the folder, Copy and Open)"]
+    undefined Picture() {
+        var w = F5Samples.Window("picture", F5Samples.Make("picture"))
+        var d = F5Samples.Open(w)
+        d.Folder.Text = "/home/me/spark/samples/RcFilter"
+        d.Select(1)
+        d.Folder.Text = "/home/me/spark/samples/AudioFuzz"
+        F5Samples.CheckDialog(w, d, "f5-samples")
+        d.Press("cancel")
+        Environment.Set("FIRE_SAMPLES", "")
+    }
+}

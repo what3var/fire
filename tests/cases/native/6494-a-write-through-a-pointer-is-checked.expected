@@ -1,0 +1,32 @@
+int: The variable the pointer leads to is an int, not String.
+int unit: Expected unit 'unitless', got: m.
+int 7 stored
+int[8]: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+int[8] 3 stored
+byte: -1 does not fit 'byte' (0 to 255) - '!' checks the value; 'x$byte' cuts it.
+float stored
+length stored
+length s: Expected unit 'm', got: s.
+string stored
+bool: The variable the pointer leads to is a bool, not Int.
+char: The variable the pointer leads to is a char, not Int.
+word stored
+any stored
+defined: The variable the pointer leads to is an int and never undefined.
+field: 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+int*: The variable the pointer leads to is an int, not String.
+7
+3
+1
+3
+True
+2.5m
+3
+True
+True
+c
+9
+text
+4
+undefined
+1

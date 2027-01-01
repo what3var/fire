@@ -35,9 +35,9 @@ static int64_t fire_usbb_errorStatus(const FireUsbStatus* s) { return fire_usbb_
 /* A fire string as UTF-8 (malloc; the caller frees it; NULL when out of memory); `length` (may be NULL) gets the number of bytes. */
 static char* fire_usbb_utf8(Value v, size_t* length) {
     const Str* s = strOf(v);
-    char* out = (char*)malloc((size_t)s->length * 3 + 1);
+    char* out = (char*)malloc(blockSize(1, s->length, 3));
     size_t n = 0;
-    uint32_t i;
+    FireLen i;
     if (out == NULL) return NULL;
     for (i = 0; i < s->length; i++) {
         uint32_t c = s->data[i];
@@ -51,7 +51,7 @@ static char* fire_usbb_utf8(Value v, size_t* length) {
 }
 /* (a byte above 127 becomes the Latin-1 character of the same number) */
 static Value fire_usbb_str8(const char* text, size_t n, OwnList* list) {
-    Str* s = allocStr((uint32_t)n, list);
+    Str* s = allocStr((FireLen)n, list);
     size_t i;
     for (i = 0; i < n; i++) strChars(s)[i] = (fire_char16)(uint8_t)text[i];
     return StrV(s);
@@ -84,7 +84,7 @@ static int fire_usbb_linesAdd(FireUsbbLines* l, const char* text) {
     return 1;
 }
 static Value fire_usbb_lines(const FireUsbbLines* items, OwnList* list) {
-    Arr* a = allocArr((uint32_t)items->count, list);
+    Arr* a = allocArr((FireLen)items->count, list);
     size_t i;
     for (i = 0; i < items->count; i++) { arrItems(a)[i] = fire_usbb_str8(items->items[i], strlen(items->items[i]), list); retain(arrItems(a)[i]); }
     return ArrV(a);
@@ -240,11 +240,11 @@ static uint8_t* fire_usbb_bytes(Value buffer, int in, const char* what, int64_t*
     if (in) {
         Buf* buf = bufferArg(buffer, what);
         if (buf == NULL) return NULL;
-        *length = buf->length;
+        *length = (int64_t)buf->length;
         return buf->data;
     }
     if (!bytesArg(buffer, what, &b)) return NULL;
-    *length = b.length;
+    *length = (int64_t)b.length;
     return (uint8_t*)(uintptr_t)b.data;
 }
 static int fire_usbb_checkRange(int64_t length, int64_t offset, int64_t count) {
@@ -415,13 +415,13 @@ static Value fire_usb_Transfer(Value h, Value type, Value endpoint, Value buffer
     if (!d) return Int(-1);
     data += offset.i;
     if (d->isSim) {
-        int n = fire_usbb_simTransfer((int)type.i, (int)endpoint.i, data, (int)length.i);
+        int n = fire_usbb_simTransfer((int)type.i, (int)endpoint.i, data, bytesStep(length.i));
         if (n < 0) return Int(-1);
         fire_usbb_ok();
         return Int(n);
     }
     /* (a transfer that timed out after moving some bytes counts as done: the fire side goes on with the rest) */
-    if (!fire_usb_transfer(d->device, (int)type.i, (int)endpoint.i, data, (int)length.i, (int)timeout.i, &done, &st) && !(st.code == FIRE_USB_E_TIMEOUT && done > 0))
+    if (!fire_usb_transfer(d->device, (int)type.i, (int)endpoint.i, data, bytesStep(length.i), (int)timeout.i, &done, &st) && !(st.code == FIRE_USB_E_TIMEOUT && done > 0))
         return Int(fire_usbb_errorStatus(&st));
     fire_usbb_ok();
     return Int(done);
@@ -450,7 +450,7 @@ static Value fire_usb_Close(Value h) {
 /* What the simulated device has seen: 0 bytes written to it, 1 bytes read from it, 2 control transfers, 3 bytes still queued, 4 interface 0 claimed (1/0). */
 static Value fire_usb_SimInfo(Value which) {
     fire_usbb_ok();
-    switch (which.i) {
+    switch ((int)which.i) {
         case 0: return Int(g_usbSim.written);
         case 1: return Int(g_usbSim.read);
         case 2: return Int(g_usbSim.controls);

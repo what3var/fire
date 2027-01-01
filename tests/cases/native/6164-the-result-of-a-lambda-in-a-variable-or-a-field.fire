@@ -1,0 +1,88 @@
+#lax
+// a lambda written in place is proven to give its type; after another assignment, in a loop and through any the call looks
+class U {
+	public static undefined Go(any v, any f) {
+		List<int> lambda<any> m = f
+		var l = m(v)
+		print("got " + l.Count)
+	}
+	public static undefined Local(any v, any f, bool set) {
+		var l = new List<int>()
+		List<int> lambda<any> m = (any x) => l
+		print(m(v).Count)
+		if (set) m = f
+		print(m(v).Count)
+		List<int> lambda<any> n = (any x) => x
+		print(n(v).Count)
+	}
+	public static undefined Loop(any v, any f) {
+		var l = new List<int>()
+		List<int> lambda<any> m = (any x) => l
+		for (int i = 0; i < 2; i++) {
+			print(m(v).Count)
+			m = f
+		}
+	}
+	public static undefined Try(undefined lambda<> f) {
+		try {
+			f()
+		} catch (e) { print(e.Message) }
+	}
+}
+var b = new List<int:cm>()
+List<int:cm> lambda<any> q = (any x) => new List<int:cm>()
+any fs[] = [(any x) => x, (x) => x, (any x) => new List<int:cm>(), (any x) => new List<int>(), q]
+foreach (f in fs) {
+	try {
+		U.Go(b, f)
+	} catch (e) { print(e.Message) }
+	try {
+		U.Local(b, f, true)
+	} catch (e) { print(e.Message) }
+	try {
+		U.Loop(b, f)
+	} catch (e) { print(e.Message) }
+}
+try {
+	U.Local(b, 1, false)
+} catch (e) { print(e.Message) }
+class Holder<T> {
+	public T[] lambda<any> f
+	public int[] lambda<any> g
+}
+class U2 {
+	public static List<T> ListOf<T>(T x) {
+		var l = new List<T>()
+		l.Add(x)
+		return l
+	}
+	public static Holder<T> Hold<T>(T x) {
+		var h = new Holder<T>()
+		h.f = (any q) => q
+		h.g = (any q) => q
+		return h
+	}
+	public static undefined Go(any p) {
+		var h = U2.Hold(p!int)
+		print(h.f([p!int])[0])
+		var m = (any x) => [x!int]
+		print(m(p)[0])
+		var n = (any x) => U2.ListOf(x!int)
+		print(n(p)[0])
+		try {
+			print(h.g([p!int])[0])
+		} catch (e) { print(e.Message) }
+		string[] lambda<any> s = (any q) => q
+		try {
+			print(s(["a", 1])[0])
+		} catch (e) { print(e.Message) }
+		byte[] lambda<any> bs = (any q) => q
+		print(bs(new byte[2])[0])
+		try {
+			print(bs("x")[0])
+		} catch (e) { print(e.Message) }
+	}
+}
+U2.Go(3)
+U2.Go(3m)
+//# name: Lambdas: the check of a result where the lambda is another one now

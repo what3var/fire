@@ -14,7 +14,7 @@ var greeting = Greeter.Make("World")
 print(greeting)
 
 class Greeter {
-    static string Make(string name) { return "Hello, " + name + "!" }
+    public static string Make(string name) { return "Hello, " + name + "!" }
 }
 ```
 
@@ -51,7 +51,7 @@ var first = names
     .Count                  // fluent: a `.` at the start of the line goes on
 
 class Math2 {
-    static int Max(int a, int b) { if (a > b) { return a } return b }
+    public static int Max(int a, int b) { if (a > b) { return a } return b }
 }
 ```
 
@@ -93,12 +93,12 @@ print(name + " " + count + " " + ratio + " " + ready + " " + width)
 ```
 
 - `var` needs a value (`var x` alone is the error `E4058`); the type of a variable never changes afterwards. `var count = 3` is an `int` for good:
-  `count += 0.5` is a type conflict (`TC001`; at run time an `ArgumentException`) - write `var count = 3.` (or `3.0`) for a `float`, or convert
+  `count += 0.5` is a type conflict (the error `TC001`; at run time, through an `any`, an `ArgumentException`) - write `var count = 3.` (or `3.0`) for a `float`, or convert
   (`count = (count + 0.5)!int`).
 - The value must say the type. `var x = undefined` takes the type of its first assignment (warning `TC020`: say it in the declaration,
   `Dog x = undefined`); a value whose type the compiler does not know (`var x = someAny[i]`) or `undefined` that nothing gives a type is `TC019` - an
   error in strict mode, in lax mode a loud warning and the variable is `any`. Write `any x = ...` when every kind of value is really meant.
-- Values of related types join: `var x = c ? 1 : 2.5` is a `float`, `var a = c ? new Dog() : new Cat()` the nearest common base class or interface
+- Values of related types join: `var x = c ? 1 : 2.5` is a `float` (the 1 becomes `1.0`), the longer width wins, `var a = c ? new Dog() : new Cat()` the nearest common base class or interface
   (`Animal`); unrelated ones (`c ? 1 : "one"`, `[1, "one"]`) make `any` with the warning `TC020`.
 - The type stands **before** the name (`int x`). A `:` after the name fixes a [unit](05-units.md), not a type: `var len : mm = 5`.
 - A variable lives in the block it is declared in. An inner block may declare a name of an outer block again; inside, the inner one counts.
@@ -170,12 +170,12 @@ These words are keywords: they cannot be the name of a variable, a parameter, a 
 var func class construct destruct return if else while do for foreach in on new base this try catch finally throw
 extern unsafe interface readonly override static public private protected namespace enum with extends
 switch case default break continue fire taking handover operator sync flat copy take replace leave terminate actor
-process true false undefined bool int float char string byte word and or
+process true false undefined bool int float char string byte and or
 ```
 
-Some words are keywords only where they mean something, and names everywhere else - for example `delete` (in front of a name: `delete x`), `probe`,
-`silence`, `warn`, `await`, `until`, `dedicated`, `defined`, `trust`, `unit`, `coerce`, `inline`, `flag`, and the words of the tests and constraints
-**`is`, `of`, `from`, `under`, `where`**: `x is of T`, `x is in "m"`, `x is from o`, `x is under o`, `where T is of A`, `coerce from m`. A variable, a
+Some words are keywords only where they mean something, and names everywhere else - for example `delete` (in front of a name: `delete x`, `try delete x`), `probe`,
+`silence`, `warn`, `await`, `until`, `dedicated`, `defined`, `generic` (in front of a class name: `generic List`), `trust`, `map` (directly before a `!`: `map!PersonDto p`), `unit`, `coerce`, `inline`, `flag`, and the words of the tests and constraints
+**`is`, `of`, `from`, `under`, `alive`, `temporary`, `local`, `where`**: `x is of T`, `x is in "m"`, `x is from o`, `x is under o`, `x is alive`, `x is temporary`, `x is local`, `where T is of A`, `coerce from m`. A variable, a
 parameter, a field or a lambda parameter may have such a name:
 
 ```fire
@@ -184,20 +184,50 @@ string where = "Paris"
 bool is = where is of string        // a variable `is`, and the test `is of`
 ```
 
-`is` is the test where `in`, `of`, `from` or `under` follows it (`x is of Dog` at the start of a statement is the test, not a variable `is` of the
-type `x`); `of`, `from` and `under` are words only after `is`, `where` only after the head of a generic class or method. Methods of the standard library
+`is` is the test where `in`, `of`, `from`, `under`, `alive`, `temporary`, `local` or `global` follows it (`x is of Dog` at the start of a statement is the test, not a variable `is` of the
+type `x`); `of`, `from`, `under`, `alive`, `temporary` and `local` are words only after `is`, `where` only after the head of a generic class or method. Methods of the standard library
 are written with a capital letter (`s.Replace(a, b)`), so they never meet a keyword.
 
+`frozen` is a word only in front of a class declaration (`frozen Point { ... }`, [Classes](08-classes.md#frozen-objects)); `int frozen = 1` is a variable.
+
+`word` is contextual as well: it is the type where a type can stand: `word x`, `word* p` (at the start of a statement a
+pointer declaration, not a product), `new word[n]`, `x!word`, `word.Bits` (the type, even where a variable `word` is visible) and `word[16] w` (the error
+that a buffer has no width); everywhere else it is a name:
+
+```fire
+var word = 4
+class Switch {
+    public int word = 7
+}
+word w = 5                                  // still the type
+```
+
+`on` is a keyword (it binds a lambda: `f on obj`, `func () on obj => ...`, `fire on`, `await on`). Like `.` and the binary operators, an `on` at
+the start of a line continues the expression of the line before, so the binding may stand on the next line:
+
+```fire
+class Dog { public string Name = "Rex" }
+var dog = new Dog()
+var h = func () => { print(this.Name) }
+    on dog
+h()                       // Rex
+```
+
 Some words stay keywords although they look contextual, because a name there would be ambiguous: `in` (`foreach (x in xs)`: a loop variable
-`in` could not be told from the `in` after it - `foreach (d in in)`, and `foreach (Dog d in dogs)` reads a type and a name before it), `on`
-(`f on obj` rebinds a lambda: `Dog on` at the start of a statement would be a declaration or a rebinding), `word` and the other type names
-(`word x` declares, `word * p` would be a pointer declaration or a product, `word[n]` a buffer type or an element), `and`/`or` (operators between
+`in` could not be told from the `in` after it: `foreach (d in in)`), the other type
+names (`int`, `float`, `bool`, `char`, `string`, `byte`), `copy` and `flat` (prefixes in front of an operand: `copy (a)` would be the call of a lambda
+`copy` or the copy of `a`, `copy [0]` an index or the copy of an array, `copy -x` a subtraction or the copy of `-x`), `and`/`or` (operators between
 two operands: `a or b`).
 
 ## Ending the program
 
 The program ends after its last statement. `terminate()` ends it at once (also from a thread), `terminate(value)` passes an exit value
 (a whole number becomes the exit code of the process). See [Threads](15-threads-and-actors.md#ending-leave-and-terminate).
+
+A program does not end because the reader of its output went away (`fire app.fbc | head -n 1`, an IDE closed that started it): on Linux, macOS
+and the BSDs SIGPIPE is ignored - in the VM and in a native program -, `print` and `IO.Stdio` drop the text and the program runs on to its own end and
+exit code. Writing to a pipe, a socket or a process's input whose reader is gone is the error of that write (an exception of its library). Programs
+the fire program starts get the default back (`yes | head` behaves as usual). Windows has no such signal.
 
 ## Exercises
 

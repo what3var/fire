@@ -1,0 +1,6 @@
+[DesignAllow "device", "toaster"]
+class A {
+    public int x = 1
+}
+//# modes: Release
+//# name: syntax: [DesignAllow] names capability categories of the sandbox

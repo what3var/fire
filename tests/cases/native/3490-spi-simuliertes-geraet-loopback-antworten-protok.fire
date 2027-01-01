@@ -47,10 +47,10 @@ chip.Configure(1, 1000)
 print("configure " + Spi.Sim.Mode() + " " + chip.LsbFirst)
 Spi.Sim.Clear()
 print("cleared " + Spi.Sim.SentCount() + " " + Spi.Sim.Transfers())
-try { chip.Mode = 5 } catch (Spi.SpiException e) { print("mode " + e.code) }
-try { chip.Write(cmd, 3, 5) } catch (Spi.SpiException e) { print("range " + e.code) }
-try { new Spi.Device("sim", 0, 0) } catch (Spi.SpiException e) { print("speed " + e.code) }
-try { new Spi.Device("9.9") } catch (Spi.NotFoundException e) { print("nodev " + e.code) }
+try { chip.Mode = 5 } catch (Spi.SpiException e) { print("mode " + e.Code) }
+try { chip.Write(cmd, 3, 5) } catch (Spi.SpiException e) { print("range " + e.Code) }
+try { new Spi.Device("sim", 0, 0) } catch (Spi.SpiException e) { print("speed " + e.Code) }
+try { new Spi.Device("9.9") } catch (Spi.NotFoundException e) { print("nodev " + e.Code) }
 chip.Close()
-try { chip.Transfer(cmd) } catch (Spi.SpiException e) { print("closed " + e.code) }
+try { chip.Transfer(cmd) } catch (Spi.SpiException e) { print("closed " + e.Code) }
 //# name: Spi: simuliertes Geraet - Loopback, Antworten, Protokoll, Einstellungen, Fehler

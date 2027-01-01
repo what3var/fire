@@ -1,7 +1,6 @@
-/* native/forge/gen/native.c - what drives the generator (commit 808e9788): the built-in targets (src/fire/Runtime/TargetProfile.cs,
- * TargetProfile.Pc.cs), Linker.CompileAndLink with the engine `native` for a target (the symbols of the target and of the toolchain `files`, the
- * widths of the target, its imports), CppGenerator.GenerateSources and `forge-c cgen <options> <file>` - the measure of Phase D 1, what
- * FrontendDump.DumpNative of the C# forge writes (the C of `forge native`, then the natives in C++ and the units, each after `//==== <name>`). */
+/* native/forge/gen/native.c - what drives the generator: the built-in targets, the link of a program for a target (the symbols of the target and of the
+ * toolchain, the widths of the target, its imports), fgGenerateSources and `forge-c cgen <options> <file>`, which prints everything a native build would
+ * compile: the C of `forge native`, then the natives in C++ and the units, each after `//==== <name>`. */
 
 static const char* const fgImportsEmbedded[] = { "print", "io", "filesystem", "devices", "time", "reflection", "linq" };
 static const char* const fgImportsDos[] = { "print", "io", "filesystem", "devices", "time", "console", "machine", "dos", "xms", "x86", "graphics", "windows", "reflection", "linq" };
@@ -9,6 +8,9 @@ static const char* const fgImportsWin16[] = { "print", "io", "filesystem", "time
 static const char* const fgImportsBios16[] = { "print", "time", "console", "machine", "graphics", "windows", "devices", "reflection", "linq" };
 static const char* const fgImportsBios16Dos[] = { "print", "time", "console", "machine", "graphics", "windows", "devices", "reflection", "linq", "io", "filesystem", "dos" };
 static const char* const fgIncludesEsp32[] = { "freertos/FreeRTOS.h", "freertos/task.h", "freertos/semphr.h" };
+/* the ESP8266_RTOS_SDK has the headers of ESP-IDF's FreeRTOS under the same names; its RAM is 80 KB: the stacks of the fire threads are 4 KB and the program's own
+ * task 8 KB (FIRE_MAIN_STACK_BYTES, platform/esp8266), the runtime leaves out what the program does not reach (`FIRE_OPTIMIZE_SIZE`: the direction "size") */
+static const char* const fgDefinesEsp8266[] = { "FIRE_THREAD_STACK_BYTES=4096", "FIRE_DEBUG_STACK_BYTES=6144" };
 static const char* const fgIncludesFreeRtos[] = { "FreeRTOS.h", "task.h", "semphr.h" };
 static const char* const fgDefinesBios16Dos[] = { "FIRE_BIOS_MINIDOS=1" };
 #define FG_N(a) (int)(sizeof(a) / sizeof((a)[0]))
@@ -25,19 +27,20 @@ static const char* const fgToolchainsWatcom[] = { "watcom" };
 static const char* const fgToolchainsEsp32[] = { "esp-idf" };
 static const char* const fgToolchainsWasm[] = { "emscripten" };
 /* name, symbols, floatWidth, intWidth, wordWidth, optimize, stack, imports, hal, embedded, extension, display, platform, includes, platformPath, defines, entry, entryKind,
- * externC, compileArgs, toolchain, lineDirectives, supportsThreads, pointerCalls, memoryModel, linkLibs, toolchains (Phase D 2) */
+ * externC, compileArgs, toolchain, lineDirectives, supportsThreads, pointerCalls, linkLibs, toolchains, stackTrace, memoryReserve */
 static const FgTarget fgTargets[] = {
-    { "windows", { "windows" }, 1, 64, 64, 64, 0, 64 * 1024, NULL, -1, "windows", false, ".exe", "Windows", "windows", NULL, 0, NULL, NULL, 0, "main", 0, false, NULL, 0, NULL, true, true, false, NULL, NULL, 0, NULL, 0 },
-    { "linux", { "linux", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "Linux", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, NULL, 0, NULL, 0 },
-    { "macos", { "macos", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "macOS", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, NULL, 0, NULL, 0 },
-    { "esp32", { "esp32", "freertos" }, 2, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp32", true, "", "ESP32", "esp32", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, NULL, 0, "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32) },
-    { "freertos", { "freertos" }, 1, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "freertos", true, "", "FreeRTOS (sources)", "freertos", fgIncludesFreeRtos, FG_N(fgIncludesFreeRtos), NULL, NULL, 0, "fire_start", 1, true, NULL, 0, "files", true, true, false, NULL, NULL, 0, NULL, 0 },
-    { "wasm", { "wasm", "browser" }, 2, 64, 64, 32, 0, 64 * 1024, NULL, -1, "wasm", false, ".html", "WebAssembly (browser)", "wasm", NULL, 0, NULL, NULL, 0, "main", 0, false, NULL, 0, "emscripten", true, true, false, NULL, NULL, 0, fgToolchainsWasm, FG_N(fgToolchainsWasm) },
-    { "dos16", { "dos16", "dos" }, 2, 32, 32, 16, 1, 16384, fgImportsDos, FG_N(fgImportsDos), "dos16", false, ".exe", "DOS (16 bit, real mode)", "dos16", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsDos16, FG_N(fgArgsDos16), "watcom", true, true, true, NULL, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
-    { "dos32", { "dos32", "dos" }, 2, 64, 64, 32, 1, 65536, fgImportsDos, FG_N(fgImportsDos), "dos32", false, ".exe", "DOS (32 bit, DOS/32A)", "dos32", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsDos32, FG_N(fgArgsDos32), "watcom", true, true, true, NULL, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
-    { "win16", { "win16", "windows3" }, 2, 32, 32, 16, 1, 16384, fgImportsWin16, FG_N(fgImportsWin16), "win16", false, ".exe", "Windows 3.x", "win16", NULL, 0, NULL, NULL, 0, "fire_win16_main", 0, false, fgArgsWin16, FG_N(fgArgsWin16), "watcom", true, true, true, NULL, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
-    { "bios16", { "bios16", "bios" }, 2, 32, 32, 16, 1, 16384, fgImportsBios16, FG_N(fgImportsBios16), "bios16", false, "", "BIOS16", "bios16", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsBios16, FG_N(fgArgsBios16), "watcom", true, true, true, NULL, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
-    { "bios16-dos", { "bios16", "bios", "bios16dos" }, 3, 32, 32, 16, 1, 16384, fgImportsBios16Dos, FG_N(fgImportsBios16Dos), "bios16", false, "", "BIOS16 (+IO)", "bios16", NULL, 0, NULL, fgDefinesBios16Dos, FG_N(fgDefinesBios16Dos), "main", 0, false, fgArgsBios16, FG_N(fgArgsBios16), "watcom", true, true, true, NULL, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
+    { "windows", { "windows" }, 1, 64, 64, 64, 0, 64 * 1024, NULL, -1, "windows", false, ".exe", "Windows", "windows", NULL, 0, NULL, NULL, 0, "main", 0, false, NULL, 0, NULL, true, true, false, NULL, 0, NULL, 0 },
+    { "linux", { "linux", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "Linux", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, 0, NULL, 0 },
+    { "macos", { "macos", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "macOS", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, 0, NULL, 0 },
+    { "esp32", { "esp32", "freertos" }, 2, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp32", true, "", "ESP32", "esp32", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, NULL, 0, "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32), 0, 4096 },
+    { "esp8266", { "esp8266", "freertos" }, 2, 32, 64, 32, 1, 4096, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp8266", true, "", "ESP8266", "esp8266", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, fgDefinesEsp8266, FG_N(fgDefinesEsp8266), "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32), 0, 1024 },
+    { "freertos", { "freertos" }, 1, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "freertos", true, "", "FreeRTOS (sources)", "freertos", fgIncludesFreeRtos, FG_N(fgIncludesFreeRtos), NULL, NULL, 0, "fire_start", 1, true, NULL, 0, "files", true, true, false, NULL, 0, NULL, 0 },
+    { "wasm", { "wasm", "browser" }, 2, 64, 64, 32, 0, 64 * 1024, NULL, -1, "wasm", false, ".html", "WebAssembly (browser)", "wasm", NULL, 0, NULL, NULL, 0, "main", 0, false, NULL, 0, "emscripten", true, true, false, NULL, 0, fgToolchainsWasm, FG_N(fgToolchainsWasm) },
+    { "dos16", { "dos16", "dos" }, 2, 32, 32, 16, 1, 16384, fgImportsDos, FG_N(fgImportsDos), "dos16", false, ".exe", "DOS (16 bit, real mode)", "dos16", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsDos16, FG_N(fgArgsDos16), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom), 0, 1024 },
+    { "dos32", { "dos32", "dos" }, 2, 64, 64, 32, 1, 65536, fgImportsDos, FG_N(fgImportsDos), "dos32", false, ".exe", "DOS (32 bit, DOS/32A)", "dos32", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsDos32, FG_N(fgArgsDos32), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom), 0, 4096 },
+    { "win16", { "win16", "windows3" }, 2, 32, 32, 16, 1, 16384, fgImportsWin16, FG_N(fgImportsWin16), "win16", false, ".exe", "Windows 3.x", "win16", NULL, 0, NULL, NULL, 0, "fire_win16_main", 0, false, fgArgsWin16, FG_N(fgArgsWin16), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
+    { "bios16", { "bios16", "bios" }, 2, 32, 32, 16, 1, 16384, fgImportsBios16, FG_N(fgImportsBios16), "bios16", false, "", "BIOS16", "bios16", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsBios16, FG_N(fgArgsBios16), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
+    { "bios16-dos", { "bios16", "bios", "bios16dos" }, 3, 32, 32, 16, 1, 16384, fgImportsBios16Dos, FG_N(fgImportsBios16Dos), "bios16", false, "", "BIOS16 (+IO)", "bios16", NULL, 0, NULL, fgDefinesBios16Dos, FG_N(fgDefinesBios16Dos), "main", 0, false, fgArgsBios16, FG_N(fgArgsBios16), "watcom", true, true, true, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
 };
 static const FgTarget* fgHostTarget(void) {
 #if defined(_WIN32)
@@ -66,15 +69,16 @@ typedef struct FgOptions {
     const FgTarget* target;
     int mode;              /* -1: the source decides */
     int intWidth, floatWidth;   /* 0: none */
-    int stripping;         /* -1: none (level 3; a debug build 0) */
+    int stripping;         /* -1: none (level 3, a debug build too) */
     int optimize;          /* -1: the target's */
     bool split;
     int globalJobs;        /* `"globalJobs"` of fire.native.json (the builder): 0 none, else the GlobalJobsMode + 1 */
+    bool openWorld;        /* linkage shared, a plugin: code of others runs with it, which may `resume` what this one throws */
 } FgOptions;
 
 static FcDict* fgModuleDependencies(FcLinker* L, FcList* processed);
 static FcList* fgSourceTextHashes(FcCtx* c, FcList* processed);
-/* Linker.CompileAndLink with Engine "native" and the ToolchainKind (its symbol for `#if`) for one file */
+/* The link of one file for a target: toolchainKind is the kind of the toolchain (its symbol for `#if`) */
 static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* preludePath, const char* storeRoot, bool strict, const FgOptions* o, FcNatives** registry, const char* toolchainKind) {
     FcLinker* L = (FcLinker*)fcAlloc(c, sizeof *L);
     FcList* processed = fcListNew(c);
@@ -91,20 +95,22 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     FcLinked* linked;
     FcDict* notSerializable;
     const uint16_t* userText;
-    int userLength;
+    int userLength, user;
+    bool driven = false;
     const FgTarget* t = o->target;
     L->c = c;
     L->store.root = storeRoot;
     L->directiveIntWidth = L->directiveFloatWidth = FC_NULL_INT;
+    L->directiveArrayWidth = 0;
     fcDictInit(c, &L->nativeImports, FC_KEY_STR);
     fcDictInit(c, &L->natives, FC_KEY_STR);
     fcNativesInit(c, &L->registry);
     L->executionMode = 1;
-#define FIRE_NATIVE(index, name, tryable) fcRegisterNative(L, name);
+#define FIRE_NATIVE(index, name) fcRegisterNative(L, name);
 #include "../../tables/natives.def"
 #undef FIRE_NATIVE
     fcSetAdd(&L->nativeImports, "print");
-    /* ConditionalSymbols.For(target, "native", floatWidth, defines, intWidth) and the toolchain `files` */
+    /* the symbols of `#if`: of the target, `native`, of the widths, of the toolchain */
     for (i = 0; i < t->symbolCount; i++) fcSymbolsAdd(c, c->symbols, t->symbols[i]);
     fcSymbolsAdd(c, c->symbols, "native");
     if ((o->floatWidth ? o->floatWidth : t->floatWidth) == 32) fcSymbolsAdd(c, c->symbols, "float32");
@@ -123,7 +129,10 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     if (!fcReadSource(c, full, &src, &len)) fcThrow(c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(c, "cannot read '%s'", path));
     userText = src;
     userLength = len;
+    L->ownSource = true;
     p = fcPreprocess(c, src, len, folder);
+    L->ownSource = false;
+    fcDriverOwnSource(L, p);
     p->name = fcStr(c, fcBaseName(path));
     fcListAdd(c, processed, p);
     firstUserSource += fcInsertPreludes(L, processed);
@@ -132,13 +141,22 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     for (i = 0; i < processed->count; i++) fcListAdd(c, sourceModules, i == 0 ? (void*)"core" : (void*)((FcProcessed*)processed->items[i])->module);
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
-    program = fcParseMultiple(c, arr, processed->count);
-    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) fcListAdd(c, sourceModules, NULL);   /* (`forge test`, Phase D 4) */
-    resolved = fcResolve(c, program, &L->natives, NULL);
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
+    c->wideElems = intWidth < 64;
+    fcMapBegin(c, processed, sourceModules);
+mapAgain:
+    program = fcParseMultiple(c, arr, processed->count);
+    if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
+    fcSetArrayWidth(c, intWidth, 0, L->directiveArrayWidth, t->arrayWidth);
+    resolved = fcResolve(c, program, &L->natives);
+    if (o->openWorld) fcResolveResumes(c, resolved);
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
-    c->programWordWidth = t->wordWidth;   /* (Linker: TypeChecker.ProgramWordWidth = target.WordWidth) */
+    if ((o->mode >= 0 ? o->mode : L->executionMode) != 0) resolved->typeNotes = fcDictNew(c, FC_KEY_PTR);   /* (the static types for the generator: not for a debug build, where the values stay as the VM has them) */
+    c->programWordWidth = t->wordWidth;   /* (the type checker computes `word` as the target does) */
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
+    if (fcMapAgain(c)) goto mapAgain;   /* (`map!T x`: mapping.c) */
+    fcCheckLinks(c, resolved, &L->store);
+    fcDriverCheck(c, L, processed, program, resolved, false);
     compiled = fcCompileWith(c, program, resolved, &L->registry, false, o->globalJobs - 1);
     linked = (FcLinked*)fcAlloc(c, sizeof *linked);
     notSerializable = fcDictNew(c, FC_KEY_STR);
@@ -149,17 +167,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
             FcRtClass* rc = (FcRtClass*)e->value;
             if (rc->decl && fcDictHas(notSerializable, fcFmt(c, "%d", rc->decl->h.source))) rc->notSerializable = true;
         }
-    for (i = 0; i < c->resourcePaths->count; i++) {
-        FcResourceEntry* r = (FcResourceEntry*)fcAlloc(c, sizeof *r);
-        size_t n = 0;
-        uint8_t* data = fcResourceRead(c, (const char*)c->resourcePaths->items[i], &n);   /* (a model: its model file, Phase D 4) */
-        r->name = (const char*)c->resourceNames->items[i];
-        r->data = (uint8_t*)fcAlloc(c, n + 1);
-        if (data && n) memcpy((void*)r->data, data, n);
-        free(data);
-        r->size = n;
-        fcListAdd(c, compiled->resources, r);
-    }
+    fcResourceEntries(c, compiled->resources);
     for (i = 0; i < c->customUnits->count; i++) fcListAdd(c, compiled->customUnits, c->customUnits->items[i]);
     FC_DICT_EACH(&L->nativeImports, e)
         if (!fgTargetHasImport(t, (const char*)e->key)) {
@@ -174,20 +182,27 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     linked->intWidth = intWidth;
     if (intWidth < 64) fcNarrow(c, compiled, fcNarrowInt, intWidth);
     linked->wordWidth = t->wordWidth;
+    linked->arrayWide = c->arrayWide;
     linked->firstUserSource = firstUserSource;
     linked->mode = o->mode >= 0 ? o->mode : L->executionMode;
     linked->asmInfo = &L->asmInfo;
     linked->nativeImports = &L->nativeImports;
-    fcPackageNativesOf(L, &linked->packageNatives, &linked->packageNativeLibraries);
+    fcPackageNativesOf(L, &linked->packageNatives, &linked->packageNativeLibraries, &linked->packageNativeCapabilities);
     linked->sourceFiles = fcListNew(c);
     linked->sourceHashes = fcListNew(c);
     for (i = 0; i < total; i++) { fcListAdd(c, linked->sourceFiles, NULL); fcListAdd(c, linked->sourceHashes, NULL); }
-    if (total >= 1) {
-        linked->sourceFiles->items[total - 1] = (void*)full;
-        linked->sourceHashes->items[total - 1] = (void*)fcSha256OfText(c, fc8FromU16(c, userText, userLength));
+    /* (the user's file is the last source - `forge test`: before the driver, "<tests>", as in the linker; the debugger finds its lines by it) */
+    user = driven && total >= 2 ? total - 2 : total - 1;
+    if (user >= 0) {
+        linked->sourceFiles->items[user] = (void*)full;
+        linked->sourceHashes->items[user] = (void*)fcSha256OfText(c, fc8FromU16(c, userText, userLength));
     }
-    fcLinkTrace(c, linked, program, processed, NULL, t->stackTrace - 1, total - 1, 1);   /* (the stack traces: docs/spec/STACKTRACE.md) */
+    fcLinkIncludedFiles(c, linked);   /* (the `#include`d files as sources of their own) */
+    fcLinkTrace(c, linked, program, processed, NULL, t->stackTrace - 1, user, 1);   /* (the stack traces: docs/spec/STACKTRACE.md) */
+    fcLinkStackGuard(linked, NULL);   /* (the check of the stack at the entry of a function: section 14) */
+    fcLinkMemoryReserve(linked, NULL);
     linked->optimize = o->optimize >= 0 ? o->optimize : t->optimize;
+    fcLinkIncludedModules(c, sourceModules);
     linked->sourceModules = sourceModules;
     linked->moduleDeps = fgModuleDependencies(L, processed);
     linked->sourceTextHashes = fgSourceTextHashes(c, processed);
@@ -196,8 +211,8 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     return linked;
 }
 
-/* Linker.ModuleDependencies without a plan: the modules each module of the sources needs (ImportedPreludes.WithDependencies of its import; what cannot be
- * found ends the list - the C# catches the exception of the enumeration) */
+/* fgModuleDependencies without a plan: the modules each module of the sources needs (fcWithDependencies of its import; what cannot be
+ * found ends the list) */
 static FcDict* fgModuleDependencies(FcLinker* L, FcList* processed) {
     FcCtx* c = L->c;
     FcDict* deps = fcDictNew(c, FC_KEY_STR);
@@ -220,7 +235,7 @@ static FcDict* fgModuleDependencies(FcLinker* L, FcList* processed) {
     }
     return deps;
 }
-/* LinkedProgram.SourceTextHashes: the SHA-256 of each processed source */
+/* fgSourceTextHashes: the SHA-256 of each processed source */
 static FcList* fgSourceTextHashes(FcCtx* c, FcList* processed) {
     FcList* l = fcListNew(c);
     int i;
@@ -237,6 +252,8 @@ static FcLinked* fgLinkNative(FcCtx* c, const char* path, const char* preludePat
 static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target) {
     FgGen* g = (FgGen*)fcAlloc(c, sizeof *g);
     g->c = c;
+    g->tmp.scratch = fcScratchNewOwned(c);   /* (FG_TMP: blocks of its own, emptied after each chunk and each round; freed with the context) */
+    g->tmp.scratchOn = true;
     g->program = program;
     g->natives = natives;
     g->target = target;
@@ -244,26 +261,27 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
     fcListAdd(c, g->units, FC_UNITLESS);
 #define FG_D(field) g->field = fcDictNew(c, FC_KEY_STR)
 #define FG_P(field) g->field = fcDictNew(c, FC_KEY_PTR)
-    FG_D(unitConverters); g->strings = fcListNew(c); FG_D(stringIndex); FG_D(globals); FG_P(funcByProto); g->funcs = fcListNew(c);
-    FG_D(specFuncs); FG_D(classes); g->classList = fcListNew(c); FG_D(dispatchers); FG_D(interfaceDispatchers); FG_D(operators); FG_D(isOfTypes);
-    FG_D(hasMembers); FG_D(targIds); FG_D(targListIds); FG_D(targOfs); FG_D(selectorPaths); FG_D(fieldNames); FG_D(staticFields); FG_D(varRef);
+    FG_D(unitConverters); g->strings = fcListNew(c); FG_D(stringIndex); FG_D(globals); FG_D(sharedGlobals); FG_D(writtenGlobals); FG_D(promotedGlobals); FG_P(funcByProto); g->funcs = fcListNew(c);
+    FG_D(specFuncs); FG_P(numberCopies); FG_D(lamGuesses); FG_D(copyCallSeen); FG_D(classes); g->classList = fcListNew(c); FG_D(dispatchers); FG_D(interfaceDispatchers); FG_D(operators); FG_D(isOfTypes);
+    FG_D(hasMembers); FG_D(targIds); FG_D(targListIds); FG_D(arrUnitTArgs); FG_D(targOfs); FG_D(selectorPaths); FG_D(fieldNames); FG_D(foreachRaws); FG_D(staticFields); FG_D(varRef);
     g->excTypes = fcListNew(c); fcListAdd(c, g->excTypes, (void*)"Exception");
     g->enumList = fcListNew(c); FG_D(unitFactorCaches); FG_D(catchCallbacks); FG_D(refCallSites); FG_P(lambdaDefaults); FG_D(callTArgTexts); FG_D(classTArgTexts);
-    g->objTypeNames = fcListNew(c); FG_D(objTypeIndex); FG_D(narrowEligible); FG_P(layouts); FG_D(probeTargets); FG_D(varType); FG_D(fieldAddressTaken);
+    g->objTypeNames = fcListNew(c); g->exactTArgs = fcListNew(c); g->knownCallResult = -1; FG_D(objTypeIndex); FG_D(narrowEligible); FG_P(layouts); FG_D(probeTargets); FG_D(varType); FG_D(fieldAddressTaken); FG_D(fieldPutTaken); FG_D(pointedChecks);
     FG_D(typeIsOfIds); FG_D(externDecls); FG_D(restrictedMethods); FG_D(restrictedFields); g->errorClasses = fcListNew(c); FG_D(pkgLocks); FG_D(arrClasses); FG_D(jsonReads);
     FG_D(lineFiles); FG_D(standardNativesWritten); FG_D(knownArrayElem); FG_D(needsDefaults); FG_D(nativeThunks); FG_D(packageNatives); g->packageImports = fcListNew(c);
-    FG_P(cRet); FG_P(cAbiParams); FG_P(funcDebug); FG_D(dbgLines); FG_D(globalNames); FG_D(overloadSelectors); FG_D(ovClassNames); FG_D(ovGenericTests); FG_D(rawType); FG_P(rawLayouts);
+    FG_P(cRet); FG_P(cAbiParams); FG_P(funcDebug); FG_D(dbgLines); FG_D(globalNames); FG_D(overloadSelectors); FG_D(exactCalls); FG_D(ovClassNames); FG_D(ovGenericTests); FG_D(rawType); FG_P(rawLayouts);
     FG_D(foreignClasses); FG_P(usedModules); FG_D(demandedClasses); FG_D(madeBy); FG_D(libDispatchers); FG_D(libFields); FG_D(libFieldAddresses);
     FG_D(externTables); FG_D(libraryClassTables); FG_D(sharedNatives); FG_D(hostImports); FG_D(hostArrays); FG_D(moduleOfSource); FG_D(modules);
-    FG_D(literalClasses); FG_D(reflNativesUsed); FG_D(literalMembers); FG_P(literalChunks); FG_P(instImports); FG_D(bridgeCache); FG_P(jsonFields); FG_D(pointerFuncs); FG_P(rtNames); FG_P(rtIndex); FG_D(rtCands); FG_D(specCache); FG_D(condCache); FG_D(nativeImportOf);
+    FG_D(literalClasses); FG_D(reflNativesUsed); FG_D(literalMembers); FG_P(literalChunks); FG_P(instImports); FG_D(bridgeCache); FG_P(jsonFields); FG_D(pointerFuncs); FG_P(rtNames); FG_P(rtIndex); FG_D(rtCands); FG_D(specCache); FG_D(condCache); FG_P(instances); FG_D(openMethods); FG_D(openCalls); FG_D(numberCalls); FG_D(standAlone); FG_D(nativeImportOf); FG_P(decodedChunks);
 #undef FG_D
 #undef FG_P
     g->splitMode = -1;
     g->selfAliveAfter = -1;
+    { const char* v = getenv("FIRE_TYPE_ASSERT"); g->typeAssert = v && streq0(v, "1"); }
     return g;
 }
 
-/* SplitModes (ProgramSplit.cs): Parse ("auto", "on", "off", ...; -1: none of them), FromEnvironment (FIRE_SPLIT; -1: not set), ToolchainCan, AutoToolchain */
+/* Whether the program becomes several units: from a text ("auto", "on", "off", ...; -1: none of them), from FIRE_SPLIT (-1: not set), what the toolchain can */
 enum { FG_SPLIT_AUTO = 0, FG_SPLIT_ON = 1, FG_SPLIT_OFF = 2 };
 static int fgSplitModeParse(const char* text) {
     char b[16];
@@ -284,17 +302,26 @@ static int fgSplitFromEnvironment(void) {
     if (!v || !*v) return -1;
     return fgSplitModeParse(v) == FG_SPLIT_OFF ? FG_SPLIT_OFF : FG_SPLIT_ON;
 }
-static bool fgSplitToolchainCan(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "tcc") || streq0(kind, "emscripten") || streq0(kind, "files")); }
-static bool fgSplitAutoToolchain(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "emscripten")); }
+/* (msvc: `cl /c` per unit side by side, then cl links the objects - docs/spec/NATIVE_SPLIT.md 3. "Toolchains"; MinGW is the kind gcc) */
+static bool fgSplitToolchainCan(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "msvc") || streq0(kind, "tcc") || streq0(kind, "emscripten") || streq0(kind, "files")); }
+static bool fgSplitAutoToolchain(const char* kind) { return kind && (streq0(kind, "gcc") || streq0(kind, "clang") || streq0(kind, "msvc") || streq0(kind, "emscripten")); }
 
-/* CppGenerator.GenerateSources: the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), with `stats` what the
+/* fgGenerateSources: the program in C, its natives in C++ (NULL: none), the units of a split program (NULL: one file), with `stats` what the
  * generator made of each function (FgFuncStat*, NULL otherwise). split: FG_SPLIT_*, -1: null; toolchainKind: NULL: none */
 /* (FgSources: gen/gen.h) */
+/* The split mode of the generator of a program (gen.h: splitMode -1 null, 1 On, 2 Auto): FIRE_SPLIT goes before the configuration (split: FG_SPLIT_*, -1: null);
+ * a toolchain that cannot build units and `--stats` stay one file; `auto` decides by the size of the C once it is made (docs/spec/NATIVE_SPLIT.md). */
+static int fgSplitModeOf(int split, bool stats, const char* toolchainKind) {
+    int env = fgSplitFromEnvironment(), mode = env >= 0 ? env : split >= 0 ? split : FG_SPLIT_OFF;
+    if (mode != FG_SPLIT_OFF && !stats && (env == FG_SPLIT_ON ? !toolchainKind || fgSplitToolchainCan(toolchainKind)
+            : mode == FG_SPLIT_ON ? fgSplitToolchainCan(toolchainKind) : fgSplitAutoToolchain(toolchainKind)))
+        return mode == FG_SPLIT_ON ? 1 : 2;
+    return -1;
+}
 static FgSources fgGenerateSources(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target, int stripping, bool stats, int split, const char* toolchainKind, FcStore* store) {
     FgGen* g;
     FgSources r;
     const char* text;
-    int env = fgSplitFromEnvironment(), mode = env >= 0 ? env : split >= 0 ? split : FG_SPLIT_OFF;
     if (fgModulesFromEnvironment() && program->sourceModules) {
         /* (tests, ROADMAP 9 phase A: the same program from modules; a program that cannot be split - it declares a class a library declares too - is built whole) */
         volatile bool done = false;
@@ -311,14 +338,10 @@ static FgSources fgGenerateSources(FcCtx* c, FcLinked* program, FcList* natives,
         if (done) return m;
     }
     g = fgGenNew(c, program, natives, target);
-    /* EffectiveStripping: a debug build keeps everything, otherwise what is asked for, by default level 3 */
-    g->strip = program->mode == 0 ? 0 : stripping >= 0 ? stripping : 3;
+    g->strip = fgEffectiveStripping(program, stripping);
     g->collectStats = stats;
-    /* (the units, docs/spec/NATIVE_SPLIT.md: FIRE_SPLIT goes before the configuration; a toolchain that cannot build units and `--stats` stay one file; `auto`
-     * decides by the size of the C once it is made) (gen.h: splitMode -1 null, 0 Off, 1 On, 2 Auto) */
-    if (mode != FG_SPLIT_OFF && !stats && (env == FG_SPLIT_ON ? !toolchainKind || fgSplitToolchainCan(toolchainKind)
-            : mode == FG_SPLIT_ON ? fgSplitToolchainCan(toolchainKind) : fgSplitAutoToolchain(toolchainKind)))
-        g->splitMode = mode == FG_SPLIT_ON ? 1 : 2;
+    /* (the units, docs/spec/NATIVE_SPLIT.md) */
+    g->splitMode = fgSplitModeOf(split, stats, toolchainKind);
     g->store = store;
     CollectPackages(g, store);
     text = Run(g);
@@ -352,7 +375,7 @@ static void fgRemoveTree(FcCtx* c, const char* dir) {
     (void)c; (void)dir;
 #endif
 }
-/* FrontendDump.DumpModules: `cgen` with the library modules - `modules` (GenerateModular, one file), `static`/`shared` (GenerateStatic into an empty cache of
+/* fgDumpModules: `cgen` with the library modules - `modules` (GenerateModular, one file), `static`/`shared` (GenerateStatic into an empty cache of
  * its own: the program, its natives, per library its C file and its interface, the log, the description for plugins); the keys name the generator "cgen" */
 static void fgDumpModules(FcCtx* c, const char* linkage, FcLinked* linked, FcList* natives, const FgOptions* o, FcStore* store, FcBuf* out) {
     const char* identity;
@@ -375,7 +398,7 @@ static void fgDumpModules(FcCtx* c, const char* linkage, FcLinked* linked, FcLis
         cache = fcFmt(c, "%s/fire-cgen-cache-%s", tmp && *tmp ? tmp : "/tmp", rnd);
     }
     fgGeneratorIdentity = "cgen";
-    FC_TRY(c) { plan = GenerateStatic(c, linked, natives, o->target, "cgen", o->stripping, cache, streq0(linkage, "shared"), false, store); }
+    FC_TRY(c) { plan = GenerateStatic(c, linked, natives, o->target, "cgen", o->stripping, cache, streq0(linkage, "shared"), false, -1, store); }
     FC_CATCH(c) { failed = true; } FC_END_TRY;
     fgGeneratorIdentity = identity;
     if (failed) { fgRemoveTree(c, cache); fcRethrow(c); }
@@ -395,7 +418,7 @@ static void fgDumpModules(FcCtx* c, const char* linkage, FcLinked* linked, FcLis
     fgRemoveTree(c, cache);
 }
 
-/* FrontendDump.DumpPlugin: `cgen plugin|pluginhost` - GeneratePlugin into an empty cache of its own, the plugin named after the file: its C, its natives in C++,
+/* fgDumpPlugin: `cgen plugin|pluginhost` - GeneratePlugin into an empty cache of its own, the plugin named after the file: its C, its natives in C++,
  * the interfaces of the modules it needs and the log; `pluginhost` first the program with linkage "shared" into that cache, then the plugin for it */
 static void fgDumpPlugin(FcCtx* c, bool withHost, const char* path, FcLinked* linked, FcList* natives, const FgOptions* o, FcStore* store, FcBuf* out) {
     const char* identity = fgGeneratorIdentity;
@@ -417,7 +440,7 @@ static void fgDumpPlugin(FcCtx* c, bool withHost, const char* path, FcLinked* li
     FC_TRY(c) {
         FgPluginHostInfo* host = NULL;
         if (withHost) {
-            host = GenerateStatic(c, linked, natives, o->target, "cgen", o->stripping, cache, true, false, store)->host;
+            host = GenerateStatic(c, linked, natives, o->target, "cgen", o->stripping, cache, true, false, -1, store)->host;
             fcBufStr(out, "//==== host\n");
             if (host) fcOut8(out, fgHostInfoJson(c, host));
             fcBufChar(out, '\n');
@@ -435,7 +458,7 @@ static void fgDumpPlugin(FcCtx* c, bool withHost, const char* path, FcLinked* li
     fcOut8(out, plan->log);
 }
 
-/* `cgen:<options>` of one file: what FrontendDump.DumpNative writes */
+/* `cgen:<options>` of one file: what fgDumpNative writes */
 static void fgDumpNative(FcCtx* c, const char* options, const char* path, const char* prelude, const char* storeRoot, FcBuf* out) {
     FgOptions o;
     FcList* words = fgSplit(c, options, '+');
@@ -482,6 +505,6 @@ static void fgDumpNative(FcCtx* c, const char* options, const char* path, const 
         for (i = 0; i < s.units->count; i++) {
             FgSplitUnit* u = (FgSplitUnit*)s.units->items[i];
             fcBufFmt(out, "//==== %s %s %" PRId64 "\n", u->name, fgSplitUnitKindNames[u->kind], u->cost);
-            fcOut8(out, u->text);
+            fgSplitUnitAppend(u, out);
         }
 }

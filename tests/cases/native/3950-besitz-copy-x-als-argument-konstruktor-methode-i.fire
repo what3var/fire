@@ -1,14 +1,14 @@
 class Bag {
-    string items[] = ["x", "y"]
-    int grid[][] = [[1, 2], [3, 4]]
-    byte data[] = new byte[3]
-    List<string> names = new List<string>()
-    Bag inner
+    public string items[] = ["x", "y"]
+    public int grid[][] = [[1, 2], [3, 4]]
+    public byte data[] = new byte[3]
+    public List<string> names = new List<string>()
+    public Bag inner
 }
-class Holder { any v; construct() { } construct(any x) { this.v = take x } undefined Set(any x) { this.v = take x } }
+class Holder { public any v; construct() { } construct(any x) { this.v = take x } public undefined Set(any x) { this.v = take x } }
 class Run {
     static Holder Make(Bag b) { return new Holder(copy b) }
-    static undefined Go() {
+    public static undefined Go() {
         var b = new Bag()
         b.names.Add("Ada")
         b.data[1] = 7
@@ -27,8 +27,8 @@ class Holder2 { }
 Run.Go()
 var wanted = new List<string>()
 wanted.Add("Ada")
-class P { string name; construct(string n) { this.name = n } }
-class Probe<T> { LambdaExpression Keep(lambda expression<T> e) { return e } }
+class P { public string name; construct(string n) { this.name = n } }
+class Probe<T> { public LambdaExpression Keep(lambda expression<T> e) { return e } }
 var t = new Probe<P>().Keep(p => wanted.IndexOf(p.name) >= 0)
 any c = t.Captures()[0].Value
 print(c.Count + " " + c[0] + " " + t.Invoke(new P("Ada")))

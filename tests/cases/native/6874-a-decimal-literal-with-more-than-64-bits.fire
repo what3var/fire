@@ -1,0 +1,2 @@
+print(18446744073709551616mm)
+//# name: A decimal literal with more than 64 bits, with a unit

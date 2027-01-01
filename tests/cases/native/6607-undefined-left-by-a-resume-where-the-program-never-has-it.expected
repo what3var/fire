@@ -1,0 +1,46 @@
+  'Arr' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+1 True
+  Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+  Index assignment ('[]=') on a value of type Undefined is not possible (neither an array nor a class with a 'SetIndex' method).
+  Field access on a value of type Undefined which is not an object.
+  Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+  Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+  Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+0
+  'Buf' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+2 True
+  Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+  Index assignment ('[]=') on a value of type Undefined is not possible (neither an array nor a class with a 'SetIndex' method).
+  Field access on a value of type Undefined which is not an object.
+  'Strs' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+3 True
+  Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+  Index assignment ('[]=') on a value of type Undefined is not possible (neither an array nor a class with a 'SetIndex' method).
+  Field access on a value of type Undefined which is not an object.
+  'GetEnumerator' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+  'Str' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+4 True
+False
+  'Str' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+  Field access on a value of type Undefined which is not an object.
+undefined!
+  'Arr' (0 argument(s)) is not a known built-in method on a value of type Undefined.
+1 False
+undefined
+3
+  Type Undefined is not numeric.
+  Type Undefined is not numeric.
+4
+2 False
+0
+3
+3 False
+b
+2
+a
+4 False
+True
+True
+2
+ab!
+5 undefined2

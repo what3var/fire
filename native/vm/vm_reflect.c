@@ -1,15 +1,15 @@
-/* fire VM in C: reflection and probes (`#import "reflection"`, SPEC 8.13/8.14, docs/spec/DESIGN_LAMBDA_REFLECTION_PROBE.md; phase B step 5).
+/* fire VM in C: reflection and probes (`#import "reflection"`, SPEC 8.13/8.14).
  *
- * The natives behind the reflection library (native/tables/bridges.def; ported from the C# VM's ReflectionNatives.cs and VM.Reflection.cs, gone since M1): the descriptions come
+ * The natives behind the reflection library (native/tables/bridges.def): the descriptions come
  * from what the compiler wrote per class (ClassMeta, kept by the loader: VmMeta), reading, writing and calling by name go the ways of the interpreter - the
  * fields with their checks (access, unit, kind, type), the accessors and methods as nested calls - with the code that called the library as the caller of
- * the access checks (a class of the library, VC_REFLHELPER, does not count: VM.ReflectionCallerClass).
+ * the access checks (a class of the library, VC_REFLHELPER, does not count).
  *
  * Probes (`probe obj.member changed|changing handler`, Reflect.Probe, `silence`): the runtime keeps them (fire_rt.h, FIRE_REFLECTION: ProbeNode per object,
  * flag 2 on the object); a write to a member of an object with probes goes through vmProbedSet - the VM's version of the runtime's probedSet, by the name of
- * the member instead of the callbacks without context the generated code gives it (VM_SPIKE point 1: ProbeRawSet/Get): `changing` handlers (one that returns
+ * the member instead of the callbacks without context the generated code gives it (ProbeRawSet/Get, one C function per member - the VM cannot make functions): `changing` handlers (one that returns
  * false cancels the write), the write, `changed` handlers when the value is another, then the probes on computed properties that read the member
- * (RuntimeClass.ComputedSources, from the class's thisReads). */
+ * (from the class's thisReads). */
 
 static Value vmReflFail(const char* text) { return fireError("ReflectionException", text); }
 static bool vmPerf(Vm* vm) { return vm->prog->mode == 2; }
@@ -17,7 +17,7 @@ static bool vmPerf(Vm* vm) { return vm->prog->mode == 2; }
 /* The chunk of the code that called the reflection library (NULL: none). */
 static VmChunk* vmReflCaller(Vm* vm) {
     int32_t i;
-    for (i = vm->nframes - 1; i >= 0; i--) {
+    for (i = vm->nframes - 1; i >= vm->low; i--) {
         VmChunk* ch = vm->frames[i].chunk;
         if (!ch || !ch->owner || !(ch->owner->flags & VC_REFLHELPER)) return ch;
     }
@@ -156,7 +156,7 @@ static VmClass* vmReflClass(Vm* vm, Value name) {
     return (VmClass*)fbMapGet(&vm->prog->classByName, buf);
 }
 
-/* RuntimeClass.ReflectedInterfaces: every interface the class reaches (over its base classes), or only those it names itself - by their plain names. */
+/* every interface the class reaches (over its base classes), or only those it names itself - by their plain names. */
 static Value vmReflInterfaces(VmClass* c, bool declaredOnly, OwnList* list) {
     const char* names[64];
     char plain[160];
@@ -242,7 +242,7 @@ static Value vmReflMembers(Vm* vm, Value name, OwnList* list) {
 static int vmReflCmp(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }
 static Value vmReflClasses(Vm* vm, OwnList* list) {
     FbMap* m = &vm->prog->classByName;
-    const char** names = (const char**)malloc((m->count + 1) * sizeof(char*));
+    const char** names = (const char**)fire_malloc((m->count + 1) * sizeof(char*));
     uint32_t n = 0;
     Value r;
     if (!names) outOfMemory();
@@ -281,7 +281,7 @@ static Value vmReflRead(Vm* vm, VmChunk* caller, Value obj, const char* name, Ow
         VmProto* g = c ? vmReflAccessor(vm, c, "get_", name, 0, NULL, obj, &declaring) : NULL;
         Value r;
         if (!g) return Undef();
-        if (caller && !vmPerf(vm) && !vmAccessAllowed(caller, declaring, vmProtoAccess(g))) {
+        if (caller && !vmPerf(vm) && !vmMethodAllowed(caller, declaring, g)) {
             char text[400];
             snprintf(text, sizeof text, "'get_%s' of '%s' is %s and cannot be accessed from here.", name, declaring->name, vmAccessName(vmProtoAccess(g)));
             accessDenied(text);
@@ -295,7 +295,7 @@ static Value vmReflRead(Vm* vm, VmChunk* caller, Value obj, const char* name, Ow
 }
 
 /* `obj.name = value` without the probes: the field with its checks, else the setter. False when it threw. */
-static bool vmReflWriteRaw(Vm* vm, VmChunk* caller, Value obj, const char* name, Value x) {
+static bool vmReflWriteRaw(Vm* vm, VmChunk* caller, Value obj, const char* name, Value x, uint64_t hand, OwnList* hold) {
     VmClass* c = vmClassOfValue(vm, obj);
     int32_t idx = c ? vmFieldIndex(c, name) : -1;
     VmClass* declaring = NULL;
@@ -307,13 +307,19 @@ static bool vmReflWriteRaw(Vm* vm, VmChunk* caller, Value obj, const char* name,
             else missingFieldSet(obj, name);
             return false;
         }
-        if (caller && !vmPerf(vm) && !vmAccessAllowed(caller, declaring, vmProtoAccess(s))) {
+        if (caller && !vmPerf(vm) && !vmMethodAllowed(caller, declaring, s)) {
             char text[400];
             snprintf(text, sizeof text, "'set_%s' of '%s' is %s and cannot be accessed from here.", name, declaring->name, vmAccessName(vmProtoAccess(s)));
             accessDenied(text);
             return false;
         }
+        /* (a value of the assignment that is the call's goes to the setter like `take x`, as without probes; what it does not keep stays alive in `hold`
+         * - the statement of the assignment - until the probes that follow have heard of it) */
+        vm->copyMask = hand;
+        vm->holdNext = hand ? hold : NULL;
         r = vmCallNested(vm, s, 1, &x, obj, FR_NESTED);
+        vm->copyMask = 0;
+        vm->holdNext = NULL;
         if (g_unwind.active) return false;
         release(r);
         return true;
@@ -323,7 +329,7 @@ static bool vmReflWriteRaw(Vm* vm, VmChunk* caller, Value obj, const char* name,
         Value old;
         if (caller && !vmPerf(vm) && fi && fi->access && !vmAccessAllowed(caller, declaring, fi->access)) { vmAccessDenied("Field", name, declaring, fi->access, "accessed"); return false; }
         if (!vmFieldStore(vm, &x, fi, name, obj, &vm->frames[vm->nframes - 1].scope->temp, true)) return false;
-        if ((c->flags & VC_RECORD) && !recInit(asObj(obj))) { recordWriteError(asObj(obj), name); return false; }
+        if ((c->flags & VC_FROZEN) && !frzInit(asObj(obj))) { frozenWriteError(asObj(obj), name); return false; }
         old = objFields(asObj(obj))[idx];
         objFields(asObj(obj))[idx] = x;
         retain(x);
@@ -333,7 +339,7 @@ static bool vmReflWriteRaw(Vm* vm, VmChunk* caller, Value obj, const char* name,
 }
 
 /* ---- probes ---- */
-/* RuntimeClass.ComputedSources: for a computed property (a getter without a setter, no field) the fields and settable properties its getter reads (through
+/* for a computed property (a getter without a setter, no field) the fields and settable properties its getter reads (through
  * the getters and methods it calls); NULL for any other member. A NULL-terminated list in the program's arena. */
 static const char** vmReflReadsOf(VmClass* c, const char* key, uint32_t* n) {
     VmClass* x;
@@ -425,15 +431,18 @@ static bool vmProbeAffects(ProbeNode* node, const char* name) {
     return false;
 }
 
-/* `obj.name = value` on an object with probes (VM.SetFieldProbed). False when it threw. */
-static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Value value) {
+/* `obj.name = value` on an object with probes. False when it threw. */
+/* (`hand`: the CopyArgs mask for the setter call - 5 when the assignment hands the value over, SetField in vm_run.c) */
+static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Value value, uint64_t hand) {
     ProbeNode* node = probeNodeOf(asObj(obj), false);
     OwnList local;
     Value oldValue;
     uint32_t i, n;
     bool cancelled = false;
+    AccEntry took = g_acc.took, refused = { 0 };
     ProbeEntry* snapshot;
-    if (!node || !vmProbeAffects(node, name) || vmProbeRunning(node, name) || node->nrunning >= 7) return vmReflWriteRaw(vm, caller, obj, name, value);
+    g_acc.took.o = g_acc.refused.o = NULL;
+    if (!node || !vmProbeAffects(node, name) || vmProbeRunning(node, name) || node->nrunning >= 7) return vmReflWriteRaw(vm, caller, obj, name, value, hand, NULL);
     node->running[node->nrunning++] = name;
     ownListInit(&local, poolMark(), NULL);
     {
@@ -443,7 +452,7 @@ static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Va
     retain(oldValue);
     /* (a snapshot of the entries: a handler may add or silence probes) */
     n = node->n;
-    snapshot = (ProbeEntry*)malloc((n + 1) * sizeof(ProbeEntry));
+    snapshot = (ProbeEntry*)fire_malloc((n + 1) * sizeof(ProbeEntry));
     if (!snapshot) outOfMemory();
     memcpy(snapshot, node->entries, n * sizeof(ProbeEntry));
     for (i = 0; i < n; i++) {
@@ -457,7 +466,7 @@ static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Va
         if (g_unwind.active) break;
         if (verdict.kind == K_Bool && !verdict.i) { cancelled = true; break; }
     }
-    if (!g_unwind.active && !cancelled && vmReflWriteRaw(vm, caller, obj, name, value)) {
+    if (!g_unwind.active && !cancelled && vmReflWriteRaw(vm, caller, obj, name, value, hand, &local)) {
         if (!eq(oldValue, value))
             for (i = 0; i < n && !g_unwind.active; i++) {
                 if (snapshot[i].changing || snapshot[i].deps || (snapshot[i].member && strcmp(snapshot[i].member, name) != 0)) continue;
@@ -498,15 +507,18 @@ static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Va
     free(snapshot);
     node = probeNodeOf(asObj(obj), false);
     if (node) fire_probeDone(node, name);
+    if (cancelled) accEntrySet(&refused, ownedOf(value));
+    if (cancelled && node) probeRefused(asObj(obj), oldValue, value, &took, &local);
     release(oldValue);
     leave(&local);
+    g_acc.refused = refused;
     return !g_unwind.active;
 }
 
 /* `obj.name = value` by name (Reflect.Set, a SetField on an object with probes). */
 static bool vmReflWrite(Vm* vm, VmChunk* caller, Value obj, const char* name, Value value) {
-    if (FIRE_UNLIKELY(asObj(obj)->h.flags & 2)) return vmProbedSet(vm, caller, obj, name, value);
-    return vmReflWriteRaw(vm, caller, obj, name, value);
+    if (FIRE_UNLIKELY(asObj(obj)->h.flags & 2)) return vmProbedSet(vm, caller, obj, name, value, 0);
+    return vmReflWriteRaw(vm, caller, obj, name, value, 0, NULL);
 }
 
 /* the opcodes (vm_run.c): `probe obj.member changed|changing handler` (flags 1 changing, 2 every member) - the handle; `silence obj.member` / `obj.*`;
@@ -544,7 +556,7 @@ static bool vmOpSilenceValue(Value v) {
 /* ---- calls and construction by name ---- */
 static Value vmReflCall(Vm* vm, Value obj, const char* name, Value args, OwnList* list) {
     VmClass* c = vmClassOfValue(vm, obj);
-    int argc = args.kind == K_Array ? (int)arrOf(args)->length : 0;
+    int argc = args.kind == K_Array ? arrCountInt(arrOf(args)) : 0;
     const Value* items = args.kind == K_Array ? arrItems(arrOf(args)) : NULL;
     VmCands* cands = c ? vmCandidates(vm->prog, c, name, argc) : NULL;
     VmClass* declaring = NULL;
@@ -557,7 +569,7 @@ static Value vmReflCall(Vm* vm, Value obj, const char* name, Value args, OwnList
     if (cands->protos[0]->isStatic) { snprintf(text, sizeof text, "'%s' is a static method - Reflect.Call only calls instance methods.", name); return vmReflFail(text); }
     p = vmFindMethod(vm, c, name, argc, items, obj, &declaring);
     if (!p) { p = cands->protos[0]; declaring = cands->declaring[0]; }
-    if (!vmPerf(vm) && !vmAccessAllowed(caller, declaring, vmProtoAccess(p))) {
+    if (!vmPerf(vm) && !vmMethodAllowed(caller, declaring, p)) {
         snprintf(text, sizeof text, "'%s' of '%s' is %s and cannot be accessed from here.", name, declaring->name, vmAccessName(vmProtoAccess(p)));
         return accessDenied(text);
     }
@@ -572,7 +584,7 @@ static Value vmReflCall(Vm* vm, Value obj, const char* name, Value args, OwnList
 
 static Value vmReflNew(Vm* vm, Value cname, Value args, OwnList* list) {
     VmClass* c = vmReflClass(vm, cname);
-    int argc = args.kind == K_Array ? (int)arrOf(args)->length : 0;
+    int argc = args.kind == K_Array ? arrCountInt(arrOf(args)) : 0;
     const Value* items = args.kind == K_Array ? arrItems(arrOf(args)) : NULL;
     VmProto* ctor;
     Value o;
@@ -589,16 +601,16 @@ static Value vmReflNew(Vm* vm, Value cname, Value args, OwnList* list) {
     o = newObject(c->id, c->nlayout, list);
     mask = vm->copyMask;
     vm->copyMask = 0;
-    {   /* (vmCallNested, with the record being constructed while its constructor runs, like `new`) */
+    {   /* (vmCallNested, with the frozen object being constructed while its constructor runs, like `new`) */
         int i;
-        if (vm->sp + (uint32_t)argc + 64 > VM_STACK) fatal("Stack overflow: the operand stack is full.");
+        if (!vmRoom(vm, argc)) { vm->copyMask = mask; return Undef(); }
         for (i = 0; i < argc; i++) vm->stack[vm->sp++] = items[i];
         vmPushCall(vm, ctor, argc, 0, o, FR_CTOR);
-        if (c->flags & VC_RECORD) {
-            RecInit* ri = (RecInit*)malloc(sizeof(RecInit));
+        if (c->flags & VC_FROZEN) {
+            FrzInit* ri = (FrzInit*)fire_malloc(sizeof(FrzInit));
             if (!ri) outOfMemory();
-            ri->o = asObj(o); ri->next = g_recInit; g_recInit = ri;
-            vm->frames[vm->nframes - 1].recInit = ri;
+            ri->o = asObj(o); ri->next = g_frzInit; g_frzInit = ri;
+            vm->frames[vm->nframes - 1].frzInit = ri;
         }
         vm->ret = Undef();
         if (!g_unwind.active) vmRun(vm, vm->nframes - 1);
@@ -614,6 +626,7 @@ static Value vmReflNative(Vm* vm, VmFrame* fr, uint32_t which, const Value* a, O
     (void)fr;
     switch (which) {
         case 0:   /* __refl_class_name(x) */
+            if (a[0].kind == K_Class && !leafAlive(a[0])) return destroyedError(a[0]);   /* (a destroyed object has no class any more: like `is of`, SPEC 6 - its memory may be gone) */
             if (a[0].kind == K_Class) { VmClass* c = vmClassOfValue(vm, a[0]); return strFromUtf8(c ? c->name : className(asObj(a[0])->cls), list); }
             if (a[0].kind == K_String) { VmClass* c = vmReflClass(vm, a[0]); if (c) return strFromUtf8(c->name, list); }
             return Undef();
@@ -639,7 +652,7 @@ static Value vmReflNative(Vm* vm, VmFrame* fr, uint32_t which, const Value* a, O
             if (which == 5) {
                 VmProto* g = !field && c ? vmReflAccessor(vm, c, "get_", name, 0, NULL, obj, NULL) : NULL;
                 if (!field && !g) { snprintf(text, sizeof text, "'%s' has no readable member '%s'.", c ? c->name : "?", name); return vmReflFail(text); }
-                /* (a static property is no member of the object: Reflect does not use static members - like Reflect.Call, VM.Reflection.cs, natively rf_get) */
+                /* (a static property is no member of the object: Reflect does not use static members - like Reflect.Call, natively rf_get) */
                 if (g && g->isStatic) { snprintf(text, sizeof text, "'%s' is a static property - Reflect.Get only reads members of objects.", name); return vmReflFail(text); }
                 return vmReflRead(vm, vmReflCaller(vm), obj, name, list);
             }

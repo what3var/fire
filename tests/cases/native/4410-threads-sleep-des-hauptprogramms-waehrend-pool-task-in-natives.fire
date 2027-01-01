@@ -9,7 +9,7 @@ class Probe {
         rounds.Send(n)
     }
     static int Ms(int t0) { return (DateTime.Now.Ticks - t0) / 10000 }
-    static defined int Main() {
+    public static defined int Main() {
         var stop = new Channel<int>(2)
         var rounds = new Channel<int>(2)
         fire with stop, rounds { Probe.Busy(stop, rounds) }

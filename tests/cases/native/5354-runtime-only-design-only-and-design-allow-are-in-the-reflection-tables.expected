@@ -1,0 +1,9 @@
+Gate class: RuntimeOnly 0
+Gate constructor(0):
+Board class: DesignAllow 2
+Board constructor(1): RuntimeOnly
+Board constructor(0):
+Board Fill: DesignOnly
+Board Open: RuntimeOnly
+Board Plain:
+"device" "audio"

@@ -1,0 +1,18 @@
+// TYPING 3.1, 5.8 (phase 2): a cast between types whose type arguments can never meet - an invariant argument of another type, a value kind of
+// another kind - always fails at run time (TC013, a warning as for unrelated classes); a cast down to the class a reader came from is fine
+class Animal {}
+class Dog : Animal {}
+interface IStore<T> { T Get() }
+class H {
+    public static int Never(List<Dog> dogs, IStore<string> s) {
+        List<Animal> animals = dogs!List<Animal>
+        IStore<int> wrong = s!IStore<int>
+        return animals.Count
+    }
+}
+List<Dog> dogs = new List<Dog>()
+IEnumerable<Animal> seen = dogs
+List<Dog> back = seen!List<Dog>
+print(back.Count)
+//# modes: Release
+//# name: types: a cast whose type arguments can never meet always fails - TC013 (TYPING 3.1, 5.8)

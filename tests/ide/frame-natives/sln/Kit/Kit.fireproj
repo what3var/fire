@@ -1,0 +1,4 @@
+{ "format": 1, "name": "Kit", "type": "library", "settings": { "version": "1.0.0" },
+  "native": { "language": "c", "capability": "none", "functions": [
+   { "name": "__KitAdd", "arguments": 2, "returns": "int", "c": "kit_add" },
+   { "name": "__ProcSelfId", "arguments": 0, "returns": "int", "c": "kit_self" } ] } }

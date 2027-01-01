@@ -1,0 +1,13 @@
+add 10
+op 1,2,20,30,
+2 2
+100 100
+3 1001
+6 boom 1;boom 3;boom 5;
+2
+gone: Access to a destroyed lambda.
+6
+victim: Access to a destroyed lambda.
+fields 8
+thread 42
+3

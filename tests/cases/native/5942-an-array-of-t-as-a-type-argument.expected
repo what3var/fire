@@ -1,0 +1,23 @@
+byte: bytes
+word: words
+unit: metres
+int[]: two
+string: strings
+field: strings
+lists: lists
+def: defined ints
+static lambda: dogs
+table: dogs
+dogs as animals: Parameter 'l' is of type List<Animal[]>, not List<Dog[]>.
+dogs as ints: Parameter 'l' is of type List<int[]>, not List<Dog[]>.
+metres in: ok 1.5m
+seconds in: Parameter 'value' is of type T (float:m[]), not Array.
+byte in: ok
+ints in: Parameter 'value' is of type T (byte[]), not Array.
+grow: x
+dict: 7
+raw: Parameter 'l' is of type List<int[]>, not List<any> (an object keeps the type arguments it was made with: write 'new List<int[]>()').
+yesnoyes
+literal dogs as animals: Parameter 'l' is of type List<Animal[]>, not List<Dog[]>.
+table add: Parameter 'value' is of type T (int[]), not Array.
+0

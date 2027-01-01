@@ -1,0 +1,4 @@
+<!-- Binding="strict": a typo behind a good first step. -->
+<Window Class="StrictNested4860" Binding="strict" Title="Strict" Width="200" Height="150">
+  <Label Name="a" Text="{Binding Inner.Nmae}"/>
+</Window>

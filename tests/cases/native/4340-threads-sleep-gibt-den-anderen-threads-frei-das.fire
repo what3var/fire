@@ -1,9 +1,9 @@
 #import "time"
 var done = 0
 var log = []
-class Counter { int n
+class Counter { public int n
   construct() { this.n = 0 }
-  Add() { this.n = this.n + 1 }
+  public Add() { this.n = this.n + 1 }
 }
 var c = new Counter()
 fire {

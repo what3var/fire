@@ -1,7 +1,7 @@
-title: Stripping mit static: das Programm laesst weg wie mit source (klare Fehler), eine Library behaelt ihre Schnittstelle (List.IndexOf per Laufzeitname)
+title: Stripping mit static: die Bibliotheken werden fuer das Programm gestrippt wie mit source (seine Stufe, was es erreicht - dieselben klaren Fehler, List.IndexOf per Laufzeitname fehlt), jedes Programm hat seine Variante im Cache; shared behaelt die ganze Schnittstelle (Stufe 1)
 needs: gcc
 env FIRE_NATIVE_CACHE=$OUT/cache
-sh mkdir -p $OUT/s2 $OUT/s3
+sh mkdir -p $OUT/s2 $OUT/s3 $OUT/s3b $OUT/src3 $OUT/idx $OUT/sh3
 forge bytecode strip.fire -o $OUT/strip.fbc
 vm $OUT/strip.fbc
 expect-text "wuff\nwag\nghost 2\nlib 1\n"
@@ -11,5 +11,26 @@ run $OUT/s2/strip
 expect strip-2.expected
 forge build strip.fire --engine native --toolchain gcc --linkage static --stripping 3 -o $OUT/s3/strip
 lacks "not possible"
+contains "module core: new ("
 run $OUT/s3/strip
 expect strip-3.expected
+# source: dasselbe
+forge build strip.fire --engine native --toolchain gcc --stripping 3 -o $OUT/src3/strip
+run $OUT/src3/strip
+expect strip-3.expected
+# derselbe Bau noch einmal: alles aus dem Cache (der Schluessel haengt an dem, was das Programm erreicht)
+forge build strip.fire --engine native --toolchain gcc --linkage static --stripping 3 -o $OUT/s3b/strip
+count ": new (" =0
+contains "module core: from the cache"
+run $OUT/s3b/strip
+expect strip-3.expected
+# ein anderes Programm erreicht anderes (List.IndexOf): seine eigene Bibliothek von core
+forge build index.fire --engine native --toolchain gcc --linkage static -o $OUT/idx/index
+contains "module core: new ("
+run $OUT/idx/index
+expect-text "index 1\n"
+# shared: die Bibliotheken behalten ihre ganze Schnittstelle (andere Programme und Plugins benutzen sie); das Programm kann Plugins laden - die Member seiner gemachten Klassen bleiben, eine nie gemachte Klasse fehlt
+forge build strip.fire --engine native --toolchain gcc --linkage shared --stripping 3 -o $OUT/sh3/strip
+lacks "only available"
+run $OUT/sh3/strip
+expect strip-shared.expected

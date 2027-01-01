@@ -3,7 +3,7 @@
 This is the reference of the fire programming language: one page per topic, each with examples that run as they are and a few exercises. The pages
 build on each other, but each can be read on its own.
 
-New to fire? Start with **Help > First Steps** in the editor, then come back here.
+New to fire? Start with [First Steps](../tools/first-steps.md) (**Help > First Steps**, `F1`, in the editor), then come back here. The whole documentation starts at [docs/README.md](../README.md) (`Ctrl+F1`).
 
 ## Contents
 
@@ -14,12 +14,12 @@ New to fire? Start with **Help > First Steps** in the editor, then come back her
 5. [Units](05-units.md) - numbers with units, conversion, units in declarations
 6. [Strings and characters](06-strings.md) - texts, format strings, string and char methods
 7. [Arrays and lists](07-arrays-and-lists.md) - arrays, typed arrays, `List<T>`, dictionaries, queries, byte buffers
-8. [Classes](08-classes.md) - fields, methods, constructors, inheritance, properties, operators, attributes, records, `with`
+8. [Classes](08-classes.md) - fields, methods, constructors, inheritance, properties, operators, attributes, frozen objects, `with`
 9. [Interfaces and generics](09-interfaces-and-generics.md) - interfaces, `IEnumerable`, generic classes and methods
 10. [Enums and namespaces](10-enums-and-namespaces.md) - `enum`, `namespace`, `#using`
 11. [Extensions](11-extensions.md) - `class extends` for classes and base types
 12. [Lambdas](12-lambdas.md) - functions as values, captures, `on`, expression trees
-13. [Ownership](13-ownership.md) - owners, lifetime, `take`/`try take`, `TakeTo`, `delete`, `copy`/`flat`
+13. [Ownership](13-ownership.md) - owners, lifetime, `take`/`try take`, `TakeTo`, `delete`/`try delete`, `copy`/`flat`
 14. [Exceptions](14-exceptions.md) - `throw`, `try`/`catch`/`finally`, `resume`
 15. [Threads and actors](15-threads-and-actors.md) - `fire`, `taking`/`handover`/`sync`, `await`, channels, actors, `leave`/`terminate`
 16. [Probes and reflection](16-probes-and-reflection.md) - watching members, describing classes at run time

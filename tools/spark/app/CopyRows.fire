@@ -1,0 +1,114 @@
+#import "ui"
+#import "windows"
+
+namespace SparkApp {
+    // A list or a table whose context menu copies: it is bound to the handler (a lambda that captured the control would hold a copy of it).
+    class CopySource {
+        CopyRows rows
+        UI.DataGrid grid
+        UI.ListBox list
+
+        construct(CopyRows rows, UI.DataGrid grid, UI.ListBox list) {
+            this.rows = rows
+            this.grid = grid
+            this.list = list
+            if (grid != undefined) { grid.OnContextMenu = func (int row, UI.MenuItem holder) on this => { this.rows.AddGrid(this.grid, row, holder) } }
+            if (list != undefined) { list.OnContextMenu = func (int row, UI.MenuItem holder) on this => { this.rows.AddList(this.list, row, holder) } }
+        }
+    }
+
+    // The rows of the lists of spark as text: the Error List, the references, the profile, the extensions, the threads, the call stack, the breakpoints, the exceptions, the tests, the
+    // variables and the matches of Find in Files have Copy (Ctrl+C) and Copy All in their context menu. (Output and Build Log are text: the menu of the control.)
+    class CopyRows {
+        Workbench bench
+        List<CopySource> sources
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.sources = new List<CopySource>(Owns.Values)
+        }
+
+        public undefined Hook() {
+            var w = this.bench
+            foreach (grid in [w.references, w.profileGrid, w.extensionsGrid]) { this.sources.Add(new CopySource(this, grid, undefined)) }
+            foreach (list in [w.threads, w.callStack, w.breakpointsList, w.exceptionsList, w.testStack, w.Finder.View]) { this.sources.Add(new CopySource(this, undefined, list)) }
+            w.testTree.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on this => { this.AddNode(node, holder) }
+            w.watchTree.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on this => { this.AddNode(node, holder) }
+        }
+
+        // The rows of the menu for a row of a table.
+        public undefined AddGrid(UI.DataGrid grid, int row, UI.MenuItem holder) { this.Add(holder, this.GridText(grid, row, row), this.GridText(grid, 0, grid.Count - 1)) }
+        // The ones for a row of a list.
+        public undefined AddList(UI.ListBox list, int row, UI.MenuItem holder) {
+            this.Add(holder, this.ListText(list, row, row), this.ListText(list, 0, list.Rows().Count - 1))
+        }
+        // The ones for a node of a tree: its text, for a test with what it said.
+        public undefined AddNode(UI.TreeNode node, UI.MenuItem holder) { if (node != undefined) { this.Add(holder, this.NodeText(node), "") } }
+        undefined Add(UI.MenuItem holder, string one, string all) {
+            if (holder.Items.Count > 0) { holder.Add(UI.MenuItem.Separator()) }
+            var row = new UI.MenuItem(UI.Texts.Get("menu.copy"), func () on this => { this.Put((taking one)) })
+            row.Shortcut = "Ctrl+C"
+            row.Icon = SparkApp.Icons.Copy()
+            holder.Add(row)
+            if (all != "") { holder.Add(new UI.MenuItem(UI.Texts.Get("menu.copyAll"), func () on this => { this.Put((taking all)) })) }
+        }
+        undefined Put(string text) {
+            this.bench.Said.Add("copy " + text)
+            try { Clipboard.SetText(text) } catch (Exception e) { }
+        }
+
+        // Edit > Copy (Ctrl+C) while a list has the focus: its selected row. false: none has.
+        public bool CopyFocused() {
+            var focused = this.bench.UIRoot.FocusedElement
+            var text = ""
+            foreach (grid in [this.bench.errors, this.bench.references, this.bench.profileGrid, this.bench.extensionsGrid]) {
+                if (focused == grid) { text = this.GridText(grid, grid.SelectedIndex, grid.SelectedIndex) }
+            }
+            foreach (list in [this.bench.threads, this.bench.callStack, this.bench.breakpointsList, this.bench.exceptionsList, this.bench.testStack, this.bench.Finder.View]) {
+                if (focused == list) { text = this.ListText(list, list.SelectedIndex, list.SelectedIndex) }
+            }
+            foreach (tree in [this.bench.testTree, this.bench.watchTree, this.bench.scope]) { if (focused == tree && tree.Selected != undefined) { text = this.NodeText(tree.Selected) } }
+            if (text == "") { return false }
+            this.Put(text)
+            return true
+        }
+
+        // ---- the texts ----
+
+        // A problem as the compilers write it: "<file>(<line>,<column>): error <code>: <message>".
+        public static string ErrorText(ErrorRow row) {
+            var place = row.Path != "" ? row.Path : row.File
+            if (place != "" && row.Line > 0) { place = place + "(" + row.Line + (row.Column > 0 ? "," + row.Column : "") + ")" }
+            var kind = row.Severity == 1 ? "error" : row.Severity == 2 ? "warning" : row.Severity == 3 ? "message" : ""
+            if (row.Code != "") { kind = kind == "" ? row.Code : kind + " " + row.Code }
+            return (place == "" ? "" : place + ": ") + (kind == "" ? "" : kind + ": ") + row.Message
+        }
+        // The rows from `first` to `last` as they are shown, a line each; the columns of other tables with tabs between them.
+        public string GridText(UI.DataGrid grid, int first, int last) {
+            var lines = new List<string>()
+            for (var i = first < 0 ? grid.Count : first; i <= last; i++) {
+                any row = grid.RowAt(i)
+                if (row is of ErrorRow problem) {
+                    lines.Add(CopyRows.ErrorText(problem))
+                    continue
+                }
+                var cells = new List<string>()
+                foreach (column in grid.Columns) { cells.Add(grid.CellText(row, column)) }
+                lines.Add("\t".Join(cells))
+            }
+            return "\n".Join(lines)
+        }
+        public string ListText(UI.ListBox list, int first, int last) {
+            var lines = new List<string>()
+            var rows = list.Rows()
+            for (var i = first < 0 ? rows.Count : first; i <= last; i++) {
+                if (list is of FindView found) { lines.Add(found.LineText(i)) } else { lines.Add(list.ItemText(rows[i])) }
+            }
+            return "\n".Join(lines)
+        }
+        string NodeText(UI.TreeNode node) {
+            var said = this.bench.testTree.Selected == node ? this.bench.testDetails.Text : ""
+            return said == "" ? node.Text : node.Text + "\n" + said
+        }
+    }
+}

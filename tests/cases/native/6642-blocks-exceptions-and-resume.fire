@@ -1,0 +1,38 @@
+// Exceptions out of blocks: what the blocks own dies on the way, `resume` goes on in the middle of one, a catch block has blocks of its own, a finally runs in between
+class D { public string n; construct(string n) { this.n = n } destruct() { print("~" + this.n) } }
+class P {
+    static D Make(string n) { return new D(n) }
+    static any Risk(int i) { if (i == 1) { D inside = P.Make("inside"); throw new Exception("risk " + i) } if (i % 2 == 0) { return P.Make("r" + i) } return "text" + i }
+    static string Late(int i) {
+        for (int k = 0; k < 3; k++) {
+            D d = P.Make("late" + k)
+            try { for (int j = 0; j < 2; j++) { D q = P.Make("q" + j); if (k == i && j == 1) { { D z = P.Make("z"); return "found " + k } } } }
+            catch (e) { print("never") }
+            finally { for (int j = 0; j < 1; j++) { D f = P.Make("fin" + k); print("finally") } }
+        }
+        return "none"
+    }
+    public static undefined Run() {
+        for (int i = 0; i < 3; i++) {
+            try {
+                int before = i * 10
+                for (int k = 0; k < 2; k++) { any v = P.Risk(i + k); int after = before + k; print(after + " " + (v is of string)) }
+                { D x = P.Make("x" + i); if (i == 1) { D y = P.Make("y"); throw new Exception("boom") } }
+                print("ok " + i)
+            } catch (e) {
+                for (int j = 0; j < 2; j++) { any q = j == 0 ? P.Make("c" + j) : j; string m = e.Message; print(m + " " + j) }
+                if (e.Message == "risk 1" && i == 1) { D gone = P.Make("gone"); e.resume() }
+            }
+        }
+        for (int i = 0; i < 4; i++) {
+            D o = P.Make("o" + i)
+            try { if (i > 0) { throw new Exception("e" + i) } } catch (e) { while (true) { D w = P.Make("w" + i); if (i == 1) { break } if (i == 2) { continue 2 } if (i == 3) { break 2 } } print("behind the while") }
+            print("end of " + i)
+        }
+        print(P.Late(1))
+        foreach (x in [1, 2, 3]) { try { while (x < 3) { D n = P.Make("n" + x); try { D p = P.Make("p"); throw new Exception("in") } catch (e) { string t = "out"; throw new Exception(t) } } print("three") } catch (e) { print(e.Message) } }
+    }
+}
+P.Run()
+print("end")
+//# name: Blocks: exceptions, resume, return and jumps out of them, in try, catch and finally

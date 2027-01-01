@@ -1,0 +1,6 @@
+{
+  "format": 1, "name": "App", "type": "exe", "entry": "main.fire", "references": [ { "project": "../Lib/Lib.fireproj" } ],
+  "buildActions": { "data.txt": "asset" },
+  "settings": { "engine": "vm" },
+  "publish": { "enabled": true, "clean": true }
+}

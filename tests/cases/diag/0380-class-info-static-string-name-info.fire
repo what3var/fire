@@ -1,7 +1,7 @@
-class Info { static string Name = "info" }
+class Info { public static string Name = "info" }
 class T {
     undefined Info() { }
-    static string Of() { return Info.Name }
+    public static string Of() { return Info.Name }
 }
 print(T.Of())
 //# modes: Release

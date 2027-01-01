@@ -1,0 +1,10 @@
+title: packages/forge/native/libforge.c is the forge of this repository - `forge amalgamate --check` finds it current (after a change below native/forge, native/base, native/abi or native/tables: `forge amalgamate packages/forge/native/libforge.c`); and it does find a stale one
+env ROOT=$CASE/../../..
+env FIRE_NATIVE_ROOT=$CASE/../../../native
+sh $FORGE amalgamate $ROOT/packages/forge/native/libforge.c --check
+contains "(up to date)"
+# the check itself: a file that differs is not current, and the check does not write it
+sh cp $ROOT/packages/forge/native/libforge.c $OUT/stale.c && printf '/* changed */\n' >> $OUT/stale.c && cp $OUT/stale.c $OUT/before.c
+sh=1 $FORGE amalgamate $OUT/stale.c --check
+contains "is not current"
+sh cmp $OUT/stale.c $OUT/before.c

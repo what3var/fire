@@ -16,9 +16,32 @@ if (n < 2) {
 ```
 
 - Braces are optional for a single statement: `if (n == 3) print("three")`.
+- The condition is a `bool`: `if (count)` or `if (name)` is a compile error (`TC002`) - write the test that is meant, `if (count != 0)`,
+  `if (name != "")`, `if (node != undefined)`. For a value of type `any` that may be no bool, `if (x == true)` is the safe form (see
+  [Operators](03-operators.md#logic)).
 - `else` may stand on the line after the closing `}`.
 - For a value that depends on a condition there is the conditional operator: `var size = n > 2 ? "big" : "small"` (see
   [Operators](03-operators.md#precedence)).
+
+### `undefined` as a condition
+
+A plain `bool` may be `undefined` (a variable without a value, or `"1" == 1` - two kinds that are never equal). Such a condition is neither true
+nor false: `if` runs its `then` only for `true`, `else` takes `false` and `undefined`. A branch `undefined { ... }` takes only `undefined`; it may
+stand before or after the `else`:
+
+```fire
+bool ready = undefined
+if (ready) {
+    print("go")
+} undefined {
+    print("not known yet")
+} else {
+    print("wait")
+}
+```
+
+In an `else if` chain an `undefined` branch belongs to the nearest `if`. `while`, `for` and `do ... while` stop on an `undefined` condition, and
+`c ? a : b` is `undefined` when `c` is (neither side is evaluated). For a `defined bool` the branch can never run: the compiler warns (`TC044`).
 
 ## `while`
 
@@ -164,17 +187,17 @@ switch (s) {
 ```fire
 var p = new Point()
 with p {
-    .x = 3
-    .y = 4
-    print(.x + .y)      // 7
+    .X = 3
+    .Y = 4
+    print(.X + .Y)      // 7
 }
 
-class Point { int x; int y }
+class Point { public int X; public int Y }
 ```
 
 The expression after `with` is evaluated once. `with` blocks can be nested; a `.` always means the innermost one.
 
-`with` after a value (`r with { .x = 1 }`, `copy obj with { .size = 40 }`) is something else: an expression that makes a changed copy of a record or
+`with` after a value (`r with { .X = 1 }`, `copy obj with { .Size = 40 }`) is something else: an expression that makes a changed copy of a frozen object or
 an object - see [Classes](08-classes.md#a-changed-copy-with).
 
 ## Blocks and scopes

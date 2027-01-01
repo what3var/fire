@@ -4,5 +4,5 @@ eins 2
 2 2
 42
 tief
-E1 An element of an array of A must be an A (or undefined), not B.
+E1 An element of an array of A must be of type A (or undefined), not B.
 t

@@ -1,0 +1,18 @@
+write: 100000
+read: True
+readbytes: True
+read1: 32767
+writeat: 50000 50000 True
+readall: 100000
+text: 60000
+deflate: True
+gzip0: 100033 True
+gzstream: True
+zip: 100000 True True
+hash: cd2df694e424bc7968cc37f47751019e5ca0cd1bdf2e479ea537c3a1c32ee1aa
+crc: 3008608506
+hmac: 32
+sound: 100000 100000
+wav: 100000
+json: 80001
+jsonback: 40000

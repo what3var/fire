@@ -1,0 +1,442 @@
+// The program that is debugged and the simulation (docs/spec/SIM_OUTPUT.md, stage S3): the links of a file and their table, a pin dragged from the Devices panel, a device or an
+// input that is gone, the board, the time and the halt of the circuits, when the tab comes to the front. Headless.
+#import "testing"
+#import "filesystem"
+
+// The records of a program (native/abi/fire_pkg_abi.h), without a program.
+class FakeProgram {
+    public Spark.Services.SimulationLink Link
+    byte data[] = new byte[24 * 256]
+    defined int count = 0
+    defined int begun = 0
+    construct(SparkApp.MainWindow w) { this.Link = w.Services.Devices.Simulation }
+    static defined int Clock() { int us = Math.Round(Circuits.PinLink.Clock() * 1000000.0)!int; return trust us }
+    defined int Put(defined int at, int value, defined int size) {
+        for (var i = 0; i < size; i = i + 1) { this.data[at + i] = ((value >> (8 * i)) & 255)!byte }
+        return at + size
+    }
+    undefined Add(defined int kind, defined int line, defined int mode, defined int out, defined int pull, defined int time) {
+        var at = this.count
+        foreach (v in [kind, 0, line, mode, out, pull, 0, 0]) { at = this.Put(at, v, 1) }
+        this.Put(at, time, 8)
+        this.Put(at + 8, 0, 8)
+        this.count = this.count + 24
+    }
+    // The program begins, `us` microseconds ago.
+    public undefined Begin(defined int us = 0) {
+        this.Link.Begin()
+        this.Add(2, 0, 0, 0, 0, 0)
+        this.begun = FakeProgram.Clock() - us
+        this.Put(this.count - 8, this.begun, 8)
+        this.Send()
+    }
+    // mode: 1 input, 2 output, 3 open drain, 4 PWM; out: 3 high
+    public undefined Pin(defined int time, defined int line, defined int mode, defined int out = 0, defined int pull = 0) { this.Add(1, line, mode, out, pull, time) }
+    // what it does on a bus: a register (kind 8, device 1), the last bytes sent (9, 2); now
+    public undefined Bus(defined int kind, defined int device, defined int line, defined int register, defined int value, defined int last) {
+        var at = this.count
+        foreach (v in [kind, device, line, register, value, 0, 0, 0]) { at = this.Put(at, v, 1) }
+        this.Put(at, FakeProgram.Clock() - this.begun, 8)
+        this.Put(at + 8, last, 8)
+        this.count = this.count + 24
+    }
+    // 3 it stands, 4 it goes on, 5 it is gone
+    public undefined Mark(defined int time, defined int kind) {
+        this.Add(kind, 0, 0, 0, 0, time)
+        this.Put(this.count - 8, FakeProgram.Clock(), 8)
+    }
+    public undefined Send() {
+        this.Link.Take(this.data, this.count, Spark.Services.SimulationLink.Now())
+        this.count = 0
+    }
+}
+
+class SimLinks {
+    // Two LEDs with an input each, a divider with an output, four inputs for a group; the simulation shows the LEDs, the first is linked to GPIO 17.
+    public static string Board() {
+        var c = new Circuits.Circuit("board")
+        var s = c.Schematic
+        s.Add("Resistor", 0, 0, 8, 0, "resistance=330", "R1")
+        s.Add("Led", 8, 0, 8, 8, "color=red", "Red")
+        s.Add("Ground", 8, 8, 8, 12)
+        s.Add("Led", 24, 0, 32, 0, "color=green", "Dim")
+        s.Add("Resistor", 32, 0, 32, 8, "resistance=330", "R2")
+        s.Add("Ground", 32, 8, 32, 12)
+        s.Add("Rail", 48, 0, 48, -4, "voltage=5V", "V5")
+        s.Add("Resistor", 48, 0, 56, 0, "resistance=1k", "R3")
+        s.AddPortDefinition("In", "input", "R1.1")
+        s.AddPortDefinition("Low", "input", "Dim.1")
+        s.AddPortDefinition("Sense", "output", "R3.2")
+        return s.ToText()
+    }
+    public static string Setup(string links = "\n    { \"pin\": \"gpio:sim/17\", \"port\": \"Board.In\" }\n  ") {
+        return "{\n  \"format\": 1,\n  \"circuits\": [\n    { \"name\": \"Board\", \"file\": \"Board.biscuit\" }\n  ],\n  \"links\": [" + links + "],\n  \"objects\": [\n" +
+            "    { \"show\": \"Board.Red\", \"at\": [ 24, 24 ] },\n    { \"show\": \"Board.Dim\", \"at\": [ 136, 24 ] }\n  ]\n}\n"
+    }
+    public static string Project(string name) {
+        var dir = SimFixture.Project(name)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "automation", "Board.biscuit"), SimLinks.Board())
+        IO.File.WriteAllText(SimFixture.File(dir), SimLinks.Setup())
+        return dir
+    }
+    public static undefined Pause(SparkApp.MainWindow w, defined int ms) {
+        w.Services.RunUntil(func () on w => {
+            UIRoot.Update()
+            return false
+        }, ms)
+        SparkShots.Settle(w)
+    }
+    public static string State(SparkSimulation.SimEditor e, defined int row) {
+        var s = e.StateOf(e.Links[row], SparkSimulation.SimEditor.Now())
+        return s.Kind + ":" + s.What + ":" + s.Level + ":" + s.Text
+    }
+    public static defined float Volts(SparkSimulation.SimEditor e, string name) { return e.Circuits[0].Circuit.Schematic.Find(name).PinVoltage(0) }
+}
+
+class SimulationLinksTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the links: made in the dialog, with a pin that is dragged to the page or onto a row, changed in the properties, taken away; every change is one step of undo; what does not fit is said"]
+    undefined Links() {
+        var w = Ext.Window("simlinks")
+        var dir = SimLinks.Project("links")
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        var doc = w.ActiveDocument.Doc
+        Testing.Assert.AreEqual(1, e.Links.Count)
+        Testing.Assert.IsFalse(e.Table.Visible)
+        e.Tools().Find("simulation.links").Run()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(e.Table.Visible)
+        Testing.Assert.AreEqual("wait:Level::connected only while debugging", SimLinks.State(e, 0))
+        // the dialog: what is wrong, then a link with a voltage of its own
+        Testing.Assert.IsTrue(e.Reveal("link:gpio:sim/40"))
+        SparkShots.Settle(w)
+        var box = e.LinkBox
+        Testing.Assert.AreEqual("A pin is gpio:sim/17, several are gpio:sim/0-3 (the chip has 0 to 31). On a bus: i2c:sim/0x48/In0 (measured), i2c:sim/0x60/Out0 (given), spi:sim/Q0-7 (sent), spi:sim/D0-7 (read).", box.Why.Text)
+        box.Pin.Text = "gpio:sim/4"
+        box.Port.SelectedIndex = 1
+        box.Supply.Text = "much"
+        box.Changed(box)
+        Testing.Assert.AreEqual("The voltage is a number above 0, for example 5V.", box.Why.Text)
+        box.Supply.Text = "5V"
+        box.Changed(box)
+        Testing.Assert.AreEqual("", box.Why.Text)
+        box.OkClicked(box)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(e.LinkBox == undefined)
+        Testing.Assert.AreEqual("GPIO 4", e.Items[1].Face.Link)
+        Testing.Assert.IsTrue(e.Text().Contains("{ \"pin\": \"gpio:sim/4\", \"port\": \"Board.Low\", \"supply\": \"5V\" }"), e.Text())
+        Testing.Assert.AreEqual(1, doc.Undo.Count)
+        // a pin dragged: onto the row it changes the link, onto the page it opens the dialog
+        var data = new UI.DragData("gpio:sim/18", undefined, "spark.device")
+        var rows = e.Table.Rows
+        var y = rows.Ay + rows.RowHeight(w.UIRoot) + 10
+        Testing.Assert.IsTrue(rows.DragOver(w.UIRoot, data, rows.Ax + 40, y) == UI.DropEffect.Link)
+        rows.Drop(w.UIRoot, data, rows.Ax + 40, y)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("gpio:sim/18", e.Links[1].Pin)
+        Testing.Assert.AreEqual("5V", e.Links[1].Supply)
+        e.Page.Drop(w.UIRoot, data, e.Page.Ax + 40, e.Page.Ay + 40)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("gpio:sim/18", e.LinkBox.Pin.Text)
+        e.CloseLink()
+        // in the properties: the pin, the voltage, the resistor of the board
+        rows.Select(0)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("gpio:sim/17 → Board.In", w.ShownSet.Title)
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Pin"), "gpio:sim/2")
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Resistor of the board"), "up 10kOhm")
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Built-in pulls"), "nonsense")
+        SparkShots.Settle(w)
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Supply"), "3V")
+        Testing.Assert.IsTrue(e.Text().Contains("{ \"device\": \"gpio:sim\", \"fixed\": { \"2\": \"up 10kOhm\" }, \"supply\": \"3V\" }") ||
+            e.Text().Contains("{ \"device\": \"gpio:sim\", \"supply\": \"3V\", \"fixed\": { \"2\": \"up 10kOhm\" } }"), e.Text() + rows.SelectedIndex + w.ShownSet.Title)
+        Testing.Assert.AreEqual("gpio:sim/2", e.Links[0].Pin)
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Board"), "esp8266")
+        Testing.Assert.AreEqual("down 10kOhm", e.Setup.Device("gpio:sim").Fixed(15))
+        // away: one, then all of the device; undo brings them back
+        SimFixture.Key(w, UI.Keys.Delete)
+        w.UIRoot.SetFocus(rows)
+        SimFixture.Key(w, UI.Keys.Delete)
+        Testing.Assert.AreEqual(1, e.Links.Count)
+        w.Undo(w)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, e.Links.Count)
+        e.RemoveLinksOf(0)
+        Testing.Assert.AreEqual(0, e.Links.Count)
+        while (doc.Undo.CanUndo) { w.Undo(w) }
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(SimLinks.Setup(), e.Text())
+        Testing.Assert.IsFalse(doc.IsDirty)
+        w.CloseDocument(w)
+    }
+
+    [Test "a pin drives the circuit: the LED at a high output shines, an open pin does not; the circuits stand with the program and go on with it; after its end the last state stays, pale; what is wrong with a link is in the table"]
+    undefined Driven() {
+        var w = Ext.Window("simdriven")
+        var dir = SimLinks.Project("driven")
+        IO.File.WriteAllText(SimFixture.File(dir), SimLinks.Setup("\n    { \"pin\": \"gpio:sim/17\", \"port\": \"Board.In\" },\n    { \"pin\": \"gpio:sim/4\", \"port\": \"Board.Low\" },\n    { \"pin\": \"gpio:sim/5\", \"port\": \"Board.Sense\" },\n" +
+            "    { \"pin\": \"gpio:sim/6\", \"port\": \"Board.Gone\" },\n    { \"pin\": \"serial:COM9\", \"port\": \"Board.Low\" },\n    { \"pin\": \"gpio:sim/7\", \"port\": \"Other.In\" }\n  "))
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        e.ShowLinks(true)
+        e.SetEditing(true)
+        var program = new FakeProgram(w)
+        program.Begin()
+        program.Pin(1000, 17, 2, 3)
+        program.Pin(1000, 5, 2, 3)
+        program.Pin(1000, 4, 1, 0, 0)
+        program.Send()
+        Testing.Assert.IsTrue(e.Linked)
+        Testing.Assert.IsFalse(e.Editing, "operated while a program runs")
+        SimLinks.Pause(w, 400)
+        // (records come in every cycle, also empty ones)
+        for (var i = 0; i < 20; i = i + 1) {
+            program.Send()
+            SimLinks.Pause(w, 20)
+        }
+        Testing.Assert.IsTrue(SimLinks.Volts(e, "Red") > 1.5, "" + SimLinks.Volts(e, "Red"))
+        Testing.Assert.IsTrue(Math.Abs(SimLinks.Volts(e, "Dim")) < 0.1)
+        Testing.Assert.AreEqual(":Level:1:output", SimLinks.State(e, 0))
+        Testing.Assert.AreEqual(":Level:0:input", SimLinks.State(e, 1))
+        Testing.Assert.AreEqual("warn:Level:1:The program drives this pin, and the circuit has an output here.", SimLinks.State(e, 2))
+        Testing.Assert.AreEqual("bad", SimLinks.State(e, 3).Split(":")[0])
+        Testing.Assert.IsTrue(SimLinks.State(e, 3).Contains("Gone"))
+        Testing.Assert.IsTrue(SimLinks.State(e, 4).StartsWith("bad"), SimLinks.State(e, 4))
+        Testing.Assert.IsTrue(SimLinks.State(e, 5).Contains("no circuit for 'Other.In'"), SimLinks.State(e, 5))
+        // it stands: the circuit stands at the time of the halt, a change before it is still shown
+        var circuit = e.Circuits[0].Circuit
+        var link = e.Circuits[0].Link
+        var halt = Math.Round(link.ProgramTime * 1000000.0)!int + 50000
+        program.Pin(halt - 10, 17, 2, 0)
+        program.Mark(halt, 3)
+        program.Send()
+        for (var i = 0; i < 20; i = i + 1) {
+            SimLinks.Pause(w, 20)
+            program.Send()
+        }
+        Testing.Assert.IsTrue(e.Standing)
+        Testing.Assert.IsTrue(Math.Abs(link.ProgramTime - halt / 1000000.0) < 0.0001, "" + link.ProgramTime + " at " + halt)
+        Testing.Assert.IsTrue(SimLinks.Volts(e, "Red") < 0.5, "" + SimLinks.Volts(e, "Red"))
+        Testing.Assert.AreEqual("The program stands, and so do the circuits", e.Position())
+        // it goes on, a pull-up of the program at the other LED
+        program.Mark(halt, 4)
+        program.Pin(halt + 1000, 17, 2, 3)
+        program.Send()
+        for (var i = 0; i < 20; i = i + 1) {
+            SimLinks.Pause(w, 20)
+            program.Send()
+        }
+        Testing.Assert.IsTrue(link.ProgramTime > halt / 1000000.0 + 0.05)
+        // gone, without a word
+        program.Link.End()
+        SimLinks.Pause(w, 60)
+        Testing.Assert.IsTrue(e.Finished && !e.Linked)
+        Testing.Assert.IsTrue(e.Editing, "as it was before")
+        Testing.Assert.IsTrue(e.Items[0].Face.Pale)
+        Testing.Assert.AreEqual("The program has ended: its last state", e.ProgramText())
+        defined float stood = circuit.Time / 1s
+        SimLinks.Pause(w, 60)
+        Testing.Assert.IsTrue(circuit.Time / 1s == stood)
+        Testing.Assert.IsTrue(SimLinks.Volts(e, "Red") > 1.5)
+        // the circuit is run without a program: open pins again
+        e.SetRunning(true)
+        SimLinks.Pause(w, 200)
+        Testing.Assert.IsFalse(e.Items[0].Face.Pale)
+        Testing.Assert.IsTrue(Math.Abs(SimLinks.Volts(e, "Red")) < 0.1)
+        w.CloseDocument(w)
+    }
+
+    [Test "a link made while the program runs begins with what the pin is now; a device as a card: its state, its log; a device that is not there; a page opened while the program runs joins; the circuit editor connects a pin"]
+    undefined Live() {
+        var w = Ext.Window("simlive")
+        var dir = SimLinks.Project("live")
+        var e = SimFixture.Open(w, SimFixture.File(dir))
+        var program = new FakeProgram(w)
+        program.Begin()
+        program.Pin(100, 18, 2, 3)
+        program.Send()
+        SimLinks.Pause(w, 100)
+        e.PutLink(-1, "gpio:sim/18", "Board.Low", "", "")
+        for (var i = 0; i < 10; i = i + 1) {
+            program.Send()
+            SimLinks.Pause(w, 20)
+        }
+        Testing.Assert.IsTrue(SimLinks.Volts(e, "Dim") > 1.5, "" + SimLinks.Volts(e, "Dim"))
+        // the card
+        Testing.Assert.IsTrue(e.Reveal("show:gpio:sim"))
+        SparkShots.Settle(w)
+        SimLinks.Pause(w, 300)
+        Testing.Assert.AreEqual("gpio:sim", e.Items[2].Object.Show)
+        Testing.Assert.AreEqual("18 = 1", e.Items[2].Face.Part.State())
+        Testing.Assert.IsTrue(e.Reveal("show:serial:COM9"))
+        SimLinks.Pause(w, 300)
+        Testing.Assert.AreEqual("This device is not there.", e.Items[3].Face.Part.State())
+        // closed and opened again while the program runs and stands: it joins, with the pins as they are
+        w.SaveDocument(w.ActiveDocument, false)
+        program.Mark(5000000, 3)
+        program.Send()
+        w.CloseDocument(w)
+        SparkShots.Settle(w)
+        e = SimFixture.Open(w, SimFixture.File(dir))
+        for (var i = 0; i < 20; i = i + 1) {
+            program.Send()
+            SimLinks.Pause(w, 20)
+        }
+        Testing.Assert.IsTrue(e.Linked && e.Standing, "" + e.Linked + e.Standing)
+        Testing.Assert.IsTrue(SimLinks.Volts(e, "Dim") > 1.5, "" + SimLinks.Volts(e, "Dim"))
+        program.Link.End()
+        // the circuit editor: "Connect to a Device..." at a pin without an input makes one
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "automation", "Board.biscuit")))
+        SparkShots.Settle(w)
+        SparkCircuit.CircuitEditor c = w.ActiveDocument.Editor!SparkCircuit.CircuitEditor
+        c.ConnectPin(c.Circuit.Schematic.Find("R1"), 0)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("spark.simulation", w.ActiveDocument.Extension, w.ActiveDocument.Doc.Path + " " + w.statusText.Text + " " + (w.OpenDialog != undefined) + w.output.Text)
+        Testing.Assert.IsTrue(e.LinkBox != undefined)
+        Testing.Assert.AreEqual("Board.In   (input)", "" + e.LinkBox.Port.SelectedItem)
+        e.CloseLink()
+        w.CloseDocument(w)
+    }
+
+    // The tabs: "main.fire*|Lamps.fsim" (* in front), the groups separated by " / ".
+    static string Tabs(SparkApp.MainWindow w) {
+        var area = w.dock.Documents()
+        var out = ""
+        for (var g = 0; g < area.GroupCount; g = g + 1) {
+            var group = area.GroupAt(g)
+            if (g > 0) { out = out + " / " }
+            for (var i = 0; i < group.Tabs.Count; i = i + 1) { out = out + (i > 0 ? "|" : "") + group.Tabs[i].Header.Replace("●", "").Trim() + (group.SelectedIndex == i ? "*" : "") }
+        }
+        return out
+    }
+
+    [Test "when the tab comes to the front: once when debugging starts, opened when it was closed; of several only the one that works; not when the menu of its tab says no; a file of the debugger never goes into its group"]
+    undefined ToTheFront() {
+        var dir = SimLinks.Project("front")
+        var main = IO.Path.Combine(dir, "main.fire")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "other.fire"), "print(1)\n")
+        var w = Fixture.Opened("simfront", IO.Path.Combine(dir, "Lamps.fireproj"))
+        var d = w.DebugDocuments
+        Testing.Assert.IsTrue(w.OpenPath(main))
+        SparkShots.Settle(w)
+        // closed: it opens in the active group
+        d.Started(main)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("spark.simulation", w.ActiveDocument.Extension)
+        // the user goes back to the code: nothing gets it again in this run
+        w.OpenPath(main)
+        w.OpenForDebugger(main, 1)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(SimulationLinksTests.Tabs(w).Contains("main.fire*"), SimulationLinksTests.Tabs(w))
+        d.Ended()
+        // open: it comes to the front of its group; in a group of its own the code stays the active document
+        d.Started(main)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(SimulationLinksTests.Tabs(w).Contains("Lamps.fsim*"), SimulationLinksTests.Tabs(w))
+        SparkSimulation.SimEditor e = w.ActiveDocument.Editor!SparkSimulation.SimEditor
+        e.Tools().Find("simulation.beside").Run()
+        w.OpenPath(main)
+        SparkShots.Settle(w)
+        d.Started(main)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.EndsWith("main.fire"), "the active document stays")
+        Testing.Assert.IsTrue(SimulationLinksTests.Tabs(w).Contains(" / Lamps.fsim*"), SimulationLinksTests.Tabs(w))
+        // a file of the debugger that is not open yet, while the simulation is active: beside the code
+        w.OpenPath(SimFixture.File(dir))
+        SparkShots.Settle(w)
+        w.OpenForDebugger(IO.Path.Combine(dir, "other.fire"), 1)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(SimulationLinksTests.Tabs(w).EndsWith("other.fire* / Lamps.fsim*"), SimulationLinksTests.Tabs(w))
+        d.Ended()
+        // two of them: the first works until another one is chosen; the button is there only now
+        w.OpenPath(SimFixture.File(dir))
+        Testing.Assert.IsFalse(e.Tools().Find("simulation.use").Visible)
+        var second = IO.Path.Combine(dir, "automation", "Second.fsim")
+        IO.File.WriteAllText(second, SimLinks.Setup())
+        w.OpenPath(second)
+        SparkShots.Settle(w)
+        SparkSimulation.SimEditor s = w.ActiveDocument.Editor!SparkSimulation.SimEditor
+        Testing.Assert.IsTrue(s.Tools().Find("simulation.use").Visible)
+        Testing.Assert.IsFalse(s.Tools().Find("simulation.use").IsChecked)
+        Testing.Assert.IsTrue(d.IsUsed(SimFixture.File(dir)))
+        s.Tools().Find("simulation.use").Run()
+        Testing.Assert.IsTrue(d.IsUsed(second) && s.Tools().Find("simulation.use").IsChecked)
+        w.OpenPath(SimFixture.File(dir))
+        d.Started(main)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(second, w.ActiveDocument.Doc.Path)
+        d.Ended()
+        // switched off in the menu of the tab
+        var holder = new UI.MenuItem("")
+        d.TabMenu(w.ActiveDocument.Tab, holder)
+        Testing.Assert.AreEqual(2, holder.Items.Count)
+        Testing.Assert.IsTrue(holder.Items[1].IsChecked)
+        holder.Items[1].Activate()
+        Testing.Assert.IsTrue(d.Stays(second))
+        w.OpenPath(SimFixture.File(dir))
+        d.Started(main)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.EndsWith("Lamps.fsim"))
+        d.Ended()
+        d.SetStays(second, false)
+        Testing.Assert.IsFalse(d.Stays(second))
+    }
+
+    [Test "a program under the debugger (F5): the simulation comes to the front and shows its pins, at the breakpoint the code does and the circuit stands, Continue leaves the code in front, after the end no tab changes; Ctrl+F5 connects nothing"]
+    undefined Debugged() { this.Debug(0) }
+
+    [Test "the same with a native program"]
+    undefined DebuggedNative() { this.Debug(1) }
+
+    undefined Debug(defined int engine) {
+        var dir = SimLinks.Project("debugged" + engine)
+        var main = IO.Path.Combine(dir, "main.fire")
+        IO.File.WriteAllText(main, "#import \"gpio\"\nvar p = new Gpio.Pin(\"sim\", 17)\np.Output(true)\nSleep(1500ms)\nprint(\"here\")\np.Write(false)\nSleep(300ms)\np.Write(true)\nprint(\"end\")\n")
+        var w = Fixture.Opened("simdebugged" + engine, IO.Path.Combine(dir, "Lamps.fireproj"))
+        Testing.Assert.IsTrue(w.OpenPath(main))
+        SparkShots.Settle(w)
+        w.Bar.ChooseLocal(engine)
+        // without the debugger: no connection, nothing opens
+        SparkShots.Key(w.UIRoot, 1073741886, 0x40)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.State == "ended" || this.Runner.State == "failed" }, 180000), w.output.Text)
+        Testing.Assert.IsTrue(w.output.Text.Contains("end"), w.output.Text)
+        Testing.Assert.AreEqual(0, w.Services.Devices.Simulation.Runs)
+        Testing.Assert.IsFalse(SimulationLinksTests.Tabs(w).Contains("fsim"))
+        // F5
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        t.Code.GoTo(5, 0)
+        SparkShots.Key(w.UIRoot, 1073741890)
+        SparkShots.Key(w.UIRoot, 1073741886)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => {
+            UIRoot.Update()
+            return this.Services.Devices.Simulation.Lines[17].Out
+        }, 180000), w.output.Text)
+        Testing.Assert.AreEqual("spark.simulation", w.ActiveDocument.Extension)
+        SparkSimulation.SimEditor e = w.ActiveDocument.Editor!SparkSimulation.SimEditor
+        Testing.Assert.IsTrue(e.Linked)
+        SimLinks.Pause(w, 300)
+        Testing.Assert.IsTrue(SimLinks.Volts(e, "Red") > 1.5, "" + SimLinks.Volts(e, "Red"))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.IsPaused }, 60000), "no stop")
+        SimLinks.Pause(w, 200)
+        Testing.Assert.AreEqual(main, w.ActiveDocument.Doc.Path)
+        Testing.Assert.AreEqual(1, w.Debugger.Stops, w.output.Text + " " + w.statusText.Text)
+        Testing.Assert.IsTrue(e.Standing)
+        defined float stood = e.Circuits[0].Circuit.Time / 1s
+        Testing.Assert.IsTrue(stood > 1.4 && stood < 30.0, "" + stood)
+        SimLinks.Pause(w, 200)
+        Testing.Assert.IsTrue(e.Circuits[0].Circuit.Time / 1s == stood)
+        // on to the end
+        SparkShots.Key(w.UIRoot, 1073741886)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => {
+            UIRoot.Update()
+            return this.Runner.State == "ended" || this.Runner.State == "failed"
+        }, 20000), w.Runner.State + " paused " + w.Debugger.IsPaused + " stops " + w.Debugger.Stops + " standing " + e.Standing + " " + w.statusText.Text + " " + w.output.Text)
+        SimLinks.Pause(w, 200)
+        Testing.Assert.AreEqual(main, w.ActiveDocument.Doc.Path)
+        Testing.Assert.IsTrue(e.Finished)
+        Testing.Assert.IsTrue(e.Circuits[0].Circuit.Time / 1s > stood + 0.2)
+        Testing.Assert.IsTrue(SimLinks.Volts(e, "Red") > 1.5, "the last state")
+        w.Services.Shutdown()
+    }
+}

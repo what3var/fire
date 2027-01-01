@@ -1,0 +1,116 @@
+// SPEC 5.8: what the type checker has not proven of a `where` is checked at the call - every form of a condition, a value, an array, a list, the receiver
+class Animal { }
+class Dog : Animal { }
+class Cat : Animal { }
+enum Color { Red, Green }
+class F {
+    public string Total<T>(T v[]) where T is of float { return "total" }
+    public string Ints<T>(T v) where T is of int[] { return "ints" }
+    public string ListInt<T>(T v) where T is of List<int> { return "list" }
+    public string AnyList<T>(T v) where T is of generic List { return "anylist" }
+    public string Each<T>(T v) where T is of generic IEnumerable { return "each" }
+    public string EachInt<T>(T v) where T is of IEnumerable<int> { return "eachint" }
+    public string Obj<T>(T v) where T is of class { return "class" }
+    public string Lam<T>(T v) where T is of lambda { return "lambda" }
+    public string Alt<T>(T v[]) where T is of Animal, is of string { return "alt" }
+    public string Of<A, B>(List<A> a, B b) where B is of A { return "of" }
+    public string OfArr<A, B>(A a[], B b) where B is of A { return "ofarr" }
+    public string OfVal<A, B>(A a, B b) where B is of A { return "ofval" }
+    public string In<T>(List<T> l) where T is of Animal { return "in" }
+    public string En<T>(IEnumerable<T> l) where T is of Animal { return "en" }
+    public string Deep<T>(T v[][]) where T is of int { return "deep" }
+    public string M<T>(T v) where T is in "m" { return "m" }
+    public string By<T>(T v) where T is of byte { return "byte" }
+    public string None<T>(T v) where T is of Animal { return "none" }
+}
+class Bag<T> {
+    public T v
+    public string Sum() where T is of float { return "sum" }
+    public string Both<R>(R r) where R is of T { return "both" }
+}
+class extends List<E> { public string Zoo() where E is of Animal { return "zoo" } }
+class extends T[] { public string Fl() where T is of float { return "fl" } }
+class R {
+    public static undefined Of(string name, any lambda<> f) {
+        try { print(name + ": " + f()) } catch (ArgumentException e) { print(name + ": " + e.Message) }
+    }
+}
+any f = new F()
+any strs = ["Ann"]
+string ts[] = ["Ann"]
+any tstrs = ts
+float fs[] = [1.5]
+any tfs = fs
+float[32] f32s[] = [1.5]
+any tf32 = f32s
+int ns[] = [1, 2]
+any tns = ns
+any raw = [1.5, 2.5]
+any empty = []
+any dog = new Dog()
+any cat = new Cat()
+Dog dogs[] = [new Dog()]
+any tdogs = dogs
+any ldogs = new List<Dog>(dogs)
+any lint = new List<int>([1])
+any lstr = new List<string>(["a"])
+any lraw = new List<any>()
+int deep[][] = [[1], [2]]
+any tdeep = deep
+any sdeep = [["a"]]
+R.Of("total strings", () => f.Total(strs))
+R.Of("total string[]", () => f.Total(tstrs))
+R.Of("total float[]", () => f.Total(tfs))
+R.Of("total float[32][]", () => f.Total(tf32))
+R.Of("total int[]", () => f.Total(tns))
+R.Of("total raw", () => f.Total(raw))
+R.Of("total empty", () => f.Total(empty))
+R.Of("ints strings", () => f.Ints(tstrs))
+R.Of("ints untyped", () => f.Ints(strs))
+R.Of("ints", () => f.Ints(tns))
+R.Of("listint", () => f.ListInt(lint))
+R.Of("listint string", () => f.ListInt(lstr))
+R.Of("anylist", () => f.AnyList(lstr))
+R.Of("anylist no", () => f.AnyList(tns))
+R.Of("each", () => f.Each(tns) + f.Each("abc") + f.Each(lstr))
+R.Of("each no", () => f.Each(5))
+R.Of("eachint", () => f.EachInt(tns) + f.EachInt(lint))
+R.Of("eachint no", () => f.EachInt(tstrs))
+R.Of("class", () => f.Obj(dog) + f.Obj(tns))
+R.Of("class no", () => f.Obj("a"))
+R.Of("lambda", () => f.Lam((int x) => x))
+R.Of("lambda no", () => f.Lam(1))
+R.Of("alt", () => f.Alt(tdogs) + f.Alt(tstrs))
+R.Of("alt no", () => f.Alt(tns))
+R.Of("of", () => f.Of(ldogs, dog))
+R.Of("of no", () => f.Of(ldogs, cat))
+R.Of("ofarr", () => f.OfArr(tdogs, dog))
+R.Of("ofarr no", () => f.OfArr(tdogs, cat))
+R.Of("ofval", () => f.OfVal(dog, cat))
+R.Of("in", () => f.In(ldogs))
+R.Of("in no", () => f.In(lint))
+R.Of("in raw", () => f.In(lraw))
+R.Of("en", () => f.En(tdogs) + f.En(ldogs))
+R.Of("en no", () => f.En(tns))
+R.Of("en string", () => f.En("abc"))
+R.Of("deep", () => f.Deep(tdeep))
+R.Of("deep no", () => f.Deep(sdeep))
+R.Of("m", () => f.M(5m))
+R.Of("byte", () => f.By(200))
+R.Of("byte no", () => f.By(300))
+R.Of("none undefined", () => f.None(undefined))
+R.Of("none enum", () => f.None(Color.Red))
+R.Of("explicit", () => f.None<Dog>(dog))
+R.Of("explicit no", () => f.None<string>("a"))
+any bs = new Bag<string>()
+any bf = new Bag<float>()
+any bd = new Bag<Dog>()
+R.Of("bag", () => bf.Sum())
+R.Of("bag no", () => bs.Sum())
+R.Of("bag both", () => bd.Both(dog))
+R.Of("bag both no", () => bd.Both(cat))
+R.Of("zoo", () => ldogs.Zoo())
+R.Of("zoo no", () => lint.Zoo())
+R.Of("arr", () => tfs.Fl() + raw.Fl())
+R.Of("arr no", () => tns.Fl())
+R.Of("arr no raw", () => strs.Fl())

@@ -3,14 +3,14 @@
 // read freed memory (AddressSanitizer: heap-use-after-free in retain).
 // (The lambda of the global belongs to the global scope and lives on when it is replaced: the thread never calls a destroyed one.)
 class Box {
-    string name = "x"
-    string items[] = new string[4]
+    public string name = "x"
+    public string items[] = new string[4]
 }
-class G { static string name = "start" }
+class G { public static string name = "start" }
 class U {
-    static int Pair(string a, int b) { return a.length + b }
-    static int Call(any f, int b) { return f(b) + b }
-    static int Slow() {
+    public static int Pair(string a, int b) { return a.length + b }
+    public static int Call(any f, int b) { return f(b) + b }
+    public static int Slow() {
         int s = 0
         for (int i = 0; i < 2000; i++) { s = s + i % 3 }
         return s

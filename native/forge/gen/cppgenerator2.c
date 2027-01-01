@@ -1,18 +1,27 @@
-/* native/forge/gen/cppgenerator2.c - src/fire.Native/CppGenerator.cs (commit 808e9788), part 2: the whole program (Run: the fixpoint and the file),
- * the head, RegisterTargets, default values, the dispatchers, the field helpers, the class descriptors, the runtime hooks (the C# file's lines
- * 1971-3512, in its order). */
+/* native/forge/gen/cppgenerator2.c - the generator, part 2: the whole program (Run: the fixpoint and the file),
+ * the head, RegisterTargets, default values, the dispatchers, the field helpers, the class descriptors, the runtime hooks. */
 
 static void GenerateChunk(FgGen* g, FgFunc* f);
+static bool fgHasGuards(FgGen* g);
+static int fgSmallReserve(FgGen* g);
+static void fgOnScratch(FgGen* g, void (*fn)(FgGen* g, void* arg), void* arg);
 static const char* FieldHelpers(FgGen* g, const char* name);
 static const char* Dispatcher(FgGen* g, const char* name, int argc);
 static const char* InterfaceDispatcher(FgGen* g, const char* iface, const char* name, int argc);
 typedef struct FgSelector FgSelector;
 static const char* SelectorFunction(FgGen* g, const FgSelector* selector);
 static const char* SelectorSignature(FgGen* g, const FgSelector* selector);
+typedef struct FgExactCall FgExactCall;
+static const char* ExactDispatcher(FgGen* g, const FgExactCall* x);
+static const char* ExactPrototypes(FgGen* g, const FgExactCall* x);
 static const char* DispatcherSignature(FgGen* g, const char* name, int argc, const char* prefix);
 static const char* InterfaceDispatcherSignature(FgGen* g, const char* iface, const char* name, int argc);
 static const char* DispatchTail(FgGen* g, const char* name, int argc, const char* list, const char* caller);
+static const char* OwnLocal(FgGen* g, const char* clsExpr);
+static const char* OwnRangeTest(FgGen* g, const char* k);
 static const char* RuntimeHooks(FgGen* g);
+static const char* ForeachHelpers(FgGen* g);
+static const char* ModForeachHelpers(FgGen* g);
 static const char* IndexHelpers(FgGen* g);
 static const char* EnumerateItemsFunction(FgGen* g);
 static void RegisterTargets(FgGen* g);
@@ -29,11 +38,13 @@ static const char* Nested(FgGen* g, const char* statement);
 static const char* WrapProbeSetter(FgGen* g, const char* name, const char* text);
 static const char* FieldPtrExpr(FgGen* g, const FcRtClass* rc, int index, const char* addrOfSlot, const char* obj);
 static const FcFieldInfo* DeclaringInfo(const FcRtClass* rc, const char* name);
-static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent, const char* (*scoredArg)(void* ctx, int i));
+static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, FgOwner owner, const char* (*call)(void* ctx, int c), void* ctx, const char* indent, const char* (*scoredArg)(void* ctx, int i), const char* name, int** maps);
 static const char* OverloadClassFunctions(FgGen* g, bool classScores);
 static const char* ReflectionCode(FgGen* g);
 static const char* JsonCode(FgGen* g);
 static const char* DebugProgramTables(FgGen* g);
+static FcProto* LambdaPropertyGetter(FgGen* g, const FcRtClass* rc, const char* name, FgFound* found);
+static const char* fgAccessorGuard(FgGen* g, const char* method, const FgFound* found, bool isSetter);
 static void RegisterReflectionTargets(FgGen* g);
 static void RegisterKeptTargets(FgGen* g);
 static void RegisterJsonTargets(FgGen* g);
@@ -42,12 +53,14 @@ static const char* PointerCallsPass(FgGen* g, const char* text);
 static bool PointerCallsOnOf(FgGen* g);
 #define PointerCallsOn PointerCallsOnOf(g)
 static const char* WithoutSplitMarks(FgGen* g, const char* text);
-static FcList* ProgramSplitSplit(FgGen* g, const char* programText, FcList* splitKeys);
-typedef struct FgFuncKey { const char* module; const char* key; } FgFuncKey;
+static FcList* ProgramSplitSplit(FgGen* g, char* programText, FcList* splitKeys);
+typedef struct FgFuncKey { const char* module; const char* key; const char* cname; const char* fname; const char* cls; int order; } FgFuncKey;   /* (cname, fname: the C and the fire name, gen/split.c psStableNames) */
 static FgFuncKey* SplitKeyOf(FgGen* g, FgFunc* f);
 static const char* SplitNativesGroup(FgGen* g, const char* import);
-typedef struct FgSplitUnit { const char* name; const char* text; int kind; int64_t cost; } FgSplitUnit;
-#define DebugAgent (streq0(g->target->platform, "posix") || streq0(g->target->platform, "windows") || streq0(g->target->platform, "esp32") || streq0(g->target->platform, "freertos"))
+/* a unit of a split program: its text, or (text NULL) its bytes - UTF-8, as the file has them - in a temporary file (`spill`: the units of a big program are
+ * its whole C; the build copies them where they belong, fgSplitUnitWrite) */
+typedef struct FgSplitUnit { const char* name; const char* text; int kind; int64_t cost; FILE* spill; } FgSplitUnit;
+#define DebugAgent (streq0(g->target->platform, "posix") || streq0(g->target->platform, "windows") || streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266") || streq0(g->target->platform, "freertos") || streq0(g->target->platform, "dos16") || streq0(g->target->platform, "dos32") || streq0(g->target->platform, "bios16"))
 
 /* the units a text may name */
 typedef struct FgTextUnit { const char* symbol; int unit; bool prefixable; } FgTextUnit;
@@ -59,8 +72,90 @@ static const FcU* fgUnitOfCustom(FgGen* g, const FcCustomUnit* own) { return fcU
 static const char* MainParams(FgGen* g) { return streq0(g->target->platform, "wasm") ? "void" : "int argc, char** argv"; }
 static const char* MainSetArgs(FgGen* g) { return streq0(g->target->platform, "wasm") ? "fire_setArgs(0, NULL);" : "fire_setArgs(argc, argv);"; }
 
-static int fgCmpDims(const void* a, const void* b) { return fgCultureCmp(*(const char* const*)a, *(const char* const*)b); }
+/* The part of a round of the fixpoint after the chunks: the targets the code reached, the helpers (only for what they register), the units of texts -
+ * each part on the scratch (Run: fgOnScratch), the helpers of each field on their own */
+static void RoundTargets(FgGen* g, void* arg) {
+    (void)arg;
+    RegisterTargets(g);
+    if (g->role == FG_ROLE_PROGRAM) ReachLibraryClasses(g);   /* (the classes of the libraries the code reached so far can make) */
+    /* (modules: all of its helpers - their checks register strings, units, `is of` tests, type arguments and functions) */
+    if (Modular) ModularHelpers(g);
+}
+static void RoundFieldHelpers(FgGen* g, void* name) { FieldHelpers(g, (const char*)name); }   /* (the text goes with the scratch: only what they register counts) */
+static void RoundRest(FgGen* g, void* arg) {
+    int i;
+    (void)arg;
+    /* (its rows name units, enums and the arrays of a class, whose type arguments the table of those needs) */
+    if (g->usesJson && !LibraryRole) JsonCode(g);
+    if (!Modular) TArgTables(g, true);
+    if ((!LibraryRole || g->plugin) && (g->usesStringCall || g->program->program->customUnits->count > 0)) {
+        size_t s;
+        for (s = 0; s < sizeof fgBuiltInSymbols / sizeof fgBuiltInSymbols[0]; s++) UnitId(g, fcUParse(g->c, fgBuiltInSymbols[s]));
+        for (i = 0; i < g->program->program->customUnits->count; i++) UnitId(g, fgUnitOfCustom(g, (const FcCustomUnit*)g->program->program->customUnits->items[i]));
+    }
+}
 
+/* the bytes of a resource as numbers of an array */
+typedef struct FgResourceOut { FcBuf* sb; size_t at; } FgResourceOut;
+static bool ResourceBytes(void* to, const uint8_t* data, size_t n) {
+    FgResourceOut* o = (FgResourceOut*)to;
+    size_t i;
+    for (i = 0; i < n; i++) {
+        if (o->at++ % 32 == 0) fcBufStr(o->sb, "\n    ");
+        fcBufFmt(o->sb, "%d,", data[i]);
+    }
+    return true;
+}
+/* the files of `new Resource("path")` are part of the binary (docs/stdlib/resources.md): `kResources`; false: there are none */
+static bool ResourceTable(FgGen* g, FcBuf* sb) {
+    FcList* res = g->program->program->resources;
+    FgResourceOut out;
+    int r;
+    if (res->count == 0) return false;
+    for (r = 0; r < res->count; r++) {
+        const FcResourceEntry* entry = (const FcResourceEntry*)res->items[r];
+        if (entry->file && g->program->externResources) { fcBufFmt(sb, "extern const uint8_t fire_res%d[];\n#define kRes%d fire_res%d\n", r, r, r); continue; }
+        fcBufFmt(sb, "static const uint8_t kRes%d[] = {", r);
+        if (entry->size == 0) fcBufChar(sb, '0');
+        out.sb = sb; out.at = 0;
+        fcResourceEachOrThrow(g->c, entry, ResourceBytes, &out);
+        fcBufStr(sb, "};\n");
+    }
+    fcBufStr(sb, "static const ResEntry kResources[] = {\n");
+    for (r = 0; r < res->count; r++) {
+        const FcResourceEntry* entry = (const FcResourceEntry*)res->items[r];
+        fcBufFmt(sb, "    {%s, kRes%d, %du},\n", CString(g, entry->name), r, (int)entry->size);
+    }
+    fcBufStr(sb, "};\n");
+    return true;
+}
+/* The code of a function in a round of the fixpoint - not again when nothing has changed since it was made */
+static void RoundChunk(FgGen* g, FgFunc* f) {
+    int before = g->version;
+    if (f->settledAt == before + 1) return;
+    GenerateChunk(g, f);
+    f->settledAt = g->version == before ? before + 1 : 0;
+}
+/* The enums of the program or the plugin: their names and members (`<id>M0`, ... and `<id>s`) */
+static const char* EnumTable(FgGen* g, const char* id) {
+    FcBuf sb = {0};
+    FcList* rows = fcListNew(g->c);
+    int i, k;
+    fgTableWritten(g, FGT_Enums);
+    for (i = 0; i < g->enumList->count; i++) {
+        const FcEnumType* e = (const FcEnumType*)g->enumList->items[i];
+        FcList* members = fcListNew(g->c);
+        for (k = 0; k < e->names->count; k++) {
+            int64_t v = *(int64_t*)e->values->items[k];
+            fcListAdd(g->c, members, (void*)fcFmt(g->c, "{%s, %s}", CString(g, (const char*)e->names->items[k]), v == INT64_MIN ? "INT64_MIN" : fcFmt(g->c, "%" PRId64 "LL", v)));
+        }
+        if (members->count == 0) fcListAdd(g->c, members, (void*)"{\"\", 0}");
+        fcBufFmt(&sb, "static const FireEnumMember %sM%d[] = {%s};\n", id, i, fgJoin(g->c, members, ", "));
+        fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%s, %d, %sM%d, %d}", CString(g, e->name), e->isFlags ? 1 : 0, id, i, e->names->count));
+    }
+    fcBufFmt(&sb, "static const FireEnum %ss[] = {%s};\n", id, fgJoin(g->c, rows, ", "));
+    return fcBufDone(g->c, &sb);
+}
 static const char* Run(FgGen* g) {
     FgFunc* main;
     FcBuf sb = {0};
@@ -85,35 +180,33 @@ static const char* Run(FgGen* g) {
     for (round = 0;; round++) {
         int before = g->version;
         if (LibraryRole) KeepOwnModule(g);
-        else GenerateChunk(g, main);
+        else RoundChunk(g, main);
         for (i = 0; i < g->funcs->count; i++) {
             FgFunc* f = (FgFunc*)g->funcs->items[i];
-            if (!LibraryRole) { GenerateChunk(g, f); continue; }
+            if (!LibraryRole) { RoundChunk(g, f); continue; }
             /* a library module keeps every member: one the target cannot translate (fire threads on wasm) becomes a function that fails when it is called */
-            FC_TRY(g->c) { GenerateChunk(g, f); }
+            FC_TRY(g->c) { RoundChunk(g, f); }
             FC_CATCH(g->c) {
                 if (g->c->err.kind != FC_ERR_NATIVE || f->kind == FK_Main) fcRethrow(g->c);
                 f->code = UnsupportedStub(g, f, g->c->err.message);
             } FC_END_TRY;
         }
-        RegisterTargets(g);
-        if (g->role == FG_ROLE_PROGRAM) ReachLibraryClasses(g);   /* (the classes of the libraries the code reached so far can make) */
-        /* (made once more when the file is put together: the strings, units and type arguments they use are registered by now) */
-        if (Modular) ModularHelpers(g);   /* (modules: all of its helpers - their checks register strings, units, `is of` tests, type arguments and functions) */
-        else {
-            FcList* names = fgSortedKeys(g->c, g->fieldNames, true);
-            for (i = 0; i < names->count; i++) FieldHelpers(g, (const char*)names->items[i]);
-            TArgTables(g, true);
+        /* (what the round does after the chunks counts only for what it registers: in the scratch, like a chunk) */
+        fgOnScratch(g, RoundTargets, NULL);
+        if (!Modular) {
+            /* (made once more when the file is put together: the strings, units and type arguments they use are registered by now; the names in the arena
+             * of FG_TMP, emptied at the end of the round) */
+            FcList* names = fgSortedKeys(FG_TMP, g->fieldNames, true);
+            for (i = 0; i < names->count; i++) fgOnScratch(g, RoundFieldHelpers, names->items[i]);
         }
-        if ((!LibraryRole || g->plugin) && (g->usesStringCall || g->program->program->customUnits->count > 0)) {
-            size_t s;
-            for (s = 0; s < sizeof fgBuiltInSymbols / sizeof fgBuiltInSymbols[0]; s++) UnitId(g, fcUParse(g->c, fgBuiltInSymbols[s]));
-            for (i = 0; i < g->program->program->customUnits->count; i++) UnitId(g, fgUnitOfCustom(g, (const FcCustomUnit*)g->program->program->customUnits->items[i]));
-        }
+        fgOnScratch(g, RoundRest, NULL);
+        fcScratchReset(g->tmp.scratch);
         if (g->version == before) break;
         if (round > 40) FG_NOTSUP("code generation does not settle");
     }
 
+    g->settled = true;
+    fgTableWritten(g, FGT_Classes); fgTableWritten(g, FGT_Dispatchers); fgTableWritten(g, FGT_Fields);   /* (every part of the output goes by them) */
     g->initCode.len = 0;
     if (LibraryRole) return LibraryBody(g);
     fcBufStr(&sb, HeadDefines(g));
@@ -140,6 +233,7 @@ static const char* Run(FgGen* g) {
         }
     }
     /* The unit table: the base symbols of all units of the program (sorted like the VM prints them) and one row per unit. */
+    fgTableWritten(g, FGT_Units);
     dimSet = fcDictNew(g->c, FC_KEY_STR);
     for (i = 0; i < g->units->count; i++) {
         const FcU* u = (const FcU*)g->units->items[i];
@@ -177,8 +271,10 @@ static const char* Run(FgGen* g) {
     fcBufStr(&sb, "#if defined(__GNUC__) || defined(__clang__)\n");
     fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wunused-but-set-variable\"\n");
     fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wunused-function\"\n");
+    fcBufStr(&sb, "#pragma GCC diagnostic ignored \"-Wmissing-field-initializers\"\n");
     fcBufStr(&sb, "#endif\n");
-    marks = g->splitMode >= 0 && !g->separate && !Modular && !g->openWorld && !g->dll && !PointerCallsOn;
+    /* (the program of linkage static/shared too - its own code, the libraries are files of their own; not with the calls through pointers) */
+    marks = g->splitMode >= 0 && (g->separate ? g->role == FG_ROLE_PROGRAM && !g->moduleBodies : !Modular && !g->openWorld) && !PointerCallsOn;
     if (marks) fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "head-end"));
 
     /* The natives in C of the packages ("language": "c") and the bridges of graphics and windows: part of this file, after the runtime - a C compiler is enough
@@ -210,7 +306,7 @@ static const char* Run(FgGen* g) {
     }
 
     /* The natives in C++ (the packages that are still C++): a file of their own, built with a C++ compiler and linked with the program. */
-    fcBufStr(&nat, fgReplace(g->c, prelude, "// Generated by fire.Native from the bytecode - do not edit.", "// Generated by fire.Native: the natives in C++ of the program fire_natives.cpp belongs to - do not edit."));
+    fcBufStr(&nat, fgReplace(g->c, prelude, "// Generated by forge from the bytecode - do not edit.", "// Generated by forge: the natives in C++ of the program fire_natives.cpp belongs to - do not edit."));
     fcBufFmt(&nat, "#define FIRE_PLATFORM_HEADER \"platform/%s/fire_platform.h\"\n", g->target->platform);
     fcBufFmt(&nat, "#define FIRE_PLATFORM_CPP_HEADER \"platform/%s/fire_platform.hpp\"\n", g->target->platform);
     fcBufStr(&nat, "#include \"fire_rt_cpp.hpp\"   // the runtime (fire_rt.h, the program has its state) and what C++ code expects of it\n");
@@ -293,29 +389,7 @@ static const char* Run(FgGen* g) {
         fcBufStr(&sb, "};\n");
         fcBufFmt(&g->initCode, "    g_textUnits = kTextUnits; g_textUnitCount = %d;\n", textUnits->count);
     }
-    /* the files of `new Resource("path")` are part of the binary (docs/stdlib/resources.md) */
-    if (g->program->program->resources->count > 0) {
-        FcList* res = g->program->program->resources;
-        int r;
-        size_t b;
-        for (r = 0; r < res->count; r++) {
-            const FcResourceEntry* entry = (const FcResourceEntry*)res->items[r];
-            fcBufFmt(&sb, "static const uint8_t kRes%d[] = {", r);
-            if (entry->size == 0) fcBufChar(&sb, '0');
-            for (b = 0; b < entry->size; b++) {
-                if (b % 32 == 0) fcBufStr(&sb, "\n    ");
-                fcBufFmt(&sb, "%d,", entry->data[b]);
-            }
-            fcBufStr(&sb, "};\n");
-        }
-        fcBufStr(&sb, "static const ResEntry kResources[] = {\n");
-        for (r = 0; r < res->count; r++) {
-            const FcResourceEntry* entry = (const FcResourceEntry*)res->items[r];
-            fcBufFmt(&sb, "    {%s, kRes%d, %du},\n", CString(g, entry->name), r, (int)entry->size);
-        }
-        fcBufStr(&sb, "};\n");
-        fcBufFmt(&g->initCode, "    g_resources = kResources; g_resourceCount = %d;\n", res->count);
-    }
+    if (ResourceTable(g, &sb)) fcBufFmt(&g->initCode, "    g_resources = kResources; g_resourceCount = %d;\n", g->program->program->resources->count);
     if (fcDictCount(g->externDecls) > 0) {
         FcList* keys = fgSortedKeys(g->c, g->externDecls, false);
         fcBufStr(&sb, "#ifdef __APPLE__\n");
@@ -331,6 +405,7 @@ static const char* Run(FgGen* g) {
         if (marks) fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "atomic-end"));
     }
     fcBufStr(&sb, "\n");
+    fgTableWritten(g, FGT_Strings);
     for (i = 0; i < g->strings->count; i++) {
         const char* text = (const char*)g->strings->items[i];
         FcU16 u = {0};
@@ -356,6 +431,7 @@ static const char* Run(FgGen* g) {
     }
     {
         FcList* byIndex = fgByValue(g, g->staticFields);
+        fgTableWritten(g, FGT_StaticFields);
         for (i = 0; i < byIndex->count; i++) {
             FcDictEntry* e = (FcDictEntry*)byIndex->items[i];
             FcList* parts = fgSplit(g->c, (const char*)e->key, '\x01');
@@ -401,6 +477,7 @@ static const char* Run(FgGen* g) {
     {
         /* SortedSet<(int, int)> of the unit factor caches */
         FcList* keys = fgKeys(g->c, g->unitFactorCaches);
+        fgTableWritten(g, FGT_UnitFactors);
         int n = keys->count;
         int* pairs = (int*)fcAlloc(g->c, sizeof(int) * 2 * (size_t)(n + 1));
         for (i = 0; i < n; i++) sscanf((const char*)keys->items[i], "%d,%d", &pairs[2 * i], &pairs[2 * i + 1]);
@@ -438,9 +515,13 @@ static const char* Run(FgGen* g) {
         idispatchers = fgSortedIDispatch(g);
         for (i = 0; i < idispatchers->count; i++) { FgIDisp* x = (FgIDisp*)idispatchers->items[i]; fcListAdd(g->c, dispatcherCode, (void*)InterfaceDispatcher(g, x->iface, x->name, x->argc)); }
         FC_DICT_EACH(g->overloadSelectors, e) fcListAdd(g->c, selectorCode, (void*)SelectorFunction(g, (FgSelector*)e->value));
+        FC_DICT_EACH(g->exactCalls, e) fcListAdd(g->c, selectorCode, (void*)ExactDispatcher(g, (const FgExactCall*)e->value));
+        FC_DICT_EACH(g->openCalls, e) fcListAdd(g->c, selectorCode, (void*)OpenCallCode(g, (const struct FgOpenCall*)e->value));
+        FC_DICT_EACH(g->numberCalls, e) fcListAdd(g->c, selectorCode, (void*)NumberCallCode(g, (const struct FgNumberCall*)e->value));
         targTables = TArgTables(g, true);
         isOfTypes = fgSortedKeys(g->c, g->isOfTypes, false);
         for (i = 0; i < isOfTypes->count; i++) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sbool isof_%s(Value v);\n", HelperStorage, Mangle(g, (const char*)isOfTypes->items[i]));
+        PointedChecks(g, &sb, false);
         hasMembers = fgSortedKeys(g->c, g->hasMembers, true);
         for (i = 0; i < hasMembers->count; i++) {
             const char* memberName = (const char*)hasMembers->items[i];
@@ -465,6 +546,7 @@ static const char* Run(FgGen* g) {
             fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue gf_%s(Value v%s);\n", HelperInline, Mangle(g, name), lp);
             fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %svoid sf_%s(Value v, Value x%s);\n", HelperInline, Mangle(g, name), lp);
             if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue fp_%s(Value v);\n", HelperInline, Mangle(g, name));
+            fcBufStr(&sb, FieldPutPrototype(g, name));
         }
         for (i = 0; i < dispatchers->count; i++) {
             FgNameArgc* d = (FgNameArgc*)dispatchers->items[i];
@@ -474,15 +556,23 @@ static const char* Run(FgGen* g) {
         }
         for (i = 0; i < idispatchers->count; i++) { FgIDisp* x = (FgIDisp*)idispatchers->items[i]; fcBufFmt(&sb, "%s;\n", InterfaceDispatcherSignature(g, x->iface, x->name, x->argc)); }
         operators = fgSortedKeys(g->c, g->operators, false);
-        for (i = 0; i < operators->count; i++) fcBufFmt(&sb, "%sValue %s(Value a, Value b, OwnList* list);\n", HelperStorage, OperatorWrapper(g, (const char*)operators->items[i]));
+        /* (an operator that a class overloads: the wrapper is small and inline - the test for an object, else the operation of the numbers -, the switch over
+         * the classes is the `_c` beside it: `total + v` of two ints is no call) */
+        for (i = 0; i < operators->count; i++) fcBufFmt(&sb, "%sValue %s(Value a, Value b, OwnList* list);\nFIRE_MAYBE_UNUSED %sValue %s_c(Value a, Value b, OwnList* list);\n",
+            HelperInline, OperatorWrapper(g, (const char*)operators->items[i]), HelperStorage, OperatorWrapper(g, (const char*)operators->items[i]));
         fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue aget_g(Value a, Value i, OwnList* list);\n", HelperInline);
         fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue aset_g(Value a, Value i, Value v, OwnList* list);\n", HelperInline);
         fcBufStr(&sb, "\n");
 
         FC_DICT_EACH(g->overloadSelectors, e) fcBufFmt(&sb, "%s;\n", SelectorSignature(g, (FgSelector*)e->value));
+        FC_DICT_EACH(g->exactCalls, e) fcBufStr(&sb, ExactPrototypes(g, (const FgExactCall*)e->value));
+        fcBufStr(&sb, OpenCallPrototypes(g));
+        fcBufStr(&sb, NumberCallPrototypes(g));
         fcBufStr(&sb, OverloadClassFunctions(g, true));
         fcBufStr(&sb, "\n");
 
+        fcBufStr(&sb, ForeachHelpers(g));
+        PointedChecks(g, &sb, true);
         for (i = 0; i < fieldHelperCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)fieldHelperCode->items[i]));
         for (i = 0; i < dispatcherCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)dispatcherCode->items[i]));
         for (i = 0; i < selectorCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)selectorCode->items[i]));
@@ -491,8 +581,13 @@ static const char* Run(FgGen* g) {
             const char* method = (const char*)operators->items[i];
             FcList* ids = fcListNew(g->c);
             for (k = 0; k < g->classList->count; k++) { FgClassInfo* c = (FgClassInfo*)g->classList->items[k]; if (FG_FIND(c->rc, method, 1).proto) fcListAdd(g->c, ids, FC_IVAL(c->id)); }
-            fcBufFmt(&sb, "%sValue %s(Value a, Value b, OwnList* list) {\n", HelperStorage, OperatorWrapper(g, method));
-            if (ids->count == 0) fcBufStr(&sb, "    (void)list;   // (a library asked for it: no class of the program overloads it)\n");
+            fcBufFmt(&sb, "%sValue %s(Value a, Value b, OwnList* list) {\n", HelperInline, OperatorWrapper(g, method));
+            if (ids->count > 0) fcBufFmt(&sb, "    if (a.kind == K_Class) return %s_c(a, b, list);\n", OperatorWrapper(g, method));
+            else fcBufStr(&sb, "    (void)list;   // (a library asked for it: no class of the program overloads it)\n");
+            fcBufFmt(&sb, "    return %s;\n", OperatorFallback(method));
+            fcBufStr(&sb, "}\n");
+            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue %s_c(Value a, Value b, OwnList* list) {\n", HelperStorage, OperatorWrapper(g, method));
+            if (ids->count == 0) fcBufStr(&sb, "    (void)list;\n");
             if (ids->count > 0) {
                 fcBufStr(&sb, "    if (a.kind == K_Class) {\n");
                 fcBufStr(&sb, "        switch (asObj(a)->cls) {\n");
@@ -529,46 +624,48 @@ static const char* Run(FgGen* g) {
         FgFunc* f = (FgFunc*)g->funcs->items[i];
         if (marks) { fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, fcFmt(g->c, "func %d", splitKeys->count))); fcListAdd(g->c, splitKeys, SplitKeyOf(g, f)); }
         fcBufFmt(&sb, "%s\n", f->code);
+        FgFuncTextDone(f);
     }
     if (marks) { fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, fcFmt(g->c, "func %d", splitKeys->count))); fcListAdd(g->c, splitKeys, SplitKeyOf(g, main)); }
     fcBufFmt(&sb, "%s\n", main->code);
+    FgFuncTextDone(main);
     if (marks) fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "tail"));
     /* the enums of the program: their names and members (the text of a value, `is of`) */
     if (g->enumList->count > 0) {
-        FcList* rows = fcListNew(g->c);
-        for (i = 0; i < g->enumList->count; i++) {
-            const FcEnumType* e = (const FcEnumType*)g->enumList->items[i];
-            FcList* members = fcListNew(g->c);
-            for (k = 0; k < e->names->count; k++) {
-                int64_t v = *(int64_t*)e->values->items[k];
-                fcListAdd(g->c, members, (void*)fcFmt(g->c, "{%s, %s}", CString(g, (const char*)e->names->items[k]), v == INT64_MIN ? "INT64_MIN" : fcFmt(g->c, "%" PRId64 "LL", v)));
-            }
-            if (members->count == 0) fcListAdd(g->c, members, (void*)"{\"\", 0}");
-            fcBufFmt(&sb, "static const FireEnumMember kEnumM%d[] = {%s};\n", i, fgJoin(g->c, members, ", "));
-            fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%s, %d, kEnumM%d, %d}", CString(g, e->name), e->isFlags ? 1 : 0, i, e->names->count));
-        }
-        fcBufFmt(&sb, "static const FireEnum kEnums[] = {%s};\n", fgJoin(g->c, rows, ", "));
+        fcBufStr(&sb, EnumTable(g, "kEnum"));
         fcBufFmt(&g->initCode, "    g_enums = kEnums; g_enumCount = %d;\n", g->enumList->count);
     }
     /* the arrays of a class, a string or an enum (ROADMAP 19): what their elements must be */
     if (fcDictCount(g->arrClasses) > 0) {
         fcBufStr(&sb, ArrClassTable(g));
-        fcBufFmt(&g->initCode, "    g_arrClasses = %skArrClasses;\n", Px);
+        fcBufFmt(&g->initCode, "    g_arrClasses = %skArrClasses;\n    g_arrClassCount = %d;\n", Px, fcDictCount(g->arrClasses));
     }
     if (DebugBuild) fcBufStr(&sb, DebugProgramTables(g));
     fcBufStr(&sb, SharedLibraryChecks(g));
-    fcBufStr(&sb, HostTable(g, fcStrN(g->c, sb.p, sb.len)));
+    fcBufStr(&sb, HostTable(g, g->dllModules ? fcStrN(g->c, sb.p, sb.len) : ""));   /* (it reads the text only with DLL modules: no copy of the whole C otherwise) */
     fcBufStr(&sb, PluginHostCode(g));
     fcBufStr(&sb, "static void fire_init(void) {\n");
     fcBufStr(&sb, SharedLibraryCheckCalls(g));   /* (linkage "shared": the libraries first) */
+    if (!LibraryRole) fcBufStr(&sb, "    fire_guardInit();   // the stack limit, the memory reserve, the crash handler (docs/spec/STACKTRACE.md section 14)\n");
+    if (!LibraryRole && g->program->asmInfo && g->program->asmInfo->gui) {
+        /* a program with a window (#noconsole): its end by an unhandled exception or a crash shows a message and offers to save the report (section 15) */
+        const FcAsmInfo* ai = g->program->asmInfo;
+        const int* v = ai->productVersion;
+        const char* about = fcFmt(g->c, "native, target %s", g->target->name ? g->target->name : "?");
+        if (v[0] || v[1] || v[2] || v[3]) about = fcFmt(g->c, "%s, version %d.%d.%d.%d", about, v[0], v[1], v[2], v[3]);
+        fcBufFmt(&sb, "    fire_crashWindowed(%s, %s);   // a program with a window: the crash report as a message (docs/spec/STACKTRACE.md section 15)\n",
+            ai->productName && *ai->productName ? CString(g, ai->productName) : "NULL", CString(g, about));
+    }
     if (g->usesThreads) fcBufStr(&sb, "    fire_threadsInit();   // the locks of the threads, before anything else\n");
     fcBufPut(&sb, g->initCode.p ? g->initCode.p : "", g->initCode.len);
     fcBufStr(&sb, "}\n");
-    if (g->target->entryKind == 1 && streq0(g->target->platform, "esp32")) {
-        fcBufFmt(&sb, "#ifndef FIRE_MAIN_STACK_BYTES\n#define FIRE_MAIN_STACK_BYTES %d\n#endif\n", DebugBuild ? 32768 : 16384);
+    if (g->target->entryKind == 1 && (streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266"))) {
+        /* (the main task of ESP-IDF has 3.5 KB; the program runs on a task of its own: 16 KB, a debug build 32 KB; on the ESP8266 - 80 KB of RAM - 8 KB, a debug
+         * build 12 KB: the stopped thread answers the debugger's evaluations on its own stack, and the full printf of newlib takes 1.3 KB of it) */
+        fcBufFmt(&sb, "#ifndef FIRE_MAIN_STACK_BYTES\n#define FIRE_MAIN_STACK_BYTES %d\n#endif\n", streq0(g->target->platform, "esp8266") ? (DebugBuild ? 12288 : 8192) : DebugBuild ? 32768 : 16384);
         if (DebugBuild)
             fcBufFmt(&sb, "static void fire_mainTask(void* arg) {\n    (void)arg;\n    fire_init();\n    fire_dbgStart(&kDbgProgram);   // the debugger on the console UART: hello, then at most 3 s for its first command\n    fire_main();\n    fflush(stdout);\n%s    vTaskDelete(NULL);\n}\n",
-                g->usesThreads ? "    fire_dbgExited(mainExitCode());\n" : "    fire_dbgExited(g_unwind.active ? 1 : 0);\n");
+                g->usesThreads ? "    fire_dbgExited(mainExitCode());\n" : "    fire_dbgExited(g_failExit ? 1 : 0);\n");
         else fcBufStr(&sb, "static void fire_mainTask(void* arg) {\n    (void)arg;\n    fire_init();\n    fire_main();\n    fflush(stdout);\n    vTaskDelete(NULL);\n}\n");
         fcBufFmt(&sb, "void %s(void) {\n", g->target->entryName);
         fcBufStr(&sb, "    if (xTaskCreate(fire_mainTask, \"fire_main\", FIRE_MAIN_STACK_BYTES, NULL, 1, NULL) != pdPASS) { fire_init(); fire_main(); fflush(stdout); }   // (no memory for the task: on the main task)\n");
@@ -580,7 +677,7 @@ static const char* Run(FgGen* g) {
         if (DebugBuild) fcBufStr(&sb, "    fire_dbgStart(&kDbgProgram);   // the debugger (FreeRTOS: framed over stdio)\n");
         fcBufStr(&sb, "    fire_main();\n");
         fcBufStr(&sb, "    fflush(stdout);\n");
-        if (DebugBuild) fcBufStr(&sb, g->usesThreads ? "    fire_dbgExited(mainExitCode());\n" : "    fire_dbgExited(g_unwind.active ? 1 : 0);\n");
+        if (DebugBuild) fcBufStr(&sb, g->usesThreads ? "    fire_dbgExited(mainExitCode());\n" : "    fire_dbgExited(g_failExit ? 1 : 0);\n");
         fcBufStr(&sb, "}\n");
     }
     else if (DebugBuild) {
@@ -591,7 +688,7 @@ static const char* Run(FgGen* g) {
         fcBufStr(&sb, "    fire_dbgStart(&kDbgProgram);   // FIRE_DEBUG: connect to the debugger and wait for it\n");
         fcBufStr(&sb, "    fire_main();\n");
         fcBufStr(&sb, "    fflush(stdout);\n");
-        fcBufStr(&sb, g->usesThreads ? "    code_ = mainExitCode();   // `terminate(n)` gives the exit code\n" : "    code_ = g_unwind.active ? 1 : 0;   // an exception that nothing caught\n");
+        fcBufStr(&sb, g->usesThreads ? "    code_ = mainExitCode();   // `terminate(n)` gives the exit code\n" : "    code_ = g_failExit ? 1 : 0;   // an exception that nothing caught\n");
         fcBufStr(&sb, "    fire_dbgExited(code_);\n");
         fcBufStr(&sb, "    return code_;\n");
         fcBufStr(&sb, "}\n");
@@ -601,29 +698,43 @@ static const char* Run(FgGen* g) {
         fcBufFmt(&sb, "    %s   // (Environment.Args, ProgramPath)\n", MainSetArgs(g));
         fcBufStr(&sb, "    fire_init();\n    fire_main();\n");
         fcBufStr(&sb, "    fflush(stdout);\n");
-        fcBufStr(&sb, g->usesThreads ? "    return mainExitCode();   // `terminate(n)` gives the exit code\n" : g->usesExceptions ? "    return g_unwind.active ? 1 : 0;   // an exception that nothing caught\n" : "    return 0;\n");
+        fcBufStr(&sb, g->usesThreads ? "    return mainExitCode();   // `terminate(n)` gives the exit code\n" : g->usesExceptions ? "    return g_failExit ? 1 : 0;   // an exception that nothing caught\n" : "    return 0;\n");
         fcBufStr(&sb, "}\n");
     }
-    programText = fcBufDone(g->c, &sb);
+    /* (the text stays in the buffer, no copy of it in the arena: the passes after it make their own text, the buffer goes when the last one has it) */
+    fcBufStr(&sb, "");
+    programText = sb.p;
     if (PointerCallsOn) programText = PointerCallsPass(g, programText);
     /* (a program that loads plugins: the classes from its first own id up to this are its own - a plugin's come after them) */
-    if (g->openWorld) programText = InsertAfterRuntime(g, programText, fcFmt(g->c, "#define FIRE_PROG_END %du   // the end of the program's class ids (the classes of plugins come after)\n", g->nextClassId));
+    if (g->openWorld && marks) {
+        /* (a split program: into the buffer the split cuts - the head, which every unit has) */
+        const char* with = InsertAfterRuntime(g, sb.p, fcFmt(g->c, "#define FIRE_PROG_END %du   // the end of the program's class ids (the classes of plugins come after)\n", g->nextClassId));
+        fcBufFree(&sb);
+        fcBufStr(&sb, with);
+        programText = sb.p;
+    }
+    else if (g->openWorld) programText = InsertAfterRuntime(g, programText, fcFmt(g->c, "#define FIRE_PROG_END %du   // the end of the program's class ids (the classes of plugins come after)\n", g->nextClassId));
     if (marks) {
         /* `auto`: a small program stays one file - the marks go, and the text is the one of a build without them */
         if (g->splitMode == 2 && fc8Units(programText) < 2 * 1024 * 1024) programText = WithoutSplitMarks(g, programText);
         else {
-            g->splitUnits = ProgramSplitSplit(g, programText, splitKeys);
+            /* (the split cuts its parts out of the buffer in place: with marks there is no pass before it, programText is the buffer) */
+            g->splitUnits = ProgramSplitSplit(g, sb.p, splitKeys);
+            fcBufFree(&sb);
             return ((FgSplitUnit*)g->splitUnits->items[1])->text;
         }
     }
-    return ResolveLineResets(g, programText, "fire_program.c");
+    programText = ResolveLineResets(g, programText, "fire_program.c");
+    if (programText == sb.p) programText = fcBufDone(g->c, &sb);   /* (no pass changed it: the text itself) */
+    else fcBufFree(&sb);
+    return programText;
 }
 
 /* The first lines of every file of the program (the configuration of the runtime: the target, the switches, the mode). */
 static const char* HeadDefines(FgGen* g) {
     FcBuf sb = {0};
     int i;
-    fcBufStr(&sb, "// Generated by fire.Native from the bytecode - do not edit.\n");
+    fcBufStr(&sb, "// Generated by forge from the bytecode - do not edit.\n");
     fcBufFmt(&sb, "// target: %s\n", g->target->name);
     fcBufFmt(&sb, "#define FIRE_TARGET \"%s\"\n", g->target->name);
     {
@@ -642,15 +753,24 @@ static const char* HeadDefines(FgGen* g) {
         else fcBufFmt(&sb, "#define %s %s\n", fcStrN(g->c, define, (size_t)eq), define + eq + 1);
     }
     if (g->usesExceptions) fcBufStr(&sb, "#define FIRE_EXCEPTIONS 1\n");
+    if (ResumeOn) fcBufStr(&sb, "#define FIRE_RESUMES 1 // a `resume` goes on behind the place that threw\n");
+    /* (the reserve for the OutOfMemoryException, docs/spec/STACKTRACE.md section 14: a PC has 1 MB without the setting) */
+    if (fgHasGuards(g)) { if (g->program->memoryReserve) fcBufFmt(&sb, "#define FIRE_OOM_RESERVE %du\n", g->program->memoryReserve - 1); }
+    else if (fgSmallReserve(g) > 0) fcBufFmt(&sb, "#define FIRE_OOM_SMALL %du\n", fgSmallReserve(g));
     if (Modular) fcBufStr(&sb, "#define FIRE_MODULES 1   // modules (ROADMAP 9): the members of the classes of other modules by name, through the class descriptors\n");
+    /* (the feature level of the runtime the modules are built for - native/tables/features.def: a shared library or plugin of a higher one is refused) */
+    if (Modular) fcBufFmt(&sb, "#define FIRE_FEATURE_LEVEL %d   // the feature level of this runtime (native/tables/features.def)\n", fcFeatureMax());
     /* (the modules in files of their own, linkage static/shared: what the platform keeps once - the key of the thread state of TinyCC, ... - is one, in the
      * program's file; fire_rt.h FIRE_ONCE) */
     if (Modular && g->separate && !g->dll) fcBufStr(&sb, "#define FIRE_SPLIT 1   // the modules are units of their own: what the platform keeps once lives in the program's file (fire_rt.h FIRE_ONCE)\n");
     if (DebugBuild) fcBufStr(&sb, "#define FIRE_DEBUG 1   // a debug build: the shadow stack and the hooks of the debugger (fire_debug.h)\n");
     if (DebugBuild && DebugAgent) fcBufStr(&sb, "#define FIRE_DEBUG_AGENT 1   // the debug agent (docs/spec/NATIVE_DEBUG_PROTOCOL.md; the desktop: FIRE_DEBUG=tcp:127.0.0.1:PORT;token=T)\n");
     if (DebugBuild && DebugAgent) {
-        const char* transport = streq0(g->target->platform, "esp32") ? "FIRE_DEBUG_UART" : streq0(g->target->platform, "freertos") ? "FIRE_DEBUG_STDIO" : NULL;
-        if (transport) fcBufFmt(&sb, "#define %s 1   // the agent talks framed over %s (docs/spec/NATIVE_DEBUG_PROTOCOL.md, Transport)\n", transport, fcEndsWith(transport, "UART") ? "the console UART" : "stdio");
+        /* (the names fire_debug.h asks for: FIRE_DEBUG_TRANSPORT_*; the COM port of a PC target is the agent's own, FIRE_DEBUG_COM in the program's configuration) */
+        const char* transport = streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266") ? "FIRE_DEBUG_TRANSPORT_UART" : streq0(g->target->platform, "freertos") ? "FIRE_DEBUG_TRANSPORT_STDIO"
+            : streq0(g->target->platform, "dos16") || streq0(g->target->platform, "dos32") || streq0(g->target->platform, "bios16") ? "FIRE_DEBUG_TRANSPORT_COM" : NULL;
+        if (transport) fcBufFmt(&sb, "#define %s 1   // the agent talks framed over %s (docs/spec/NATIVE_DEBUG_PROTOCOL.md, Transport)\n", transport,
+            fcEndsWith(transport, "UART") ? "the console UART" : fcEndsWith(transport, "COM") ? "a COM port (FIRE_DEBUG_COM, FIRE_DEBUG_BAUD; the variable FIRE_DEBUG)" : "stdio");
     }
     if (g->usesThreads) fcBufStr(&sb, "#define FIRE_THREADS 1\n");
     if (g->usesReflection) fcBufStr(&sb, "#define FIRE_REFLECTION 1\n");
@@ -661,6 +781,7 @@ static const char* HeadDefines(FgGen* g) {
     if (g->program->floatWidth == 32) fcBufStr(&sb, "#define FIRE_FLOAT32 1 // #floatwidth 32: float is a 32-bit float, like in the VM\n");
     if (g->program->intWidth == 16) fcBufStr(&sb, "#define FIRE_INT16 1 // #intwidth 16: every int is cut to 16 bits, like in the VM (its storage stays 32 bits)\n");
     if (g->program->intWidth == 32) fcBufStr(&sb, "#define FIRE_INT32 1 // #intwidth 32: int is a 32-bit int, like in the VM (with FIRE_FLOAT32 and 32-bit pointers a value takes 8 bytes)\n");
+    if (g->program->arrayWide) fcBufFmt(&sb, "#define FIRE_ARRAY_WIDE %d // #arraywidth: the length of an array is an int[%d], wider than `int` (SPEC 8.2.3)\n", g->program->arrayWide, g->program->arrayWide);
     fcBufFmt(&sb, "#define FIRE_WORD_BITS %d // `word`: the machine word of the target (SPEC 8.10)\n", g->program->wordWidth);
     return fcBufDone(g->c, &sb);
 }
@@ -672,7 +793,7 @@ static const char* LibraryHeadOf(FgGen* g, const char* prelude) {
     fcBufFmt(&head, "#define FIRE_PLATFORM_HEADER \"platform/%s/fire_platform.h\"\n", g->target->platform);
     if (g->dll) fcBufStr(&head, DllHead(g));
     fcBufStr(&head, "#include \"fire_rt.h\"\n");
-    fcBufStr(&head, "#if defined(__GNUC__) || defined(__clang__)\n#pragma GCC diagnostic ignored \"-Wunused-but-set-variable\"\n#pragma GCC diagnostic ignored \"-Wunused-function\"\n#endif\n");
+    fcBufStr(&head, "#if defined(__GNUC__) || defined(__clang__)\n#pragma GCC diagnostic ignored \"-Wunused-but-set-variable\"\n#pragma GCC diagnostic ignored \"-Wunused-function\"\n#pragma GCC diagnostic ignored \"-Wmissing-field-initializers\"\n#endif\n");
     if (g->usesJson) fcBufStr(&head, "#include \"fire_json.h\"\n");
     return fcBufDone(g->c, &head);
 }
@@ -688,7 +809,8 @@ static const char* HeadTail(FgGen* g, int dimCount) {
 }
 
 static const char* DefaultArgsPre(FgGen* g, FcProto* proto, int argc, const char* self, const char* list, const char** args);
-static FcList* fgClassListCopy(FgGen* g) { return fcListCopy(g->c, g->classList); }
+/* (a copy to walk while the walk may register classes: RegisterTargets, between the chunks - FG_TMP, freed when the next chunk is done) */
+static FcList* fgClassListCopy(FgGen* g) { return fcListCopy(FG_TMP, g->classList); }
 
 /* Pulls in what dispatching needs: the method of every class for every called name, destructors, ToString, the index methods, and the enumerator
  * class that `foreach` over an array creates. */
@@ -717,7 +839,7 @@ static void RegisterTargets(FgGen* g) {
         }
     }
     if (g->usesExceptions && fcDictHas(g->program->program->classes, "IndexOutOfBoundsException")) {
-        static const char* const extraErrors[] = { "ArgumentException", "OverflowException", "MissingMemberException" };
+        static const char* const extraErrors[] = { "ArgumentException", "OverflowException", "MissingMemberException", "OutOfMemoryException", "StackOverflowException" };
         FgClassInfo* c;
         FcProto* ctor;
         size_t x;
@@ -736,6 +858,7 @@ static void RegisterTargets(FgGen* g) {
         c = RegisterClass(g, "AccessDeniedException");
         if ((ctor = fgFindConstructor(c->rc, 1)) && ctor->paramCount == 1) GetFunc(g, ctor, FK_Ctor, 0);
         for (x = 0; x < sizeof extraErrors / sizeof extraErrors[0]; x++) if (!fcListHasStr(g->errorClasses, extraErrors[x])) fcListAdd(g->c, g->errorClasses, (void*)extraErrors[x]);
+        if (ResumeOn && !fcListHasStr(g->errorClasses, "ResumeException")) fcListAdd(g->c, g->errorClasses, (void*)"ResumeException");
         if (g->usesThreads) {
             if (!fcListHasStr(g->errorClasses, "CancelledException")) fcListAdd(g->c, g->errorClasses, (void*)"CancelledException");
             if (!fcListHasStr(g->errorClasses, "TimeoutException")) fcListAdd(g->c, g->errorClasses, (void*)"TimeoutException");
@@ -779,12 +902,23 @@ static void RegisterTargets(FgGen* g) {
                 FcProto* getter;
                 FcProto* setter;
                 if (fgHasField(g, cls->rc, field)) continue;
-                getter = FG_FIND(cls->rc, fcFmt(g->c, "get_%s", field), 0).proto;
+                getter = FG_FIND(cls->rc, fcFmt(FG_TMP, "get_%s", field), 0).proto;   /* (the name only for the lookup) */
                 if (getter && !getter->isStatic) GetFunc(g, getter, FK_Method, 0);
-                setter = FG_FIND(cls->rc, fcFmt(g->c, "set_%s", field), 1).proto;
+                setter = FG_FIND(cls->rc, fcFmt(FG_TMP, "set_%s", field), 1).proto;
                 if (setter && !setter->isStatic) GetFunc(g, setter, FK_Method, 0);
             }
         }
+    }
+    /* (`x.name(args)` on an object with a property `name` that holds a lambda: the dispatcher reads it - LambdaPropertyGetter) */
+    if (!Modular && fcDictCount(g->dispatchers) > 0) {
+        FcList* names = fcListNew(g->c);
+        FC_DICT_EACH(g->dispatchers, e) if (!fcListHasStr(names, ((FgNameArgc*)e->value)->name)) fcListAdd(g->c, names, (void*)((FgNameArgc*)e->value)->name);
+        classes = fgClassListCopy(g);
+        for (i = 0; i < names->count; i++)
+            for (k = 0; k < classes->count; k++) {
+                FcProto* getter = LambdaPropertyGetter(g, ((FgClassInfo*)classes->items[k])->rc, (const char*)names->items[i], NULL);
+                if (getter) GetFunc(g, getter, FK_Method, 0);
+            }
     }
     if (g->usesTakeEnumerate) {
         bool any = false;
@@ -816,14 +950,12 @@ static void RegisterTargets(FgGen* g) {
             for (k = 0; k < classes->count; k++) {
                 FgClassInfo* cls = (FgClassInfo*)classes->items[k];
                 FcList* methods = MethodsFor(g, cls->rc, d->name, d->argc);
-                bool overloaded = false;
                 int m;
                 const char* args;
-                if (methods->count > 1) for (m = 0; m < methods->count; m++) if (!((FcProto*)methods->items[m])->isStatic) overloaded = true;
                 for (m = 0; m < methods->count; m++) {
                     FcProto* method = (FcProto*)methods->items[m];
                     if (!method->isStatic) { GetFunc(g, method, FK_Method, 0); DefaultArgsPre(g, method, d->argc, "self", "list", &args); }
-                    else if (overloaded) { GetFunc(g, method, FK_Static, 0); DefaultArgsPre(g, method, d->argc, "Undef()", "list", &args); }
+                    else { GetFunc(g, method, FK_Static, 0); DefaultArgsPre(g, method, d->argc, "Undef()", "list", &args); }
                 }
             }
             extensions = ExtensionMethods(g, d->name, d->argc);
@@ -843,7 +975,8 @@ static void RegisterTargets(FgGen* g) {
     classes = fgClassListCopy(g);
     for (i = 0; i < classes->count; i++) {
         const FcRtClass* rc;
-        for (rc = ((FgClassInfo*)classes->items[i])->rc; rc; rc = rc->base) if (rc->destructor) GetFunc(g, rc->destructor, FK_Dtor, 0);
+        for (rc = ((FgClassInfo*)classes->items[i])->rc; rc; rc = rc->base)
+            if (rc->destructor) { GetFunc(g, rc->destructor, FK_Dtor, 0); UseExceptions(g); }   /* (an exception that nothing catches unwinds the stack so that the destructors run - SPEC 7.6) */
     }
 }
 
@@ -871,7 +1004,7 @@ static const char* DefaultArgsPre(FgGen* g, FcProto* proto, int argc, const char
 }
 /* A default value that is a constant: the C of the constant; NULL for any other default value. */
 static const char* ConstantDefault(FgGen* g, FcProto* defaultProto) {
-    FgCode code = fgDecode(g->c, defaultProto->chunk);
+    FgCode code = fgDecodedOf(g, defaultProto->chunk);
     const FcConst* c;
     if (code.n != 2 || code.p[0].op != OP_LoadConst || code.p[1].op != OP_Return) return NULL;
     c = fgConst(defaultProto->chunk, code.p[0].a[0]);
@@ -921,7 +1054,7 @@ static FcList* BuiltinMethods(FgGen* g, const char* name, int argc) {
     else if (streq0(name, "ToByte") && argc == 0) FG_BI("K_Char", "charToByte(self)");
     else if (streq0(name, "ToChar") && argc == 0) FG_BI("K_Int", "byteToChar(self)");
     else if (streq0(name, "ToString") && argc == 0) {
-        static const char* const kinds[] = { "K_Int", "K_Float", "K_Bool", "K_Char", "K_Word", "K_String", "K_Array", "K_Lambda", "K_PtrVar", "K_PtrByte", "K_PtrElem", "K_PtrField" };
+        static const char* const kinds[] = { "K_Int", "K_Float", "K_Bool", "K_Char", "K_Word", "K_String", "K_Array", "K_Lambda", "K_PtrVar", "K_PtrByte", "K_PtrElem", "K_PtrField", "K_PtrObj" };
         size_t k;
         FG_BI("K_Buffer", "retainedV(bufToString(self, list))");
         for (k = 0; k < sizeof kinds / sizeof kinds[0]; k++) FG_BI(kinds[k], "retainedV(toStringValue(self, list))");
@@ -956,22 +1089,61 @@ static int BuiltinMethodsCount(const char* name, int argc) {
     return 0;
 }
 
-static bool DispatchNeedsList(FgGen* g, const char* name, int argc) {
-    return Modular || (streq0(name, "GetEnumerator") && argc == 0) || OwnMethodId(name, argc) != NULL || DispatchNeedsDefaults(g, name, argc) || BuiltinMethodsCount(name, argc) > 0;
+/* A class with a field `name` that may hold a lambda and no method `name`: `obj.name(args)` of the dispatcher calls the lambda in it (SPEC 4.2, as the VM's
+ * OP_CallMethod) - not for a name of narrow fields (numbers only) or a packed one */
+static void fgArmAdd(FgGen* g, FcList* arms, int id, const char* code);
+static const char* MergedCases(FgGen* g, FcList* arms, const char* indent);
+static bool LambdaFieldClass(FgGen* g, const FcRtClass* rc, const char* name) {
+    int index;
+    if (fgHasMethodNamed(rc, name) || (index = fgFieldIndexOf(g, rc, name)) < 0) return false;
+    return NarrowKind(g, name) == NARROW_NONE && RawTypeAt(g, rc, index) == 0;
 }
-static bool DispatchHasCaller(FgGen* g, const char* name) { return Modular || RestrictedMethodName(g, name); }
+/* The same for a property: its getter, when the class has no method and no field of the name and the property may hold a lambda (a lambda type, `any`, without a type) */
+static FcProto* LambdaPropertyGetter(FgGen* g, const FcRtClass* rc, const char* name, FgFound* found) {
+    int i;
+    FgFound f = FG_FIND(rc, fcFmt(FG_TMP, "get_%s", name), 0);
+    if (!f.proto || f.proto->isStatic || fgHasMethodNamed(rc, name) || fgFieldIndexOf(g, rc, name) >= 0) return NULL;
+    if (f.declaring && f.declaring->decl)
+        for (i = 0; i < f.declaring->decl->members->count; i++) {
+            const FcStmt* m = (const FcStmt*)f.declaring->decl->members->items[i];
+            const FcTypeRef* t = m->kind == SK_PropertyDecl && streq0(((const FcPropertyDecl*)m)->name, name) ? ((const FcPropertyDecl*)m)->type : NULL;
+            if (t && !t->lambdaSignature && t->baseName && !streq0(t->baseName, "lambda") && !streq0(t->baseName, "any") && !streq0(t->baseName, "var")) return NULL;
+        }
+    if (found) *found = f;
+    return f.proto;
+}
+static bool AnyLambdaFieldClass(FgGen* g, const char* name) {
+    int i;
+    if (Modular) return false;
+    for (i = 0; i < g->classList->count; i++) {
+        const FcRtClass* rc = ((FgClassInfo*)g->classList->items[i])->rc;
+        if (LambdaFieldClass(g, rc, name) || LambdaPropertyGetter(g, rc, name, NULL)) return true;
+    }
+    return false;
+}
+static bool DispatchNeedsList(FgGen* g, const char* name, int argc) {
+    return Modular || (streq0(name, "GetEnumerator") && argc == 0) || OwnMethodId(name, argc) != NULL || DispatchNeedsDefaults(g, name, argc) || BuiltinMethodsCount(name, argc) > 0
+        || AnyLambdaFieldClass(g, name);
+}
+static bool DispatchHasCaller(FgGen* g, const char* name) {
+    return Modular || RestrictedMethodName(g, name) || (RestrictedMethodName(g, fcFmt(FG_TMP, "get_%s", name)) && AnyLambdaFieldClass(g, name));   /* (the getter of LambdaPropertyGetter) */
+}
 /* The arguments after the operands of a dispatcher call */
 static const char* DispatchTail(FgGen* g, const char* name, int argc, const char* list, const char* caller) {
     return fcFmt(g->c, "%s%s", DispatchNeedsList(g, name, argc) ? fcFmt(g->c, ", %s", list) : "", DispatchHasCaller(g, name) ? fcFmt(g->c, ", %s", caller) : "");
 }
-static const char* DispatcherSignature(FgGen* g, const char* name, int argc, const char* prefix) {
+/* `Value self, Value a0, ..., OwnList* list, uint32_t caller` */
+static const char* DispatcherParams(FgGen* g, const char* name, int argc) {
     FcList* ps = fcListNew(g->c);
     int i;
     fcListAdd(g->c, ps, (void*)"Value self");
     for (i = 0; i < argc; i++) fcListAdd(g->c, ps, (void*)fcFmt(g->c, "Value a%d", i));
     if (DispatchNeedsList(g, name, argc)) fcListAdd(g->c, ps, (void*)"OwnList* list");
     if (DispatchHasCaller(g, name)) fcListAdd(g->c, ps, (void*)"uint32_t caller");
-    return fcFmt(g->c, "FIRE_MAYBE_UNUSED %sValue %s(%s)", streq0(prefix, "call_") ? HelperStorage : "static ", CallFn(g, name, argc, prefix), fgJoin(g->c, ps, ", "));
+    return fgJoin(g->c, ps, ", ");
+}
+static const char* DispatcherSignature(FgGen* g, const char* name, int argc, const char* prefix) {
+    return fcFmt(g->c, "FIRE_MAYBE_UNUSED %sValue %s(%s)", streq0(prefix, "call_") ? HelperStorage : "static ", CallFn(g, name, argc, prefix), DispatcherParams(g, name, argc));
 }
 
 static FcList* fgArgNames(FgGen* g, int argc, const char* fallback) {
@@ -981,18 +1153,23 @@ static FcList* fgArgNames(FgGen* g, int argc, const char* fallback) {
     if (argc == 0 && fallback) fcListAdd(g->c, l, (void*)fallback);
     return l;
 }
-static const char* ActorWrapper(FgGen* g, const char* name, int argc) {
-    const char* direct = CallFn(g, name, argc, "direct_");
-    const char* msg = CallFn(g, name, argc, "msg_");
+/* call_ of a method name, with the names of the three functions in front of the method's: "call_", "direct_", "msg_" (ExactDispatcher: its own) */
+static const char* ActorWrapperOf(FgGen* g, const char* name, int argc, const char* callPrefix, const char* directPrefix, const char* msgPrefix);
+static const char* ActorWrapper(FgGen* g, const char* name, int argc) { return ActorWrapperOf(g, name, argc, "call_", "direct_", "msg_"); }
+static const char* ActorWrapperOf(FgGen* g, const char* name, int argc, const char* callPrefix, const char* directPrefix, const char* msgPrefix) {
+    const char* direct = CallFn(g, name, argc, directPrefix);
+    const char* msg = CallFn(g, name, argc, msgPrefix);
     FcBuf sb = {0};
     FcBuf argList = {0};
+    FcBuf away = {0};
+    const char* awayPrefix = fcFmt(g->c, "away_%s", msgPrefix);
     const char* tail;
     const char* msgArgs;
     int i;
     fcBufStr(&argList, "");
     for (i = 0; i < argc; i++) fcBufFmt(&argList, ", a%d", i);
     tail = fcFmt(g->c, "%s%s", DispatchNeedsList(g, name, argc) ? ", list" : "", DispatchHasCaller(g, name) ? ", caller" : "");
-    fcBufFmt(&sb, "%s\n", DispatcherSignature(g, name, argc, "call_"));
+    fcBufFmt(&sb, "%s\n", DispatcherSignature(g, name, argc, callPrefix));
     fcBufStr(&sb, "{\n");
     if (g->usesActors) {
         fcBufStr(&sb, "    if (self.kind == K_Class && FIRE_LIKELY(leafAlive(self)) && (asObj(self)->h.flags & 8)) {\n");
@@ -1018,7 +1195,7 @@ static const char* ActorWrapper(FgGen* g, const char* name, int argc) {
                 for (k = 0; k < set->count; k++) if (!set->protos[k]->isStatic) anyWriting = true;
             } else {
                 FcProto* m = FG_FIND(cls->rc, name, argc).proto;
-                if (m && !m->isStatic) { if (m->readsOnly) fcListAdd(g->c, reading, FC_IVAL(cls->id)); else anyWriting = true; }
+                if (m) { if (m->readsOnly || m->isStatic) fcListAdd(g->c, reading, FC_IVAL(cls->id)); else anyWriting = true; }
             }
         }
         if (reading->count == 0) notReading = "";
@@ -1028,16 +1205,17 @@ static const char* ActorWrapper(FgGen* g, const char* name, int argc) {
             notReading = fcFmt(g->c, " && (self.kind != K_Class || %s)", anyWriting ? fcFmt(g->c, "!(%s)", fgJoin(g->c, tests, " || ")) : "false");
         }
         if (reading->count > 0 && !anyWriting) notReading = " && self.kind != K_Class";
-        fcBufFmt(&sb, "    if (FIRE_UNLIKELY(g_isThread) && g_secDepth == 0 && g_domainOn && (self.kind != K_Class || leafAlive(self)) && sharedValue(self)%s) {\n", notReading);
-        fcBufStr(&sb, "        if (fire_mainAway()) {\n");
-        fcBufStr(&sb, "            bool ss_ = sectionScopeEnter(true);\n");
-        fcBufFmt(&sb, "            Value r_ = %s(self%s%s);\n", direct, argList.p, tail);
-        fcBufStr(&sb, "            sectionScopeExit(ss_);\n");
-        fcBufStr(&sb, "            return r_;\n");
-        fcBufStr(&sb, "        }\n");
-        fcBufFmt(&sb, "        %s\n", CArray(g, "Value", "gv", fgArgNames(g, argc, "Undef()")));
-        fcBufFmt(&sb, "        return globalsCall(self, %s, gv, %d, %s);\n", msg, argc, CString(g, name));
-        fcBufStr(&sb, "    }\n");
+        /* (the way from a thread to an object of the globals: a function of its own, the dispatcher only asks) */
+        fcBufFmt(&sb, "    if (FIRE_UNLIKELY(g_isThread) && callsGlobals(self)%s) return %s(self%s%s);\n", notReading, CallFn(g, name, argc, awayPrefix), argList.p, tail);
+        fcBufFmt(&away, "FIRE_COLD %s\n{\n", DispatcherSignature(g, name, argc, awayPrefix));
+        fcBufStr(&away, "    if (fire_mainAway()) {\n");
+        fcBufStr(&away, "        bool ss_ = sectionScopeEnter(true);\n");
+        fcBufFmt(&away, "        Value r_ = %s(self%s%s);\n", direct, argList.p, tail);
+        fcBufStr(&away, "        sectionScopeExit(ss_);\n");
+        fcBufStr(&away, "        return r_;\n");
+        fcBufStr(&away, "    }\n");
+        fcBufFmt(&away, "    %s\n", CArray(g, "Value", "gv", fgArgNames(g, argc, "Undef()")));
+        fcBufFmt(&away, "    return globalsCall(self, %s, gv, %d, %s);\n}\n", msg, argc, CString(g, name));
     }
     fcBufFmt(&sb, "    return %s(self%s%s);\n", direct, argList.p, tail);
     fcBufStr(&sb, "}\n");
@@ -1046,16 +1224,17 @@ static const char* ActorWrapper(FgGen* g, const char* name, int argc) {
         fcBufStr(&m, "");
         for (i = 0; i < argc; i++) fcBufFmt(&m, ", a[%d]", i);
         if (DispatchNeedsList(g, name, argc)) fcBufStr(&m, ", list");
-        if (DispatchHasCaller(g, name)) fcBufStr(&m, ", asObj(self)->cls");
+        if (DispatchHasCaller(g, name)) fcBufStr(&m, ", selfClass(self)");
         msgArgs = fcBufDone(g->c, &m);
     }
-    fcBufFmt(&sb, "static Value %s(Value self, const Value* a, OwnList* list) { (void)a; (void)list; return %s(self%s); }\n", msg, direct, msgArgs);
+    fcBufFmt(&sb, "FIRE_COLD static Value %s(Value self, const Value* a, OwnList* list) { (void)a; (void)list; return %s(self%s); }\n", msg, direct, msgArgs);
     fcBufFree(&argList);
+    if (away.len) { fcBufPut(&away, sb.p, sb.len); fcBufFree(&sb); return fcBufDone(g->c, &away); }
     return fcBufDone(g->c, &sb);
 }
 
 static int fgCmpIntItems(const void* a, const void* b) { int x = FC_VALI(*(void* const*)a), y = FC_VALI(*(void* const*)b); return x < y ? -1 : x > y; }
-/* The text of the VM for a call that finds no method (VM.DescribeMethodNotFound). */
+/* The text of the VM for a call that finds no method (vm_run.c). */
 static const char* DescribeMethodNotFound(FgGen* g, const FcRtClass* rc, const char* methodName, int argCount) {
     FcList* arities = fcListNew(g->c);
     const FcRtClass* c;
@@ -1072,7 +1251,7 @@ static const char* DescribeMethodNotFound(FgGen* g, const FcRtClass* rc, const c
         return fcFmt(g->c, "Method '%s' on '%s' has no overload with %d argument(s) (available: %s argument(s)).", methodName, rc->name, argCount, fgJoin(g->c, texts, ", "));
     }
 }
-/* The text of the VM for a `new` that finds no constructor (VM.DescribeConstructorNotFound). */
+/* The text of the VM for a `new` that finds no constructor (vm_run.c). */
 static const char* DescribeConstructorNotFound(FgGen* g, const FcRtClass* rc, int argCount) {
     FcList* arities = fcListCopy(g->c, rc->ctorArities);
     FcList* texts = fcListNew(g->c);
@@ -1092,6 +1271,7 @@ typedef struct FgDispatchCtx {
     const FcRtClass** declaring;
     const FcRtClass* sample;
     bool extension;
+    const char* miss;   /* (a module's dispatcher: its `miss_`, for a private method of another module - ModForeignPrivateCall) */
 } FgDispatchCtx;
 static const char* fgDispScoredArg(void* ctx, int i) { FgDispatchCtx* d = (FgDispatchCtx*)ctx; return d->derefs ? fcFmt(d->g->c, "derefArg(a%d)", i) : fcFmt(d->g->c, "a%d", i); }
 static const char* fgDispArgsFor(FgDispatchCtx* d, const FcProto* proto) {
@@ -1108,77 +1288,168 @@ static const char* fgDispStaticImpl(FgDispatchCtx* d, FcProto* proto) {
     const char* pre = DefaultArgsPre(g, proto, d->argc, "Undef()", "list", &defaults);
     const char* args = fcFmt(g->c, "%s%s", fgDispArgsFor(d, proto), defaults);
     while (*args == ',' || *args == ' ') args++;
-    return fcFmt(g->c, "{ %sreturn %s(%s); }", pre, ((FgFunc*)fcDictGet(g->funcByProto, proto))->name, args);
+    return fcFmt(g->c, "{ %sreturn %s(%s); }", pre, GetFunc(g, proto, FK_Static, 0)->name, args);
+}
+/* `if (!<the caller may>) return accessDenied(...); ` before the call of a method that is not public (empty: public, or no checks) */
+static const char* fgDispAccessCheck(FgDispatchCtx* d, FcProto* proto, const FcRtClass* sample, bool extension, const FcRtClass* declaringOverload) {
+    FgGen* g = d->g;
+    FgFound found;
+    if (declaringOverload) { found.proto = proto; found.declaring = declaringOverload; found.grants = fgGrantingClass(declaringOverload, d->name, proto); found.access = fgAccessOf(proto); }
+    else if (sample) found = FG_FIND(sample, d->name, d->argc);
+    else { found.proto = NULL; found.declaring = found.grants = NULL; found.access = ACC_Public; }
+    if (d->restricted && sample && found.proto && found.access != ACC_Public) {
+        const char* message = extension
+            ? fcFmt(g->c, "Method '%s' of the extension of '%s' is %s and cannot be called from here.", d->name, sample->name + 1, DescribeAccess(found.access))
+            : fcFmt(g->c, (d->argc == 0 && strncmp(d->name, "get_", 4) == 0) || (d->argc == 1 && strncmp(d->name, "set_", 4) == 0)
+                ? "'%s' of '%s' is %s and cannot be accessed from here."   /* (a property: the text of fgAccessorGuard and of the VM) */
+                : "Method '%s' of '%s' is %s and cannot be called from here.", d->name, found.declaring->name, DescribeAccess(found.access));
+        return RefuseUnless(g, found.grants, found.access, CString(g, message), "return Undef()");
+    }
+    return "";
 }
 /* an implementation with default values: the missing arguments are evaluated first (in order), then it is called */
 static const char* fgDispCallImpl(FgDispatchCtx* d, const char* target, FcProto* proto, const FcRtClass* sample, bool extension, const FcRtClass* declaringOverload) {
     FgGen* g = d->g;
     const char* defaults;
     const char* pre = DefaultArgsPre(g, proto, d->argc, "self", "list", &defaults);
-    const char* access = "";
-    FgFound found;
-    if (declaringOverload) { found.proto = proto; found.declaring = declaringOverload; found.access = fgAccessOf(proto); }
-    else if (sample) found = FG_FIND(sample, d->name, d->argc);
-    else { found.proto = NULL; found.declaring = NULL; found.access = ACC_Public; }
-    if (d->restricted && sample && found.proto && found.access != ACC_Public) {
-        const char* cond = AllowedExpr(g, found.declaring, found.access);
-        const char* message = extension
-            ? fcFmt(g->c, "Method '%s' of the extension of '%s' is %s and cannot be called from here.", d->name, sample->name + 1, DescribeAccess(found.access))
-            : fcFmt(g->c, "Method '%s' of '%s' is %s and cannot be called from here.", d->name, found.declaring->name, DescribeAccess(found.access));
-        access = fcFmt(g->c, "if (!%s) return accessDenied(%s); ", cond, CString(g, message));
-    }
+    const char* access = fgDispAccessCheck(d, proto, sample, extension, declaringOverload);
+    if (!extension && proto->isStatic) return *access ? fcFmt(g->c, "{ %s%s }", access, fgDispStaticImpl(d, proto)) : fgDispStaticImpl(d, proto);
     return !*pre ? fcFmt(g->c, "{ %sreturn %s(self%s); }", access, target, fgDispArgsFor(d, proto))
         : fcFmt(g->c, "{ %s%sreturn %s(self%s%s); }", access, pre, target, fgDispArgsFor(d, proto), defaults);
+}
+/* The case of a private method of another module: the access check of the call without the call - a caller it lets through (none of this module's code
+ * can be the class that declares it) goes through the runtime, `miss_` (the tables of the method's module). */
+static const char* ModForeignPrivateCall(FgDispatchCtx* d, FcProto* proto, const FcRtClass* sample, bool extension, const FcRtClass* declaringOverload) {
+    FcBuf a = {0};
+    int i;
+    fcBufStr(&a, "");
+    for (i = 0; i < d->argc; i++) fcBufFmt(&a, ", a%d", i);
+    return fcFmt(d->g->c, "{ %sreturn %s(self%s, list, caller); }", fgDispAccessCheck(d, proto, sample, extension, declaringOverload), d->miss, fcBufDone(d->g->c, &a));
+}
+/* the call of the implementation `proto` for an object of the class `sample` (or a value of the type `sample` extends) */
+static const char* fgDispTarget(FgDispatchCtx* d, FcProto* proto, const FcRtClass* sample, bool extension, const FcRtClass* declaringOverload) {
+    if (ForeignPrivate(d->g, proto)) return ModForeignPrivateCall(d, proto, sample, extension, declaringOverload);
+    return fgDispCallImpl(d, GetFunc(d->g, proto, !extension && proto->isStatic ? FK_Static : FK_Method, 0)->name, proto, sample, extension, declaringOverload);
 }
 static const char* fgDispOverloadCall(void* ctx, int c) {
     FgDispatchCtx* d = (FgDispatchCtx*)ctx;
     FcProto* p = d->protos[c];
     if (!d->extension && p->isStatic) return fgDispStaticImpl(d, p);
-    return fgDispCallImpl(d, ((FgFunc*)fcDictGet(d->g->funcByProto, p))->name, p, d->sample, d->extension, d->declaring[c]);
+    return fgDispTarget(d, p, d->sample, d->extension, d->declaring[c]);
 }
-typedef struct FgDispGroup { FgCands* set; FcList* classes; } FgDispGroup;
+/* What a dispatcher calls: the classes with the same implementation together (`single`, in the order they were found), those with the same overloads together. */
+typedef struct FgDispGroup { FgCands* set; FcProto* proto; FcList* classes; } FgDispGroup;   /* (`set`: overloads, else `proto`) */
+typedef struct FgDispTargets { FcList* single; FcList* overloaded; } FgDispTargets;
+static FgDispGroup* fgDispGroupNew(FgGen* g, FcList* to, FgCands* set, FcProto* proto) {
+    FgDispGroup* group = (FgDispGroup*)fcAlloc(g->c, sizeof *group);
+    group->set = set; group->proto = proto; group->classes = fcListNew(g->c);
+    fcListAdd(g->c, to, group);
+    return group;
+}
+static bool fgSameCands(const FgCands* a, const FgCands* b) {
+    int i;
+    if (a->count != b->count) return false;
+    for (i = 0; i < a->count; i++) if (a->protos[i] != b->protos[i] || a->declaring[i] != b->declaring[i]) return false;
+    return true;
+}
+static FgDispTargets fgDispTargetsOf(FgGen* g, FcList* classes, const char* name, int argc) {
+    FgDispTargets r;
+    FcDict* byProto = fcDictNew(g->c, FC_KEY_PTR);
+    int i, k;
+    r.single = fcListNew(g->c); r.overloaded = fcListNew(g->c);
+    for (i = 0; i < classes->count; i++) {
+        FgClassInfo* cls = (FgClassInfo*)classes->items[i];
+        FgDispGroup* group = NULL;
+        if (!VisibleMember(g, cls->rc, name, argc)) continue;   /* (a member another module adds that this one does not know: through the runtime, `miss_`) */
+        if (FG_OVERLOADED(cls->rc, name, argc)) {   /* (a static method is reached through an object too, as in the VM: `o.Of(1)`) */
+            FgCands* set = fgCandidates(g->c, g->rtCands, cls->rc, name, argc);
+            for (k = 0; k < r.overloaded->count && !group; k++) if (fgSameCands(((FgDispGroup*)r.overloaded->items[k])->set, set)) group = (FgDispGroup*)r.overloaded->items[k];
+            if (!group) group = fgDispGroupNew(g, r.overloaded, set, NULL);
+        } else {
+            FcProto* method = FG_FIND(cls->rc, name, argc).proto;
+            if (!method) continue;
+            group = (FgDispGroup*)fcDictGet(byProto, method);
+            if (!group) { group = fgDispGroupNew(g, r.single, NULL, method); fcDictPut(byProto, method, group); }
+        }
+        fcListAdd(g->c, group->classes, cls);
+    }
+    return r;
+}
+/* the overloads `set`, chosen by the values: a block */
+static void fgDispOverloads(FgDispatchCtx* d, FcBuf* sb, const FgCands* set, const FcRtClass* sample, bool extension, const char* indent) {
+    d->protos = set->protos; d->declaring = set->declaring; d->sample = sample; d->extension = extension;
+    fcBufStr(sb, OverloadChoice(d->g, set->protos, set->count, d->argc, extension ? fgNoOwner : OwnerIn(d->g, "self"), fgDispOverloadCall, d, indent, fgDispScoredArg, d->name, NULL));
+}
+/* the cases of the classes, by their number */
+static void fgDispClassCases(FgDispatchCtx* d, FcBuf* sb, const FgDispTargets* targets, const char* indent) {
+    int pass, i, k;
+    for (pass = 0; pass < 2; pass++) {
+        FcList* groups = pass ? targets->overloaded : targets->single;
+        for (i = 0; i < groups->count; i++) {
+            FgDispGroup* o = (FgDispGroup*)groups->items[i];
+            const FcRtClass* sample = ((FgClassInfo*)o->classes->items[0])->rc;
+            for (k = 0; k < o->classes->count; k++) fcBufFmt(sb, "%scase %d:\n", indent, ((FgClassInfo*)o->classes->items[k])->id);
+            if (!pass) { fcBufFmt(sb, "%s    %s\n", indent, fgDispTarget(d, o->proto, sample, false, NULL)); continue; }
+            fcBufFmt(sb, "%s{\n", indent);
+            fgDispOverloads(d, sb, o->set, sample, false, fcFmt(d->g->c, "%s    ", indent));
+            fcBufFmt(sb, "%s}\n", indent);
+        }
+    }
+}
+/* the cases of the values that are no object: `class extends string`, the methods the runtime has, GetEnumerator of an array or a string; false: there is none */
+static bool fgDispValueCases(FgDispatchCtx* d, FcBuf* sb) {
+    FgGen* g = d->g;
+    FcList* extensions = ExtensionMethods(g, d->name, d->argc);
+    bool enumeratorOfArray = streq0(d->name, "GetEnumerator") && d->argc == 0 && (fcDictHas(g->classes, "ListEnumerator") || (Modular && fcDictHas(g->foreignClasses, "ListEnumerator")));
+    FcList* builtins = BuiltinMethods(g, d->name, d->argc);
+    int i, k;
+    for (i = 0; i < extensions->count; i++) {
+        FgExtension* x = (FgExtension*)extensions->items[i];
+        if (FG_OVERLOADED(x->rc, d->name, d->argc)) {
+            fcBufFmt(sb, "        case %s: {\n", x->cpp);
+            fgDispOverloads(d, sb, fgCandidates(g->c, g->rtCands, x->rc, d->name, d->argc), x->rc, true, "            ");
+            fcBufStr(sb, "        }\n");
+        }
+        else fcBufFmt(sb, "        case %s: %s\n", x->cpp, fgDispTarget(d, x->proto, x->rc, true, NULL));
+    }
+    for (i = 0; i < builtins->count; i++) {
+        FgBuiltin* b = (FgBuiltin*)builtins->items[i];
+        bool shadowed = false;
+        for (k = 0; k < extensions->count; k++) if (streq0(((FgExtension*)extensions->items[k])->cpp, b->kind)) shadowed = true;
+        if (!shadowed) fcBufFmt(sb, "        case %s: return %s;\n", b->kind, b->expr);
+    }
+    if (enumeratorOfArray) {
+        FgClassInfo* info = RegisterClass(g, "ListEnumerator");
+        FgFunc* ctor = GetFunc(g, fgFindConstructor(info->rc, 2), FK_Ctor, 0);
+        fcBufStr(sb, "        case K_Array: case K_Buffer: case K_String: {\n");
+        fcBufStr(sb, "            bool ok;\n            Value count = lengthOf(self, &ok);\n");
+        fcBufFmt(sb, "            Value e = %s;\n", NewObjectCall(g, info, "list"));
+        fcBufFmt(sb, "            %s\n", Nested(g, fcFmt(g->c, "%s(e, self, count);", ctor->name)));
+        fcBufStr(sb, "            return e;\n");
+        fcBufStr(sb, "        }\n");
+    }
+    return extensions->count > 0 || builtins->count > 0 || enumeratorOfArray;
+}
+/* a method every object has (`TakeTo`, ...): the runtime does it. With a `Takes` mode the call site left the scopes of the caller in g_scopeLists. */
+static void fgDispOwnMethod(FcBuf* sb, const char* ownId, int argc) {
+    int baseArgs = OwnMethodBaseArgs(ownId);
+    const char* target = baseArgs == 1 ? "a0" : streq0(ownId, "OM_TakeGlobal") && argc == 2 ? "a1" : "Undef()";
+    if (argc == baseArgs) fcBufFmt(sb, "    ownMethod(%s, self, %s, list);\n", ownId, target);
+    else fcBufFmt(sb, "    ownMethodT(%s, self, %s, a%d, list, g_scopeLists, g_scopeCount);\n", ownId, target, baseArgs);
+    fcBufStr(sb, "    return Undef();\n");
+}
+/* the case of a class that has the method with other numbers of arguments: the exception (as in the VM); NULL: none */
+static const char* fgDispOtherArity(FgGen* g, const FgClassInfo* c, const char* name, int argc) {
+    if (!fgHasMethodNamed(c->rc, name) || FG_FIND(c->rc, name, argc).proto) return NULL;
+    return fcFmt(g->c, "        case %d: return fireError(\"ArgumentException\", %s);\n", c->id, CString(g, DescribeMethodNotFound(g, c->rc, name, argc)));
+}
 static const char* Dispatcher(FgGen* g, const char* name, int argc) {
-    FcDict* byFunc = fcDictNew(g->c, FC_KEY_PTR);   /* FgFunc* -> FcList* of ids */
-    FcList* overloaded = fcListNew(g->c);           /* FgDispGroup* */
-    FcList* extensions;
-    FcList* builtins;
-    bool enumeratorOfArray;
+    FgDispTargets targets = fgDispTargetsOf(g, g->classList, name, argc);
     FgDispatchCtx d;
     FcBuf sb = {0};
     const char* ownId;
-    int i, k;
-    for (i = 0; i < g->classList->count; i++) {
-        FgClassInfo* cls = (FgClassInfo*)g->classList->items[i];
-        FgCands* set;
-        bool anyInstance = false;
-        if (FG_OVERLOADED(cls->rc, name, argc)) {
-            set = fgCandidates(g->c, g->rtCands, cls->rc, name, argc);
-            for (k = 0; k < set->count; k++) if (!set->protos[k]->isStatic) anyInstance = true;
-        }
-        if (anyInstance) {
-            FgDispGroup* group = NULL;
-            for (k = 0; k < overloaded->count; k++) {
-                FgDispGroup* o = (FgDispGroup*)overloaded->items[k];
-                int m;
-                bool same = o->set->count == set->count;
-                for (m = 0; same && m < set->count; m++) if (o->set->protos[m] != set->protos[m] || o->set->declaring[m] != set->declaring[m]) same = false;
-                if (same) { group = o; break; }
-            }
-            if (!group) { group = (FgDispGroup*)fcAlloc(g->c, sizeof *group); group->set = set; group->classes = fcListNew(g->c); fcListAdd(g->c, overloaded, group); }
-            fcListAdd(g->c, group->classes, cls);
-        } else {
-            FcProto* method = FG_FIND(cls->rc, name, argc).proto;
-            if (method && !method->isStatic) {
-                FgFunc* f = (FgFunc*)fcDictGet(g->funcByProto, method);
-                FcList* ids = (FcList*)fcDictGet(byFunc, f);
-                if (!ids) { ids = fcListNew(g->c); fcDictPut(byFunc, f, ids); }
-                fcListAdd(g->c, ids, FC_IVAL(cls->id));
-            }
-        }
-    }
-    extensions = ExtensionMethods(g, name, argc);
-    enumeratorOfArray = streq0(name, "GetEnumerator") && argc == 0 && fcDictHas(g->classes, "ListEnumerator");
-    builtins = BuiltinMethods(g, name, argc);
+    bool values;
+    int i;
     memset(&d, 0, sizeof d);
     d.g = g; d.name = name; d.argc = argc;
     d.derefs = fcDictHas(g->refCallSites, fgNameArgcKey(g, name, argc));
@@ -1188,58 +1459,16 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
     if (DispatchNeedsList(g, name, argc)) fcBufStr(&sb, "    (void)list;   // (a method that only works on numbers or text allocates nothing)\n");
     if (DispatchHasCaller(g, name)) fcBufStr(&sb, "    (void)caller;\n");
     fcBufStr(&sb, "    switch (self.kind) {\n");
-    for (i = 0; i < extensions->count; i++) {
-        FgExtension* x = (FgExtension*)extensions->items[i];
-        if (FG_OVERLOADED(x->rc, name, argc)) {
-            FgCands* set = fgCandidates(g->c, g->rtCands, x->rc, name, argc);
-            fcBufFmt(&sb, "        case %s: {\n", x->cpp);
-            d.protos = set->protos; d.declaring = set->declaring; d.sample = x->rc; d.extension = true;
-            fcBufStr(&sb, OverloadChoice(g, set->protos, set->count, argc, "NULL", fgDispOverloadCall, &d, "            ", fgDispScoredArg));
-            fcBufStr(&sb, "        }\n");
-        }
-        else fcBufFmt(&sb, "        case %s: %s\n", x->cpp, fgDispCallImpl(&d, ((FgFunc*)fcDictGet(g->funcByProto, x->proto))->name, x->proto, x->rc, true, NULL));
-    }
-    for (i = 0; i < builtins->count; i++) {
-        FgBuiltin* b = (FgBuiltin*)builtins->items[i];
-        bool shadowed = false;
-        for (k = 0; k < extensions->count; k++) if (streq0(((FgExtension*)extensions->items[k])->cpp, b->kind)) shadowed = true;
-        if (!shadowed) fcBufFmt(&sb, "        case %s: return %s;\n", b->kind, b->expr);
-    }
-    if (enumeratorOfArray) {
-        FgClassInfo* info = (FgClassInfo*)fcDictGet(g->classes, "ListEnumerator");
-        FgFunc* ctor = (FgFunc*)fcDictGet(g->funcByProto, fgFindConstructor(info->rc, 2));
-        fcBufStr(&sb, "        case K_Array: case K_Buffer: case K_String: {\n");
-        fcBufStr(&sb, "            bool ok;\n");
-        fcBufStr(&sb, "            Value count = lengthOf(self, &ok);\n");
-        fcBufFmt(&sb, "            Value e = %s;\n", NewObjectCall(g, info, "list"));
-        fcBufFmt(&sb, "            %s\n", Nested(g, fcFmt(g->c, "%s(e, self, count);", ctor->name)));
-        fcBufStr(&sb, "            return e;\n");
-        fcBufStr(&sb, "        }\n");
-    }
-    if (fcDictCount(byFunc) > 0 || overloaded->count > 0) {
+    values = fgDispValueCases(&d, &sb);
+    if (targets.single->count > 0 || targets.overloaded->count > 0) {
+        FgDispGroup* only = targets.overloaded->count == 0 && targets.single->count == 1 ? (FgDispGroup*)targets.single->items[0] : NULL;
         fcBufStr(&sb, "        case K_Class:\n");
         fcBufStr(&sb, "            if (FIRE_UNLIKELY(!leafAlive(self))) return destroyedError(self);\n");
-        if (overloaded->count == 0 && fcDictCount(byFunc) == 1 && ((FcList*)byFunc->entries[0].value)->count == g->classList->count) {
-            FgFunc* f = (FgFunc*)byFunc->entries[0].key;
-            fcBufFmt(&sb, "            asObj(self); %s\n", fgDispCallImpl(&d, f->name, f->proto, ((FgClassInfo*)g->classList->items[0])->rc, false, NULL));
-        } else {
+        if (only && only->classes->count == g->classList->count)
+            fcBufFmt(&sb, "            asObj(self); %s\n", fgDispTarget(&d, only->proto, ((FgClassInfo*)g->classList->items[0])->rc, false, NULL));
+        else {
             fcBufStr(&sb, "            switch (asObj(self)->cls) {\n");
-            FC_DICT_EACH(byFunc, e) {
-                FgFunc* f = (FgFunc*)e->key;
-                FcList* ids = (FcList*)e->value;
-                const FcRtClass* sample = NULL;
-                for (k = 0; k < ids->count; k++) fcBufFmt(&sb, "                case %d:\n", FC_VALI(ids->items[k]));
-                for (k = 0; k < g->classList->count; k++) if (((FgClassInfo*)g->classList->items[k])->id == FC_VALI(ids->items[0])) { sample = ((FgClassInfo*)g->classList->items[k])->rc; break; }
-                fcBufFmt(&sb, "                    %s\n", fgDispCallImpl(&d, f->name, f->proto, sample, false, NULL));
-            }
-            for (i = 0; i < overloaded->count; i++) {
-                FgDispGroup* o = (FgDispGroup*)overloaded->items[i];
-                for (k = 0; k < o->classes->count; k++) fcBufFmt(&sb, "                case %d:\n", ((FgClassInfo*)o->classes->items[k])->id);
-                fcBufStr(&sb, "                {\n");
-                d.protos = o->set->protos; d.declaring = o->set->declaring; d.sample = ((FgClassInfo*)o->classes->items[0])->rc; d.extension = false;
-                fcBufStr(&sb, OverloadChoice(g, o->set->protos, o->set->count, argc, "objAt(self)", fgDispOverloadCall, &d, "                    ", fgDispScoredArg));
-                fcBufStr(&sb, "                }\n");
-            }
+            fgDispClassCases(&d, &sb, &targets, "                ");
             fcBufStr(&sb, "                default: break;\n");
             fcBufStr(&sb, "            }\n");
             fcBufStr(&sb, "            break;\n");
@@ -1247,33 +1476,53 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
     }
     fcBufStr(&sb, "        default: break;\n");
     fcBufStr(&sb, "    }\n");
-    if ((ownId = OwnMethodId(name, argc)) != NULL) {
-        int baseArgs = OwnMethodBaseArgs(ownId);
-        const char* target = baseArgs == 1 ? "a0" : streq0(ownId, "OM_TakeGlobal") && argc == 2 ? "a1" : "Undef()";
-        if (argc == baseArgs) fcBufFmt(&sb, "    ownMethod(%s, self, %s, list);\n", ownId, target);
-        else fcBufFmt(&sb, "    ownMethodT(%s, self, %s, a%d, list, g_scopeLists, g_scopeCount);   // (the call site with a `Takes` mode left the scopes of the caller in g_scopeLists)\n", ownId, target, baseArgs);
-        fcBufStr(&sb, "    return Undef();\n");
-    } else {
-        FcList* otherArity = fcListNew(g->c);
-        if (fcDictCount(byFunc) == 0 && extensions->count == 0 && builtins->count == 0 && !enumeratorOfArray && argc > 0) {
+    if ((ownId = OwnMethodId(name, argc)) != NULL) fgDispOwnMethod(&sb, ownId, argc);
+    else {
+        FcBuf otherArity = {0};
+        if (targets.single->count == 0 && !values && argc > 0) {
             FcBuf v = {0};
             for (i = 0; i < argc; i++) fcBufFmt(&v, "(void)a%d; ", i);
             fcBufFmt(&sb, "    %s\n", fgTrim(g->c, fcBufDone(g->c, &v)));
         }
-        for (i = 0; i < g->classList->count; i++) {
-            FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
-            if (fgHasMethodNamed(c->rc, name) && !FG_FIND(c->rc, name, argc).proto) fcListAdd(g->c, otherArity, c);
-        }
-        if (otherArity->count > 0) {
+        fcBufStr(&otherArity, "");
+        for (i = 0; i < g->classList->count; i++) { const char* arm = fgDispOtherArity(g, (FgClassInfo*)g->classList->items[i], name, argc); if (arm) fcBufStr(&otherArity, arm); }
+        if (otherArity.len > 0) {
             fcBufStr(&sb, "    if (self.kind == K_Class) switch (asObj(self)->cls) {\n");
-            for (i = 0; i < otherArity->count; i++) {
-                FgClassInfo* c = (FgClassInfo*)otherArity->items[i];
-                fcBufFmt(&sb, "        case %d: return fireError(\"ArgumentException\", %s);\n", c->id, CString(g, DescribeMethodNotFound(g, c->rc, name, argc)));
-            }
+            fcBufStr(&sb, fcBufDone(g->c, &otherArity));
             fcBufStr(&sb, "        default: break;\n");
             fcBufStr(&sb, "    }\n");
         }
         if (streq0(name, "ToString") && argc == 0) fcBufStr(&sb, "    if (self.kind == K_Class) return retainedV(toStringValue(self, list));\n");
+        if (AnyLambdaFieldClass(g, name)) {   /* (a field that holds a lambda: it is called - LambdaFieldClass) */
+            FcList* arms = fcListNew(g->c);
+            FcBuf args = {0};
+            for (i = 0; i < argc; i++) fcBufFmt(&args, "%sa%d", i ? ", " : "", i);
+            if (argc == 0) fcBufStr(&args, "Undef()");   /* (the size is given: `Value args_[N]`; tcc 0.9.27 does not size an array of structs from its initializer - "index too large") */
+            for (i = 0; i < g->classList->count; i++) {
+                FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
+                int slotAt, halfAt;
+                if (!LambdaFieldClass(g, c->rc, name)) {
+                    FgFound found;
+                    FcProto* getter = LambdaPropertyGetter(g, c->rc, name, &found);
+                    FgFunc* read = getter ? (FgFunc*)fcDictGet(g->funcByProto, getter) : NULL;
+                    if (read) fgArmAdd(g, arms, c->id, fcFmt(g->c, "%sf_ = %s(self); adopt(f_, list); if (g_unwind.active) return Undef(); break;",
+                        fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), &found, false), read->name));
+                    continue;
+                }
+                FieldPlace(g, c->rc, fgFieldIndexOf(g, c->rc, name), &slotAt, &halfAt);
+                fgArmAdd(g, arms, c->id, fcFmt(g->c, "f_ = objFields(asObj(self))[%d]; break;", slotAt));
+            }
+            fcBufStr(&sb, "    if (self.kind == K_Class && leafAlive(self)) {\n        Value f_ = Undef();\n        switch (asObj(self)->cls) {\n");
+            fcBufStr(&sb, MergedCases(g, arms, "            "));
+            fcBufStr(&sb, "            default: break;\n        }\n");
+            if (g->usesThreads) fcBufStr(&sb, "        FIRE_DOM_TAKE(&asObj(self)->h, f_);\n");
+            if (d.derefs && argc > 0) {   /* (a call that passes addresses: a lambda without `ref` there gets the value) */
+                fcBufFmt(&sb, "        if (f_.kind == K_Lambda) { Value args_[%d] = { %s }; uint32_t at_ = 0;", argc, fcBufDone(g->c, &args));
+                for (i = 0; i < argc && i < 16; i++) fcBufFmt(&sb, " if (isPtr(a%d)) at_ |= %uu;", i, 1u << i);
+                fcBufFmt(&sb, " return callLamRefs(f_, %d, args_, at_, list); }\n    }\n", argc);
+            } else
+            fcBufFmt(&sb, "        if (f_.kind == K_Lambda) { Value args_[%d] = { %s }; return callLamU(f_, %d, args_, list); }\n    }\n", argc > 0 ? argc : 1, fcBufDone(g->c, &args), argc);
+        }
         fcBufFmt(&sb, "    return missingMethod(self, %s, %d);\n", CString(g, name), argc);
     }
     fcBufStr(&sb, "}\n");
@@ -1388,22 +1637,111 @@ static const char* MergedCases(FgGen* g, FcList* arms, const char* indent) {
 }
 
 static const char* FieldHelpersCore(FgGen* g, const char* name);
+/* `&obj.x` of an `unsafe` block: `fpc_`, the address that writes by the setter of the field - `*p = v` is checked like `obj.x = v` (SPEC 8.3) */
+static int FieldBufferOf(const FcRtClass* rc, const char* name);
+static const char* FieldPutHelper(FgGen* g, const char* name) {
+    const char* fits = "";   /* (`byte f[]`, `word f[]`, `T f[]`: what the places of a store do before the setter) */
+    if (!fcDictHas(g->fieldPutTaken, name)) return "";
+    if (Modular) fits = fcFmt(g->c, "OwnList l_; ownListInit(&l_, poolMark(), NULL); if (fireFieldBuffer(v, &x, %s, &l_)) ", CString(g, name));
+    else {
+        FcBuf arms = {0};
+        int i, k;
+        for (k = 1; k <= 3; k++) {
+            bool some = false;
+            for (i = 0; i < g->classList->count; i++) {
+                FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
+                if (fgHasField(g, c->rc, name) && FieldBufferOf(c->rc, name) == k) { fcBufFmt(&arms, "case %d: ", c->id); some = true; }
+            }
+            if (some) fcBufFmt(&arms, "kind = %d; break; ", k);
+        }
+        if (arms.len) fits = fcFmt(g->c, "int kind = 0; OwnList l_; switch (asObj(v)->cls) { %sdefault: break; } ownListInit(&l_, poolMark(), NULL); if (kind == 0 || fieldArrayFits(v, &x, kind, &l_)) ", fcBufDone(g->c, &arms));
+    }
+    return fcFmt(g->c, "static void %s(const FireFieldPtr* d, Value v, Value x) { %s%s(v, x%s%s);%s (void)d; }\n"
+        "FIRE_MAYBE_UNUSED static Value %s(Value v, uint32_t caller) { static FireFieldPtr* made_; return fieldPtrPut(%s(v), v, &made_, %s, %s, caller, NULL); }\n",
+        FieldFn(g, "fpp", name), fits, FieldFn(g, "sf", name), FieldHasList(g, name) ? ", NULL" : "", FieldHasCaller(g, name) ? ", d->caller" : "", *fits ? " leave(&l_);" : "",
+        FieldFn(g, "fpc", name), FieldFn(g, "fp", name), CString(g, name), FieldFn(g, "fpp", name));
+}
+static const char* FieldPutPrototype(FgGen* g, const char* name) {
+    return fcDictHas(g->fieldPutTaken, name) ? fcFmt(g->c, "FIRE_MAYBE_UNUSED static Value %s(Value v, uint32_t caller);\n", FieldFn(g, "fpc", name)) : "";
+}
+/* The function that checks what `*p = v` stores into a variable (`spec`: the mark of `&x`, compiler2.c PointedSpec) */
+static const char* PointedCheckFn(FgGen* g, const char* spec, const char* what) {
+    const char* body;
+    const char* fn;
+    const char* p;
+    uint64_t hash = 14695981039346656037ull;
+    for (p = spec; *p; p++) hash = (hash ^ (unsigned char)*p) * 1099511628211ull;
+    fn = fcFmt(g->c, "%spck_h%012llx", Px, (unsigned long long)(hash & 0xFFFFFFFFFFFFull));
+    if (*spec == '=' || *spec == 'T') {   /* (`T`: the type argument made with the address, varPtrOpen) */
+        FgOwner none;
+        none.obj = NULL; none.value = NULL;
+        body = ClassGuard(g, "x", *spec == '=' ? spec + 1 : strchr(spec, '\x11') + 1, WhatText(g, what), none, *spec == '=' ? NULL : "((TArgs)d->ctx)", "");
+    }
+    else {
+        char* end;
+        int code = (int)strtol(spec + 1, &end, 10), rank = (int)strtol(end + 1, &end, 10), elem = fgAeTypeOf(code);
+        const char* text = *end == ',' ? end + 1 : NULL;
+        if (elem == AE_U8 || elem == AE_Word) body = fcFmt(g->c, "x = %s(x, %d, g_globalOwn);%s", elem == AE_U8 ? "typeBuffer" : "typeWordBuffer", rank, rank > 1 ? fcFmt(g->c, " (void)(true%s);", TypeArrayOuter(g, "x", code, rank, NULL)) : "");
+        else if (elem == AE_Untyped) body = fcFmt(g->c, "typeArray(x, %d, %d, 0, 0, Undef(), 1);", AE_Untyped, rank);
+        else if (rank > 1) body = fcFmt(g->c, "(void)(typeArray(x, %d, %d, %s, 1)%s);", elem, rank, TypeArrayUnitArgsOf(g, text, code), TypeArrayOuter(g, "x", code & 0xFF, rank, text));
+        else body = fcFmt(g->c, "x = typeArrayAt(x, %d, 1, %s, 0, g_globalOwn, NULL);", elem, TypeArrayUnitArgsOf(g, text, code));
+    }
+    if (!fcDictHas(g->pointedChecks, fn)) g->version++;
+    fcDictPut(g->pointedChecks, FG_PERM(const char*, fcStr(g->c, fn)), (void*)FG_PERM(const char*, fcStr(g->c, body)));
+    return fn;
+}
+static void PointedChecks(FgGen* g, FcBuf* sb, bool bodies) {
+    FC_DICT_EACH(g->pointedChecks, e) {
+        if (!bodies) fcBufFmt(sb, "FIRE_MAYBE_UNUSED %sbool %s(const FireFieldPtr* d, Value* v);\n", HelperStorage, (const char*)e->key);
+        else fcBufFmt(sb, "%sbool %s(const FireFieldPtr* d, Value* v) {\n    Value x = *v;\n    (void)d;\n    %s\n    if (g_unwind.active) return false;\n    *v = x;\n    return true;\n}\n", HelperStorage, (const char*)e->key, (const char*)e->value);
+    }
+}
 static const char* FieldHelpers(FgGen* g, const char* name) {
     const char* text = FieldHelpersCore(g, name);
-    return g->usesProbes ? WrapProbeSetter(g, name, text) : text;
+    if (g->usesProbes) text = WrapProbeSetter(g, name, text);
+    return fcDictHas(g->fieldPutTaken, name) ? fcFmt(FG_HELPER_OUT, "%s%s", text, FieldPutHelper(g, name)) : text;
 }
 static const char* PropertyHelpers(FgGen* g, const char* name);
 
+/* The members of a value that is no object: the length of an array, a buffer or a string, the byte order of a buffer */
+static const char* FieldOfValue(const char* name) {
+    return fgIsLengthName(name) ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
+        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufLittle(bufOf(v)));\n" : "";
+}
+/* What a store by name does with `x` before it is in the field of an object `o` of this class - its unit, kind, width, class, array type; `after`: what follows each step */
+static const char* FieldStoreChecks(FgGen* g, const FcRtClass* rc, const char* name, const char* after) {
+    FcBuf sb = {0};
+    const char* unit = fgFieldRequiredUnit(rc, name);
+    const char* type = fgFieldRequiredType(rc, name);
+    const char* array;
+    int kind = fgFieldRequiredKind(rc, name), width = fgFieldWidth(rc, name);
+    fcBufStr(&sb, "");
+    if (unit) fcBufFmt(&sb, "x = %s;%s", AdaptUnitCall(g, "x", unit), after);
+    if (kind != 0) fcBufFmt(&sb, "%s%s", FieldKindCheck(g, name, kind), after);
+    if (width != 0) fcBufFmt(&sb, "x = storeWidth(x, %d);%s", width, after);   /* (the place of the store may not know it) */
+    if (type) fcBufFmt(&sb, "%s%s", ClassGuard(g, "x", type, FieldWhat(g, name), OwnerObj("o"), NULL, ""), after);
+    array = FieldArrayCheckX(g, rc, name, OwnerObj("o"));
+    if (*array) fcBufFmt(&sb, "%s%s", array, after);
+    return fcBufDone(g->c, &sb);
+}
+/* `idx`, the place of the field in the object `o` by its class (`missing`: what the helper does for a class without it) */
+static const char* FieldIndexCode(FgGen* g, const char* name, const char* cases, int at, const char* missing) {
+    if (!cases) return fcFmt(g->c, "    const uint32_t idx = %d;", at);
+    return fcFmt(g->c, "    uint32_t idx = 0;\n    switch (o->cls) {\n%s        default: missingField(v, %s); %s\n    }", cases, CString(g, name), missing);
+}
+/* the head of the setter of a name: with probes `sf_` is the one that looks for them, WrapProbeSetter */
+static const char* SetterHead(FgGen* g, const char* m) { return fcFmt(g->c, HelperInline "void %s_%s(", g->usesProbes ? "sfo" : "sf", m); }
 static const char* FieldHelpersCore(FgGen* g, const char* name) {
     FcList* ids = fcListNew(g->c);       /* indexByClass: the ids */
     FcList* idx = fcListNew(g->c);       /* and their indices */
-    bool narrow, isLength, packed = false, nonNullAddr = false, allSame;
+    bool narrow, packed = false, nonNullAddr = false, allSame;
     const char* m;
     const char* lengthCode;
-    const char* indexCode;
+    const char* cases = NULL;   /* (the cases of the classes; NULL: the field lies at the same place in all) */
     const char* unitCode;
     const char* valueIndex;
     const char* voidIndex;
+    int at = 0;
     const char* notObject;
     FcBuf sb = {0};
     FcList* unitArms;
@@ -1414,7 +1752,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
         if (index >= 0) { fcListAdd(g->c, ids, FC_IVAL(cls->id)); fcListAdd(g->c, idx, FC_IVAL(index)); if (RawTypeAt(g, cls->rc, index) != 0) packed = true; }
         if (fgFieldAddressTaken(g, name)) { const FcFieldInfo* di = DeclaringInfo(cls->rc, name); if (di && di->requiredKind != 0 && fgDkIsNonNull(di->requiredKind)) nonNullAddr = true; }
     }
-    if (Modular || HasProperty(g, name) || RestrictedField(g, name) || packed || nonNullAddr) return PropertyHelpers(g, name);
+    if (Modular || HasProperty(g, name) || RestrictedField(g, name) || packed || nonNullAddr || NarrowKind(g, name) == NARROW_SOME) return PropertyHelpers(g, name);
     narrow = NarrowName(g, name);
     for (i = 0; i < g->classList->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)g->classList->items[i];
@@ -1425,78 +1763,65 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
                 idx->items[k] = FC_IVAL(narrow ? slotAt * 2 + halfAt : slotAt);
             }
     }
-    isLength = streq0(name, "Length") || streq0(name, "length");
     m = Mangle(g, name);
-    lengthCode = isLength ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
-        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufOf(v)->little != 0);\n" : "";
+    lengthCode = FieldOfValue(name);
     if (ids->count == 0) {
         fcBufFmt(&sb, "static inline Value gf_%s(Value v) {\n%s    return missingField(v, %s);\n}\n", m, lengthCode, CString(g, name));
-        fcBufFmt(&sb, "static inline void sf_%s(Value v, Value x) { (void)x; if (v.kind != K_Class) { notObjectAssign(v); return; } if (!leafAlive(v)) { destroyedError(v); return; } missingFieldSet(v, %s); }\n", m, CString(g, name));
+        fcBufFmt(&sb, "%sValue v, Value x) { (void)x; if (v.kind != K_Class) { notObjectAssign(v); return; } if (!leafAlive(v)) { destroyedError(v); return; } missingFieldSet(v, %s); }\n", SetterHead(g, m), CString(g, name));
         if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "static inline Value fp_%s(Value v) { (void)v; fatal(\"Field '%s' not found on this object.\"); }\n", m, name);
-        return fcBufDone(g->c, &sb);
+        return fcBufDone(FG_HELPER_OUT, &sb);
     }
     allSame = true;
     for (i = 1; i < idx->count; i++) if (FC_VALI(idx->items[i]) != FC_VALI(idx->items[0])) allSame = false;
-    if (ids->count == g->classList->count && allSame) indexCode = fcFmt(g->c, "    const uint32_t idx = %d;", FC_VALI(idx->items[0]));
+    if (ids->count == g->classList->count && allSame) at = FC_VALI(idx->items[0]);
     else {
-        FcBuf cases = {0};
+        FcBuf text = {0};
         FcList* values = fcListNew(g->c);
         for (i = 0; i < idx->count; i++) { int v = FC_VALI(idx->items[i]); bool seen = false; for (k = 0; k < values->count; k++) if (FC_VALI(values->items[k]) == v) seen = true; if (!seen) fcListAdd(g->c, values, FC_IVAL(v)); }
         for (k = 0; k < values->count; k++) {
             int v = FC_VALI(values->items[k]);
-            for (i = 0; i < idx->count; i++) if (FC_VALI(idx->items[i]) == v) fcBufFmt(&cases, "        case %d:\n", FC_VALI(ids->items[i]));
-            fcBufFmt(&cases, "            idx = %d; break;\n", v);
+            for (i = 0; i < idx->count; i++) if (FC_VALI(idx->items[i]) == v) fcBufFmt(&text, "        case %d:\n", FC_VALI(ids->items[i]));
+            fcBufFmt(&text, "            idx = %d; break;\n", v);
         }
-        indexCode = fcFmt(g->c, "    uint32_t idx = 0;\n    switch (o->cls) {\n%s        default: missingField(v, %s); FIELD_MISSING_RETURN\n    }", fcBufDone(g->c, &cases), CString(g, name));
+        cases = fcBufDone(g->c, &text);
     }
     unitArms = fcListNew(g->c);
     for (i = 0; i < g->classList->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)g->classList->items[i];
-        const char* requiredUnit;
-        const char* requiredType;
-        const char* arrayCheck;
         const char* check;
-        int kind;
         bool has = false;
         for (k = 0; k < ids->count; k++) if (FC_VALI(ids->items[k]) == cls->id) has = true;
         if (!has) continue;
-        requiredUnit = fgFieldRequiredUnit(cls->rc, name);
-        kind = fgFieldRequiredKind(cls->rc, name);
-        requiredType = fgFieldRequiredType(cls->rc, name);
-        {
-            const char* c1 = requiredUnit ? fcFmt(g->c, "x = %s; ", AdaptUnitCall(g, "x", requiredUnit)) : "";
-            const char* c2 = kind != 0 ? fcFmt(g->c, "%s ", FieldKindCheck(g, name, kind)) : "";
-            const char* c3 = requiredType ? fcFmt(g->c, "%s ", ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), "o", NULL, "")) : "";
-            arrayCheck = FieldArrayCheck(g, cls->rc, name, "o");
-            check = fcFmt(g->c, "%s%s%s%s", c1, c2, c3, *arrayCheck ? fcFmt(g->c, "%s ", arrayCheck) : "");
-        }
-        if (cls->rc->isRecord) check = fcFmt(g->c, "if (FIRE_UNLIKELY(!recInit(o))) { recordWriteError(o, %s); return; } %s", CString(g, name), check);
+        check = FieldStoreChecks(g, cls->rc, name, " ");
+        if (cls->rc->isFrozen) check = fcFmt(g->c, "if (FIRE_UNLIKELY(!frzInit(o))) { frozenWriteError(o, %s); return; } %s", CString(g, name), check);
         if (*check) fgArmAdd(g, unitArms, cls->id, fcFmt(g->c, "%sbreak;", check));
     }
-    unitCode = unitArms->count == 0 ? "" : fcFmt(g->c, "    switch (o->cls) {\n%s        default: break;\n    }\n%s", MergedCases(g, unitArms, NULL), g->usesExceptions ? "    if (FIRE_UNLIKELY(g_unwind.active)) return;\n" : "");
-    valueIndex = fgReplace(g->c, indexCode, "FIELD_MISSING_RETURN", "return Undef();");
-    voidIndex = fgReplace(g->c, indexCode, "FIELD_MISSING_RETURN", "return;");
+    unitCode = unitArms->count == 0 ? "" : fcFmt(g->c, "    switch (o->cls) {\n%s        default: break;\n    }\n%s", MergedCases(g, unitArms, NULL), fcFmt(g->c, "%s%s", g->usesExceptions ? "    if (FIRE_UNLIKELY(g_unwind.active)) return;\n" : "", g->usesFieldGives ? "    g_unwind.gave = x;\n" : ""));
+    valueIndex = FieldIndexCode(g, name, cases, at, "return Undef();");
+    voidIndex = FieldIndexCode(g, name, cases, at, "return;");
     notObject = fcFmt(g->c, "    if (FIRE_UNLIKELY(v.kind != K_Class)) return missingField(v, %s);\n", CString(g, name));
     fcBufFmt(&sb, "static inline Value gf_%s(Value v) {\n%s%s    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n    Obj* o = asObj(v);\n%s\n    %s\n}\n", m, lengthCode, notObject, valueIndex,
         narrow ? "return nvGet(&objFields(o)[idx >> 1], (int)(idx & 1u));" : g->usesThreads ? "{ Value r_ = objFields(o)[idx]; FIRE_DOM_TAKE(&o->h, r_); return r_; }" : "return objFields(o)[idx];");
     if (g->usesThreads)
-        fcBufFmt(&sb, "static inline void sfb_%s(Value v, Value x);\nstatic inline void sf_%s(Value v, Value x) { bool ss_ = sectionScopeEnterV(v); if (FIRE_LIKELY(!g_isThread || !sharedValue(v) || toMainHolder(v, &x, %s))) sfb_%s(v, x); sectionScopeExit(ss_); }\n",
-            m, m, CString(g, fcFmt(g->c, "The field '%s' of an object of the globals", name)), m);
-    fcBufFmt(&sb, "static inline void %s%s(Value v, Value x) {\n    if (FIRE_UNLIKELY(v.kind != K_Class)) { notObjectAssign(v); return; }\n    if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return; }\n    Obj* o = asObj(v);\n%s\n%s%s",
-        g->usesThreads ? "sfb_" : "sf_", m, voidIndex, unitCode,
+        fcBufFmt(&sb, "static inline void sfb_%s(Value v, Value x);\n%sValue v, Value x) { bool ss_ = sectionScopeEnterV(v); if (FIRE_LIKELY(!g_isThread || !sharedValue(v) || toMainHolder(v, &x, %s))) sfb_%s(v, x); sectionScopeExit(ss_); }\n",
+            m, SetterHead(g, m), CString(g, fcFmt(g->c, "The field '%s' of an object of the globals", name)), m);
+    fcBufFmt(&sb, "%sValue v, Value x) {\n    if (FIRE_UNLIKELY(v.kind != K_Class)) { notObjectAssign(v); return; }\n    if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return; }\n    Obj* o = asObj(v);\n%s\n%s%s",
+        g->usesThreads ? fcFmt(g->c, "static inline void sfb_%s(", m) : SetterHead(g, m), voidIndex, unitCode,
         narrow ? "    nvSet(&objFields(o)[idx >> 1], (int)(idx & 1u), x);\n}\n" : "    Value old = objFields(o)[idx];\n    objFields(o)[idx] = x;\n    FIRE_DOM_STORE(&o->h, x);\n    retain(x);\n    release(old);\n}\n");
-    if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "static inline Value fp_%s(Value v) {\n    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n    Obj* o = asObj(v);\n%s\n    return PtrV(&objFields(o)[idx]);\n}\n", m, valueIndex);
-    return fcBufDone(g->c, &sb);
+    if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "static inline Value fp_%s(Value v) {\n    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n    Obj* o = asObj(v);\n%s\n    return objFieldPtr(o, &objFields(o)[idx], NULL);\n}\n", m, valueIndex);
+    return fcBufDone(FG_HELPER_OUT, &sb);
 }
 
 /* The names of fields the type checker derived `defined` (FieldInfo.DerivedDefined) */
 static FcDict* DerivedFieldNames(FgGen* g) {
     if (!g->derivedFieldNames) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         g->derivedFieldNames = fcDictNew(g->c, FC_KEY_STR);
         FC_DICT_EACH(g->program->program->classes, e) {
             FcRtClass* rc = (FcRtClass*)e->value;
             FC_DICT_EACH(rc->ownFieldInfo, f) if (((FcFieldInfo*)f->value)->derivedDefined) fcSetAdd(g->derivedFieldNames, f->key);
         }
+        fgPermOut(g);
     }
     return g->derivedFieldNames;
 }
@@ -1504,13 +1829,24 @@ static FcDict* DerivedFieldNames(FgGen* g) {
 static const char* FieldKindCheck(FgGen* g, const char* name, int kind) {
     return fcFmt(g->c, "x = %s;", GuardKindCall(g, "x", kind, fcDictHas(DerivedFieldNames(g), name) ? fgDerivedFieldWhat(g->c, name) : fcFmt(g->c, "Field '%s'", name)));
 }
-/* A field declared as a typed array: what is assigned is typed like by OpCode.TypeArray ("" for any other field). */
-static const char* FieldArrayCheck(FgGen* g, const FcRtClass* rc, const char* name, const char* obj) {
+/* A field declared as a typed array: what is assigned - the C of the variable `v` - is typed like by OpCode.TypeArray ("" for any other field). The copy of a defined array
+ * for a plain field belongs to the object `obj`; a static field has none: to `list`, then `*usesList`. FieldArrayCheckX: of a field, `v` is `x`. */
+static const char* FieldArrayCheck(FgGen* g, const FcRtClass* rc, const char* name, const char* v, FgOwner obj, const char* list, bool* usesList) {
     int arr = fgFieldRequiredArray(rc, name);
+    const char* demand = fgFieldArrayUnit(rc, name);
     const char* cls;
+    bool byParam = arr != 0 && fgAeTypeOf(arr) == AE_Class && ArrTextOfParam(demand);   /* (`List<T> ls[]`) */
     int k;
-    if (arr != 0) return fcFmt(g->c, "typeArray(x, %d, %d, %s, 1);", fgAeTypeOf(arr), arr >> 8, TypeArrayUnitArgsOf(g, fgFieldArrayUnit(rc, name), arr));
-    if (obj && ArrayOfParamParts(g, rc, name, &cls, &k)) return fcFmt(g->c, "{ const TArg* fta_ = %s; if (fta_ && fta_->arrElem) typeArrayOfArg(x, fta_); }", TArgOfExpr(g, cls, k, obj));
+    if (arr != 0 && (arr >> 8) > 1)
+        return fcFmt(g->c, "(void)(typeArray(%s, %d, %d, %s, 1)%s);", v, fgAeTypeOf(arr), arr >> 8, TypeArrayUnitArgsOf(g, demand, arr), TypeArrayOuter(g, v, arr & 0xFF, arr >> 8, demand));
+    if (byParam || (arr != 0 && fgAeTypeOf(arr) != AE_Untyped)) {
+        const char* to = obj.obj ? fcFmt(g->c, "objOwned(%s)", obj.obj) : list;
+        if (!obj.obj) *usesList = true;
+        if (byParam) return fcFmt(g->c, "%s = %s;", v, TypeArrayOfParamText(g, v, demand, arr, NULL, obj, fcFmt(g->c, "0, %s, NULL", to)));
+        return fcFmt(g->c, "%s = typeArrayAt(%s, %d, 1, %s, 0, %s, NULL);", v, v, fgAeTypeOf(arr), TypeArrayUnitArgsOf(g, demand, arr), to);
+    }
+    if (arr != 0) return fcFmt(g->c, "typeArray(%s, %d, %d, %s, 1);", v, fgAeTypeOf(arr), arr >> 8, TypeArrayUnitArgsOf(g, demand, arr));
+    if (obj.obj && ArrayOfParamParts(g, rc, name, &cls, &k)) return fcFmt(g->c, "{ const TArg* fta_ = %s; if (fta_ && fta_->arrElem) typeArrayOfArg(%s, fta_); }", TArgOfExpr(g, cls, k, obj), v);
     return "";
 }
 /* The class and index of the type parameter of a field `T items[]` (FieldInfo.ArrayOfParam); false for any other field. */
@@ -1538,16 +1874,17 @@ static const char* GuardStmt(FgGen* g, const char* v, int declared, const char* 
     const char* slow;
     int flags;
     if (fgDkIsString(declared))
-        return exit ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_String && %s.kind != K_Undefined) && guardStrSlot(&%s)) goto %s;", v, v, v, exit)
+        return exit ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_String && %s.kind != K_Undefined) && guardStrSlot(&%s)) %s", v, v, v, StubGoto(g, exit))
             : fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_String && %s.kind != K_Undefined)) (void)guardStrSlot(&%s);", v, v, v);
     cut = fgDkTagOf(declared) == TAG_Int && !fgDkKeepsWidth(declared) && g->program->intWidth < 64;
     nn = fgDkIsNonNull(declared); unitless = fgDkIsUnitless(declared);
     kind = KindConstant(declared);
     fast = fcFmt(g->c, "%s.kind == %s%s%s%s", v, kind, unitless ? fcFmt(g->c, " && %s.unit == 0", v) : "", streq0(kind, "K_Int") ? fcFmt(g->c, " && %s.reserved == 0", v) : "", cut ? fcFmt(g->c, " && %s.wide == 0", v) : "");
     flags = (unitless ? 1 : 0) | (nn ? 2 : 0) | (cut ? 4 : 0);
-    text = Constant(g, fcMakeString(g->c, UnitDemandDisplay(g, "unitless")));
-    slow = fcFmt(g->c, "guardSlot(&%s, %s, %d, %s, %s)", v, kind, flags, CString(g, what), fcStrN(g->c, text + 5, strlen(text) - 6));
-    return exit ? fcFmt(g->c, "if (FIRE_UNLIKELY(!(%s)) && %s) goto %s;", fast, slow, exit) : fcFmt(g->c, "if (FIRE_UNLIKELY(!(%s))) (void)%s;", fast, slow);
+    text = StringConstant(g, UnitDemandDisplay(g, "unitless"));
+    /* (by value, not guardSlot(&v): the variable's address would keep it in memory - see guardSlotV) */
+    slow = fcFmt(g->c, "%s = guardSlotV(%s, %s, %d, %s, %s);", v, v, kind, flags, CString(g, what), text);
+    return exit ? fcFmt(g->c, "if (FIRE_UNLIKELY(!(%s))) { %s %s }", fast, slow, StubTest(g, exit)) : fcFmt(g->c, "if (FIRE_UNLIKELY(!(%s))) %s", fast, slow);
 }
 static const char* GuardKindCall(FgGen* g, const char* value, int declared, const char* what) {
     const char* call;
@@ -1578,6 +1915,7 @@ static int KindOfDeclared(int declared) {
 static bool IsSetterFunc(FgGen* g, const FgFunc* f) {
     if (f->kind != FK_Method || !f->proto) return false;
     if (!g->setterProtos) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         g->setterProtos = fcDictNew(g->c, FC_KEY_PTR);
         FC_DICT_EACH(g->program->program->classes, e) {
             FcRtClass* rc = (FcRtClass*)e->value;
@@ -1588,12 +1926,14 @@ static bool IsSetterFunc(FgGen* g, const FgFunc* f) {
                 for (i = 0; i < protos->count; i++) { FcProto* p = (FcProto*)protos->items[i]; if (!p->isStatic && p->paramCount == 1) fcSetAdd(g->setterProtos, p); }
             }
         }
+        fgPermOut(g);
     }
     return fcDictHas(g->setterProtos, f->proto);
 }
 /* Does some class of the program declare a property of this name (`get_name`/`set_name`)? */
 static bool HasProperty(FgGen* g, const char* name) {
     if (!g->propertyNames) {
+        fgPermIn(g);   /* (made once, for the whole generation) */
         g->propertyNames = fcDictNew(g->c, FC_KEY_STR);
         FC_DICT_EACH(g->program->program->classes, e) {
             FC_DICT_EACH(((FcRtClass*)e->value)->methods, m) {
@@ -1601,17 +1941,16 @@ static bool HasProperty(FgGen* g, const char* name) {
                 if (fcStartsWith(method, "get_") || fcStartsWith(method, "set_")) fcSetAdd(g->propertyNames, method + 4);
             }
         }
+        fgPermOut(g);
     }
     return fcDictHas(g->propertyNames, name);
 }
 
-static const char* fgAccessorGuard(FgGen* g, const char* method, const FcRtClass* decl, int access, bool isSetter) {
+static const char* fgAccessorGuard(FgGen* g, const char* method, const FgFound* found, bool isSetter) {
     const char* text;
-    const char* cond;
-    if (!CheckAccess || access == ACC_Public) return "";
-    text = CString(g, fcFmt(g->c, "'%s' of '%s' is %s and cannot be accessed from here.", method, decl->name, DescribeAccess(access)));
-    cond = AllowedExpr(g, decl, access);
-    return isSetter ? fcFmt(g->c, "if (!%s) { accessDenied(%s); return; } ", cond, text) : fcFmt(g->c, "if (!%s) return accessDenied(%s); ", cond, text);
+    if (!CheckAccess || found->access == ACC_Public) return "";
+    text = CString(g, fcFmt(g->c, "'%s' of '%s' is %s and cannot be accessed from here.", method, found->declaring->name, DescribeAccess(found->access)));
+    return RefuseUnless(g, found->grants, found->access, text, isSetter ? "return" : "return Undef()");
 }
 /* The arms of the field helpers of `name` for these classes: read, write and the address - a field of the class, otherwise its property. */
 static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getArms, FcList* setArms, FcList* ptrArms) {
@@ -1622,30 +1961,20 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
         if (index >= 0) {
             const char* fieldGuard = "";
             const char* fieldGuardSet = "";
-            const char* unit = "";
-            const char* requiredUnit;
-            const char* requiredType;
-            const char* arrayCheck;
+            const char* unit;
             const char* rawArm;
             const FcRtClass* declaring;
-            int access, kind, armSlot, armHalf;
+            int access, armSlot, armHalf;
             if (CheckAccess && (declaring = fgFieldAccess(cls->rc, name, &access)) != NULL && access != ACC_Public) {
                 const char* text = CString(g, fcFmt(g->c, "Field '%s' of '%s' is %s and cannot be accessed from here.", name, declaring->name, DescribeAccess(access)));
-                const char* cond = AllowedExpr(g, declaring, access);
-                fieldGuard = fcFmt(g->c, "if (!%s) return accessDenied(%s); ", cond, text);
-                fieldGuardSet = fcFmt(g->c, "if (!%s) { accessDenied(%s); return; } ", cond, text);
+                fieldGuard = RefuseUnless(g, declaring, access, text, "return Undef()");
+                fieldGuardSet = RefuseUnless(g, declaring, access, text, "return");
             }
-            fgArmAdd(g, getArms, label, g->usesThreads ? fcFmt(g->c, "{ %sValue r_ = %s; FIRE_DOM_TAKE(&o->h, r_); return r_; }", fieldGuard, FieldRead(g, cls->rc, index, "o"))
+            fgArmAdd(g, getArms, label, g->usesThreads && RawTypeAt(g, cls->rc, index) == 0 ? fcFmt(g->c, "{ %sreturn fieldTaken(&o->h, %s); }", fieldGuard, FieldRead(g, cls->rc, index, "o"))
                 : fcFmt(g->c, "{ %sreturn %s; }", fieldGuard, FieldRead(g, cls->rc, index, "o")));
-            if ((requiredUnit = fgFieldRequiredUnit(cls->rc, name)) != NULL)
-                unit = fcFmt(g->c, "x = %s; %s", AdaptUnitCall(g, "x", requiredUnit), g->usesExceptions ? "if (FIRE_UNLIKELY(g_unwind.active)) return; " : "");
-            if ((kind = fgFieldRequiredKind(cls->rc, name)) != 0)
-                unit = fcFmt(g->c, "%s%s%s", unit, FieldKindCheck(g, name, kind), g->usesExceptions ? " if (FIRE_UNLIKELY(g_unwind.active)) return; " : " ");
-            if ((requiredType = fgFieldRequiredType(cls->rc, name)) != NULL)
-                unit = fcFmt(g->c, "%s%s%s", unit, ClassGuard(g, "x", requiredType, fcFmt(g->c, "Field '%s'", name), "o", NULL, ""), g->usesExceptions ? " if (FIRE_UNLIKELY(g_unwind.active)) return; " : " ");
-            if (*(arrayCheck = FieldArrayCheck(g, cls->rc, name, "o")))
-                unit = fcFmt(g->c, "%s%s%s", unit, arrayCheck, g->usesExceptions ? " if (FIRE_UNLIKELY(g_unwind.active)) return; " : " ");
-            if (cls->rc->isRecord) fieldGuardSet = fcFmt(g->c, "%sif (FIRE_UNLIKELY(!recInit(o))) { recordWriteError(o, %s); return; } ", fieldGuardSet, CString(g, name));
+            unit = FieldStoreChecks(g, cls->rc, name, g->usesExceptions ? " if (FIRE_UNLIKELY(g_unwind.active)) return; " : " ");
+            if (cls->rc->isFrozen) fieldGuardSet = fcFmt(g->c, "%sif (FIRE_UNLIKELY(!frzInit(o))) { frozenWriteError(o, %s); return; } ", fieldGuardSet, CString(g, name));
+            if (*unit && (g->usesFieldGives || Modular)) unit = fcFmt(g->c, "%sg_unwind.gave = x; ", unit);
             FieldPlace(g, cls->rc, index, &armSlot, &armHalf);
             if ((rawArm = RawRef(g, cls->rc, index, "o")) != NULL) {
                 fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %s%s%s = %s; return; }", fieldGuardSet, unit, rawArm, RawFromValue(g, RawTypeAt(g, cls->rc, index), "x")));
@@ -1656,31 +1985,112 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
                 : fcFmt(g->c, "{ %s%sValue old = objFields(o)[%d]; objFields(o)[%d] = x; FIRE_DOM_STORE(&o->h, x); retain(x); release(old); return; }", fieldGuardSet, unit, armSlot, armSlot));
             {
                 const char* ptr = FieldPtrExpr(g, cls->rc, index, fcFmt(g->c, "(void*)&objFields(o)[%d]", armSlot), "o");
-                fgArmAdd(g, ptrArms, label, ptr ? ptr : fcFmt(g->c, "return PtrV(&objFields(o)[%d]);", armSlot));
+                fgArmAdd(g, ptrArms, label, ptr ? ptr : fcFmt(g->c, "return objFieldPtr(o, &objFields(o)[%d], NULL);", armSlot));
             }
             continue;
         }
         {
-            FgFound gf = FG_FIND(cls->rc, fcFmt(g->c, "get_%s", name), 0);
-            FgFound sf = FG_FIND(cls->rc, fcFmt(g->c, "set_%s", name), 1);
+            FgFound gf = FG_FIND(cls->rc, fcFmt(FG_TMP, "get_%s", name), 0);
+            FgFound sf = FG_FIND(cls->rc, fcFmt(FG_TMP, "set_%s", name), 1);
             FcProto* getter = gf.proto && !gf.proto->isStatic ? gf.proto : NULL;
             FcProto* setter = sf.proto && !sf.proto->isStatic ? sf.proto : NULL;
             if (!getter && !setter) continue;
-            if (getter) GetFunc(g, getter, FK_Method, 0);
-            if (setter) GetFunc(g, setter, FK_Method, 0);
-            if (getter) fgArmAdd(g, getArms, label, fcFmt(g->c, "{ %sValue r = %s(v); adopt(r, list); return r; }", fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), gf.declaring, gf.access, false), ((FgFunc*)fcDictGet(g->funcByProto, getter))->name));
+            /* (a private accessor of another module - that library need not export it: its check without the call, a caller it lets through goes to the
+             * runtime, as ModForeignPrivateCall) */
+            bool foreignGet = getter && ForeignPrivate(g, getter), foreignSet = setter && ForeignPrivate(g, setter);
+            if (getter && !foreignGet) GetFunc(g, getter, FK_Method, 0);
+            if (setter && !foreignSet) GetFunc(g, setter, FK_Method, 0);
+            if (foreignGet) fgArmAdd(g, getArms, label, fcFmt(g->c, "{ %sreturn fireGetField(v, %s, list, caller); }", fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), &gf, false), CString(g, name)));
+            else if (getter) fgArmAdd(g, getArms, label, fcFmt(g->c, "{ %sValue r = %s(v); adopt(r, list); return r; }", fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), &gf, false), ((FgFunc*)fcDictGet(g->funcByProto, getter))->name));
             else if (setter) fgArmAdd(g, getArms, label, fcFmt(g->c, "return missingField(v, %s);", CString(g, name)));
-            if (setter) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %sValue r = %s(v, x); adopt(r, list); return; }", fgAccessorGuard(g, fcFmt(g->c, "set_%s", name), sf.declaring, sf.access, true), ((FgFunc*)fcDictGet(g->funcByProto, setter))->name));
+            if (foreignSet) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %sfireSetField(v, x, %s, list, caller); return; }", fgAccessorGuard(g, fcFmt(g->c, "set_%s", name), &sf, true), CString(g, name)));
+            else if (setter) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %sValue r = %s(v, x); adopt(r, list); %sreturn; }", fgAccessorGuard(g, fcFmt(g->c, "set_%s", name), &sf, true), ((FgFunc*)fcDictGet(g->funcByProto, setter))->name, g->usesFieldGives || Modular ? "g_unwind.gave = x; " : ""));
             else if (getter) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ noSetterError(v, %s); return; }", CString(g, name)));
         }
     }
 }
 
+/* `foreach` over the classes with `[RawList]` (SPEC 8.5): feb_<n> - is `v` a living object of the class (or of a subclass without a GetEnumerator and an operator[] of
+ * its own) with a living array, and how many elements it has; fen_<n> - is it one, and how many (a list the program knows by its class: xForeachKnown);
+ * fea_<n> - its array. */
+/* the C of the id of such a class in a module */
+static const char* ForeachRawId(FgGen* g, FcRtClass* raw) {
+    FgClassInfo* info = !LibraryRole ? RegisterClass(g, raw->name) : (FgClassInfo*)fcDictGet(g->classes, raw->name);
+    if (!info) info = ForeignClass(g, raw->name, raw);
+    return ClassIdExpr(g, info);
+}
+static bool ForeachRawClass(const FcRtClass* rc, const FcRtClass* raw) {
+    for (; rc && rc != raw; rc = rc->base) {
+        FcList* e = (FcList*)fcDictGet(rc->methods, "GetEnumerator");
+        FcList* x = (FcList*)fcDictGet(rc->methods, "GetIndex");
+        int i;
+        if (e) for (i = 0; i < e->count; i++) if (!((FcProto*)e->items[i])->isStatic && ((FcProto*)e->items[i])->paramCount == 0) return false;
+        if (x) for (i = 0; i < x->count; i++) if (!((FcProto*)x->items[i])->isStatic && ((FcProto*)x->items[i])->paramCount == 1) return false;
+    }
+    return rc != NULL;
+}
+/* The same of a module: a class it does not know may come from anywhere, but the fields of a class lie alike for every module and in every class derived from it
+ * (RawTypeAt, LayoutOf) - the class itself is known by its id, a derived one by its descriptor (foreachRawClass, ForeachOwnWay). */
+static const char* ModForeachHelpers(FgGen* g) {
+    FcBuf sb = {0};
+    int number = 0;
+    fcBufStr(&sb, "");
+    FC_DICT_EACH(g->foreachRaws, e) {
+        FcList* parts = fgSplit(g->c, (const char*)e->key, '\x01');
+        FcRtClass* raw = FindClass(g, (const char*)parts->items[0]);
+        const char* count = (const char*)parts->items[2];
+        const char* id = ForeachRawId(g, raw);
+        int at = fgFieldIndexOf(g, raw, (const char*)parts->items[1]);
+        int n = *count ? fgFieldIndexOf(g, raw, count) : 0;
+        if (at < 0 || n < 0) FG_NOTSUP("the array or the number of '%s' with [RawList] is no field", raw->name);
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value %s%d(Value v) {\n    Obj* o = asObj(v);\n    return %s;\n}\n", ForeachName(g, 'a'), number, FieldRead(g, raw, at, "o"));
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline bool %s%d(Value v, int64_t* n) {\n    Obj* o;\n    if (v.kind != K_Class || !leafAlive(v)%s) return false;\n    o = asObj(v);\n"
+            "    if (FIRE_UNLIKELY(o->cls != %s) && !foreachRawClass(o->cls, %s)) return false;\n    if (!foreachArray(%s%d(v), n)) return false;\n",
+            ForeachName(g, 'b'), number, g->usesThreads ? " || foreachElsewhere(v)" : "", id, CString(g, raw->name), ForeachName(g, 'a'), number);
+        if (*count) fcBufFmt(&sb, "    { Value c = %s; if (c.kind != K_Int) return false; *n = c.i > 0 ? c.i : 0; }\n", FieldRead(g, raw, n, "o"));
+        fcBufStr(&sb, "    return true;\n}\n");
+        number++;
+    }
+    return fcBufDone(FG_HELPER_OUT, &sb);
+}
+static const char* ForeachHelpers(FgGen* g) {
+    FcBuf sb = {0};
+    int number = 0;
+    fcBufStr(&sb, "");
+    FC_DICT_EACH(g->foreachRaws, e) {
+        FcList* parts = fgSplit(g->c, (const char*)e->key, '\x01');
+        const FcRtClass* raw = FindClass(g, (const char*)parts->items[0]);
+        const char* items = (const char*)parts->items[1];
+        const char* count = (const char*)parts->items[2];
+        FcList* arrays = fcListNew(g->c);
+        FcList* counts = fcListNew(g->c);
+        int k;
+        for (k = 0; k < g->classList->count; k++) {
+            FgClassInfo* cls = (FgClassInfo*)g->classList->items[k];
+            int at, n;
+            if (!ForeachRawClass(cls->rc, raw)) continue;
+            at = fgFieldIndexOf(g, cls->rc, items);
+            n = *count ? fgFieldIndexOf(g, cls->rc, count) : 0;
+            if (at < 0 || n < 0) continue;
+            fgArmAdd(g, arrays, cls->id, fcFmt(g->c, "return %s;", FieldRead(g, cls->rc, at, "o")));
+            fgArmAdd(g, counts, cls->id, *count ? fcFmt(g->c, "c = %s; break;", FieldRead(g, cls->rc, n, "o")) : "c = Undef(); break;");
+        }
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value fea_%d(Value v) {\n    Obj* o = asObj(v);\n    switch (o->cls) {\n%s        default: return Undef();\n    }\n}\n", number, MergedCases(g, arrays, NULL));
+        if (*count)
+            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline bool fen_%d(Value v, int64_t* n) {\n    Obj* o;\n    Value c;\n    if (v.kind != K_Class || !leafAlive(v)) return false;\n    o = asObj(v);\n    switch (o->cls) {\n%s        default: return false;\n    }\n    *n = c.kind == K_Int && c.i > 0 ? c.i : 0;\n    return true;\n}\n",
+                number, MergedCases(g, counts, NULL));
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline bool feb_%d(Value v, int64_t* n) {\n    Obj* o;\n    Value c;\n    if (v.kind != K_Class || !leafAlive(v)%s) return false;\n    o = asObj(v);\n    switch (o->cls) {\n%s        default: return false;\n    }\n",
+            number, g->usesThreads ? " || foreachElsewhere(v)" : "", MergedCases(g, counts, NULL));
+        if (*count) fcBufFmt(&sb, "    if (!foreachArray(fea_%d(v), n) || c.kind != K_Int) return false;\n    *n = c.i > 0 ? c.i : 0;\n    return true;\n}\n", number);
+        else fcBufFmt(&sb, "    (void)c;\n    return foreachArray(fea_%d(v), n);\n}\n", number);
+        number++;
+    }
+    return fcBufDone(FG_HELPER_OUT, &sb);
+}
+
 static const char* PropertyHelpers(FgGen* g, const char* name) {
     const char* m = Mangle(g, name);
-    bool isLength = streq0(name, "Length") || streq0(name, "length");
-    const char* lengthCode = isLength ? "    { bool ok; Value n = lengthOf(v, &ok); if (ok) return n; }\n"
-        : streq0(name, "littleEndian") ? "    if (v.kind == K_Buffer) return Bool(bufOf(v)->little != 0);\n" : "";
+    const char* lengthCode = FieldOfValue(name);
     FcList* getArms = fcListNew(g->c);
     FcList* setArms = fcListNew(g->c);
     FcList* ptrArms = fcListNew(g->c);
@@ -1699,31 +2109,91 @@ static const char* PropertyHelpers(FgGen* g, const char* name) {
         HelperInline, m, lp, lengthCode, unusedLp, CString(g, name), get, CString(g, name));
     lpArgs = fcFmt(g->c, "%s%s", FieldHasList(g, name) ? ", list" : "", FieldHasCaller(g, name) ? ", caller" : "");
     if (g->usesThreads)
-        fcBufFmt(&sb, "static inline void sfb_%s(Value v, Value x%s);\n%svoid sf_%s(Value v, Value x%s) { bool ss_ = sectionScopeEnterV(v); if (FIRE_LIKELY(!g_isThread || !sharedValue(v) || toMainHolder(v, &x, %s))) sfb_%s(v, x%s); sectionScopeExit(ss_); }\n",
-            m, lp, HelperInline, m, lp, CString(g, fcFmt(g->c, "The field '%s' of an object of the globals", name)), m, lpArgs);
-    fcBufFmt(&sb, "%svoid %s%s(Value v, Value x%s) {\n    (void)x; %s\n    if (FIRE_UNLIKELY(v.kind != K_Class)) { notObjectAssign(v); return; }\n    if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return; }\n    Obj* o = asObj(v);\n    switch (o->cls) {\n%s        default: missingFieldSet(v, %s); return;\n    }\n}\n",
-        g->usesThreads ? "static inline " : HelperInline, g->usesThreads ? "sfb_" : "sf_", m, lp, unusedLp, set, CString(g, name));
+        fcBufFmt(&sb, "static inline void sfb_%s(Value v, Value x%s);\n%sValue v, Value x%s) { bool ss_ = sectionScopeEnterV(v); if (FIRE_LIKELY(!g_isThread || !sharedValue(v) || toMainHolder(v, &x, %s))) sfb_%s(v, x%s); sectionScopeExit(ss_); }\n",
+            m, lp, SetterHead(g, m), lp, CString(g, fcFmt(g->c, "The field '%s' of an object of the globals", name)), m, lpArgs);
+    fcBufFmt(&sb, "%sValue v, Value x%s) {\n    (void)x; %s\n    if (FIRE_UNLIKELY(v.kind != K_Class)) { notObjectAssign(v); return; }\n    if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return; }\n    Obj* o = asObj(v);\n    switch (o->cls) {\n%s        default: missingFieldSet(v, %s); return;\n    }\n}\n",
+        g->usesThreads ? fcFmt(g->c, "static inline void sfb_%s(", m) : SetterHead(g, m), lp, unusedLp, set, CString(g, name));
     if (fgFieldAddressTaken(g, name))
         fcBufFmt(&sb, "%sValue fp_%s(Value v) {\n    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n    Obj* o = asObj(v);\n    switch (o->cls) {\n%s        default: fatal(\"The address of '%s' cannot be taken (it is a property or does not exist).\");\n    }\n}\n", HelperInline, m, ptr, name);
-    return fcBufDone(g->c, &sb);
+    return fcBufDone(FG_HELPER_OUT, &sb);
 }
 
 /* `a[i]` and `a[i] = v`: arrays, buffers and strings directly, objects through their GetIndex/SetIndex methods. */
 static const char* IndexHelpers(FgGen* g) {
     FcBuf sb = {0};
     const char* secEnd = g->usesThreads ? " sectionScopeExit(ss_);" : "";
-    fcBufFmt(&sb, "%sValue %saget_g(Value a, Value i, OwnList* list) {\n", HelperInline, Px);
+    /* (optimised for speed: the common cases - an array that is alive, an int index in range, its elements Values or packed 64-bit ints, and a store into an
+     * array of Values - at the place, the rest is `aget_gs`/`aset_gs`: the class switch of GetIndex/SetIndex keeps the helpers from being embedded otherwise) */
+    bool quick = g->program->optimize != 1;
+    if (quick) {
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue %saget_gs(Value a, Value i, OwnList* list);\n", HelperStorage, Px);
+        fcBufFmt(&sb, "FIRE_ALWAYS_INLINE %sValue %saget_g(Value a, Value i, OwnList* list) {\n", HelperInline, Px);
+        fcBufStr(&sb, "    if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int && leafAlive(a))) {\n"
+                      "        Arr* arr_ = arrOf(a);\n"
+                      "        if (FIRE_LIKELY((uint64_t)i.i < arr_->length)) {\n"
+                      "            Value e_;\n"
+                      "            if (!arr_->typed) e_ = ((Value*)((char*)arr_ + FIRE_HDR(Arr)))[i.i];\n"
+                      "            else if (!arr_->typed->packed) e_ = ((Value*)arr_->typed->data)[i.i];\n"
+                      "            else if (arr_->typed->elem == E_I64) return arrPackedAt(arr_, (FireLen)i.i, E_I64);\n"
+                      "            else return arrPackedGet(arr_, (FireLen)i.i);\n"
+                      "            FIRE_DOM_TAKE(&arr_->h, e_);\n"
+                      "            return e_;\n"
+                      "        }\n"
+                      "    }\n");
+        fcBufFmt(&sb, "    return %saget_gs(a, i, list);\n}\n", Px);
+        if (!g->usesThreads) {
+            fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue %saset_gs(Value a, Value i, Value v, OwnList* list);\n", HelperStorage, Px);
+            fcBufFmt(&sb, "FIRE_ALWAYS_INLINE %sValue %saset_g(Value a, Value i, Value v, OwnList* list) {\n", HelperInline, Px);
+            fcBufStr(&sb, "    if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int && leafAlive(a))) {\n"
+                          "        Arr* arr_ = arrOf(a);\n"
+                          "        if (FIRE_LIKELY((uint64_t)i.i < arr_->length && !arr_->typed)) {\n"
+                          "            Value* items_ = (Value*)((char*)arr_ + FIRE_HDR(Arr));\n"
+                          "            Value old_ = items_[i.i];\n"
+                          "            items_[i.i] = v;\n"
+                          "            FIRE_DOM_STORE(&arr_->h, v);\n"
+                          "            FIRE_ARR_RETAIN(arr_, v);\n"
+                          "            releaseQ(old_);\n"
+                          "            return v;\n"
+                          "        }\n"
+                          "    }\n");
+            fcBufFmt(&sb, "    return %saset_gs(a, i, v, list);\n}\n", Px);
+        }
+    }
+    fcBufFmt(&sb, "%sValue %saget_g%s(Value a, Value i, OwnList* list) {\n", quick ? HelperStorage : HelperInline, Px, quick ? "s" : "");
     if (fgHasNameArgc(g, g->dispatchers, "GetIndex", 1))
         fcBufFmt(&sb, "    if (a.kind == K_Class) { Value r = %s(a, i%s); adopt(r, list); return r; }\n", CallFn(g, "GetIndex", 1, "call_"), DispatchTail(g, "GetIndex", 1, "list", "0xFFFFFFFFu"));
     else fcBufStr(&sb, "    (void)list;\n");
-    fcBufStr(&sb, "    return arrayGet(a, i);\n");
+    fcBufStr(&sb, "    return arrayGetQ(a, i);\n");
     fcBufStr(&sb, "}\n");
-    fcBufFmt(&sb, "%sValue %saset_g(Value a, Value i, Value v, OwnList* list) {\n", HelperInline, Px);
+    fcBufFmt(&sb, "%sValue %saset_g%s(Value a, Value i, Value v, OwnList* list) {\n", quick && !g->usesThreads ? HelperStorage : HelperInline, Px, quick && !g->usesThreads ? "s" : "");
+    /* (threads: an array of Values at the place too - not embedded: every store of the program would grow by it -, but for a thread's store into an array of the globals) */
+    if (quick && g->usesThreads)
+        fcBufStr(&sb, "    if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int && leafAlive(a))) {\n"
+                      "        Arr* arr_ = arrOf(a);\n"
+                      "        if (FIRE_LIKELY((uint64_t)i.i < arr_->length && !arr_->typed && !((FIRE_FLAGS_READ(&arr_->h) & 64) && FIRE_DOM_THREAD))) {\n"
+                      "            Value* items_ = (Value*)((char*)arr_ + FIRE_HDR(Arr));\n"
+                      "            Value old_ = items_[i.i];\n"
+                      "            items_[i.i] = v;\n"
+                      "            FIRE_DOM_STORE(&arr_->h, v);\n"
+                      "            FIRE_ARR_RETAIN(arr_, v);\n"
+                      "            releaseQ(old_);\n"
+                      "            return v;\n"
+                      "        }\n"
+                      "    }\n");
     if (g->usesThreads) fcBufStr(&sb, "    bool ss_ = sectionScopeEnterV(a);\n    if (FIRE_UNLIKELY(g_isThread) && sharedValue(a) && !toMainHolder(a, &v, \"An element of an array of the globals\")) { sectionScopeExit(ss_); return v; }\n");
     if (fgHasNameArgc(g, g->dispatchers, "SetIndex", 2))
-        fcBufFmt(&sb, "    if (a.kind == K_Class) { claimToHolder(a, i, list); Value r = %s(a, i, v%s); adopt(r, list);%s return v; }\n", CallFn(g, "SetIndex", 2, "call_"), DispatchTail(g, "SetIndex", 2, "list", "0xFFFFFFFFu"), secEnd);
+    {
+        const char* call = CallFn(g, "SetIndex", 2, "call_");
+        const char* tail = DispatchTail(g, "SetIndex", 2, "list", "0xFFFFFFFFu");
+        fcBufStr(&sb, "    if (a.kind == K_Class) {\n        Value r;\n        claimToHolder(a, i, list);\n");
+        fcBufStr(&sb, "        if (v.kind == K_Array && list && ownedOf(v) && scopeListOf(ownedOf(v)) == list) {   /* (nobody holds it yet: see ClaimToArray) */\n");
+        fcBufFmt(&sb, "            OwnList al_ = {0}; reownArg(v, list, &al_); r = %s(a, i, v%s);\n", call, tail);
+        fcBufStr(&sb, "            if (leafAlive(v)) claimToHolder(a, v, &al_);\n            if (al_.head) leave(&al_);\n");
+        fcBufFmt(&sb, "        } else r = %s(a, i, v%s);\n", call, tail);
+        fcBufFmt(&sb, "        adopt(r, list);%s return v;\n    }\n", secEnd);
+    }
     else fcBufStr(&sb, "    (void)list;\n");
-    fcBufFmt(&sb, "%s\n", g->usesThreads ? fcFmt(g->c, "    v = arraySet(a, i, v);%s\n    return v;", secEnd) : "    return arraySet(a, i, v);");
+    fcBufFmt(&sb, "%s\n", g->usesThreads ? fcFmt(g->c, "    v = arraySet(a, i, v);%s\n    return v;", secEnd) : "    return arraySetQ(a, i, v);");
     fcBufStr(&sb, "}\n");
     return fcBufDone(g->c, &sb);
 }
@@ -1757,7 +2227,7 @@ static const char* RuntimeHooks(FgGen* g) {
         fcBufStr(&sb, fgMakeError(g, "Value makeAccessError(Value message)", accessClass, 1, "message"));
         if (!(unitClass = (FgClassInfo*)fcDictGet(g->classes, "UnitMismatchException"))) FG_NOTSUP("exceptions need the prelude class UnitMismatchException");
         fcBufStr(&sb, fgMakeError(g, "Value makeUnitError(Value message, Value expected, Value actual)", unitClass, 3, "message, expected, actual"));
-        fcBufStr(&sb, fgMakeError(g, "Value makeIndexError(Value message, int64_t index, int64_t length)", indexClass, 3, "message, Int(index), Int(length)"));
+        fcBufStr(&sb, fgMakeError(g, "Value makeIndexError(Value message, int64_t index, int64_t length)", indexClass, 3, g->program->intWidth < 64 ? "message, IntNative(index), IntNative(length)" : "message, Int(index), Int(length)"));
         /* (`fireError("Class", "text")` of a package native or of the runtime: a class without a constructor of one parameter gets the message first and
          * undefined for the rest, with its constructor of the fewest parameters; the index and the length of an IndexOutOfBoundsException that indexError
          * wrote into the text - "Array index 7 out of range (length 3)." - are read back from it: as makeClassError of the VM in C) */
@@ -1805,8 +2275,22 @@ static const char* RuntimeHooks(FgGen* g) {
 
 /* (2: `Exception` or derived from it - its text is `Class: message`, docs/spec/STACKTRACE.md) */
 static bool fgIsExceptionClass(const FcRtClass* rc) { for (; rc; rc = rc->base) if (streq0(rc->name, "Exception")) return true; return false; }
-static const char* DescFlags(const FcRtClass* rc) { int f = (fgIsNoCopy(rc) ? 1 : 0) | (fgIsExceptionClass(rc) ? 2 : 0); return f == 3 ? "3u" : f == 2 ? "2u" : f == 1 ? "1u" : "0u"; }
-static const char* RecordFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb);
+/* (4: a class derived from one with `[RawList]` that `foreach` does not read by the index of that class: a GetEnumerator or an operator[] of its own on the way, or a second
+ * [RawList]) */
+static bool ForeachOwnWay(const FcRtClass* rc) {
+    const FcRtClass* c;
+    const FcRtClass* raw = NULL;
+    int i;
+    for (c = rc; c; c = c->base)
+        for (i = 0; c->decl && i < c->decl->members->count; i++)
+            if (fcRawListOf((const FcStmt*)c->decl->members->items[i])) { if (raw) return true; raw = c; }
+    return raw != NULL && !ForeachRawClass(rc, raw);
+}
+static const char* DescFlags(const FcRtClass* rc) {
+    static const char* const text[] = {"0u", "1u", "2u", "3u", "4u", "5u", "6u", "7u"};
+    return text[(fgIsNoCopy(rc) ? 1 : 0) | (fgIsExceptionClass(rc) ? 2 : 0) | (ForeachOwnWay(rc) ? 4 : 0)];
+}
+static const char* FrozenFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb);
 /* The descriptor of a class (a row of FireClassDesc) */
 static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, FcBuf* columns, bool excTypes) {
     FcList* chain = fcListNew(g->c);
@@ -1814,7 +2298,7 @@ static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, 
     const char* destroy = "NULL";
     const char* toString;
     const char* types = "NULL";
-    const char* record;
+    const char* frozen;
     const char* modular;
     FcProto* m;
     int message = -1, ticks = -1, i, slot, half;
@@ -1826,8 +2310,14 @@ static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, 
     }
     m = FG_FIND(cls->rc, "ToString", 0).proto;
     toString = m && m->paramCount == 0 ? ((FgFunc*)fcDictGet(g->funcByProto, m))->name : "NULL";
-    if ((g->usesExceptions || fgIsExceptionClass(cls->rc)) && (i = fgFieldIndexOf(g, cls->rc, "message")) >= 0) { FieldPlace(g, cls->rc, i, &slot, &half); message = slot; }
-    if (g->needsTimeObj && (i = fgFieldIndexOf(g, cls->rc, "ticks")) >= 0) { FieldPlace(g, cls->rc, i, &slot, &half); ticks = slot; }
+    /* (the slot of the message: the protected field `message` behind the property `Message` of Exception - SPEC 7.1 -; a program's own class
+     * Exception may hold it in an auto-property `Message` or a field `Message` instead - as vmDescribeClass) */
+    if ((g->usesExceptions || fgIsExceptionClass(cls->rc))
+        && ((i = fgFieldIndexOf(g, cls->rc, "message")) >= 0 || (i = fgFieldIndexOf(g, cls->rc, "_AutoMessage")) >= 0 || (i = fgFieldIndexOf(g, cls->rc, "Message")) >= 0)) {
+        FieldPlace(g, cls->rc, i, &slot, &half);
+        message = slot;
+    }
+    if (g->needsTimeObj && (streq0(cls->rc->name, "TimeSpan") || streq0(cls->rc->name, "DateTime")) && (i = fgFieldIndexOf(g, cls->rc, "Ticks")) >= 0) { FieldPlace(g, cls->rc, i, &slot, &half); ticks = slot; }
     if (g->usesExceptions && excTypes) {
         FcList* ids = fcListNew(g->c);
         for (i = 1; i < g->excTypes->count; i++) if (ClassIs(cls->rc, (const char*)g->excTypes->items[i])) fcListAdd(g->c, ids, (void*)fcFmt(g->c, "%d", i));
@@ -1837,8 +2327,8 @@ static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, 
         }
     }
     modular = Modular ? ModularDescColumns(g, cls->rc, columns, id) : "";
-    record = cls->rc->isRecord ? RecordFunctions(g, cls, id, sb) : ", NULL, NULL, NULL";
-    return fcFmt(g->c, "{%s, %d, %d, %d, %s, %s, %s%s, %s%s}", CString(g, cls->rc->name), FG_NAMES(cls->rc)->count, message, ticks, destroy, toString, types, modular, DescFlags(cls->rc), record);
+    frozen = cls->rc->isFrozen ? FrozenFunctions(g, cls, id, sb) : ", NULL, NULL, NULL";
+    return fcFmt(g->c, "{%s, %d, %d, %d, %s, %s, %s%s, %s%s}", CString(g, cls->rc->name), FG_NAMES(cls->rc)->count, message, ticks, destroy, toString, types, modular, DescFlags(cls->rc), frozen);
 }
 /* The descriptors of the classes (FireClassDesc in fire_rt.h, one row per class id) */
 static const char* ClassDescTable(FgGen* g) {
@@ -1891,8 +2381,8 @@ static const char* ClassDescTable(FgGen* g) {
     }
     return fcBufDone(g->c, &sb);
 }
-/* A record (step 9): `==` and the hash of a key by its fields, the check of what it holds at the end of its construction. */
-static const char* RecordFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb) {
+/* A frozen object (step 9): `==` and the hash of a key by its fields, the check of what it holds at the end of its construction. */
+static const char* FrozenFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb) {
     FcList* names = FG_NAMES(cls->rc);
     FcBuf eq = {0};
     FcBuf hash = {0};
@@ -1902,9 +2392,9 @@ static const char* RecordFunctions(FgGen* g, const FgClassInfo* cls, int id, FcB
     int i;
     fcBufStr(&eq, ""); fcBufStr(&hash, ""); fcBufStr(&check, "");
     for (i = 0; i < names->count; i++) {
-        fcBufFmt(&eq, "    if (!recFieldEq(%s, %s)) return false;\n", FieldRead(g, cls->rc, i, "o"), FieldRead(g, cls->rc, i, "p"));
-        fcBufFmt(&hash, "    h = (h ^ (uint64_t)recFieldHash(%s)) * 1099511628211ULL;\n", FieldRead(g, cls->rc, i, "o"));
-        fcBufFmt(&check, "    f_ = %s; if (!recFieldOk(f_)) return recordFieldError(a, %s, f_);\n", FieldRead(g, cls->rc, i, "o"), CString(g, (const char*)names->items[i]));
+        fcBufFmt(&eq, "    if (!frzFieldEq(%s, %s)) return false;\n", FieldRead(g, cls->rc, i, "o"), FieldRead(g, cls->rc, i, "p"));
+        fcBufFmt(&hash, "    h = (h ^ (uint64_t)frzFieldHash(%s)) * 1099511628211ULL;\n", FieldRead(g, cls->rc, i, "o"));
+        fcBufFmt(&check, "    f_ = %s; if (!frzFieldOk(f_)) return frozenFieldError(a, %s, f_);\n", FieldRead(g, cls->rc, i, "o"), CString(g, (const char*)names->items[i]));
     }
     fcU16FromFc8(cls->rc->name, &u);
     for (i = 0; i < u.len; i++) seed = (seed ^ u.p[i]) * 1099511628211ULL;
@@ -1918,7 +2408,7 @@ static const char* RecordFunctions(FgGen* g, const FgClassInfo* cls, int id, FcB
 static const char* InitOpen(FgGen* g, const char* obj) {
     if (!g->initNext) return "";
     g->initNext = false;
-    return fcFmt(g->c, "{ RecInit wi_; wi_.o = %s.kind == K_Class && leafAlive(%s) ? asObj(%s) : NULL; wi_.next = g_recInit; g_recInit = &wi_; ", obj, obj, obj);
+    return fcFmt(g->c, "{ FrzInit wi_; wi_.o = %s.kind == K_Class && leafAlive(%s) ? asObj(%s) : NULL; wi_.next = g_frzInit; g_frzInit = &wi_; ", obj, obj, obj);
 }
 /* The class of channels `name` (Channel, ChannelEnd) as this generator writes its id: one it registered, or - a library - the class of core (another
  * module's), whether or not the library's own code makes one (a channel may come from the program). */
@@ -1945,5 +2435,5 @@ static void NoteFireWith(FgGen* g) {
     if (LibraryRole && (fcDictHas(g->program->program->classes, "Channel") || fcDictHas(g->program->program->classes, "ChannelEnd")) && AnyClassHasMethod(g, "__End", 0))
         AddDispatcher(g, "__End", 0);
 }
-static const char* RecInitEnter(const FgClassInfo* cls) { return cls->rc->isRecord ? "RecInit ri_; ri_.o = asObj(o); ri_.next = g_recInit; g_recInit = &ri_; " : ""; }
-static const char* RecInitLeave(const FgClassInfo* cls) { return cls->rc->isRecord ? "g_recInit = ri_.next; " : ""; }
+static const char* FrzInitEnter(const FgClassInfo* cls) { return cls->rc->isFrozen ? "FrzInit ri_; ri_.o = asObj(o); ri_.next = g_frzInit; g_frzInit = &ri_; " : ""; }
+static const char* FrzInitLeave(const FgClassInfo* cls) { return cls->rc->isFrozen ? "g_frzInit = ri_.next; " : ""; }

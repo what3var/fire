@@ -1,0 +1,9 @@
+<Window Class="Shell" namespace="App" Width="200" Height="100">
+  <Resources>
+    <Style Target="local:Bar"><Setter Property="Padding" Value="11"/></Style>
+  </Resources>
+  <Stack>
+    <local:Title Name="t" Text="hello"/>
+    <local:Bar Name="bar"/>
+  </Stack>
+</Window>

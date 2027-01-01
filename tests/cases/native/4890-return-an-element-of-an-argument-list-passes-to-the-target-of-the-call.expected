@@ -1,0 +1,39 @@
+an element of an argument list
+  destruct a1
+  got a2
+through a function that passes the list on
+  destruct p1
+  got p2
+an element of a local list
+  destruct l2
+  got l1
+a field of an argument object
+  destruct holder
+  got h
+what hangs on the returned element goes along
+  destruct c2
+  got c1 -> c-inner
+  destruct c1
+  destruct c-inner
+statement temporaries: an element of a list of a temporary
+  destruct holder
+  got m
+passed on to another call
+  destruct s2
+  show s1
+  destruct s1
+  after
+a bare call statement
+  destruct n2
+  destruct n1
+  after
+in a method
+  destruct u1
+  got u2
+  destruct u2
+end
+  destruct a2
+  destruct p2
+  destruct l1
+  destruct h
+  destruct m

@@ -1,0 +1,28 @@
+// `int lambda<int>` promises a number without a unit, as an `int` a method returns: a lambda that came through `any` and gives another is found at the call
+class W {
+    public static undefined Print(int lambda<int> f) { print(f(1)) }
+    public static undefined Var(int lambda<int> f) { var r = f(1); print(r) }
+    public static undefined Any(int lambda<int> f) { any q = f(1); print(q) }
+    public static undefined Sum(float lambda<int> f) { print(f(1) * 2) }
+    public static int Give(int lambda<int> f) { return f(1) }
+    public static undefined Drop(int lambda<int> f) { f(1); print("dropped") }
+    public static undefined Open(any lambda<int> f) { print(f(1)) }
+    public static undefined Of<T>(T lambda<int> f) { print(f(1)) }
+}
+any meters = (int x) => x * 1m
+any seconds = (int x) => 1.5s
+any plain = (int x) => x + 1
+any nothing = (int x) => undefined
+try { W.Print(meters) } catch (UnitMismatchException e) { print("Print meters: " + e.Message) }
+try { W.Var(meters) } catch (UnitMismatchException e) { print("Var meters: " + e.Message) }
+try { W.Any(meters) } catch (UnitMismatchException e) { print("Any meters: " + e.Message) }
+try { W.Sum(seconds) } catch (UnitMismatchException e) { print("Sum seconds: " + e.Message) }
+try { W.Drop(meters) } catch (UnitMismatchException e) { print("Drop meters: " + e.Message) }
+try { print(W.Give(meters)) } catch (UnitMismatchException e) { print("Give: " + e.Message) }
+W.Print(plain); W.Var(plain); W.Any(plain); W.Sum(plain); W.Drop(plain); print(W.Give(plain))
+W.Print(nothing); W.Any(nothing)
+W.Open(meters)
+W.Of<int:m>(meters)
+var own = (int x) => 2m
+print(own(1))
+//# name: the result of an int or float lambda has no unit

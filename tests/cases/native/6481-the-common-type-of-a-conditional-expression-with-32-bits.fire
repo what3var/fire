@@ -1,0 +1,20 @@
+#intwidth 32
+#floatwidth 32
+bool t = true
+bool n = false
+int[64] big = 3000000000
+int i = 5
+print((n ? big : i) * 2000000000)
+print((t ? big : i) * 2)
+var v = n ? big : 5
+v = v * 2000000000
+print(v)
+word w = 60000!word
+print((t ? w : i) / 7)
+print((t ? w : i) is of float)
+float k = t ? w : i
+print(k)
+float[64] f = 0.1
+float g = 0.1
+print((t ? f : g) is of float)
+//# name: ?: and ?? of numbers with a width in a 32-bit program: int[64] and int are int[64], word and int a number that holds both, float[64] wins

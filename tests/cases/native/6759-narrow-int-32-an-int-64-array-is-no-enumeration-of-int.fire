@@ -1,0 +1,5 @@
+// The numbers of an `int[64]` array may be larger than an `int`: it is no enumeration of them
+#intwidth 32
+int[64] w[] = [5000000000]
+IEnumerable<int> e = w
+//# name: #intwidth 32: an int[64] array is no IEnumerable<int>

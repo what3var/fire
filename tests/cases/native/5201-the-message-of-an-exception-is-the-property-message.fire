@@ -1,0 +1,46 @@
+// `Message` is a property of Exception (SPEC 7.1, since December 2026 - before, `message` was a public field; it is the protected field behind it
+// now): it implements IException's `Message` as any property implements an interface property. A derived class sets it in its constructor
+// (`this.Message = ...`, or still `this.message = ...`) or through `base(...)`; it is read and written through the class, IException, an interface
+// derived from it and `any`; `print(e)`, the exceptions of the runtime and the other members of the prelude's exceptions (Index, Length,
+// ExpectedUnit, ActualUnit, the StackFrame's Function, File, Line) are PascalCase too. The VM and the native build the same; an exception nobody
+// catches ends the program with `Class: Message`.
+interface INamed : IException { string Name { get; } }
+class Timeout : Exception {
+    public int seconds
+    construct(int seconds) { this.Message = "no answer after " + seconds + "s"; this.seconds = seconds }
+}
+class Refused : Exception, INamed {
+    construct(string host) : base("refused by " + host) { }
+    public string Name { get { return "refused" } }
+}
+class Quiet : Exception {
+    construct() { }
+}
+// (as before December 2026: a class that declares its own field `message` shares the protected field behind `Message`)
+class Legacy : Exception {
+    public string message
+    construct(string m) { this.message = m }
+}
+class Loud : Timeout {
+    construct() : base(1) { this.Message = this.Message.ToUpper() }
+}
+try { throw new Timeout(5) } catch (Timeout e) { print(e.Message + " | " + e.seconds + " | " + e) }
+try { throw new Refused("db") } catch (INamed e) { print(e.Name + ": " + e.Message); e.Message = "changed"; print(e) }
+try { throw new Quiet() } catch (e) { print("[" + e.Message + "] " + e) }
+try { throw new Loud() } catch (IException e) { print(e.Message) }
+try { throw new Legacy("legacy") } catch (e) { print(e.Message + " | " + e) }
+any dyn = new Refused("dyn")
+dyn.Message = dyn.Message + "!"
+print(dyn.Message + " " + dyn)
+Exception plain = new Exception()
+print("[" + plain.Message + "] " + (plain.Message == ""))
+try { int z = 0; print(1 / z) } catch (DivideByZeroException e) { print(e.Message) }
+int a[] = new int[2]
+try { a[3] = 1 } catch (IndexOutOfBoundsException e) { print(e.Message + " " + e.Index + " " + e.Length) }
+try { any m = 1m; any s = 1s; print(m + s) } catch (UnitMismatchException e) { print(e.Message + " | " + e.ExpectedUnit + " | " + e.ActualUnit) }
+class Thrower {
+    public static int Go() { throw new Timeout(2) }
+}
+try { Thrower.Go() } catch (e) { var f = e.Frames[0]; print(f.Function + " " + (f.Line > 0)) }
+throw new Refused("the end")
+//# name: Abbruch: the message of an exception is the property Message (set in constructors, through interfaces and any; runtime exceptions; VM and native)

@@ -23,7 +23,7 @@ contains "module core: from the cache"
 run $OUT/app2/app
 expect-text "42 5 v2\n"
 # die Schnittstelle einer Bibliothek aendert sich - auch die Bibliothek, die sie braucht, wird neu gebaut
-sh sed -i 's/^        int Get() { return this.n }$/        int Get() { return this.n }\n        int Twice() { return this.n * 2 }/' Lib/lib.script && grep -q Twice Lib/lib.script
+sh sed -i 's/^        public int Get() { return this.n }$/        public int Get() { return this.n }\n        public int Twice() { return this.n * 2 }/' Lib/lib.script && grep -q Twice Lib/lib.script
 forge build All.firesln -p App --engine native --toolchain gcc -o $OUT/app3/app
 contains "module Lib: built in"
 contains "module Lib2: built in"

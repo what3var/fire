@@ -1,7 +1,7 @@
-/* native/forge/model/meshmodel.c - the mesh models (`.fmesh`, docs/graphics/models.md) as forge turns them into the model file (Phase D 4):
- * src/fire.Compiler/MeshModel.cs (commit 6c1b0f0e), the part a build uses - CreateDefault (AddBox), Parse, Normal (Newell's), ToF3d. The parts and
- * animations are those of the block models (model/blockmodel.c). The editing (extrude, mirror, weld, the text of ToJson, picking) is spark's and stays
- * in C#. */
+/* native/forge/model/meshmodel.c - the mesh models (`.fmesh`, docs/graphics/models.md) as forge turns them into the model file:
+ * the part a build uses - mmCreateDefault (a box), mmParse, the normal of a face (Newell's), the model file. The parts and
+ * animations are those of the block models (model/blockmodel.c). The editing (extrude, mirror, weld, writing the text, picking) is in spark
+ * (tools/spark/ext/mesh). */
 
 typedef struct MmFace { int* v; int n; int color, part; } MmFace;
 typedef struct MmModel {

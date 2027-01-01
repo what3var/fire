@@ -1,0 +1,8 @@
+#import "ui"
+namespace Vendor {
+    [Markup]
+    class Gauge : UI.StackPanel {
+        public int Level = 3
+        construct() : base() { }
+    }
+}

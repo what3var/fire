@@ -1,0 +1,44 @@
+#import "http"
+#import "usb"
+#import "io"
+#import "time"
+// The settings a program can change: redirects of the client, the size of a request, the download, a WebSocket; the code of a UsbException.
+var probe = new Net.TcpListener("127.0.0.1", 0)
+var port = probe.Port
+probe.Close()
+fire {
+    var server = new Http.Server("127.0.0.1", port)
+    server.MaxBodyBytes = 10
+    server.ReadTimeout = 5000
+    server.Route("GET", "/loop", func (r) => Http.Response.Redirect("/loop"))
+    server.Route("POST", "/size", func (r) => "" + r.Body.length)
+    server.Route("GET", "/agent", func (r) => Http.Response.FromText(r.Headers.Get("user-agent")))
+    var served = 0
+    while (served < 9) {
+        if (server.ServeOne(10000)) { served = served + 1 }
+    }
+    server.Close()
+}
+Sleep(400)
+var site = "http://127.0.0.1:" + port
+var client = new Http.Client()
+print(client.MaxRedirects + " " + (client.Tls == undefined))
+client.Tls = new Tls.Options()
+client.Tls.CaPem = "an own CA"
+client.MaxRedirects = 2
+try { client.Get(site + "/loop") } catch (Http.HttpException e) { print(e.Code + " " + e.Message) }
+print(client.Post(site + "/size", "0123456789").Text())
+print(client.Post(site + "/size", "0123456789x").Status)
+
+var path = IO.Path.Combine(IO.Path.GetTempPath(), "fire-6548-" + port + ".txt")
+var d = new Http.Download(site + "/agent", path)
+d.UserAgent = "a test"
+d.Timeout = 5000
+print(d.Run() + " " + IO.File.ReadAllText(path))
+IO.File.Delete(path)
+var loop = new Http.Download(site + "/loop", path)
+loop.MaxRedirects = 1
+print(loop.Run() + " " + loop.Error)
+client.Get(site + "/agent")
+
+try { throw new Usb.NotFoundException("none") } catch (Usb.UsbException e) { print(e.Code) }

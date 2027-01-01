@@ -1,16 +1,16 @@
 class Person {
-    string name
+    public string name
     construct(string name) { this.name = name }
     destruct() { print("bye " + this.name) }
-    string Greet() { return "hi " + this.name }
-    Rename(string n) { this.name = n + "!" }
+    public string Greet() { return "hi " + this.name }
+    public Rename(string n) { this.name = n + "!" }
 }
 class Maker {
-    static string Join(string a, string b) {
+    public static string Join(string a, string b) {
         var r = a + "-" + b
         return r
     }
-    static string Pick(int i) {
+    public static string Pick(int i) {
         if (i > 0) { return "positive" }
         var inner = "non" + "-" + "positive"
         return inner

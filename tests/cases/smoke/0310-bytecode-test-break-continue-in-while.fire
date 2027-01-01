@@ -10,5 +10,5 @@ while (i < 10) {
     print(i)
 }
 print("done")
-//# note: what the test program said to expect (for a reader, it was not checked): 1 / 2 / 4 / 5 / done
+//# note: what to expect, for a reader (not checked): 1 / 2 / 4 / 5 / done
 //# name: Bytecode-Test: break/continue in while

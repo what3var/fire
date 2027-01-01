@@ -1,10 +1,10 @@
 #import "time"
 catch threads(Exception e) {
-    print("thread failed: " + e.message)
+    print("thread failed: " + e.Message)
     print(e.StackTrace)
 }
 class Job {
-    static undefined Run() { throw new Exception("boom") }
+    public static undefined Run() { throw new Exception("boom") }
 }
 fire { Job.Run() }
 Sleep(300ms)

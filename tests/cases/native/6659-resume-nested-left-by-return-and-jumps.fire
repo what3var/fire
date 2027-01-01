@@ -1,0 +1,46 @@
+// After the resume inside its own `try` the program leaves the handler's block by a jump, a return or an exception: what the handler had is gone already, the
+// blocks that are open are left as ever.
+class D {
+    public string n
+    construct(string n) { this.n = n }
+    destruct() { print("  ~" + this.n) }
+}
+
+class P {
+    public static string F(int how) {
+        for (int i = 0; i < 2; i++) {
+            D round = new D("round " + i)
+            int n = 0
+            try { throw new Exception("one") }
+            catch (e) {
+                D c1 = new D("catch e")
+                try {
+                    D body = new D("body")
+                    try {
+                        n++
+                        if (n == 1) { throw e }
+                        if (how == 0) { return "return" }
+                        if (how == 1) { continue }
+                        if (how == 2) { break }
+                        if (how == 3) { throw new Exception("another") }
+                        print("nothing")
+                    } catch (f) {
+                        D c2 = new D("catch f")
+                        if (f.Message == "another") { return "by an exception" }
+                        throw new Exception("two")
+                    }
+                } catch (g) {
+                    D c3 = new D("catch g")
+                    e.resume()
+                }
+            }
+        }
+        return "end"
+    }
+}
+
+for (int how = 0; how < 5; how++) {
+    print("how " + how)
+    print(P.F(how))
+}
+//# name: Resume: the block of a handler that was left inside its own `try` ends by return, break, continue, an exception

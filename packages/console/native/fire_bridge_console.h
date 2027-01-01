@@ -23,7 +23,7 @@ static int fire_con_live(void) {
 #ifdef FIRE_LIBRARY
 static uint8_t g_conIn[256];
 static int g_conInPos = 0, g_conInLen = 0, g_conInEnd = 0;
-static void fire_con_plainWrite(const char* s, uint32_t n) {
+static void fire_con_plainWrite(const char* s, size_t n) {
     const fire_host* host = libraryHost();
     if (host && host->std_write && n > 0) host->std_write(1, (const uint8_t*)s, (int32_t)n);
 }
@@ -38,7 +38,7 @@ static int fire_con_plainPeek(void) {
 }
 static int fire_con_plainGet(void) { int c = fire_con_plainPeek(); if (c >= 0) g_conInPos++; return c; }
 #else
-static void fire_con_plainWrite(const char* s, uint32_t n) { if (n > 0) fwrite(s, 1, n, stdout); }
+static void fire_con_plainWrite(const char* s, size_t n) { if (n > 0) fwrite(s, 1, n, stdout); }
 static void fire_con_plainFlush(void) { fflush(stdout); }
 static int fire_con_plainPeek(void) { int c; fflush(stdout); c = getc(stdin); if (c >= 0) ungetc(c, stdin); return c; }
 static int fire_con_plainGet(void) { fflush(stdout); return getc(stdin); }
@@ -58,14 +58,15 @@ static int fire_con_plainKey(FireConKey* k) {
 }
 
 /* the text of a string in UTF-8 (malloc; NULL: out of memory) */
-static char* fire_con_utf8(Value v, uint32_t* length) {
+static char* fire_con_utf8(Value v, size_t* length) {
     const Str* s;
     char* out;
-    uint32_t i, n = 0;
+    FireLen i;
+    size_t n = 0;
     *length = 0;
     if (v.kind != K_String) return NULL;
     s = strOf(v);
-    out = (char*)malloc((size_t)s->length * 3 + 1);
+    out = (char*)malloc(blockSize(1, s->length, 3));
     if (out == NULL) return NULL;
     for (i = 0; i < s->length; i++) {
         uint32_t c = s->data[i];
@@ -84,10 +85,15 @@ static char* fire_con_utf8(Value v, uint32_t* length) {
 /* ---- the natives (called as fire_console_Name; the fire name is __ConName) --------------------------------------------------------------------------- */
 static Value fire_console_IsConsole(void) { return Bool(fire_con_live() == 1); }
 static Value fire_console_Write(Value text) {
-    uint32_t n;
+    size_t n, at = 0;
     char* s = fire_con_utf8(text, &n);
-    if (s == NULL) return Undef();
-    if (fire_con_live()) fire_con_write(s, n); else fire_con_plainWrite(s, n);
+    if (s == NULL) { if (text.kind == K_String) allocFailed(); return Undef(); }
+    while (at < n) {   /* (in parts an `int` counts, none ends inside a character) */
+        size_t part = (size_t)bytesStep((int64_t)(n - at));
+        while (at + part < n && ((unsigned char)s[at + part] & 0xC0) == 0x80 && part > 1) part--;
+        if (fire_con_live()) fire_con_write(s + at, (uint32_t)part); else fire_con_plainWrite(s + at, part);
+        at += part;
+    }
     free(s);
     return Undef();
 }

@@ -1,0 +1,12 @@
+#using UI
+namespace App {
+    class Main : WinBase {
+        construct() : base() { }
+    }
+}
+try {
+    var w = new App.Main()
+    print("made")
+} catch (e) {
+    print("caught " + e.Message)
+}

@@ -1,0 +1,401 @@
+namespace UI.Code {
+    // The colours of fire (an ILexer): keywords, the type words, numbers (with units and the forms 0x.., 0b.., 1_000), strings ("...", $"...{x}...",
+    // '.'), comments (// and /* */ over several lines), directives (#import, #if ...) and operators; a cast (`x!int`, `n$byte`, `copy!List<int> x`)
+    // in the colour of a type, operator and type together, and `out` of a variance (`<out T>`) as a word. States: 0 code, 1 inside a block comment.
+    class FireLexer : UI.Code.ILexer {
+        HashSet<string> keywords
+        HashSet<string> types
+
+        construct() {
+            this.keywords = new HashSet<string>()
+            this.types = new HashSet<string>()
+            var words = ["var", "func", "class", "construct", "destruct", "return", "if", "else", "while", "do", "for", "foreach", "in", "on", "new", "base", "this",
+                "try", "catch", "finally", "throw", "extern", "unsafe", "interface", "readonly", "override", "static", "public", "private", "protected", "namespace",
+                "enum", "with", "extends", "switch", "case", "default", "break", "continue", "fire", "taking", "handover", "operator", "sync", "flat", "copy", "take",
+                "replace", "leave", "terminate", "actor", "process", "and", "or", "is", "of", "from", "under", "alive", "temporary", "local", "where", "frozen", "map", "get", "set", "delete", "probe", "silence",
+                "trust", "inline", "global", "changed", "changing", "coerce"]
+            foreach (w in words) { this.keywords.Add(w) }
+            var typeWords = ["bool", "int", "float", "char", "string", "byte", "word", "any", "lambda", "defined", "void"]
+            foreach (t in typeWords) { this.types.Add(t) }
+        }
+
+        public defined int StartState() { return 0 }
+
+        // `undefined` in front of a type (`undefined T TryReceive()`, `undefined int x`): a word follows on the line that is no keyword (`x == undefined and y`)
+        // and no name of a method without a result (`undefined Close()`).
+        bool IsTypeMark(string line, defined int end) {
+            defined int p = end
+            while (p < line.Length && line.CharAt(p).ToInt() == 32) { p = p + 1 }
+            if (p == end || p >= line.Length || !UI.Code.FireLexer.IsLetter(line.CharAt(p).ToInt())) { return false }
+            defined int q = p
+            while (q < line.Length && (UI.Code.FireLexer.IsLetter(line.CharAt(q).ToInt()) || UI.Code.FireLexer.IsDigit(line.CharAt(q).ToInt()))) { q = q + 1 }
+            return !(q < line.Length && line.CharAt(q).ToInt() == 40) && !this.keywords.Contains(line.Substring(p, q - p))
+        }
+
+        static bool IsLetter(defined int c) { return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c >= 0xC0 }
+        static bool IsDigit(defined int c) { return c >= 48 && c <= 57 }
+
+        // A '!' or '$' at `at` that is a cast (docs/spec/TYPING.md 4.2.1): a suffix that touches its value - a name, a number, ')', ']', a quote -
+        // not a prefix (`!x`, `a && !b`, `copy !x`) and not `!=`.
+        static bool IsCastAt(string line, defined int at) {
+            if (at < 1) { return false }
+            var op = line.CharAt(at).ToInt()
+            if (op == 33 && at + 1 < line.Length && line.CharAt(at + 1).ToInt() == 61) { return false }
+            var b = line.CharAt(at - 1).ToInt()
+            return UI.Code.FireLexer.IsLetter(b) || UI.Code.FireLexer.IsDigit(b) || b == 41 || b == 93 || b == 34 || b == 39
+        }
+
+        // The end of the type after a cast operator from `from`: a name, its type arguments `<...>` (when no name, number or '(' follows them, as the
+        // parser reads `a!b < c > (d)`), widths and array brackets (`int[8]`, `byte[]`, `int[8][]`). Nothing there (`x!` from the context): `from`.
+        static defined int CastTypeEnd(string line, defined int from) {
+            var n = line.Length
+            defined int p = from
+            if (p >= n || !UI.Code.FireLexer.IsLetter(line.CharAt(p).ToInt())) { return p }
+            while (p < n && (UI.Code.FireLexer.IsLetter(line.CharAt(p).ToInt()) || UI.Code.FireLexer.IsDigit(line.CharAt(p).ToInt()))) { p = p + 1 }
+            if (p < n && line.CharAt(p).ToInt() == 60) {
+                defined int depth = 0
+                defined int q = p
+                while (q < n) {
+                    var ch = line.CharAt(q).ToInt()
+                    if (ch == 60) { depth = depth + 1 }
+                    else if (ch == 62) {
+                        depth = depth - 1
+                        if (depth == 0) { break }
+                    } else if (!(UI.Code.FireLexer.IsLetter(ch) || UI.Code.FireLexer.IsDigit(ch) || ch == 32 || ch == 44 || ch == 46 || ch == 91 || ch == 93 || ch == 58)) { break }
+                    q = q + 1
+                }
+                if (q < n && depth == 0) {
+                    defined int after = q + 1
+                    while (after < n && line.CharAt(after).ToInt() == 32) { after = after + 1 }
+                    var next = after < n ? line.CharAt(after).ToInt() : 0
+                    if (!(UI.Code.FireLexer.IsLetter(next) || UI.Code.FireLexer.IsDigit(next) || next == 40 || next == 34)) { p = q + 1 }
+                }
+            }
+            while (p < n && line.CharAt(p).ToInt() == 91) {
+                defined int r = p + 1
+                while (r < n && UI.Code.FireLexer.IsDigit(line.CharAt(r).ToInt())) { r = r + 1 }
+                if (r >= n || line.CharAt(r).ToInt() != 93) { break }
+                p = r + 1
+            }
+            return p
+        }
+
+        // `out` in the type parameters of an interface (`interface ISource<out T>`, `<in K, out V>`): a word there - otherwise a name.
+        static bool IsVariance(string line, defined int start, defined int end) {
+            defined int b = start - 1
+            while (b >= 0 && line.CharAt(b).ToInt() == 32) { b = b - 1 }
+            if (b < 0 || (line.CharAt(b).ToInt() != 60 && line.CharAt(b).ToInt() != 44)) { return false }
+            defined int a = end
+            while (a < line.Length && line.CharAt(a).ToInt() == 32) { a = a + 1 }
+            return a < line.Length && a > end && UI.Code.FireLexer.IsLetter(line.CharAt(a).ToInt())
+        }
+
+        // `generic` before a class name (`generic List items`, `x is generic List`, `x!generic List`): the type form "a List with whatever type
+        // arguments" (docs/spec/TYPES.md). A name everywhere else - `generic = 1`, `generic.Count`, `generic lambda`.
+        static bool IsGenericForm(string line, defined int end) {
+            defined int a = end
+            while (a < line.Length && line.CharAt(a).ToInt() == 32) { a = a + 1 }
+            if (a == end || a >= line.Length) { return false }
+            var ch = line.CharAt(a).ToInt()
+            return ch >= 65 && ch <= 90
+        }
+
+        // The word before `start` on the line (white space between them; "" when something else stands there).
+        static string WordBefore(string line, defined int start) {
+            defined int b = start - 1
+            while (b >= 0 && (line.CharAt(b).ToInt() == 32 || line.CharAt(b).ToInt() == 9)) { b = b - 1 }
+            defined int e = b + 1
+            while (b >= 0 && (UI.Code.FireLexer.IsLetter(line.CharAt(b).ToInt()) || UI.Code.FireLexer.IsDigit(line.CharAt(b).ToInt()))) { b = b - 1 }
+            return line.Substring(b + 1, e - b - 1)
+        }
+
+        // The contextual words `is`, `of`, `from`, `under`, `alive`, `temporary`, `local`, `where` (names elsewhere: `string where = "x"`, `bool is = ...`) - a word only where
+        // it means something, as the parser and the completion of forge serve read them: `is` between an operand and a word (`x is of T`, `x is in "m"`),
+        // `of`, `under`, `alive`, `temporary`, `local` after `is` (`global` is a keyword), `from` after `is` or `coerce`, `where` after the head of a generic class or method (`>` or `)`) before a name.
+        static bool IsContextWordHere(string line, defined int start, defined int end, string name) {
+            defined int a = end
+            while (a < line.Length && (line.CharAt(a).ToInt() == 32 || line.CharAt(a).ToInt() == 9)) { a = a + 1 }
+            var nextIsWord = a < line.Length && a > end && UI.Code.FireLexer.IsLetter(line.CharAt(a).ToInt())
+            defined int b = start - 1
+            while (b >= 0 && (line.CharAt(b).ToInt() == 32 || line.CharAt(b).ToInt() == 9)) { b = b - 1 }
+            var before = b >= 0 ? line.CharAt(b).ToInt() : 0
+            if (name == "is") {
+                return nextIsWord && b < start - 1 && (UI.Code.FireLexer.IsLetter(before) || UI.Code.FireLexer.IsDigit(before) || before == 41 || before == 93 || before == 34 || before == 39)
+            }
+            if (name == "where") { return nextIsWord && (before == 62 || before == 41) }
+            if (name == "frozen") { return nextIsWord }
+            if (name == "map") { return end + 1 < line.Length && line.CharAt(end).ToInt() == 33 && line.CharAt(end + 1).ToInt() != 61 }      // (`map!T x`)
+            var word = UI.Code.FireLexer.WordBefore(line, start)
+            if (name == "from") { return word == "is" || word == "coerce" }
+            return word == "is"
+        }
+
+        static bool IsContextWord(string name) { return name == "is" || name == "of" || name == "from" || name == "under" || name == "alive" || name == "temporary" || name == "local" || name == "where" || name == "frozen" || name == "map" }
+
+        // ---- the names of classes, interfaces and enums ----
+        // The lexer knows no declarations; it takes a name for one where only a type can stand: behind `class`, `frozen`, `interface`, `enum`, `new`, `is of`, in the bases
+        // of a class, in type arguments, before another name (`Box b`, `public List<Box> Make(`), in a cast - and in an expression the capitals in front of a
+        // member (`Math.Round`, `UI.Theme.Mix`, `Backdrop.Mica`). Of a name with its namespace the last part counts (`UI.Code.Palette`).
+
+        // up to here the names are type arguments (or the type of a cast)
+        defined int listEnd = 0
+        // the part of the dotted name at hand that is the type (-1: none)
+        defined int typeAt = -1
+        // the head of a class (or its `where`): 1 seen, 2 behind the `:`
+        defined int head = 0
+
+        static defined int SkipName(string line, defined int from) {
+            defined int p = from
+            while (p < line.Length && (UI.Code.FireLexer.IsLetter(line.CharAt(p).ToInt()) || UI.Code.FireLexer.IsDigit(line.CharAt(p).ToInt()))) { p = p + 1 }
+            return p
+        }
+        static defined int SkipSpace(string line, defined int from) {
+            defined int p = from
+            while (p < line.Length && (line.CharAt(p).ToInt() == 32 || line.CharAt(p).ToInt() == 9)) { p = p + 1 }
+            return p
+        }
+        static defined int At(string line, defined int at) { return at >= 0 && at < line.Length ? line.CharAt(at).ToInt() : 0 }
+
+        // The end of the type arguments `<...>` that start at `from` (behind the `>`); -1 when it is no such list (a comparison).
+        static defined int ListEnd(string line, defined int from) {
+            if (UI.Code.FireLexer.At(line, from) != 60) { return -1 }
+            defined int depth = 0
+            for (defined int q = from; q < line.Length; q = q + 1) {
+                var ch = line.CharAt(q).ToInt()
+                if (ch == 60) { depth = depth + 1 }
+                else if (ch == 62) {
+                    depth = depth - 1
+                    if (depth == 0) { return q + 1 }
+                } else if (!(UI.Code.FireLexer.IsLetter(ch) || UI.Code.FireLexer.IsDigit(ch) || ch == 32 || ch == 44 || ch == 46 || ch == 91 || ch == 93 || ch == 58)) { return -1 }
+            }
+            return -1
+        }
+
+        // Looks at the dotted name that starts at `start`: sets typeAt (and listEnd, when type arguments follow).
+        undefined LookAtName(string line, defined int start) {
+            this.typeAt = -1
+            // the parts: how many, how many of them in front start with a capital, where the last ones start
+            defined int parts = 0
+            defined int capitals = 0
+            defined int lastCapital = -1
+            defined int beforeLastCapital = -1
+            defined int last = start
+            defined int end = start
+            while (true) {
+                last = end
+                var c = line.CharAt(last).ToInt()
+                if (capitals == parts && c >= 65 && c <= 90) {
+                    capitals = capitals + 1
+                    beforeLastCapital = lastCapital
+                    lastCapital = last
+                }
+                parts = parts + 1
+                end = UI.Code.FireLexer.SkipName(line, last)
+                if (UI.Code.FireLexer.At(line, end) != 46 || !UI.Code.FireLexer.IsLetter(UI.Code.FireLexer.At(line, end + 1))) { break }
+                end = end + 1
+            }
+            var word = UI.Code.FireLexer.WordBefore(line, start)
+            if (word == "namespace") { return }
+            if (start < this.listEnd) {
+                // (the name of a parameter in `lambda<int count>`: a type stands before it)
+                if (word == "" || word == "out" || word == "in" || word == "defined" || word == "undefined" || word == "generic") { this.typeAt = last }
+                return
+            }
+            var isType = this.head == 2 || word == "class" || word == "frozen" || word == "interface" || word == "enum" || word == "new" || word == "of" || word == "extends" || word == "generic"
+            defined int p = end
+            var list = UI.Code.FireLexer.ListEnd(line, end)
+            if (list > 0) {
+                this.listEnd = list
+                p = list
+                // (`Make<Item>(...)` is a method)
+                if (UI.Code.FireLexer.At(line, p) != 40) { isType = true }
+            }
+            while (UI.Code.FireLexer.At(line, p) == 91) {
+                defined int r = p + 1
+                while (UI.Code.FireLexer.IsDigit(UI.Code.FireLexer.At(line, r))) { r = r + 1 }
+                if (UI.Code.FireLexer.At(line, r) != 93) { break }
+                p = r + 1
+            }
+            if (!isType) {
+                var next = UI.Code.FireLexer.SkipSpace(line, p)
+                if (next > p && UI.Code.FireLexer.IsLetter(UI.Code.FireLexer.At(line, next))) {
+                    var nextEnd = UI.Code.FireLexer.SkipName(line, next)
+                    var after = line.Substring(next, nextEnd - next)
+                    var first = line.Substring(start, end - start)
+                    if (first == "ref" || first == "out") { return }
+                    if (UI.Code.FireLexer.IsContextWord(after)) { isType = !UI.Code.FireLexer.IsContextWordHere(line, next, nextEnd, after) }
+                    else if (this.keywords.Contains(after)) { isType = after == "operator" || (after == "this" && UI.Code.FireLexer.At(line, nextEnd) == 91) }
+                    else { isType = !this.types.Contains(after) }
+                }
+            }
+            if (isType) { this.typeAt = last }
+            else if (capitals == parts) { this.typeAt = beforeLastCapital }
+            else { this.typeAt = lastCapital }
+        }
+
+        // The spans of a cast from its operator to `end`: the colour of a type, the names of classes in theirs.
+        undefined AddCast(string line, defined int from, defined int end, UI.Code.Spans spans) {
+            spans.Add(from, 1, 2)
+            defined int p = from + 1
+            while (p < end) {
+                if (!UI.Code.FireLexer.IsLetter(line.CharAt(p).ToInt())) {
+                    spans.Add(p, 1, 2)
+                    p = p + 1
+                    continue
+                }
+                var q = UI.Code.FireLexer.SkipName(line, p)
+                var name = line.Substring(p, q - p)
+                if (this.types.Contains(name) || this.keywords.Contains(name) || name == "undefined") { spans.Add(p, q - p, 2) }
+                else if (UI.Code.FireLexer.At(line, q) == 46) { spans.Add(p, q - p, 8) }
+                else { spans.Add(p, q - p, 13) }
+                p = q
+            }
+        }
+
+        // The end of a type with its namespace (`x!UI.Code.Palette`) that CastTypeEnd ended at the first point: capitals behind the points, no call.
+        static defined int QualifiedEnd(string line, defined int from, defined int end) {
+            defined int p = end
+            var c = UI.Code.FireLexer.At(line, from)
+            if (c < 65 || c > 90) { return p }
+            while (UI.Code.FireLexer.At(line, p) == 46) {
+                var next = UI.Code.FireLexer.At(line, p + 1)
+                if (next < 65 || next > 90 || UI.Code.FireLexer.At(line, UI.Code.FireLexer.SkipName(line, p + 1)) == 40) { break }
+                p = UI.Code.FireLexer.CastTypeEnd(line, p + 1)
+            }
+            return p
+        }
+
+        public defined int Lex(string line, defined int state, UI.Code.Spans spans) {
+            spans.Clear()
+            this.listEnd = 0
+            this.typeAt = -1
+            this.head = 0
+            var n = line.Length
+            defined int i = 0
+            if (state == 1) {
+                // inside a block comment: up to its end
+                defined int close = trust line.IndexOf("*/")
+                if (close < 0) {
+                    spans.Add(0, n, 5)
+                    return 1
+                }
+                spans.Add(0, close + 2, 5)
+                i = close + 2
+            }
+            // a directive: the whole line (from the # on, after white space)
+            var first = i
+            while (first < n && (line.CharAt(first).ToInt() == 32 || line.CharAt(first).ToInt() == 9)) { first = first + 1 }
+            if (state == 0 && first < n && line.CharAt(first).ToInt() == 35 && first + 1 < n && UI.Code.FireLexer.IsLetter(line.CharAt(first + 1).ToInt())) {
+                // #import "x": the directive, then the string
+                var end = first + 1
+                while (end < n && UI.Code.FireLexer.IsLetter(line.CharAt(end).ToInt())) { end = end + 1 }
+                spans.Add(first, end - first, 6)
+                i = end
+            }
+            while (i < n) {
+                var c = line.CharAt(i).ToInt()
+                if (c == 47 && i + 1 < n && line.CharAt(i + 1).ToInt() == 47) {
+                    spans.Add(i, n - i, 5)
+                    return 0
+                }
+                if (c == 47 && i + 1 < n && line.CharAt(i + 1).ToInt() == 42) {
+                    defined int close = trust line.IndexOf("*/", i + 2)
+                    if (close < 0) {
+                        spans.Add(i, n - i, 5)
+                        return 1
+                    }
+                    spans.Add(i, close + 2 - i, 5)
+                    i = close + 2
+                    continue
+                }
+                if (c == 34 || (c == 36 && i + 1 < n && line.CharAt(i + 1).ToInt() == 34)) {
+                    defined int j = i + 1
+                    if (c == 36) { j = i + 2 }
+                    while (j < n) {
+                        var d = line.CharAt(j).ToInt()
+                        if (d == 92) { j = j + 2 }
+                        else if (d == 34) {
+                            j = j + 1
+                            break
+                        } else { j = j + 1 }
+                    }
+                    if (j > n) { j = n }
+                    spans.Add(i, j - i, 4)
+                    i = j
+                    continue
+                }
+                if (c == 39) {
+                    defined int k = i + 1
+                    while (k < n) {
+                        var e = line.CharAt(k).ToInt()
+                        if (e == 92) { k = k + 2 }
+                        else if (e == 39) {
+                            k = k + 1
+                            break
+                        } else { k = k + 1 }
+                    }
+                    if (k > n) { k = n }
+                    spans.Add(i, k - i, 11)
+                    i = k
+                    continue
+                }
+                if (UI.Code.FireLexer.IsDigit(c)) {
+                    defined int m = i + 1
+                    while (m < n) {
+                        var f = line.CharAt(m).ToInt()
+                        // digits, letters (hex digits, a unit right behind the number), _ and a point followed by a digit
+                        if (UI.Code.FireLexer.IsDigit(f) || UI.Code.FireLexer.IsLetter(f)) { m = m + 1 }
+                        else if (f == 46 && m + 1 < n && UI.Code.FireLexer.IsDigit(line.CharAt(m + 1).ToInt())) { m = m + 1 }
+                        else { break }
+                    }
+                    spans.Add(i, m - i, 3)
+                    i = m
+                    continue
+                }
+                if (UI.Code.FireLexer.IsLetter(c)) {
+                    defined int w = i + 1
+                    while (w < n && (UI.Code.FireLexer.IsLetter(line.CharAt(w).ToInt()) || UI.Code.FireLexer.IsDigit(line.CharAt(w).ToInt()))) { w = w + 1 }
+                    var name = line.Substring(i, w - i)
+                    if (UI.Code.FireLexer.IsContextWord(name) && !UI.Code.FireLexer.IsContextWordHere(line, i, w, name)) { spans.Add(i, w - i, 8) }
+                    else if (this.keywords.Contains(name) || (name == "out" && UI.Code.FireLexer.IsVariance(line, i, w))) {
+                        spans.Add(i, w - i, 1)
+                        // (`frozen Point : Base {` is a head, `frozen float:m xs[]` none)
+                        var upper = name == "frozen" ? UI.Code.FireLexer.At(line, UI.Code.FireLexer.SkipSpace(line, w)) : 0
+                        if (name == "class" || name == "interface" || name == "where" || (upper >= 65 && upper <= 90)) { this.head = 1 }
+                    }
+                    else if (this.types.Contains(name) || (name == "generic" && UI.Code.FireLexer.IsGenericForm(line, w))) {
+                        spans.Add(i, w - i, 2)
+                        // (`lambda<int, Box>`)
+                        if (i >= this.listEnd) { this.listEnd = UI.Code.FireLexer.ListEnd(line, w) }
+                    }
+                    else if (name == "undefined" && this.IsTypeMark(line, w)) { spans.Add(i, w - i, 2) }
+                    else if (name == "true" || name == "false" || name == "undefined") { spans.Add(i, w - i, 9) }
+                    else {
+                        // a name; at the start of a dotted one: which part of it is a type
+                        if (i == 0 || line.CharAt(i - 1).ToInt() != 46) { this.LookAtName(line, i) }
+                        spans.Add(i, w - i, i == this.typeAt ? 13 : 8)
+                    }
+                    i = w
+                    continue
+                }
+                if (c == 32 || c == 9) {
+                    i = i + 1
+                    continue
+                }
+                if ((c == 33 || c == 36) && UI.Code.FireLexer.IsCastAt(line, i)) {
+                    // a cast `x!T` / `x$T` (also `x!`, `copy!List<int> x`, `x!int[8][]`): the operator and its type in the colour of a type
+                    var castEnd = UI.Code.FireLexer.QualifiedEnd(line, i + 1, UI.Code.FireLexer.CastTypeEnd(line, i + 1))
+                    this.AddCast(line, i, castEnd, spans)
+                    i = castEnd
+                    continue
+                }
+                // an operator or punctuation
+                spans.Add(i, 1, 7)
+                if (c == 58 && this.head == 1) { this.head = 2 }
+                else if (c == 123) { this.head = 0 }
+                i = i + 1
+            }
+            return 0
+        }
+    }
+}

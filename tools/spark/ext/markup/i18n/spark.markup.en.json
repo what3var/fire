@@ -1,0 +1,118 @@
+{
+  "title": "Markup",
+  "editor": "Markup Designer",
+  "setting": {
+    "mode": "How markup files open",
+    "split": "The design view and the text: one above the other or side by side",
+    "fit": "The design view takes the size of its pane",
+    "designSeconds": "How many seconds a class of the project may run in the design view",
+    "grid": "The grid of absolute containers in the design view (pixels; 0: none; Alt held: none)",
+    "dots": "The dot grid in the absolute containers of the design view",
+    "guides": "Guide lines (snaplines) while moving or resizing in an absolute container (Alt held: none)"
+  },
+  "tool": {
+    "mode": "View",
+    "insert": "Insert element",
+    "fit": "Fit",
+    "fit.tip": "The design view takes the size of its pane (off: the Width and Height of the markup)",
+    "refresh": "Refresh",
+    "refresh.tip": "Draw the design view again",
+    "script": "Script",
+    "script.tip": "The fire code forge makes of the markup (read only)",
+    "split": "Layout",
+    "split.stacked": "The design view above the text (click: side by side)",
+    "split.side": "The text left of the design view (click: one above the other)",
+    "dots": "Grid",
+    "dots.tip": "Show the grid of the absolute containers as dots (the setting markup.grid gives its size)"
+  },
+  "mode": {
+    "text": "Text",
+    "split": "Text and Design",
+    "design": "Design"
+  },
+  "insert": {
+    "choose": "Insert..."
+  },
+  "design": {
+    "noForge": "The design view needs forge (forge serve is not running).",
+    "failed": "The design view could not be drawn: {reason}",
+    "waiting": "The markup has problems: the design view shows the last picture that could be drawn.",
+    "hung": "did not end (stopped after {seconds} s)",
+    "hungPlain": "The design view did not end within {seconds} s and was stopped.",
+    "place": "Place {tag}: click in the design view, or drag (Esc stops)"
+  },
+  "props": {
+    "none": "No element",
+    "hint": "Put the caret into an element, or click one in the design view.",
+    "unknown": "'{tag}' is no element of the library ui.",
+    "several": "{count} elements"
+  },
+  "category": {
+    "element": "Element",
+    "layout": "Layout",
+    "events": "Events",
+    "other": "Other"
+  },
+  "problem": {
+    "line": "line {line}: {text}",
+    "place": "line {line}, column {column}: {text}"
+  },
+  "script": {
+    "none": "The markup has problems: there is no script."
+  },
+  "status": {
+    "format.formatted": "The document was formatted.",
+    "format.same": "There is nothing to format.",
+    "format.left": "Not formatted: {reason} (line {line})",
+    "format.stale": "The text changed meanwhile: not formatted.",
+    "format.failed": "Formatting failed: {reason}",
+    "design": "Design",
+    "position": "Ln {line}, Col {column}"
+  },
+  "toolbox": {
+    "title": "Toolbox",
+    "none": "Open a markup file (.fxml): its elements are placed from here.",
+    "filter": "Filter",
+    "pointer": "Pointer",
+    "containers": "Containers",
+    "controls": "Controls",
+    "project": "Project"
+  },
+  "menu": {
+    "fill": "Fill",
+    "events": "Events",
+    "events.wait": "(asking forge ...)",
+    "goto": "Go to Tag",
+    "selectAll": "Select All",
+    "selectChildren": "Select Children",
+    "cut": "Cut",
+    "copy": "Copy",
+    "paste": "Paste",
+    "delete": "Delete",
+    "front": "Bring to Front",
+    "back": "Send to Back",
+    "forward": "Bring Forward",
+    "backward": "Send Backward",
+    "parent": "Select Parent",
+    "properties": "Properties",
+    "align": "Align",
+    "align.left": "Lefts",
+    "align.center": "Centers",
+    "align.right": "Rights",
+    "align.top": "Tops",
+    "align.middle": "Middles",
+    "align.bottom": "Bottoms",
+    "size": "Make Same Size",
+    "size.width": "Width",
+    "size.height": "Height",
+    "size.size": "Both",
+    "spread": "Distribute",
+    "spread.hspace": "Horizontally",
+    "spread.vspace": "Vertically",
+    "toggleComment": "Toggle Comment",
+    "formatDocument": "Format Document",
+    "formatSelection": "Format Selection",
+    "codeBehind": "Go to Code-Behind",
+    "script": "Show Generated Script"
+  }
+}

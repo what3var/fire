@@ -1,0 +1,4 @@
+#import "time"
+var t0 = DateTime.UtcNow.Ticks
+print(0)
+print("kernel_us=0")

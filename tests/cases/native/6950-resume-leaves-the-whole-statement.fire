@@ -1,0 +1,86 @@
+// An error of the runtime that is resumed leaves its whole statement (SPEC 7.5): a call is not made, an assignment stores nothing, no branch of an `if` or a `switch` runs, a loop ends;
+// what the statement made until then dies, and the program goes on behind it with the same blocks and the same stack.
+class Box { public int N; public string S; public Box Inner; public undefined Do(int a) { print("do " + a) } }
+class Tmp { public int Id; construct(int id) { this.Id = id } destruct() { print("gone " + this.Id) } }
+class Base { public int V; construct(int v, string s) { this.V = v; print("base " + v + " " + s) } }
+class Der : Base { public int W; construct(Box b) : base(b.N, "ok") { this.W = 1 } }
+class Init { static Box none; public int A = Init.none.N; public int B = 7; public int[8] C = Init.Big(); public static any Big() { return 300 } }
+class T {
+    public static int Sum(Tmp a, int b) { return a.Id + b }
+    public static string Text(Box b) { return "x" + b.S.Length }
+    public static defined int Num(Box b) { return b.N }
+    public static int Branch(Box b) { if (b.N > 3) { return 1 } else { return 2 } }
+    public static undefined Loops(Box n, int zero) {
+        for (int i = 0; i < n.N; i++) { print("no") }
+        for (int i = 0; i < 3; i += 1 / zero) { print("step " + i); i += 2 }
+        for (int i = n.N; i < 1; i++) { print("no") }
+        int k = 0
+        while (T.Sum(new Tmp(20), n.N) > 3) { print("no") }
+        do { k++; print("do " + k) } while (T.Sum(new Tmp(21), n.N) > 3)
+        foreach (var c in n.S) { print("no") }
+        foreach (var a in [1, 2]) {
+            foreach (var b in [10, 20]) {
+                print("in " + (a + b) + n.N)
+                if (b == 20) { a += n.N; print("a " + a); continue 2 }
+                print("b " + b)
+            }
+        }
+    }
+    public static int Final(Box n) {
+        foreach (var i in [1, 2, 3]) {
+            try { print("t" + i + n.N); if (i == 2) { return i } }
+            finally { print("f" + i); try { print("f" + n.N); print("g" + i) } catch (Exception e) { e.resume() } }
+        }
+        return 0
+    }
+    public static undefined Handler(Box n) {
+        foreach (var i in [1, 2]) {
+            try { throw new Exception("own " + i) }
+            catch (Exception e) {
+                foreach (var j in [5, 6]) { print(e.Message + n.N); print("h " + j) }
+                int x = 3
+                x = n.N
+                print("x " + x)
+            }
+        }
+    }
+}
+try {
+    Box n
+    int zero = 0
+    Box q = new Box()
+    int x = 4
+    print("x: " + n.N)
+    x = 3 + n.N; print("x " + x)
+    x += 1 / zero; print("x " + x)
+    q.N = 5; q.N += 7 / zero; print("N " + q.N)
+    int arr[] = [1, 2, 3]
+    arr[1] = n.N; arr[7] = 1; arr[1] += n.N; print("arr " + arr[1])
+    int fresh = n.N; print("fresh " + fresh)
+    var seen = n.S; print("seen " + (seen == undefined))
+    defined int sure = n.N; print("sure " + sure)
+    if (n.N > 3) { print("then") } else if (q.N == 5) { print("else if") } else { print("else") }
+    if (q.N == 0) { print("no") } else if (n.N > 3) { print("then") } else { print("else") }
+    if (T.Sum(new Tmp(1), n.N) > 3) { print("then") } else { print("else") }
+    if (T.Sum(new Tmp(2), n.N) > 3) { print("then") }
+    if (T.Sum(new Tmp(3), q.N) > 3) { print("then 3") } else { print("else") }
+    print("sum " + T.Sum(new Tmp(4), 1 / zero))
+    switch (T.Sum(new Tmp(5), n.N)) { case 1: print("one"); case default: print("default"); }
+    switch (q.N) { case n.N: print("one"); case default: print("default"); }
+    with (n.Inner.Inner) { .N = 1; print("with") }
+    print("text " + T.Text(q)); print("num " + T.Num(n)); print("branch " + T.Branch(n))
+    var d = new Der(n); print("W " + d.W)
+    var init = new Init(); print("init " + (init.A == undefined) + " " + init.B + " " + (init.C == undefined))
+    var lam = (Box b) => b.S; print("lam " + (lam(n) == undefined))
+    x = catch ArgumentException n.N ?? 9; print("caught " + x)
+    x = catch IndexOutOfBoundsException n.N ?? 8; print("not caught " + x)
+    x = 1 + (catch IndexOutOfBoundsException T.Sum(new Tmp(6), n.N) ?? 8); print("not caught " + x)
+    n.Do(1); q.Do(n.N); q.Do(2)
+    delete n.Inner
+    x = q.N > 1 && n.N > 1 ? 1 : 2; print("x " + x)
+    T.Loops(n, zero)
+    T.Handler(n)
+    print("end")
+} catch (Exception e) { print("  ! " + e.Message); e.resume() }
+try { print("final " + T.Final(undefined)) } catch (Exception e) { print("  ! " + e.Message + " " + e.CanResume) }
+//# name: Resume: an error of the runtime leaves the whole statement

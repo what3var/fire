@@ -1,0 +1,46 @@
+namespace Circuits {
+    /// <summary>The input of sound into a circuit: a voltage source that Circuit.ProcessAudio drives with the samples (a full-scale sample is `amplitude`) - or,
+    /// with a `Device` ("default", "sim", a name of Audio.Board.Inputs()), what that sound device records (the kernel fills it itself, docs/circuits/README.md).</summary>
+    class AudioInput : VoltageSource {
+        public defined float AmplitudeRaw
+        string device = ""
+        bool muted = false
+        public defined float Rate = 44100
+        /// <summary>The stream between the device and the source (undefined without a device).</summary>
+        public Circuits.SignalStream Stream
+        /// <summary>Why the device could not be opened ("" when it works or there is none).</summary>
+        public string DeviceError = ""
+
+        construct(defined float amplitude : any = 1, string device = "", defined float rate : any = 44100) : base(0) {
+            this.AmplitudeRaw = Circuits.Units.Volts(amplitude)
+            this.device = device
+            this.Rate = Circuits.Units.Hertz(rate)
+            this.Stream = undefined
+        }
+
+        public defined float:any Amplitude {
+            get { return this.AmplitudeRaw * 1V }
+            set { this.AmplitudeRaw = Circuits.Units.Volts(value) }
+        }
+
+        /// <summary>It gives nothing of what its device records.</summary>
+        public bool Muted {
+            get { return this.muted }
+            set {
+                if (value == this.muted) { return }
+                this.muted = value
+                Circuits.Devices.Close(this)
+            }
+        }
+
+        /// <summary>The sound device it records from ("": none - the program drives it).</summary>
+        public string Device {
+            get { return this.device }
+            set {
+                if (value == this.device) { return }
+                this.device = value
+                Circuits.Devices.Close(this)
+            }
+        }
+    }
+}

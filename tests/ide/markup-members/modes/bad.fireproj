@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "name": "bad",
+  "type": "exe",
+  "entry": "main.fire",
+  "settings": { "markupBinding": "sloppy" }
+}

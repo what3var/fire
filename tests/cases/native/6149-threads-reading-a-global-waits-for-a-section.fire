@@ -1,0 +1,71 @@
+class Pair { public int A
+    public int B
+    construct(int a, int b) { this.A = a
+        this.B = b }
+    public int Sum() { return this.A * 10 + this.B } }
+class Stat {
+    public static int S = 0
+    public static int T = 0
+}
+var x = 0
+var y = 0
+var pair = new Pair(0, 0)
+int nums[] = [0, 0]
+class Read {
+    public static string Globals() { return x + " " + y }
+    public static string Statics() { return Stat.S + " " + Stat.T }
+}
+// One thread writes both halves in a section and lets the other one ask in between: the other sees both halves or none
+class Run {
+    public static undefined Go(string name, int kind) {
+        x = 0; y = 0; Stat.S = 0; Stat.T = 0; pair.A = 0; pair.B = 0; nums[0] = 0; nums[1] = 0
+        var held = new Completion()
+        var held1 = held.Share()
+        var asks = new Completion()
+        var asks1 = asks.Share()
+        var ready = new Completion()
+        var ready1 = ready.Share()
+        var end = new Completion()
+        var end1 = end.Share()
+        fire handover held1 handover asks handover ready {
+            ready.Wait()
+            sync global {
+                x = 1; Stat.S = 1; pair.A = 1; nums[0] = 1
+                var own = Read.Globals()
+                held1.Set(1)
+                while (!asks.IsDone) { }
+                var n = 0
+                while (n < 100000) { n = n + 1 }
+                y = 1; Stat.T = 1; pair.B = 1; nums[1] = 1
+                if (own != "1 0") { print("own section: " + own) }
+            }
+        }
+        fire taking kind handover held handover asks1 handover end1 handover ready1 {
+            var p = pair
+            var a = nums
+            var read = () => x + " " + y
+            ready1.Set(1)
+            held.Wait()
+            asks1.Set(1)
+            var r = ""
+            if (kind == 0) { r = x + " " + y }
+            if (kind == 1) { r = Read.Globals() }
+            if (kind == 2) { r = read() }
+            if (kind == 3) { r = Read.Statics() }
+            if (kind == 4) { r = p.A + " " + p.B }
+            if (kind == 5) { r = a[0] + " " + a[1] }
+            if (kind == 6) { r = "" + p.Sum() }
+            sync global { print(name + ": " + r) }
+            end1.Set(1)
+        }
+        end.Wait()
+    }
+}
+Run.Go("a thread", 0)
+Run.Go("a method", 1)
+Run.Go("a lambda", 2)
+Run.Go("static fields", 3)
+Run.Go("an object", 4)
+Run.Go("an array", 5)
+Run.Go("a method of an object", 6)
+//# name: Threads: reading a global waits for the section of another thread

@@ -1,0 +1,37 @@
+var held = new Completion()
+var release = new Completion()
+class Item {
+    public int Id
+    construct(int id) { this.Id = id }
+    destruct() {
+        if (this.Id == 1) {
+            held.Set(1)                              // in the middle of the other thread's sync
+            while (!release.IsDone) { }
+            print("the item is gone")
+        }
+    }
+}
+class Box {
+    public int V
+    public Item I
+    construct(int v) { this.V = v
+        this.I = new Item(v) }
+}
+var box = new Box(1)
+var end = new Completion()
+var end2 = end.Share()
+var held2 = held.Share()
+var release2 = release.Share()
+fire taking box { box.V = 2
+    box.I.Id = 5
+    box.I = undefined
+    sync box }
+fire taking box handover held2 handover release2 handover end2 {
+    box.I.Id = 5
+    held2.Wait()
+    print("while another sync writes: " + (try sync box))
+    release2.Set(1)
+    end2.Set(1)
+}
+end.Wait()
+//# name: Threads: try sync says False while the sync of another thread runs a destructor of the original

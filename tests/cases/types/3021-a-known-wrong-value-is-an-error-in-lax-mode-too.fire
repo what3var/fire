@@ -1,0 +1,22 @@
+// A value of a type the checker KNOWS does not fit where it is stored is an error in lax and in strict mode (decision of 13.12.2026): TC001 for an assignment, an element,
+// a field and a property, TC002 for an argument, TC003 for a return value. What lax mode converts silently stays silent (an int into a float, ...).
+// The other half - a value whose type is NOT known ('any') - is a warning in lax mode and an error in strict mode (3001).
+class K {
+    public int count
+    public string name
+    public int slots[2]
+    public int Size { get { return "size" } }
+    public static int Twice(int n) { return n * 2 }
+    public static string Name() { return 42 }
+}
+K k = new K()
+k.count = "three"
+k.name = 3
+k.slots[0] = "zero"
+int n = "n"
+int ok = 2.5
+float f = 3
+print(K.Twice("two"))
+print(k.Size)
+any unknown = 2.6
+int viaAny = unknown

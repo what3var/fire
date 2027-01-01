@@ -3,21 +3,21 @@
 
 [Migration 1, "people"]
 class M1 {
-    undefined Up(Data.Migrator m) {
+    public undefined Up(Data.Migrator m) {
         m.CreateTable("people", [m.Key("id"), m.Column("name", "string", 100, true), m.Column("age", "int")])
         m.CreateIndex("ix_people_name", "people", "name")
     }
-    undefined Down(Data.Migrator m) { m.DropTable("people") }
+    public undefined Down(Data.Migrator m) { m.DropTable("people") }
 }
 [Migration 2, "email and a rename"]
 class M2 {
-    undefined Up(Data.Migrator m) {
+    public undefined Up(Data.Migrator m) {
         m.AddColumn("people", m.Column("email", "string", 200))
         m.CreateIndex("ix_people_email", "people", "email", true)
         m.RenameColumn("people", "age", "years")
         m.Sql("insert into people(name, years, email) values (?, ?, ?)", ["Ada", 36, "ada@x.org"])
     }
-    undefined Down(Data.Migrator m) {
+    public undefined Down(Data.Migrator m) {
         m.Sql("delete from people where name = ?", ["Ada"])
         m.RenameColumn("people", "years", "age")
         m.DropIndex("ix_people_email", "people")
@@ -26,7 +26,7 @@ class M2 {
 }
 [Migration 3, "broken"]
 class M3 {
-    undefined Up(Data.Migrator m) {
+    public undefined Up(Data.Migrator m) {
         m.AddColumn("people", m.Column("tmp", "int"))
         m.Sql("insert into nowhere values (1)")
     }
@@ -35,12 +35,12 @@ class M3 {
 
 [Table "people"]
 class Person {
-    [Key] int id
-    [Required] [Length 100] string name
+    [Key] public int id
+    [Required] [Length 100] public string name
     int years
     [Unique] [Length 200] string email
     [Index] string city
-    bool active
+    public bool active
     construct() { }
 }
 [Table "pets"]
@@ -52,7 +52,7 @@ class Pet {
 }
 
 class App {
-    static string List(List l) {
+    static string List(generic List l) {
         var t = "["
         for (var i = 0; i < l.Count; i++) {
             if (i > 0) { t = t + ", " }
@@ -61,38 +61,38 @@ class App {
         return t + "]"
     }
     static undefined Show(Data.Connection db) {
-        List tables = db.Schema()
+        generic List tables = db.Schema()
         for (var i = 0; i < tables.Count; i++) {
             Data.SchemaTable t = tables[i]
             var cols = ""
-            for (var c = 0; c < t.columns.Count; c++) {
-                Data.SchemaColumn col = t.columns[c]
-                cols = cols + " " + col.name
-                if (col.key) { cols = cols + "*" }
-                if (!col.nullable) { cols = cols + "!" }
+            for (var c = 0; c < t.Columns.Count; c++) {
+                Data.SchemaColumn col = t.Columns[c]
+                cols = cols + " " + col.Name
+                if (col.Key) { cols = cols + "*" }
+                if (!col.Nullable) { cols = cols + "!" }
             }
             var ix = ""
-            for (var c = 0; c < t.indexes.Count; c++) {
-                Data.SchemaIndex x = t.indexes[c]
-                ix = ix + " " + x.name + "(" + x.column + ")"
-                if (x.unique) { ix = ix + "u" }
+            for (var c = 0; c < t.Indexes.Count; c++) {
+                Data.SchemaIndex x = t.Indexes[c]
+                ix = ix + " " + x.Name + "(" + x.Column + ")"
+                if (x.Unique) { ix = ix + "u" }
             }
-            print("  " + t.name + ":" + cols + " |" + ix)
+            print("  " + t.Name + ":" + cols + " |" + ix)
         }
     }
     static string First() {
-        List f = Data.Migrations.Found()
+        generic List f = Data.Migrations.Found()
         Data.MigrationInfo i = f[0]
-        return i.version + " " + i.title + " " + i.typeName
+        return i.Version + " " + i.Title + " " + i.TypeName
     }
-    static undefined Run(string url) {
+    public static undefined Run(string url) {
         print("== " + url)
         var db = new Data.Connection(url)
         print("to 2: " + db.MigrateTo(2) + " applied " + App.List(db.Applied()))
         App.Show(db)
         print("rows " + db.Scalar("select count(*) from people") + " " + db.Scalar("select years from people"))
-        try { db.Migrate() } catch (Data.DataException e) { print("failed: " + e.message) }
-        print("after the failure " + App.List(db.Applied()) + " columns " + (db.Rows("select * from people")[0].names.length))
+        try { db.Migrate() } catch (Data.DataException e) { print("failed: " + e.Message) }
+        print("after the failure " + App.List(db.Applied()) + " columns " + (db.Rows("select * from people")[0].Names().length))
         print("down to 1: " + db.MigrateTo(1) + " applied " + App.List(db.Applied()))
         App.Show(db)
         print("down to 0: " + db.MigrateTo(0) + " tables " + db.Schema().Count)
@@ -103,8 +103,8 @@ class App {
         var m = new Data.Migrator(db)
         m.CreateTable("notes", [m.Key("code", "string", false), m.Column("text", "string"), m.Column("at", "time"), m.Column("kind", "enum"), m.Column("data", "json"), m.Column("blob", "bytes"), m.Column("price", "float")])
         m.Sql("insert into notes(code, text, price) values (?, ?, ?)", ["a", "x", 1.5])
-        print("notes " + db.Scalar("select price from notes where code = ?", ["a"]) + " steps " + m.log.Count)
-        try { m.Column("x", "money") } catch (ArgumentException e) { print("kind: " + e.message) }
+        print("notes " + db.Scalar("select price from notes where code = ?", ["a"]) + " steps " + m.Log.Count)
+        try { m.Column("x", "money") } catch (ArgumentException e) { print("kind: " + e.Message) }
         print("found " + Data.Migrations.Found().Count + " first " + App.First())
         db.Close()
     }

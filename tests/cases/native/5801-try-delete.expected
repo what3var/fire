@@ -1,0 +1,32 @@
+from outside False
+~own
+own field True False
+of a list False 1
+~given
+handed over True
+borrowed False
+~b
+taken True False
+moved away False False
+~a
+gone
+twice
+~o
+True
+~c
+True
+the destructor throws
+after it False False
+itself False True
+~li
+1 True
+no object False False False False
+array True False
+lambda True False
+~listed
+~moved
+False
+~global
+True
+block
+a try block stays one

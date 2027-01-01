@@ -1,0 +1,36 @@
+// SPEC 5.8: a type argument that does not satisfy the where condition - compared by the type relation, a type parameter by its own conditions (E4013, lax)
+class Animal { }
+class Dog : Animal { }
+class Bf<T> where T is of float { public T v }
+class Ba<T> where T is of float[] { public T v }
+class Be<T> where T is of IEnumerable<int> { public T v }
+class Bl<T> where T is of List<int> { public T v }
+class Bw<T> where T is of int[16] { public T v }
+class K<A, B2> where B2 is of A { public A a; public B2 b }
+class An<T> where T is of Animal, is of string { public T v }
+interface II<T> where T is of Animal { undefined F(T a) }
+interface IJ<U> : II<U> { }
+interface IK : II<string> { }
+class W1<U> { public any F() { return new Bf<U>() } }
+class W2<U> where U is of Dog, is of int { public any F() { return new An<U>() } }
+class W3<U> where U is of generic List { public any F() { return new Be<U>() } }
+class X1 : Bf<string> { }
+class X2<U> : An<U> { }
+class M {
+    public static T Pick<T>(T a) where T is of Animal { return a }
+    public static string All<T>(T a) where T is of IEnumerable<int> { return "all" }
+    public static string Arr<T>(T a) where T is of int[] { return "arr" }
+    public static int Two<A, C>(A a, C c) where C is of A { return 2 }
+    public static any Up<V>(V v) { return M.Pick(v) }
+    public static any Up2<V>(V v) where V is of Dog { return M.Pick(v) }
+    public static any Up3<V>(V v) { return M.Pick<V>(v) }
+}
+var a1 = new Bf<float[]>()
+var a2 = new Ba<float>()
+var a3 = new Ba<int[]>()
+var a4 = new Be<string[]>()
+var a5 = new Be<string>()
+var a6 = new Bl<List<string>>()
+var a7 = new Bw<int>()
+var a8 = new K<Dog, Animal>()
+var a9 = new K<int, float>()

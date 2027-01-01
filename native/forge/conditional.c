@@ -1,5 +1,5 @@
-/* native/forge/conditional.c - port of src/fire.Compiler/Conditional.cs (commit 8bfb232a): ConditionalSymbols (For, Evaluate), InlineCScan,
- * ConditionalState. Texts of a line are UTF-16 units (FcSlice). The symbols are case-insensitive: they are kept in lower case. */
+/* native/forge/conditional.c - the symbols of `#if` for a build and the value of a condition, which lines a conditional block leaves out, and the scan that
+ * finds `inline c` blocks (their `#if` is C's). Texts of a line are UTF-16 units (FcSlice). The symbols are case-insensitive: they are kept in lower case. */
 
 typedef struct FcSlice { const uint16_t* p; int n; } FcSlice;
 
@@ -37,7 +37,7 @@ static void fcSymbolsRemove(FcCtx* c, FcList* symbols, const char* name) {
     if (i >= 0) fcListRemoveAt(symbols, i);
 }
 
-/* ConditionalSymbols.For(null, "vm"): the symbols of a VM run on this machine (TargetProfile.Host: 64-bit int and float, the word of 64 bits) */
+/* The symbols of a VM run on this machine (64-bit int and float, the word of 64 bits) */
 void fcSymbolsForHost(FcCtx* c, FcList* symbols) {
 #if defined(_WIN32)
     fcSymbolsAdd(c, symbols, "windows");
@@ -100,7 +100,7 @@ static bool fcEvalOr(FcEval* e) {
     return v;
 }
 
-/* ConditionalSymbols.Evaluate */
+/* the value of the condition of an `#if` */
 bool fcEvaluateCondition(FcCtx* c, FcSlice expression, FcList* symbols, int line) {
     FcEval e;
     const char** tokens = (const char**)fcAlloc(c, sizeof(char*) * (size_t)(expression.n + 1));
@@ -235,7 +235,7 @@ static bool fcCondNameCondition(FcCtx* c, FcSlice argument, const char* directiv
     return fcSymbolsContains(c, symbols, fcSliceText(c, argument));
 }
 
-/* ConditionalState.TryHandle (throwOnError: true - the preprocessor) */
+/* A directive of conditional compilation (#if, #ifdef, #ifndef, #elif, #else, #endif); false: another one. An error is thrown */
 static bool fcCondTryHandle(FcCtx* c, FcCondState* s, const char* name, FcSlice argument, int line, FcList* symbols) {
     const char* low = fcLower(c, name);
     argument = fcSliceTrim(argument);

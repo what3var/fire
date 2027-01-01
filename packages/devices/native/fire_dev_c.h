@@ -2,7 +2,7 @@
  *
  * The devices package brings, one file per platform (platformSources of devices.fireproj),:
  *   void    fire_dev_serialNames(FireDevNames*)          the serial ports of the machine (like SerialPort.GetPortNames)
- *   FireDevSerialPort                                    a port (115200 baud, 8N1); fire_dev_serialInit makes a closed one
+ *   FireDevSerialPort                                    a port (fire_dev_baud, 115200 as a rule, 8N1); fire_dev_serialInit makes a closed one
  *   void    fire_dev_serialInit(FireDevSerialPort*)
  *   int     fire_dev_serialOpen(FireDevSerialPort*, const char* name)       1: open
  *   void    fire_dev_serialClose(FireDevSerialPort*)
@@ -18,6 +18,9 @@
 
 /* ---- a list of names (malloc'd texts) ---- */
 typedef struct FireDevNames { char** items; size_t count, cap; } FireDevNames;
+/* The baud rate the next fire_dev_serialOpen uses (the bridge sets it from the device; 115200 unless SerialPort.SetBaudRate said otherwise). Only the
+ * platforms with a configurable UART (posix, win32) read it - the others keep 115200. */
+static int fire_dev_baud = 115200;
 /* Adds a copy of `n` bytes at `s`: 0 when out of memory. */
 static int fire_dev_namesAddN(FireDevNames* l, const char* s, size_t n) {
     char* copy;

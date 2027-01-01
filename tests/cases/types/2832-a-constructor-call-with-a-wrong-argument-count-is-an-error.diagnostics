@@ -1,0 +1,4 @@
+error TC002: No constructor of 'Animation' takes 3 argument(s) - it takes 0 or 1 or 1 to 2 (line 12)
+error TC002: No constructor of 'Node' takes 0 argument(s) - it takes 1 (line 13)
+error TC002: No constructor of 'Leaf' takes 1 argument(s) - it takes 0 (line 14)
+error TC002: No constructor of 'Plain' takes 1 argument(s) - it takes 0 (line 15)

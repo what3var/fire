@@ -1,0 +1,37 @@
+// a resumed error of the runtime leaves its statement: a variable it declares is undefined, or has the first value of the type where it is never undefined (SPEC 7.5): the same in the VM and natively
+class G {
+    public static int Div(int a, int b) { return a / b }
+    public static int At(int a[], int i) { return a[i] }
+}
+int zero = 0
+word none = 0
+int ints[] = [1, 2, 3]
+defined int sure[] = new int[3]
+string names[] = ["a", "b"]
+bool flags[] = [true, false]
+float parts[] = [1.5, 2.5]
+int:mm sizes[] = [1mm, 2mm]
+byte bytes[] = new byte[3]
+int[8] small[] = [1, 2]
+any untyped[] = [1, "b"]
+class T {
+    public static undefined Run() {
+        try { int q = 5 / zero; print("div " + q + " " + (q + 1)) } catch (e) { print(e.Message); e.resume() }
+        try { int q = 5 % zero; print("mod " + q) } catch (e) { print(e.Message); e.resume() }
+        try { print("call " + G.Div(5, 0) + " " + (5 / zero == 2)) } catch (e) { print(e.Message); e.resume() }
+        try { int:mm q = 5mm / zero; print("unit " + q) } catch (e) { print(e.Message); e.resume() }
+        try { print("word " + (none / none)) } catch (e) { print(e.Message); e.resume() }
+        try { print("ints " + (ints[9] == 2) + " " + ints[9]) } catch (e) { print(e.Message); e.resume() }
+        try { print("at " + G.At(ints, -1)) } catch (e) { print(e.Message); e.resume() }
+        try { print("sure " + sure[3]) } catch (e) { print(e.Message); e.resume() }
+        try { print("names " + names[2]) } catch (e) { print(e.Message); e.resume() }
+        try { print("flags " + flags[2]) } catch (e) { print(e.Message); e.resume() }
+        try { print("parts " + parts[2]) } catch (e) { print(e.Message); e.resume() }
+        try { print("sizes " + sizes[2]) } catch (e) { print(e.Message); e.resume() }
+        try { print("bytes " + bytes[3]) } catch (e) { print(e.Message); e.resume() }
+        try { print("small " + small[2]) } catch (e) { print(e.Message); e.resume() }
+        try { print("untyped " + untyped[2]) } catch (e) { print(e.Message); e.resume() }
+    }
+}
+T.Run()
+//# name: Exceptions: a resumed division or element of an array leaves undefined, or the first value of its type

@@ -1,0 +1,16 @@
+h1 begins
+h2 begins
+both wait True
+h2 60 15
+h2 ends, the loop turned True
+h1 300
+h1 ends, the loop turned True
+destroyed 5
+caller: at once
+handler: inside
+waits
+released
+modal over
+sum 620, destroyed 380
+end
+the last one

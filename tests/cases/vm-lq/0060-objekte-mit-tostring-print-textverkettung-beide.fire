@@ -1,6 +1,6 @@
 #import "time"
-class Exception { string message; construct(string message = "") { this.message = message } }
-class P { string n; construct(string n) { this.n = n } ToString() { return "P(" + this.n + ")" } }
+class Exception { public string message; construct(string message = "") { this.message = message } }
+class P { public string n; construct(string n) { this.n = n } public ToString() { return "P(" + this.n + ")" } }
 class Q { int x; construct() { this.x = 1 } }
 class Bad { ToString() { throw new Exception("nein") } }
 var d = new DateTime(2024, 3, 15, 14, 30, 5)

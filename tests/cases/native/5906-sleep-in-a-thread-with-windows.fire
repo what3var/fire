@@ -1,0 +1,13 @@
+#import "ui"
+#import "time"
+// A library that pumps windows is loaded: a fire thread that sleeps still lets the others run (the VM kept the lock of the threads while it slept: the
+// main program got a turn every few milliseconds, two seconds of Sleep took half a minute).
+var framebuffer = new Framebuffer(10, 10)
+var window = new Window(framebuffer, "x")
+int woke = 0
+var start = DateTime.UtcNow.Ticks
+fire { Sleep(600ms); sync global { woke = 1 } }
+defined int turns = 0
+while (woke == 0) { sync globals; turns++ }
+print("ran meanwhile " + (turns > 100) + ", in time " + (DateTime.UtcNow.Ticks - start < 80000000))
+//# name: Sleep in einem fire-Thread haelt die anderen nicht auf, auch wenn eine Bibliothek mit Fenstern geladen ist

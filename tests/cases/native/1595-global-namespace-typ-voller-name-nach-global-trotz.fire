@@ -1,0 +1,15 @@
+namespace Geo {
+    namespace Deep {
+        class Shape { public static string Name() { return "deep-shape" } }
+        enum Kind { Square, Circle }
+    }
+}
+class User {
+    public static string Run() {
+        var Geo = "local"
+        global.Geo.Deep.Shape s = new global.Geo.Deep.Shape()
+        return Geo + " " + global.Geo.Deep.Shape.Name() + " " + global.Geo.Deep.Kind.Circle + " " + s
+    }
+}
+print(User.Run())
+//# name: global.Ns.Typ: der volle Name nach global. - Typ, new, statischer Aufruf und Enum-Wert, obwohl eine Lokale Geo den Namespace verdeckt

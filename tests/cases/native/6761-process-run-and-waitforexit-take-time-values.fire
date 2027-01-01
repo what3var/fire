@@ -1,0 +1,30 @@
+#import "process"
+#import "time"
+// The time limit of a process: a time value, a TimeSpan or milliseconds (Process.Run(file, args, undefined, 20s) was a UnitMismatchException).
+class T {
+    public static undefined Run(any limit) {
+        var from = DateTime.UtcNow
+        try { print("" + limit + ": " + Process.Run("sh", ["-c", "echo done"], undefined, limit).Output.Trim()) }
+        catch (UnitMismatchException e) { print("" + limit + ": " + e.Message) }
+        catch (ArgumentException e) { print("" + limit + ": " + e.Message) }
+    }
+    public static undefined Slow(any limit) {
+        var from = DateTime.UtcNow
+        try { Process.Run("sleep", ["20"], undefined, limit); print("ended") }
+        catch (ProcessException e) { print("" + limit + ": " + e.Message + " " + ((DateTime.UtcNow - from).TotalSeconds < 10)) }
+    }
+}
+T.Run(20s)
+T.Run(20000)
+T.Run(new TimeSpan(0, 0, 20))
+T.Run(undefined)
+T.Run(5m)
+T.Run("20s")
+T.Slow(100ms)
+T.Slow(100)
+T.Slow(-1s)
+var p = Process.Start("sleep", ["20"])
+print(p.WaitForExit(50ms) + " " + p.WaitForExit(50) + " " + p.WaitForExit(new TimeSpan(0, 0, 0, 0, 50)) + " " + p.WaitForExit(-1))
+p.Kill()
+print(p.WaitForExit(20s))
+p.Close()

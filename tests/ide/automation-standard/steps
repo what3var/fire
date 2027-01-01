@@ -1,0 +1,60 @@
+title: Die Standard-Skripte (Templates Build Script, Publish Script, die der Solution) machen dasselbe wie ein Build und ein Publish ohne Skript, Datei fuer Datei (docs/tools/automation.md)
+env XDG_CONFIG_HOME=$OUT/config
+env FORGE=$FORGE
+env F=$CASE/f.sh
+sh cp -r $CASE/../publish-tags/ws $OUT/ws && rm -r $OUT/ws/automation
+cd $OUT/ws
+sh "$FORGE" plan --json Shop.firesln --relative | grep -o '"outputFolder": "App/out/[^"]*' | sed 's|.*/||' > tag; sed -i "s|@TAG@|$(cat tag)|g" Setup/main.fire
+# ohne Skripte
+forge publish Shop.firesln
+contains "4 projects published"
+sh mkdir ../plain && cp -r pub ../plain/pub && rm -r */out */obj
+forge build Shop.firesln --all
+sh for p in *; do if test -d $p/out; then mkdir -p ../plain/build/$p && mv $p/out ../plain/build/$p/ && rm -rf $p/obj; fi; done; rm -r pub
+# die Vorlagen: ihr Platz ist automation/ des Projekts oder der Solution, wo auch immer sie angelegt werden
+sh mkdir App/src && true
+forge new "Build Script" App/src
+contains "/App/automation/build.fire"
+forge new "Publish Script" App
+contains "/App/automation/publish.fire"
+forge new "Solution Build Script" App
+contains "/ws/automation/build.fire"
+forge new "Solution Publish Script" .
+contains "/ws/automation/publish.fire"
+forge! new "Build Script" App/automation
+err-contains "exists already"
+forge! new "Build Script" $OUT
+err-contains "belongs to a project (.fireproj): there is none"
+# mit Skripten: dieselben Dateien (in einer .fpk steht, wann sie gepackt wurde)
+sh sh $F 0 publish Shop.firesln
+contains "------ Shop: automation/publish.fire ------"
+contains "------ App: App/automation/publish.fire ------"
+contains "------ App: App/automation/build.fire ------"
+contains "Setup: built"
+contains "4 projects published"
+sh diff -r -x '*.fpk' pub ../plain/pub && (cd pub; find . | sort) > a && (cd ../plain/pub; find . | sort) | diff a - && echo same
+expect-text "same\n"
+sh sh $F 0 publish Shop.firesln
+contains "Setup: up to date"
+contains "App: up to date"
+sh diff -r -x '*.fpk' pub ../plain/pub && (cd pub; find . | sort) > a && (cd ../plain/pub; find . | sort) | diff a - && echo same
+expect-text "same\n"
+sh rm -r */out */obj; sh $F 0 build Shop.firesln --all
+contains "------ Shop: automation/build.fire ------"
+contains "------ App: App/automation/build.fire ------"
+lacks "publish.fire"
+sh for p in ../plain/build/*; do diff -r -x '*.fpk' $p/out $(basename $p)/out || exit 1; done; echo same
+expect-text "same\n"
+# ein Projekt allein, ohne --all nur das Startprojekt; mit --no-scripts keines
+sh sh $F 0 publish Shop.firesln -p App
+contains "------ App: App/automation/publish.fire ------"
+lacks "Shop: automation"
+sh sh $F 0 build Shop.firesln
+contains "Setup/out"
+lacks "------"
+sh "$FORGE" publish Shop.firesln --no-scripts
+lacks "------ App: "
+sh FIRE_SCRIPTS=off "$FORGE" build Shop.firesln --all
+lacks "App: App/automation"
+sh diff -r -x '*.fpk' pub ../plain/pub && (cd pub; find . | sort) > a && (cd ../plain/pub; find . | sort) | diff a - && echo same
+expect-text "same\n"

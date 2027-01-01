@@ -1,0 +1,6 @@
+error TC041: The property 'Text' of 'D' replaces the one of its base class 'B', but is 'string' where that one is 'int': an override has the same type - or, as the base class's property only has 'get', a class derived from it (line 16)
+error TC041: The property 'Hound' of 'D' replaces the one of its base class 'B', but is 'Animal' where that one is 'Dog': an override has the same type - or, as the base class's property only has 'get', a class derived from it (line 18)
+error TC041: The property 'Both' of 'D' replaces the one of its base class 'B', but is 'Dog' where that one is 'Animal': an override has the same type (line 19)
+error TC041: The property 'Length' of 'D' replaces the one of its base class 'B', but is 'int : cm' where that one is 'int : m': an override has the same type (line 20)
+error TC041: The property 'Half' of 'D' replaces the one of its base class 'B', but is 'int' where that one is 'float': an override has the same type - or, as the base class's property only has 'get', a class derived from it (line 21)
+error TC041: The property 'Value' of 'Ints' replaces the one of its base class 'Box', but is 'string' where that one is 'int': an override has the same type (line 26)

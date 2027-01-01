@@ -1,6 +1,5 @@
-/* native/forge/biscuitgenerator.c - port of src/fire.UI.Markup/BiscuitGenerator.cs (commit 7a594769): MarkupFiles (which generator a file
- * takes), BiscuitDocument and BiscuitGenerator - the schematic of a circuit (`.biscuit`: JSON, json.c) as ONE class that derives from
- * Circuits.Circuit, with a field for every named element and a member for every port. */
+/* native/forge/biscuitgenerator.c - the generator of schematics, and which generator a markup file takes (fmGenerateScript): the schematic of a circuit
+ * (`.biscuit`: JSON, json.c) becomes ONE class that derives from Circuits.Circuit, with a field for every named element and a member for every port. */
 
 /* MarkupFiles: Path.GetExtension(path) is `ext`, whatever its case */
 static bool fmExtensionIs(const char* path, const char* ext) {
@@ -11,23 +10,50 @@ static bool fmExtensionIs(const char* path, const char* ext) {
 static bool fmIsUiMarkup(const char* path) { return fmExtensionIs(path, ".fxml"); }
 static bool fmIsBiscuit(const char* path) { return fmExtensionIs(path, ".biscuit"); }
 static bool fmIsDataModel(const char* path) { return fmExtensionIs(path, ".fdata"); }
-static bool fmIsGenerated(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path); }
+static bool fmIsGenerated(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path) || gxIsGeneratedFile(path); }   /* (and the generators of packages: tools/generate.c) */
+static bool fmIsBuiltinGenerated(const char* path) { return fmIsUiMarkup(path) || fmIsBiscuit(path) || fmIsDataModel(path); }
 
 static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sourceName);
 static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path);
 
-/* MarkupFiles.GenerateScript: the script generated from the file (an FC_ERR_MARKUP when it has mistakes) */
+/* fmGenerateScript: the script generated from the file (an FC_ERR_MARKUP when it has mistakes) */
 static const char* fmGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n) {
     if (fmIsBiscuit(path)) return fmBiscuitGenerate(c, fc8FromU16(c, text, n), path);
     if (fmIsDataModel(path)) return fmDataGenerate(c, fc8FromU16(c, text, n), path);
-    return fmUiGenerateScript(c, fmParse(c, text, n), path);
+    if (!fmIsUiMarkup(path) && gxIsGeneratedFile(path)) return gxGenerateSource(c, path, text, n);
+    return fmbGenerateScript(c, path, text, n);   /* Bind and Emit (markupbind.c) */
+}
+
+/* an `#include "X.fxml"` of a script that belongs to no project: the script that holds the `#include` is where the classes of the markup are declared, so Bind looks the classes of
+ * `local:` and a `DataType` up in its text (a project hands in all its sources instead: markupbind.c fmbSetContext) */
+static const char* fmGenerateScriptFrom(FcCtx* c, const char* path, const uint16_t* text, int n, const uint16_t* includer, int includerLen) {
+    const char* volatile script = NULL;
+    FcList* sources;
+    FcList* old;
+    FmdSource* src;
+    if (!fmIsUiMarkup(path) || fmbContext || !includer || includerLen <= 0) return fmGenerateScript(c, path, text, n);
+    sources = fcListNew(c);
+    src = (FmdSource*)fcAlloc(c, sizeof *src);
+    src->path = "includer.fire";
+    src->text = includer;
+    src->len = includerLen;
+    fcListAdd(c, sources, src);
+    old = fmbSetContext(sources);
+    FC_TRY(c) {
+        script = fmGenerateScript(c, path, text, n);
+    } FC_CATCH(c) {
+        fmbSetContext(old);
+        fcRethrow(c);
+    } FC_END_TRY;
+    fmbSetContext(old);
+    return script;
 }
 
 /* FieldTypes: the kinds of elements and the class of the field of a named one */
 static const char* const fmBiscuitFieldTypes[] = {
     "Wire", "Circuits.Element", "Ground", "Circuits.Ground", "Resistor", "Circuits.Resistor", "Capacitor", "Circuits.Capacitor",
     "Inductor", "Circuits.Inductor", "Switch", "Circuits.Switch", "Source", "Circuits.VoltageSource", "Rail", "Circuits.VoltageSource",
-    "CurrentSource", "Circuits.CurrentSource", "AudioInput", "Circuits.AudioInput", "AudioOutput", "Circuits.AudioOutput", "LogicInput", "Circuits.LogicInput",
+    "CurrentSource", "Circuits.CurrentSource", "AudioInput", "Circuits.AudioInput", "AudioOutput", "Circuits.AudioOutput", "Speaker", "Circuits.AudioOutput", "Buzzer", "Circuits.Buzzer", "Multimeter", "Circuits.Multimeter", "Oscilloscope", "Circuits.Oscilloscope", "LogicInput", "Circuits.LogicInput",
     "Diode", "Circuits.Diode", "Zener", "Circuits.Zener", "Led", "Circuits.Led", "Transistor", "Circuits.Transistor", "Mosfet", "Circuits.Mosfet",
     "Formula", "Circuits.Formula", "Jfet", "Circuits.Jfet", "Darlington", "Circuits.Darlington", "Thyristor", "Circuits.Thyristor", "Triac", "Circuits.Triac", "Diac", "Circuits.Diac",
     "Varactor", "Circuits.Varactor", "TunnelDiode", "Circuits.TunnelDiode", "Triode", "Circuits.Triode", "Pentode", "Circuits.Pentode", "VacuumDiode", "Circuits.VacuumDiode", "VCVS", "Circuits.VCVS", "VCCS", "Circuits.VCCS",
@@ -37,7 +63,7 @@ static const char* const fmBiscuitFieldTypes[] = {
     "Timer555", "Circuits.Timer555", "TFlipFlop", "Circuits.TFlipFlop", "Latch", "Circuits.Latch", "RingCounter", "Circuits.RingCounter",
     "Multiplexer", "Circuits.Multiplexer", "Demultiplexer", "Circuits.Demultiplexer", "HalfAdder", "Circuits.HalfAdder", "FullAdder", "Circuits.FullAdder",
     "SipoShift", "Circuits.SipoShift", "PisoShift", "Circuits.PisoShift", "Adc", "Circuits.Adc", "Dac", "Circuits.Dac",
-    "SevenSegmentDecoder", "Circuits.SevenSegmentDecoder", "SevenSegment", "Circuits.SevenSegment", "Monostable", "Circuits.Monostable",
+    "SevenSegmentDecoder", "Circuits.SevenSegmentDecoder", "SevenSegment", "Circuits.SevenSegment", "SevenSegment/leds", "Circuits.LedDisplay", "Monostable", "Circuits.Monostable",
     "PhaseComparator", "Circuits.PhaseComparator", "Vco", "Circuits.Vco", "TriState", "Circuits.TriState", "GpioLine", "Circuits.GpioLine", "I2cAdc", "Circuits.I2cAdc", "I2cDac", "Circuits.I2cDac",
     "Potentiometer", "Circuits.Potentiometer", "Transformer", "Circuits.Transformer", "Relay", "Circuits.Relay", "JKFlipFlop", "Circuits.JKFlipFlop",
     "SchmittTrigger", "Circuits.SchmittTrigger", "Switch2", "Circuits.Switch2", "Lamp", "Circuits.Lamp", "Fuse", "Circuits.Fuse",
@@ -57,6 +83,7 @@ static const char* fmBiscuitFieldType(const char* type) {
 static const char* const fmBiscuitReserved[] = {
     "name", "ports", "owner", "stepsInFire", "commitsInFire", "parts", "instruments", "ground", "dt", "time", "solver", "dirty", "external", "fireSteps", "clipped",
     "paramNames", "paramValues", "bindings", "schematic", "branch", "index",
+    "Owner", "StepsInFire", "CommitsInFire", "Dt", "Solver", "Dirty", "Stepping", "Rebuild", "OwnSpeed", "ParamNames", "ParamValues", "Branch", "Index",
     "Name", "AddPort", "PortAt", "Ports", "Branches", "Compile", "Stamp", "StampStep", "Commit", "Save", "Probe", "Reset", "CurrentRaw", "Current", "Invalidate", "Plan",
     "Ground", "Schematic", "HasSchematic", "LoadSchematic", "OnBuilt", "RemovePart", "Detach", "Add", "Parts", "Parameter", "Get", "HasParameter", "Value", "Bind",
     "ApplyBindings", "TimeStep", "Time", "TimeRaw", "IsCompiled", "Release", "Attach", "Top", "Collect", "AllPorts", "CircuitPorts", "GroundAll", "Build", "Step",
@@ -214,6 +241,11 @@ static FmBiscuitDocument* fmBiscuitRead(FcCtx* c, const char* text, const char* 
                 if (e->kind != FJK_OBJECT) { fcListAdd(c, errors, fmDiag(c, line, "An element is a JSON object.")); continue; }
                 type = fmJsonStr(e, "type");
                 if (!type) type = "";
+                /* a display made of LEDs is another part (Symbols.HasLeds) */
+                if (strcmp(type, "SevenSegment") == 0) {
+                    const char* mode = fmJsonStr(e, "mode");
+                    if (mode && (strcmp(mode, "cathode") == 0 || strcmp(mode, "anode") == 0)) type = "SevenSegment/leds";
+                }
                 if (!fmBiscuitFieldType(type)) { fcListAdd(c, errors, fmDiag(c, line, !type[0] ? "An element without a type." : fcFmt(c, "There is no element '%s'.", type))); continue; }
                 if (!fmIsPoint(e, "from") || !fmIsPoint(e, "to")) fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "The %s needs 'from' and 'to' as [x, y] (whole numbers).", type)));
                 name = fmJsonStr(e, "name");
@@ -310,7 +342,7 @@ static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sou
     fcBufFmt(&sb, "%s/// <summary>The circuit of %s: the parts and connections of the drawing; a field for every element with a name.</summary>\n", indent, file[0] ? file : "the schematic");
     fcBufFmt(&sb, "%sclass %s : Circuits.Circuit {\n", indent, d->className);
     for (i = 0; i < d->elements->count; i++) { FmBiscuitElement* e = (FmBiscuitElement*)d->elements->items[i]; if (e->name[0]) fcListAdd(c, named, e); }
-    for (i = 0; i < named->count; i++) { FmBiscuitElement* e = (FmBiscuitElement*)named->items[i]; fcBufFmt(&sb, "%s    %s %s\n", indent, fmBiscuitFieldType(e->type), e->name); }
+    for (i = 0; i < named->count; i++) { FmBiscuitElement* e = (FmBiscuitElement*)named->items[i]; fcBufFmt(&sb, "%s    public %s %s\n", indent, fmBiscuitFieldType(e->type), e->name); }
     if (named->count > 0) fcBufChar(&sb, '\n');
     /* the inputs and outputs: a port each, in the color of the drawing (Colorize is read by the editor only) */
     for (i = 0; i < d->ports->count; i++) {
@@ -318,7 +350,7 @@ static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sou
         const char* rgb = fmColorNumber(c, p->color);
         fcBufFmt(&sb, "%s    /// <summary>The %s %s of the circuit%s.</summary>\n", indent, p->direction, p->name, !p->pin[0] ? " (bound to no pin)" : fcFmt(c, ", bound to %s", p->pin));
         if (rgb) fcBufFmt(&sb, "%s    [Colorize 0x%s]\n", indent, rgb);
-        fcBufFmt(&sb, "%s    Circuits.Port %s\n", indent, p->name);
+        fcBufFmt(&sb, "%s    public Circuits.Port %s\n", indent, p->name);
     }
     if (d->ports->count > 0) fcBufChar(&sb, '\n');
     fcBufFmt(&sb, "%s    construct() : base(%s) {\n", indent, fmUiQuote(c, d->className));
@@ -326,22 +358,22 @@ static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sou
     fcBufFmt(&sb, "%s    }\n", indent);
     fcBufChar(&sb, '\n');
     fcBufFmt(&sb, "%s    /// <summary>The schematic made its parts (again): the fields point at them.</summary>\n", indent);
-    fcBufFmt(&sb, "%s    override undefined OnBuilt() {\n", indent);
+    fcBufFmt(&sb, "%s    public override undefined OnBuilt() {\n", indent);
     if (named->count > 0) fcBufFmt(&sb, "%s        var s = this.Schematic\n", indent);
     for (i = 0; i < d->ports->count; i++) {
         FmBiscuitPort* p = (FmBiscuitPort*)d->ports->items[i];
         /* the port of the circuit is there once the schematic bound it to its pin */
         fcBufFmt(&sb, "%s        this.%s = undefined\n", indent, p->name);
-        fcBufFmt(&sb, "%s        foreach (port in this.ports) { if (port.name == %s) { this.%s = port } }\n", indent, fmUiQuote(c, p->name), p->name);
+        fcBufFmt(&sb, "%s        foreach (port in this.Ports()) { if (port.Name == %s) { this.%s = port } }\n", indent, fmUiQuote(c, p->name), p->name);
     }
     for (i = 0; i < named->count; i++) {
         FmBiscuitElement* e = (FmBiscuitElement*)named->items[i];
         const char* type = fmBiscuitFieldType(e->type);
         const char* q = fmUiQuote(c, e->name);
         if (strcmp(type, "Circuits.Element") == 0) fcBufFmt(&sb, "%s        this.%s = s.Find(%s)\n", indent, e->name, q);
-        else if (strcmp(type, "Circuits.Scope") == 0) fcBufFmt(&sb, "%s        this.%s = s.Find(%s).scope\n", indent, e->name, q);
+        else if (strcmp(type, "Circuits.Scope") == 0) fcBufFmt(&sb, "%s        this.%s = s.Find(%s).Scope\n", indent, e->name, q);
         else {
-            fcBufFmt(&sb, "%s        var p_%s = s.Find(%s).part\n", indent, e->name, q);
+            fcBufFmt(&sb, "%s        var p_%s = s.Find(%s).Part\n", indent, e->name, q);
             fcBufFmt(&sb, "%s        if (p_%s != undefined) { this.%s = p_%s!%s } else { this.%s = undefined }\n", indent, e->name, e->name, e->name, type, e->name);
         }
     }

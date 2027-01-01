@@ -1,10 +1,24 @@
-/* native/forge/parser.c - port of src/fire.Compiler/Parser.cs (commit f18c976c), method by method in the order of the C# file. The tree is
- * native/forge/ast.h. A ParseException is thrown on the context (FC_ERR_PARSE); the `finally` blocks of the C# code are entries of a
- * cleanup stack on the parser (pushed where the C# `try` starts, run when an exception is caught inside the same parser - only
- * AttributesBeforeClass catches one -, popped without running on the normal path, which does the work of the `finally` itself). */
+/* native/forge/parser.c - the parser: tokens -> the syntax tree (ast.h). A syntax error is thrown on the context (FC_ERR_PARSE). What the parser
+ * has changed for a while (a flag, a scope) and must put back is an entry of a
+ * cleanup stack on the parser: run when an error is caught inside the parser - only
+ * AttributesBeforeClass catches one -, popped without running on the normal path, which puts things back itself. */
 
 typedef enum FcCleanupKind { CL_IN_DO_BODY, CL_SUPPRESS_COLON, CL_CAPTURE_USES, CL_UNTIL_SINGLE, CL_CLASS_NAME, CL_EXTENSION_NAME, CL_MEMBER_WARNINGS } FcCleanupKind;
 typedef struct FcCleanup { FcCleanupKind kind; int i; bool b; const void* p; } FcCleanup;
+
+/* The names a body uses and does not declare itself at that place: the scopes are followed as ResolveStmt opens them, a name counts as its own from
+ * the end of its declaration to the end of the block around it. What is free in a lambda or a thread inside is free here too, unless it is declared
+ * around that place. */
+typedef struct FcFreeNames {
+    FcCtx* c;
+    FcList* names;                  /* fc8: the free names in the order of their first free use */
+    FcDict* words;                  /* free name -> FC_VALI: 1 used, 2 `taking`, 4 `handover` (what stands at its free uses) */
+    FcDict* own;                    /* FcIdentifierExpr* that mean a name of the body (NULL: not wanted) */
+    FcList* declared;               /* fc8, the innermost last; NULL begins a scope */
+} FcFreeNames;
+static void fcFreeInit(FcFreeNames* k, FcCtx* c, bool own);
+static void fcFreeDeclareParams(FcFreeNames* k, FcList* parms);
+static void fcFreeBody(FcFreeNames* k, FcBlockStmt* body);
 
 typedef struct FcMemberWarning { int id; const char* text; int line; } FcMemberWarning;
 
@@ -24,6 +38,7 @@ typedef struct FcParser {
     const char* fileName;
     FcList* memberWarnings;      /* FcMemberWarning*, NULL outside of a member */
     const char* extensionClassName;
+    FcList* ownerTypeParams;     /* the names of the type parameters of the class or the extension (`class extends T[]`: `T`) being parsed; NULL: none */
     FcList* withVarStack;        /* innermost last */
     int withCounter;
     int switchCounter;
@@ -36,10 +51,22 @@ typedef struct FcParser {
     bool untilSingle;
     bool suppressShortLambda;
     bool inDoBody;
+    int begun;                   /* (recover) the first token of the innermost statement or member being parsed */
+    bool endNoted;               /* (recover) the end of the program inside a block is noted */
     FcList* braceArrayTokens;    /* token positions (intptr_t) */
     FcCleanup* cleanups;
     int cleanupCount, cleanupCap;
+    /* patterns `x is of T y` (SPEC 6): those parsed (FcPattern*), whether a condition of an if/while is being parsed, the first token of the statement
+     * a block parses now, and the declarations to put before it (a negated pattern whose 'if' leaves) */
+    FcList* patterns;
+    int patternCond;
+    const FcToken* stmtListStart;
+    FcList* pendingStmts;
+    int patternTemps;
+    bool recover;                /* an error ends the statement or the member it is in, not the program (FcCtx.recovered; the parser of a source, not that of a format string) */
+    int mapSource;               /* the source for the keys of `map!T x`: sourceIndex, also in a format string */
 } FcParser;
+typedef struct FcPattern { FcIsOfExpr* e; const FcToken* tok; bool done; } FcPattern;
 
 /* ---- the cleanup stack (the `finally` blocks) ---- */
 static void pPushCleanup(FcParser* p, FcCleanupKind kind, int i, bool b, const void* ptr) {
@@ -56,17 +83,16 @@ static void pPushCleanup(FcParser* p, FcCleanupKind kind, int i, bool b, const v
     p->cleanups[p->cleanupCount].p = ptr;
     p->cleanupCount++;
 }
-static FcList* PopCaptureUses(FcParser* p);
 static void pRunCleanupsTo(FcParser* p, int depth) {
     while (p->cleanupCount > depth) {
         FcCleanup cl = p->cleanups[--p->cleanupCount];
         switch (cl.kind) {
             case CL_IN_DO_BODY: p->inDoBody = cl.b; break;
             case CL_SUPPRESS_COLON: p->suppressColonPostfixAtDepth = cl.i; break;
-            case CL_CAPTURE_USES: PopCaptureUses(p); break;
+            case CL_CAPTURE_USES: p->captureUses->count--; break;
             case CL_UNTIL_SINGLE: p->untilSingle = cl.b; break;
-            case CL_CLASS_NAME: p->currentClassName = (const char*)cl.p; p->currentClassIsGeneric = cl.b; break;
-            case CL_EXTENSION_NAME: p->extensionClassName = (const char*)cl.p; break;
+            case CL_CLASS_NAME: p->currentClassName = (const char*)cl.p; p->currentClassIsGeneric = cl.b; p->ownerTypeParams = NULL; break;
+            case CL_EXTENSION_NAME: p->extensionClassName = (const char*)cl.p; p->ownerTypeParams = NULL; break;
             case CL_MEMBER_WARNINGS: p->memberWarnings = (FcList*)cl.p; break;
         }
     }
@@ -117,6 +143,7 @@ static FcExpr* mkCall(FcParser* p, int line, FcExpr* callee, FcList* args, FcLis
 static FcExpr* mkBinary(FcParser* p, int line, FcBinaryOp op, FcExpr* l, FcExpr* r) { return (FcExpr*)FC_NEW(C_, FcBinaryExpr, .h = {EK_BinaryExpr, line}, .op = op, .left = l, .right = r); }
 static FcExpr* mkUnary(FcParser* p, int line, FcUnaryOp op, FcExpr* e) { return (FcExpr*)FC_NEW(C_, FcUnaryExpr, .h = {EK_UnaryExpr, line}, .op = op, .operand = e); }
 static FcExpr* mkAssign(FcParser* p, int line, FcExpr* target, FcExpr* value) { return (FcExpr*)FC_NEW(C_, FcAssignExpr, .h = {EK_AssignExpr, line}, .target = target, .value = value); }
+static FcExpr* mkCatch(FcParser* p, int line, FcTypeRef* type, FcExpr* operand) { return (FcExpr*)FC_NEW(C_, FcCatchExpr, .h = {EK_CatchExpr, line}, .typeRef = type, .operand = operand); }
 static FcExpr* mkUndefined(FcParser* p, int line) {
     FcValue v; memset(&v, 0, sizeof v); v.kind = VK_Undefined;
     return (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, line}, .value = v);
@@ -133,7 +160,7 @@ static FcStmt* mkVarDecl(FcParser* p, int line, const char* name, FcTypeRef* typ
 }
 static FcList* L1(FcParser* p, const void* item) { FcList* l = L(p); LA(p, l, item); return l; }
 
-/* ---- low-level token handling (the end of Parser.cs) ---- */
+/* ---- low-level token handling ---- */
 static FcToken* Peek(FcParser* p) { return &p->tokens[p->pos]; }
 static FcToken* Previous(FcParser* p) { return &p->tokens[p->pos - 1]; }
 static bool Check(FcParser* p, FcTokenType type) { return Peek(p)->type == type; }
@@ -167,9 +194,10 @@ _Noreturn static void ParseError(FcParser* p, const char* message, int line, int
 /* A contextual word (`is`, `of`, `from`, `under`, `where`, ...): an identifier with that text, read as a word only where it means something. */
 static bool CheckWord(FcParser* p, const char* word, int offset) { FcToken* t = PeekAt(p, offset); return t->type == TT_Identifier && streq(t->lexeme, word); }
 static bool MatchWord(FcParser* p, const char* word) { if (!CheckWord(p, word, 0)) return false; Advance(p); return true; }
-/* `is in`, `is of`, `is from`, `is under` at `offset`: the operator, not a variable `is` */
+/* `is in`, `is of`, `is from`, `is under`, `is alive` at `offset`: the operator, not a variable `is` */
 static bool IsOperatorAt(FcParser* p, int offset) {
-    return CheckWord(p, "is", offset) && (PeekAt(p, offset + 1)->type == TT_In || CheckWord(p, "of", offset + 1) || CheckWord(p, "from", offset + 1) || CheckWord(p, "under", offset + 1));
+    return CheckWord(p, "is", offset) && (PeekAt(p, offset + 1)->type == TT_In || CheckWord(p, "of", offset + 1) || CheckWord(p, "from", offset + 1) || CheckWord(p, "under", offset + 1)
+        || CheckWord(p, "alive", offset + 1));
 }
 
 static FcToken* Expect(FcParser* p, FcTokenType type, const char* message) {
@@ -177,8 +205,9 @@ static FcToken* Expect(FcParser* p, FcTokenType type, const char* message) {
     Error(p, message, Peek(p));
 }
 
+/* (`on` continues too: the binding of a lambda may stand on the next line - `var h = func () => { ... }` / `    on dog`, SPEC 0) */
 static bool ContinuesAtLineStart(FcParser* p, FcTokenType type) {
-    return (type == TT_Dot && p->withVarStack->count == 0) || type == TT_QuestionDot || type == TT_QuestionQuestionDot
+    return type == TT_On || (type == TT_Dot && p->withVarStack->count == 0) || type == TT_QuestionDot || type == TT_QuestionQuestionDot
         || type == TT_And || type == TT_Or || type == TT_Plus || type == TT_Minus || type == TT_Slash || type == TT_Percent || type == TT_Caret || type == TT_Pipe
         || type == TT_Eq || type == TT_NotEq || type == TT_Lt || type == TT_LtEq || type == TT_Gt || type == TT_GtEq || type == TT_Question || type == TT_QuestionQuestion;
 }
@@ -195,9 +224,23 @@ static void ExpectStatementTerminator(FcParser* p) {
 static bool IsTypeKeyword(FcTokenType t) {
     return t == TT_KwBool || t == TT_KwInt || t == TT_KwFloat || t == TT_KwChar || t == TT_KwString || t == TT_KwByte || t == TT_KwWord || t == TT_Class || t == TT_Undefined;
 }
+/* `word` is contextual (lexer.c): the type where a type stands, a name elsewhere */
+static bool IsWordTypeAt(FcParser* p, int offset) { return CheckWord(p, "word", offset); }
+static bool IsTypeKeywordAt(FcParser* p, int offset) { return IsTypeKeyword(PeekAt(p, offset)->type) || IsWordTypeAt(p, offset); }
+/* `!` and `$` are a prefix or a suffix, never alone (docs/spec/TYPING.md 4.2.1): whether two tokens touch - the same line, no space between them */
+static bool TokensTouch(const FcToken* a, const FcToken* b) { return a->line == b->line && a->column + a->length == b->column; }
+/* a type may start at `offset` (after a cast operator: `x!int`, `x$byte`, `x!Dog`, `copy!List<int> l`) */
+static bool CastTargetAt(FcParser* p, int offset) { return IsTypeKeywordAt(p, offset) || PeekAt(p, offset)->type == TT_Identifier; }
+/* the syntax error of a `!` or a `$` that stands alone (`x ! int`, `x !int`, `x $ byte`, `copy ! x`) */
+_Noreturn static void AloneError(FcParser* p, const FcToken* op, const char* write) {
+    Error(p, S(p, "'%s' never stands alone - write '%s' (a cast follows the value directly: 'x%sint'%s)", op->lexeme, write, op->lexeme,
+        op->type == TT_Bang ? ", a not precedes its operand: '!x'" : ""), op);
+}
 
 /* ---- forward declarations ---- */
 static FcStmt* ParseStatement(FcParser* p);
+static FcExpr* ParseMap(FcParser* p);
+static void ParseMapClasses(FcCtx* c, FcList* into, int source, const char* fileName);
 static FcBlockStmt* ParseBlock(FcParser* p);
 static FcExpr* ParseExpression(FcParser* p);
 static FcExpr* ParseConditional(FcParser* p);
@@ -207,6 +250,8 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr);
 static FcExpr* ParsePrimary(FcParser* p);
 static FcExpr* ParseShift(FcParser* p);
 static FcTypeRef* ParseTypeRef(FcParser* p, bool allowArray);
+static bool GenericAhead(FcParser* p, int offset);
+static bool DefinedAhead(FcParser* p, int offset);
 static FcList* ParseParamList(FcParser* p, bool allowRef);
 static FcList* ParseArgList(FcParser* p, FcList** names, bool allowNames);
 static FcList* ParseArrayRanks(FcParser* p);
@@ -218,16 +263,21 @@ static FcExpr* ParseProbe(FcParser* p);
 static bool IsUnitDeclStart(FcParser* p);
 static FcStmt* ParseUnitDecl(FcParser* p);
 static bool NextLooksLikeTypeThenName(FcParser* p);
+static bool RefTypeAhead(FcParser* p, int offset);
 static int TypeArgListEnd(FcParser* p, int offset);
+static const char* TypeArgName(const FcTypeRef* arg);
+static bool WordAt(FcParser* p, int offset, const char* word);
 static FcList* ParseTypeArgRefs(FcParser* p);
 static const char* ParseTypeAnnotationName(FcParser* p);
 static const char* ParseDottedName(FcParser* p, const char* what);
 static bool IsCustomUnitWordAt(FcParser* p, int offset);
 static FcStmt* ParseClassDecl(FcParser* p);
 static FcStmt* ParseActorDecl(FcParser* p);
-static FcStmt* ParseRecordDecl(FcParser* p);
-static bool IsRecordStart(FcParser* p);
+static FcStmt* ParseFrozenDecl(FcParser* p);
+static bool IsFrozenStart(FcParser* p);
+static bool IsTypeWordStart(FcParser* p, const char* word);
 static FcList* ParseOptionalTypeParamNames(FcParser* p);
+static FcList* ParseTypeParamNamesVariance(FcParser* p, FcList* variances);
 static FcList* ParseWhereClauses(FcParser* p, FcList* typeParamNames, int declLine);
 static FcList* ParseAttributes(FcParser* p);
 static bool IsProbeOperandNext(FcParser* p);
@@ -246,14 +296,19 @@ static FcParser* fcParserNew(FcCtx* c, FcTokens tokens) {
     p->hoistedInlineC = fcListNew(c);
     p->captureUses = fcListNew(c);
     p->braceArrayTokens = fcListNew(c);
+    p->patterns = fcListNew(c);
+    p->pendingStmts = fcListNew(c);
     return p;
 }
 
 /* ---- namespaces of the program ---- */
 static void FindNamespaces(FcCtx* c, FcTokens* tokens, FbMap* into) {
-    int* openDepth = (int*)fcAlloc(c, sizeof(int) * (size_t)(tokens->count + 1));
-    const char** openName = (const char**)fcAlloc(c, sizeof(char*) * (size_t)(tokens->count + 1));
-    int open = 0, depth = 0, i;
+    int* openDepth;
+    const char** openName;
+    int open = 0, depth = 0, i, namespaces = 0;
+    for (i = 0; i < tokens->count; i++) if (tokens->items[i].type == TT_Namespace) namespaces++;   /* (at most one open namespace per keyword) */
+    openDepth = (int*)fcAlloc(c, sizeof(int) * (size_t)(namespaces + 1));
+    openName = (const char**)fcAlloc(c, sizeof(char*) * (size_t)(namespaces + 1));
     for (i = 0; i < tokens->count; i++) {
         FcToken* t = &tokens->items[i];
         FcList* parts;
@@ -305,10 +360,114 @@ static bool IsNamespaceName(FcParser* p, const char* name) {
     return false;
 }
 
+/* ---- the exceptions of the program (SPEC 7.7) ----
+ * `catch IOException (a + b)`, `catch IOException -x`: a type and an expression, or a call and a subtraction? What the name is decides - and is known before
+ * the first source is parsed from the heads of the classes and interfaces: a name whose bases lead to `Exception` or `IException`. */
+typedef struct FcTypeHead { const char* name; const char* space; FcList* bases; FcList* usings; } FcTypeHead;
+
+/* Does a source hold a `catch` with a name behind it (also in the text of an interpolated string)? Only such a program needs the names. */
+static bool HasCatchOfName(const FcTokens* tokens) {
+    int i, k;
+    for (i = 0; i + 1 < tokens->count; i++) {
+        const FcToken* t = &tokens->items[i];
+        if (t->type == TT_Catch && t[1].type == TT_Identifier) return true;
+        if (t->type == TT_InterpolatedStringLiteral && t->segments)
+            for (k = 0; k < t->segments->count; k++) {
+                const FcSegment* seg = (const FcSegment*)t->segments->items[k];
+                if (seg->isExpression && seg->text && strstr(seg->text, "catch")) return true;
+            }
+    }
+    return false;
+}
+
+/* The heads `class Name<T> : Base, Other` (interface, frozen, actor) of a source. */
+static void FindTypeHeads(FcCtx* c, const FcTokens* tokens, FcList* usings, FcList* into) {
+    const FcToken* t = tokens->items;
+    FcList* spaces = fcListNew(c);   /* the open namespaces, */
+    FcList* depths = fcListNew(c);   /* the depth of the braces in each */
+    int n = tokens->count, depth = 0, i, j, angle;
+    for (i = 0; i + 1 < n; i++) {
+        const char* outer = spaces->count > 0 ? (const char*)spaces->items[spaces->count - 1] : NULL;
+        FcTypeHead* h;
+        if (t[i].type == TT_LBrace) { depth++; continue; }
+        if (t[i].type == TT_RBrace) {
+            depth--;
+            while (depths->count > 0 && (int)(intptr_t)depths->items[depths->count - 1] > depth) { depths->count--; spaces->count--; }
+            continue;
+        }
+        if (t[i + 1].type != TT_Identifier) continue;
+        if (t[i].type == TT_Namespace) {
+            const char* name = t[i + 1].lexeme;
+            for (j = i + 2; j + 1 < n && t[j].type == TT_Dot && t[j + 1].type == TT_Identifier; j += 2) name = fcFmt(c, "%s.%s", name, t[j + 1].lexeme);
+            if (j >= n || t[j].type != TT_LBrace) continue;
+            fcListAdd(c, spaces, (void*)(outer ? fcFmt(c, "%s.%s", outer, name) : name));
+            fcListAdd(c, depths, (void*)(intptr_t)(depth + 1));
+            i = j - 1;
+            continue;
+        }
+        if (!(t[i].type == TT_Class || t[i].type == TT_Interface || t[i].type == TT_Actor || (t[i].type == TT_Identifier && streq(t[i].lexeme, "frozen")))) continue;
+        j = i + 2;
+        if (j < n && t[j].type == TT_Lt) for (angle = 0; j < n; j++) { if (t[j].type == TT_Lt) angle++; else if (t[j].type == TT_Gt && --angle == 0) { j++; break; } }
+        if (j >= n || t[j].type != TT_Colon) continue;
+        h = (FcTypeHead*)fcAlloc(c, sizeof *h);
+        h->name = outer ? fcFmt(c, "%s.%s", outer, t[i + 1].lexeme) : t[i + 1].lexeme;
+        h->space = outer;
+        h->usings = usings;
+        h->bases = fcListNew(c);
+        do {
+            const char* base;
+            if (++j >= n || t[j].type != TT_Identifier) break;
+            base = t[j].lexeme;
+            for (j++; j + 1 < n && t[j].type == TT_Dot && t[j + 1].type == TT_Identifier; j += 2) base = fcFmt(c, "%s.%s", base, t[j + 1].lexeme);
+            fcListAdd(c, h->bases, (void*)base);
+            if (j < n && t[j].type == TT_Lt) for (angle = 0; j < n; j++) { if (t[j].type == TT_Lt) angle++; else if (t[j].type == TT_Gt && --angle == 0) { j++; break; } }
+        } while (j < n && t[j].type == TT_Comma);
+        fcListAdd(c, into, h);
+    }
+}
+
+/* `name`, written in the namespace `space` of a source with these imports, in the set of the exceptions */
+static bool InExceptions(FcCtx* c, const char* name, const char* space, const FcList* usings) {
+    FbMap* known = &c->exceptionNames;
+    int i;
+    while (space && space[0]) {
+        const char* dot = strrchr(space, '.');
+        if (fbMapHas(known, fcFmt(c, "%s.%s", space, name))) return true;
+        space = dot ? fcStrN(c, space, (size_t)(dot - space)) : NULL;
+    }
+    if (fbMapHas(known, name)) return true;
+    for (i = 0; usings && i < usings->count; i++) if (fbMapHas(known, fcFmt(c, "%s.%s", (const char*)usings->items[i], name))) return true;
+    return false;
+}
+
+static bool IsExceptionName(FcParser* p, const char* name) { return p->ctx->exceptionNames.count > 0 && InExceptions(p->ctx, name, p->currentNamespace, p->usingNamespaces); }
+
+static void FindExceptionNames(FcCtx* c, FcProcessed** sources, const FcTokens* lists, int count) {
+    FcList* heads;
+    bool more = true;
+    int i, k;
+    fbMapFree(&c->exceptionNames);
+    for (i = 0; i < count; i++) if (HasCatchOfName(&lists[i])) break;
+    if (i == count) return;
+    heads = fcListNew(c);
+    for (i = 0; i < count; i++) FindTypeHeads(c, &lists[i], sources[i]->usings, heads);
+    fbMapPut(&c->exceptionNames, "Exception", (void*)1);
+    fbMapPut(&c->exceptionNames, "IException", (void*)1);
+    while (more) {
+        more = false;
+        for (i = 0; i < heads->count; i++) {
+            FcTypeHead* h = (FcTypeHead*)heads->items[i];
+            if (fbMapHas(&c->exceptionNames, h->name)) continue;
+            for (k = 0; k < h->bases->count; k++)
+                if (InExceptions(c, (const char*)h->bases->items[k], h->space, h->usings)) { fbMapPut(&c->exceptionNames, h->name, (void*)1); more = true; break; }
+        }
+    }
+}
+
 static FcParser* ForSource(FcCtx* c, FcTokens tokens, FcProcessed* src, int sourceIndex) {
     FcParser* p = fcParserNew(c, tokens);
     p->usingNamespaces = src->usings;
-    p->sourceIndex = sourceIndex;
+    p->sourceIndex = p->mapSource = sourceIndex;
     p->fileName = src->name;
     if (src->qualify != NULL) {
         const char* ns;
@@ -316,7 +475,7 @@ static FcParser* ForSource(FcCtx* c, FcTokens tokens, FcProcessed* src, int sour
         for (ns = src->qualify; ns && ns[0]; ns = strchr(ns, '.') ? fcStrN(c, ns, (size_t)(strrchr(ns, '.') - ns)) : NULL)
             fbMapPut(&c->declaredNamespaces, ns, (void*)1);
     }
-    /* Parser.SourceImportNamespaces (for the resolver) */
+    /* the namespaces the imports of a source bring (for the resolver) */
     if (!c->sourceImportNamespaces) c->sourceImportNamespaces = fcListNew(c);
     while (c->sourceImportNamespaces->count <= sourceIndex) fcListAdd(c, c->sourceImportNamespaces, NULL);
     c->sourceImportNamespaces->items[sourceIndex] = src->importNamespaces && src->importNamespaces->count > 0 ? src->importNamespaces : NULL;
@@ -394,7 +553,7 @@ static bool MentionsValue(FcExpr* e) {
     }
 }
 
-/* EvalConversion; false where the C# code throws its InvalidOperationException */
+/* the value of a conversion of units, computed now; false: it cannot be */
 static bool EvalConversion(FcExpr* e, double value, double* out) {
     double a, b;
     switch (e->kind) {
@@ -762,6 +921,263 @@ static const char* ResolveBaseName(FcCtx* c, const FcTypeRef* t, FcList* known) 
     return t->baseName;
 }
 
+/* `class extends List<E>` of `class List<T>`, `class extends E[]` beside `class extends T[]`: the block's names for the type parameters become the
+ * class's in every type of its members (resolver.c) */
+static void fcRenameTypeParams(FcCtx* c, FcList* members, FcList* from, FcList* to);
+static FcList* ExtTypeParamNames(FcCtx* c, FcList* typeParams) {
+    FcList* names = fcListNew(c);
+    int i;
+    if (typeParams) for (i = 0; i < typeParams->count; i++) fcListAdd(c, names, (void*)((FcTypeParam*)typeParams->items[i])->name);
+    return names;
+}
+/* the class a `class extends Name<...>` means: with type parameters the generic one beside a non-generic class of the name (`Box`1`) */
+static const char* ExtensionTarget(FcCtx* c, FcClassExtensionDecl* e, FcList* knownNames) {
+    const char* plain = ResolveBaseName(c, e->targetRef, knownNames);
+    if (e->typeParams) {
+        FcTypeRef mangled = *e->targetRef;
+        const char* name;
+        mangled.baseName = fcFmt(c, "%s`%d", e->targetRef->baseName, e->typeParams->count);
+        name = ResolveBaseName(c, &mangled, knownNames);
+        if (fcNameIn(knownNames, name)) return name;
+    }
+    return plain;
+}
+/* a class, an interface or an enum the file `source` declares under the name `name` (its last part; a generic class `Box`1`) */
+static bool fcFileDeclaresType(FcList* program, int source, const char* name) {
+    int m;
+    size_t n = strlen(name);
+    for (m = 0; m < program->count; m++) {
+        FcStmt* s = (FcStmt*)program->items[m];
+        const char* known = s->kind == SK_ClassDecl ? ((FcClassDecl*)s)->name : s->kind == SK_InterfaceDecl ? ((FcInterfaceDecl*)s)->name
+            : s->kind == SK_EnumDecl ? ((FcEnumDecl*)s)->name : NULL;
+        const char* last;
+        if (!known || s->source != source) continue;
+        last = strrchr(known, '.') ? strrchr(known, '.') + 1 : known;
+        if (strncmp(last, name, n) == 0 && (last[n] == 0 || last[n] == '`')) return true;
+    }
+    return false;
+}
+#define FC_EXT_TYPE_ARG_TEXT "'class extends %s<%s>': '%s' is a type - the names in '<...>' are the type parameters of '%s' as the block calls them, not type arguments (an extension for one type argument is not supported): write 'class extends %s<T>', it extends every %s"
+/* ---- `class extends IFoo<T>` (docs/spec/SPEC.md 5.5.1): the methods go to every class that implements the interface, `T` replaced by what the class gives it;
+ * a method of the class or of a base class with the name that takes that number of arguments wins. `IEnumerable<T>` and `IReadOnlyList<T>` are what an array
+ * and a string are too (`$array`, `$string`). ---- */
+typedef struct FcIfaceExt { FcInterfaceDecl* decl; FcList* blocks; /* FcClassExtensionDecl* */ } FcIfaceExt;
+typedef struct FcIfaceView { const char* name; FcList* args; /* FcTypeRef* */ } FcIfaceView;
+typedef struct FcIfaceMerge { FcCtx* c; FcList* names; FcDict* classes; FcDict* interfaces; FcList* exts; FcDict* done; } FcIfaceMerge;
+static FcList* ExtensionMembersAgain(FcCtx* c, const FcClassExtensionDecl* e);
+static void fcSubstTypeParams(FcCtx* c, FcList* members, FcList* from, FcList* types);
+static FcTypeRef* fcTypeRefClone(FcCtx* c, const FcTypeRef* t);
+static const char* IfaceBaseName(FcIfaceMerge* m, const FcTypeRef* t) {
+    if (t->typeArgs && t->typeArgs->count > 0) {
+        FcTypeRef mangled = *t;
+        const char* name;
+        mangled.baseName = fcFmt(m->c, "%s`%d", t->baseName, t->typeArgs->count);
+        name = ResolveBaseName(m->c, &mangled, m->names);
+        if (fcNameIn(m->names, name)) return name;
+    }
+    return ResolveBaseName(m->c, t, m->names);
+}
+static FcTypeRef* IfaceSubst(FcCtx* c, const FcTypeRef* t, FcList* typeParams, FcList* args) {
+    FcTypeRef* r = fcTypeRefClone(c, t);
+    if (typeParams && args) {   /* (a field declaration around the type: what the walk of the members replaces) */
+        FcList* one = fcListNew(c);
+        FcList* names = ExtTypeParamNames(c, typeParams);
+        if (names->count > args->count) names->count = args->count;
+        fcListAdd(c, one, FC_NEW(c, FcFieldDecl, .h = {SK_FieldDecl, 0, 0}, .type = r, .name = "", .arrayRanks = fcListNew(c)));
+        fcSubstTypeParams(c, one, names, args);
+    }
+    return r;
+}
+/* the interfaces a list of bases names, with their bases: the nearest first, each once */
+static FcList* IfaceViews(FcIfaceMerge* m, FcList* baseRefs) {
+    FcList* views = fcListNew(m->c);
+    int at, i, k;
+    for (at = -1; at < views->count; at++) {
+        FcIfaceView* v = at < 0 ? NULL : (FcIfaceView*)views->items[at];
+        FcInterfaceDecl* id = v ? (FcInterfaceDecl*)fcDictGet(m->interfaces, v->name) : NULL;
+        FcList* refs = v ? id->baseRefs : baseRefs;
+        if (!refs) continue;
+        for (i = 0; i < refs->count; i++) {
+            const FcTypeRef* ref = (const FcTypeRef*)refs->items[i];
+            const char* name = IfaceBaseName(m, ref);
+            FcIfaceView* next;
+            bool have = false;
+            if (!fcDictHas(m->interfaces, name) || fcDictHas(m->classes, name)) continue;
+            for (k = 0; k < views->count; k++) if (streq(((FcIfaceView*)views->items[k])->name, name)) have = true;
+            if (have) continue;
+            next = (FcIfaceView*)fcAlloc(m->c, sizeof *next);
+            next->name = name;
+            next->args = fcListNew(m->c);
+            if (ref->typeArgs) for (k = 0; k < ref->typeArgs->count; k++) fcListAdd(m->c, next->args, v ? IfaceSubst(m->c, (const FcTypeRef*)ref->typeArgs->items[k], id->typeParams, v->args) : fcTypeRefClone(m->c, (const FcTypeRef*)ref->typeArgs->items[k]));
+            fcListAdd(m->c, views, next);
+        }
+    }
+    return views;
+}
+static void ParamRange(const FcList* params, int* least, int* most) {
+    int i;
+    *most = params->count;
+    for (*least = 0, i = 0; i < params->count; i++) if (((FcLambdaParam*)params->items[i])->defaultValue == NULL) (*least)++;
+}
+static bool SameCall(const char* aName, const FcList* a, const char* bName, const FcList* b) {
+    int al, am, bl, bm;
+    if (!streq(aName, bName)) return false;
+    ParamRange(a, &al, &am); ParamRange(b, &bl, &bm);
+    return al <= bm && bl <= am;
+}
+static FcClassDecl* IfaceBaseClass(FcIfaceMerge* m, const FcClassDecl* cd) {
+    int i;
+    if (cd->baseRefs)
+        for (i = 0; i < cd->baseRefs->count; i++) {
+            FcClassDecl* b = (FcClassDecl*)fcDictGet(m->classes, IfaceBaseName(m, (const FcTypeRef*)cd->baseRefs->items[i]));
+            if (b) return b;
+        }
+    return NULL;
+}
+/* the methods of the extension `x` for `cd`, whose view of the interface has the type arguments `args` */
+static void IfaceAdd(FcIfaceMerge* m, FcClassDecl* cd, const FcIfaceExt* x, FcList* args) {
+    FcCtx* c = m->c;
+    FcList* members = fcListCopy(c, cd->members);
+    int i, k, j, d;
+    for (i = 0; i < x->blocks->count; i++) {
+        const FcClassExtensionDecl* e = (const FcClassExtensionDecl*)x->blocks->items[i];
+        FcList* again = ExtensionMembersAgain(c, e);
+        if (e->typeParams && args) fcSubstTypeParams(c, again, e->typeParams, args);
+        for (k = 0; k < again->count; k++) {
+            FcMethodDecl* md = (FcMethodDecl*)again->items[k];
+            const FcClassDecl* own = cd;
+            bool hidden = false;
+            for (d = 0; own && !hidden && d < 64; d++, own = IfaceBaseClass(m, own))
+                for (j = 0; j < own->members->count && !hidden; j++) {
+                    const FcStmt* s = (const FcStmt*)own->members->items[j];
+                    if (s->kind == SK_MethodDecl && SameCall(((const FcMethodDecl*)s)->name, ((const FcMethodDecl*)s)->params, md->name, md->params)) hidden = true;
+                }
+            if (hidden) continue;
+            md->ofInterface = true;
+            fcListAdd(c, members, md);
+        }
+    }
+    cd->members = members;
+}
+static void IfaceMergeClass(FcIfaceMerge* m, FcClassDecl* cd, int depth) {
+    FcClassDecl* base;
+    FcList* views;
+    int i, k;
+    if (depth > 64 || !fcSetAdd(m->done, cd->name)) return;
+    if ((base = IfaceBaseClass(m, cd)) != NULL) IfaceMergeClass(m, base, depth + 1);
+    if (!cd->baseRefs) return;
+    views = IfaceViews(m, cd->baseRefs);
+    for (i = 0; i < views->count; i++) {
+        const FcIfaceView* v = (const FcIfaceView*)views->items[i];
+        for (k = 0; k < m->exts->count; k++) if (streq(((FcIfaceExt*)m->exts->items[k])->decl->name, v->name)) IfaceAdd(m, cd, (FcIfaceExt*)m->exts->items[k], v->args);
+    }
+}
+static FcTypeRef* IfaceNamed(FcCtx* c, const char* name) { return FC_NEW(c, FcTypeRef, .baseName = name, .bitWidth = FC_NULL_INT); }
+static void IfaceValidate(FcCtx* c, const FcIfaceExt* x, FcList* views, FcDict* interfaces) {
+    int i, k, j, q;
+    for (i = 0; i < x->blocks->count; i++) {
+        const FcClassExtensionDecl* e = (const FcClassExtensionDecl*)x->blocks->items[i];
+        for (k = 0; k < e->members->count; k++) {
+            const FcStmt* s = (const FcStmt*)e->members->items[k];
+            const char* name = s->kind == SK_MethodDecl ? ((const FcMethodDecl*)s)->name : NULL;
+            const char* what = name == NULL ? "an extension of an interface may only contain methods" : ((const FcMethodDecl*)s)->isStatic ? fcFmt(c, "static method '%s' is not allowed - an extension of an interface consists of instance methods only", name)
+                : fcStartsWith(name, "operator") || streq(name, "GetIndex") || streq(name, "SetIndex") ? "an extension of an interface cannot overload operators" : ((const FcMethodDecl*)s)->isOverride
+                ? fcFmt(c, "'%s' cannot be 'override' - a method of an extension of an interface replaces nothing, a method of the class itself comes first", name) : NULL;
+            for (j = -1; !what && j < views->count; j++) {
+                const FcInterfaceDecl* id = j < 0 ? x->decl : (const FcInterfaceDecl*)fcDictGet(interfaces, ((const FcIfaceView*)views->items[j])->name);
+                for (q = 0; id && !what && q < id->methods->count; q++) {
+                    const FcInterfaceMethodSig* sig = (const FcInterfaceMethodSig*)id->methods->items[q];
+                    if (SameCall(sig->name, sig->params, name, ((const FcMethodDecl*)s)->params)) what = fcFmt(c, "the interface '%s' declares '%s' with this number of arguments itself", id->name, name);
+                }
+            }
+            if (what) { c->err.source = s->source; fcThrow(c, FC_ERR_PARSE, s->line, 1, NULL, fcFmt(c, "'class extends %s': %s.", e->targetRef->baseName, what)); }
+        }
+    }
+}
+static FcList* MergeInterfaceExtensions(FcCtx* c, FcList* program, FcList* exts, FcList* names) {
+    FcIfaceMerge m;
+    FcList* result = fcListNew(c);
+    int i, k;
+    m.c = c; m.names = names; m.exts = exts; m.done = fcDictNew(c, FC_KEY_STR);
+    m.classes = fcDictNew(c, FC_KEY_STR); m.interfaces = fcDictNew(c, FC_KEY_STR);
+    for (i = 0; i < program->count; i++) {
+        FcStmt* s = (FcStmt*)program->items[i];
+        if (s->kind == SK_ClassDecl) { s = (FcStmt*)fcNodeDup(c, s, sizeof(FcClassDecl)); fcDictPut(m.classes, ((FcClassDecl*)s)->name, s); }
+        else if (s->kind == SK_InterfaceDecl) fcDictPut(m.interfaces, ((FcInterfaceDecl*)s)->name, s);
+        fcListAdd(c, result, s);
+    }
+    for (k = 0; k < exts->count; k++) {
+        FcIfaceExt* x = (FcIfaceExt*)exts->items[k];
+        FcList* own = fcListNew(c);
+        fcListAdd(c, own, IfaceNamed(c, x->decl->name));
+        IfaceValidate(c, x, IfaceViews(&m, own), m.interfaces);
+    }
+    for (i = 0; i < result->count; i++) if (((FcStmt*)result->items[i])->kind == SK_ClassDecl) IfaceMergeClass(&m, (FcClassDecl*)result->items[i], 0);
+    /* what a value of the kind is a view of: the more derived one first */
+    for (i = 0; i < 2; i++) {
+        const char* kind = i == 0 ? "$array" : "$string";
+        FcClassDecl* cd = NULL;
+        FcList* args = fcListNew(c);
+        int v;
+        for (v = 0; v < 2; v++)
+            for (k = 0; k < exts->count; k++) {
+                FcIfaceExt* x = (FcIfaceExt*)exts->items[k];
+                if (!streq(x->decl->name, v == 0 ? "IReadOnlyList" : "IEnumerable")) continue;
+                if (!cd && (cd = (FcClassDecl*)fcDictGet(m.classes, kind)) == NULL) {
+                    FcList* typeParams = NULL;
+                    if (i == 0) {
+                        FcTypeParam* tp = (FcTypeParam*)fcAlloc(c, sizeof *tp);
+                        tp->name = "T"; tp->constraintGroups = fcListNew(c);
+                        typeParams = fcListNew(c);
+                        fcListAdd(c, typeParams, tp);
+                    }
+                    cd = FC_NEW(c, FcClassDecl, .h = ((FcStmt*)x->blocks->items[0])[0], .name = kind, .members = fcListNew(c), .typeParams = typeParams);
+                    cd->h.kind = SK_ClassDecl;
+                    fcListAdd(c, result, cd);
+                }
+                if (args->count == 0) fcListAdd(c, args, IfaceNamed(c, i == 0 ? ((FcTypeParam*)cd->typeParams->items[0])->name : "char"));
+                IfaceAdd(&m, cd, x, args);
+            }
+    }
+    for (k = 0; k < exts->count; k++) {
+        const FcIfaceExt* x = (const FcIfaceExt*)exts->items[k];
+        const FcStmt* first = (const FcStmt*)x->blocks->items[0];
+        FcList* members = fcListNew(c);
+        for (i = 0; i < x->blocks->count; i++) {
+            const FcClassExtensionDecl* e = (const FcClassExtensionDecl*)x->blocks->items[i];
+            int q;
+            if (e->typeParams) fcRenameTypeParams(c, e->members, e->typeParams, ExtTypeParamNames(c, x->decl->typeParams));
+            for (q = 0; q < e->members->count; q++) fcListAdd(c, members, e->members->items[q]);
+        }
+        fcListAdd(c, result, FC_NEW(c, FcClassDecl, .h = {SK_ClassDecl, first->source, first->line}, .name = fcFmt(c, "$%s", x->decl->name), .members = members, .typeParams = x->decl->typeParams,
+            .ofInterface = true));
+    }
+    return result;
+}
+
+/* how an extension names the type parameters of what it extends (`typeParams` of `cd` or `id`; type arguments are required, DECISIONS Nachtrag 21.12.2026 (6)
+ * point 5): as many as there are, and none of them a type of the file */
+static void CheckExtTypeParams(FcCtx* c, FcList* program, const FcClassExtensionDecl* e, const char* name, FcList* typeParams, const char* kind) {
+    int have = typeParams ? typeParams->count : 0, written = e->typeParams ? e->typeParams->count : 0, m;
+    const char* plain = strchr(name, '`') ? fcStrN(c, name, (size_t)(strchr(name, '`') - name)) : name;
+    if (have > 0 && written == 0) {
+        FcBuf b = {0};
+        int q;
+        for (q = 0; q < have; q++) { if (q) fcBufStr(&b, ", "); fcBufStr(&b, ((FcTypeParam*)typeParams->items[q])->name); }
+        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s': '%s' is a generic %s - the extension names its type parameters: 'class extends %s<%s>'",
+            e->targetRef->baseName, plain, kind, e->targetRef->baseName, fcBufDone(c, &b)));
+    }
+    if (have == 0 && written > 0)
+        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s<...>': '%s' is not generic, so the extension names no type parameters", e->targetRef->baseName, plain));
+    if (have != written)
+        fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s<...>': '%s' has %d type parameter(s), the extension names %d", e->targetRef->baseName, plain, have, written));
+    /* (no concrete type arguments: `class extends List<Dog>` of a class, an interface or an enum of the same file names no type
+     * parameter - as `class extends Dog[]` above; a name of another file may be one, a program with a class `T` beside linq's) */
+    for (m = 0; m < written; m++)
+        if (fcFileDeclaresType(program, e->h.source, (const char*)e->typeParams->items[m]))
+            fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, FC_EXT_TYPE_ARG_TEXT, e->targetRef->baseName, (const char*)e->typeParams->items[m],
+                (const char*)e->typeParams->items[m], plain, e->targetRef->baseName, plain));
+}
 static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
     FcList* extensions = fcListNew(c);
     FcList* baseTypeNames = fcListNew(c);
@@ -770,6 +1186,7 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
     FcList* result;
     FcList* knownNames = fcListNew(c);
     FcList* extendedNames = fcListNew(c);
+    FcList* interfaceExts = fcListNew(c);
     int i, k, m;
     for (i = 0; i < program->count; i++) {
         FcStmt* s = (FcStmt*)program->items[i];
@@ -786,14 +1203,45 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
         FcList* list = (FcList*)baseTypeLists->items[k];
         FcClassExtensionDecl* first = (FcClassExtensionDecl*)list->items[0];
         FcList* members = fcListNew(c);
+        FcList* typeParams = NULL;
+        if (first->elementParam) {   /* (`class extends T[]`: the class of the array methods has the element type as its type parameter) */
+            FcTypeParam* tp = (FcTypeParam*)fcAlloc(c, sizeof *tp);
+            tp->name = first->elementParam; tp->constraintGroups = fcListNew(c); tp->variance = 0;
+            typeParams = fcListNew(c);
+            fcListAdd(c, typeParams, tp);
+        }
         for (i = 0; i < list->count; i++) {
-            FcList* ms = ((FcClassExtensionDecl*)list->items[i])->members;
+            FcClassExtensionDecl* e = (FcClassExtensionDecl*)list->items[i];
+            FcList* ms = e->members;
+            /* (no concrete element types, ARRAY_EXTENSIONS 7.2: `class extends Dog[]` of a class, an interface or an enum declared in the same file is
+             * no type parameter) */
+            for (m = 0; e->elementParam && m < program->count; m++) {
+                FcStmt* s = (FcStmt*)program->items[m];
+                const char* known = s->kind == SK_ClassDecl ? ((FcClassDecl*)s)->name : s->kind == SK_InterfaceDecl ? ((FcInterfaceDecl*)s)->name
+                    : s->kind == SK_EnumDecl ? ((FcEnumDecl*)s)->name : NULL;
+                const char* last;
+                size_t n = strlen(e->elementParam);
+                /* (of the same file: a type parameter may be named like a class of another file - a program with a class `T` beside linq's `T[]`) */
+                if (!known || s->source != e->h.source) continue;
+                last = strrchr(known, '.') ? strrchr(known, '.') + 1 : known;
+                if (strncmp(last, e->elementParam, n) == 0 && (last[n] == 0 || last[n] == '`'))
+                    fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s[]': '%s' is a type of this file - an extension of arrays names a type parameter for the element type, not a type: write 'class extends T[]' (it extends every array, 'T' is the element type)",
+                        e->elementParam, e->elementParam));
+            }
+            if (first->elementParam && e->elementParam && !streq(e->elementParam, first->elementParam)) {
+                FcList* from = fcListNew(c);
+                FcList* to = fcListNew(c);
+                fcListAdd(c, from, (void*)e->elementParam); fcListAdd(c, to, (void*)first->elementParam);
+                fcRenameTypeParams(c, ms, from, to);
+            }
             for (m = 0; m < ms->count; m++) fcListAdd(c, members, ms->items[m]);
         }
-        fcListAdd(c, rest, FC_NEW(c, FcClassDecl, .h = {SK_ClassDecl, first->h.source, first->h.line}, .name = fcFmt(c, "$%s", (const char*)baseTypeNames->items[k]), .members = members));
+        fcListAdd(c, rest, FC_NEW(c, FcClassDecl, .h = {SK_ClassDecl, first->h.source, first->h.line}, .name = fcFmt(c, "$%s", (const char*)baseTypeNames->items[k]), .members = members,
+            .typeParams = typeParams));
     }
     if (extensions->count == 0) return rest;
     for (i = 0; i < rest->count; i++) if (((FcStmt*)rest->items[i])->kind == SK_ClassDecl) fcListAdd(c, knownNames, (void*)((FcClassDecl*)rest->items[i])->name);
+    for (i = 0; i < rest->count; i++) if (((FcStmt*)rest->items[i])->kind == SK_InterfaceDecl) fcListAdd(c, knownNames, (void*)((FcInterfaceDecl*)rest->items[i])->name);
     result = fcListNew(c);
     for (i = 0; i < rest->count; i++) {
         FcStmt* s = (FcStmt*)rest->items[i];
@@ -802,8 +1250,19 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
             FcList* extra = fcListNew(c);
             for (k = 0; k < extensions->count; k++) {
                 FcClassExtensionDecl* e = (FcClassExtensionDecl*)extensions->items[k];
-                if (streq(ResolveBaseName(c, e->targetRef, knownNames), cd->name))
+                if (streq(ExtensionTarget(c, e, knownNames), cd->name)) {
+                    int have = cd->typeParams ? cd->typeParams->count : 0;
+                    CheckExtTypeParams(c, program, e, cd->name, cd->typeParams, "class");
+                    if (have > 0) {
+                        FcList* from = e->typeParams;   /* (names) */
+                        FcList* to = ExtTypeParamNames(c, cd->typeParams);
+                        bool same = true;
+                        int q;
+                        for (q = 0; q < have; q++) if (!streq((const char*)from->items[q], (const char*)to->items[q])) same = false;
+                        if (!same) fcRenameTypeParams(c, e->members, from, to);
+                    }
                     for (m = 0; m < e->members->count; m++) fcListAdd(c, extra, e->members->items[m]);
+                }
             }
             if (extra->count > 0) {
                 FcList* members = fcListCopy(c, cd->members);
@@ -815,15 +1274,27 @@ static FcList* MergeClassExtensions(FcCtx* c, FcList* program) {
             fcListAdd(c, result, cd);
             continue;
         }
+        if (s->kind == SK_InterfaceDecl) {
+            FcInterfaceDecl* id = (FcInterfaceDecl*)s;
+            FcIfaceExt* x = NULL;
+            for (k = 0; k < extensions->count; k++) {
+                FcClassExtensionDecl* e = (FcClassExtensionDecl*)extensions->items[k];
+                if (fcNameIn(extendedNames, id->name) || !streq(ExtensionTarget(c, e, knownNames), id->name)) continue;
+                CheckExtTypeParams(c, program, e, id->name, id->typeParams, "interface");
+                if (!x) { x = (FcIfaceExt*)fcAlloc(c, sizeof *x); x->decl = id; x->blocks = fcListNew(c); fcListAdd(c, interfaceExts, x); }
+                fcListAdd(c, x->blocks, e);
+            }
+            if (x) fcListAdd(c, extendedNames, (void*)id->name);
+        }
         fcListAdd(c, result, s);
     }
     for (k = 0; k < extensions->count; k++) {
         FcClassExtensionDecl* e = (FcClassExtensionDecl*)extensions->items[k];
-        if (!fcNameIn(extendedNames, ResolveBaseName(c, e->targetRef, knownNames)))
+        if (!c->oneFile && !fcNameIn(extendedNames, ExtensionTarget(c, e, knownNames)))
             fcThrow(c, FC_ERR_PARSE, e->h.line, 1, NULL, fcFmt(c, "'class extends %s' - class '%s' is not known in the same program (extensions cannot create a new class).",
                 e->targetRef->baseName, e->targetRef->baseName));
     }
-    return result;
+    return interfaceExts->count > 0 ? MergeInterfaceExtensions(c, result, interfaceExts, knownNames) : result;
 }
 
 static void FlattenInto(FcCtx* c, FcList* program, FcList* result) {
@@ -837,13 +1308,46 @@ static void FlattenInto(FcCtx* c, FcList* program, FcList* result) {
 static FcList* FlattenNamespaceWrappers(FcCtx* c, FcList* program) { FcList* r = fcListNew(c); FlattenInto(c, program, r); return r; }
 
 /* ParseMultiple: a ParseException of a source without a file of its own gets the name of the source */
-typedef struct FcMultiState { FcProcessed** sources; int count; FcTokens* tokenLists; FcList* unitDecls; FcList* combined; } FcMultiState;
+typedef struct FcMultiState { FcProcessed** sources; int count; FcTokens* tokenLists; FcList* unitDecls; FcList* combined; FcList* parsed; } FcMultiState;
 
+/* (FcCtx.recovered) the tokens of a source with an error in a token - a string still open - : the rest of its line is left out, then the whole line */
+static FcTokens LexRecovering(FcCtx* c, FcMultiState* m, int i) {
+    FcProcessed* src = m->sources[i];
+    uint16_t* text = (uint16_t*)fcAlloc(c, ((size_t)src->length + 1) * sizeof *text);
+    FcTokens volatile tokens;
+    volatile bool done = false;
+    volatile int round, lastLine = 0;
+    if (src->length) memcpy(text, src->source, (size_t)src->length * sizeof *text);
+    memset((void*)&tokens, 0, sizeof tokens);
+    for (round = 0; round < 100 && !done; round++) {
+        FC_TRY(c) {
+            *(FcTokens*)&tokens = fcTokenizeHeap(c, text, src->length);
+            done = true;
+        } FC_CATCH(c) {
+            int line = 1, at = 0, k;
+            FcError e = c->err;
+            if (e.kind != FC_ERR_LEX || round == 99) fcRethrow(c);
+            while (at < src->length && line < e.line) if (text[at++] == '\n') line++;
+            k = at;
+            if (e.line != lastLine) {
+                FcRecovered* r = (FcRecovered*)fcAlloc(c, sizeof *r);
+                r->error = e; r->error.source = r->source = i;
+                r->names = fcListNew(c); r->memberFrom = r->memberTo = 0;
+                fcListAdd(c, c->recovered, r);
+                if (e.column > 1) k += e.column - 1;
+                while (k > at && (k >= src->length || (k < src->length && text[k] == '\n'))) k--;
+            }
+            lastLine = e.line;
+            for (; k < src->length && text[k] != '\n'; k++) text[k] = ' ';
+        } FC_END_TRY;
+    }
+    return *(FcTokens*)&tokens;
+}
 static void fcMultiLex(FcCtx* c, FcMultiState* m, int i) {
     FC_TRY(c) {
         FcList* decls;
         int k;
-        m->tokenLists[i] = fcTokenize(c, m->sources[i]->source, m->sources[i]->length);
+        m->tokenLists[i] = c->recovered && i > 0 ? LexRecovering(c, m, i) : fcTokenizeHeap(c, m->sources[i]->source, m->sources[i]->length);   /* (freed when the source is parsed) */
         decls = FindUnitDecls(c, m->tokenLists[i], i);
         for (k = 0; k < decls->count; k++) {
             FcUnitDeclAt* at = (FcUnitDeclAt*)fcAlloc(c, sizeof *at);
@@ -854,25 +1358,90 @@ static void fcMultiLex(FcCtx* c, FcMultiState* m, int i) {
         FindNamespaces(c, &m->tokenLists[i], &c->declaredNamespaces);
     } FC_CATCH(c) {
         if (c->err.kind == FC_ERR_PARSE && m->sources[i]->name && !c->err.file) c->err.file = m->sources[i]->name;
+        if ((c->err.kind == FC_ERR_PARSE || c->err.kind == FC_ERR_LEX) && c->err.source < 0) c->err.source = i;   /* (its line: fcLineOrigin) */
         fcRethrow(c);
     } FC_END_TRY;
 }
+/* (FcCtx.splitDots) has the source such a `.`? */
+static bool SplitsDots(FcCtx* c, int source) {
+    int k;
+    if (c->splitDots) for (k = 0; k < c->openDots->count; k++) if (((FcOpenDot*)c->openDots->items[k])->source == source) return true;
+    return false;
+}
+/* Does the source parse as it stands? (FcCtx.recovered: only one that does not is read going on behind its errors.) What the attempt noted on the way is taken back. */
+static bool ParsesAsItStands(FcCtx* c, FcMultiState* m, int i) {
+    volatile bool ok = true;
+    int diags = c->diags ? c->diags->count : 0, declared = c->declared ? c->declared->count : 0;
+    FC_TRY(c) {
+        m->parsed = ParseProgram(ForSource(c, m->tokenLists[i], m->sources[i], i));
+    } FC_CATCH(c) {
+        if (c->err.kind != FC_ERR_PARSE) fcRethrow(c);
+        ok = false;
+    } FC_END_TRY;
+    if (ok && !SplitsDots(c, i)) return true;
+    if (c->diags) c->diags->count = diags;
+    if (c->declared) c->declared->count = declared;
+    return false;
+}
 static void fcMultiParse(FcCtx* c, FcMultiState* m, int i) {
     FC_TRY(c) {
-        FcList* stmts = ParseProgram(ForSource(c, m->tokenLists[i], m->sources[i], i));
+        FcList* stmts;
         int k;
+        if (c->recovered != NULL && i > 0 && ParsesAsItStands(c, m, i)) stmts = m->parsed;
+        else {
+            FcParser* p = ForSource(c, m->tokenLists[i], m->sources[i], i);
+            p->recover = c->recovered != NULL && i > 0;
+            stmts = ParseProgram(p);
+        }
         for (k = 0; k < stmts->count; k++) if (((FcStmt*)stmts->items[k])->kind != SK_UnitDeclStmt) fcListAdd(c, m->combined, stmts->items[k]);
+        ParseMapClasses(c, m->combined, i, m->sources[i]->name);
     } FC_CATCH(c) {
         if (c->err.kind == FC_ERR_PARSE && m->sources[i]->name && !c->err.file) c->err.file = m->sources[i]->name;
+        if ((c->err.kind == FC_ERR_PARSE || c->err.kind == FC_ERR_LEX) && c->err.source < 0) c->err.source = i;
         fcRethrow(c);
     } FC_END_TRY;
 }
 
+/* the line maps of the sources for what reports a line (fcLineOrigin): the files included into each as sources after the program's */
+static void fcRegisterLineMaps(FcCtx* c, FcProcessed** sources, int count) {
+    int i, k;
+    c->lineSources = sources;
+    c->lineSourceTotal = c->lineSourceCount = count;
+    c->lineIncluded = fcListNew(c);
+    for (i = 0; i < count; i++) {
+        FcLineMap* lm = sources[i] ? sources[i]->lines : NULL;
+        if (!lm) continue;
+        lm->firstIncluded = c->lineIncluded->count;
+        for (k = 0; k < lm->files->count; k++) { ((FcIncludedFile*)lm->files->items[k])->includer = i; fcListAdd(c, c->lineIncluded, lm->files->items[k]); }
+    }
+}
+
+/* `int[wide]` of the prelude: what counts the elements of any array - an `int[64]` in a program with a narrower `int`, which can have arrays longer than its
+ * `int` counts (`#arraywidth`, SPEC 8.2.3), else the plain `int` (the bytecode of a program with 64 bits stays as it is). The columns stay. */
+static void WideInts(FcCtx* c, FcProcessed* prelude) {
+    static const char from[] = "int[wide]";
+    const char* to = c->wideElems ? "int[64]  " : "int      ";
+    uint16_t* text = NULL;
+    int i, k;
+    for (i = 0; i + 9 <= prelude->length; i++) {
+        for (k = 0; k < 9 && prelude->source[i + k] == (uint16_t)from[k]; k++) { }
+        if (k < 9) continue;
+        if (text == NULL) {
+            text = (uint16_t*)fcAlloc(c, ((size_t)prelude->length + 1) * sizeof *text);
+            memcpy(text, prelude->source, (size_t)prelude->length * sizeof *text);
+        }
+        for (k = 0; k < 9; k++) text[i + k] = (uint16_t)to[k];
+    }
+    if (text != NULL) prelude->source = text;
+}
 FcList* fcParseMultiple(FcCtx* c, FcProcessed** sources, int count) {
     FcMultiState m;
     FcList* converters;
     bool argumentException = false;
     int i;
+    if (count > 1) WideInts(c, sources[0]);
+    fcRegisterLineMaps(c, sources, count);
+    fcNoWarnReport(c);
     m.sources = sources;
     m.count = count;
     m.tokenLists = (FcTokens*)fcAlloc(c, sizeof(FcTokens) * (size_t)count);
@@ -882,7 +1451,9 @@ FcList* fcParseMultiple(FcCtx* c, FcProcessed** sources, int count) {
     c->sourceImportNamespaces = NULL;
     for (i = 0; i < count; i++) fcMultiLex(c, &m, i);
     DefineUnits(c, m.unitDecls);
-    for (i = 0; i < count; i++) fcMultiParse(c, &m, i);
+    FindExceptionNames(c, sources, m.tokenLists, count);
+    /* (the tokens of a source are dropped once it is parsed: the AST keeps their texts, not them) */
+    for (i = 0; i < count; i++) { fcMultiParse(c, &m, i); free(m.tokenLists[i].items); m.tokenLists[i].items = NULL; m.tokenLists[i].count = m.tokenLists[i].cap = 0; }
     converters = UnitConverterClasses(c, m.unitDecls);
     for (i = 0; i < converters->count; i++) fcListAdd(c, m.combined, converters->items[i]);
     for (i = 0; i < m.combined->count; i++) {
@@ -906,19 +1477,165 @@ static FcList* EnumHelperClass(FcParser* p, FcEnumDecl* ed);
 
 static bool TryParseWarn(FcParser* p);
 static FcStmt* ParseGlobalHandlerDecl(FcParser* p);
-static bool NextLooksLikeGlobalHandler(FcParser* p) {
-    return PeekAt(p, 1)->type == TT_Terminate || (PeekAt(p, 1)->type == TT_Identifier && streq(PeekAt(p, 1)->lexeme, "threads"));
+/* `( ... ) {` from here? */
+static bool BlockAfterParens(FcParser* p, int offset) {
+    int depth = 0;
+    if (PeekAt(p, offset)->type != TT_LParen) return false;
+    for (;; offset++) {
+        FcTokenType t = PeekAt(p, offset)->type;
+        if (t == TT_Eof) return false;
+        if (t == TT_LParen) depth++;
+        else if (t == TT_RParen && --depth == 0) return PeekAt(p, offset + 1)->type == TT_LBrace;
+    }
 }
+/* `catch (e) { ... }`: the handler of a block (SPEC 7.3, 7.4). Any other `catch` stands in front of an expression (SPEC 7.7): the `{` behind the closing
+ * parenthesis decides, also on the next line. */
+static bool CatchBlockAhead(FcParser* p) { return Check(p, TT_Catch) && BlockAfterParens(p, 1); }
+static bool NextLooksLikeGlobalHandler(FcParser* p) {
+    return PeekAt(p, 1)->type == TT_Terminate || (PeekAt(p, 1)->type == TT_Identifier && streq(PeekAt(p, 1)->lexeme, "threads") && BlockAfterParens(p, 2));
+}
+
+/* the column of the first token of the line of the token `at` */
+static int LineStartColumn(FcParser* p, int at) { while (at > 0 && !p->tokens[at].newlineBefore) at--; return p->tokens[at].column; }
+/* ---- going on after an error (the editor: FcCtx.recovered) ----
+ * `forge serve` reads a text while it is typed: what is wrong in one statement must not hide what is wrong in the others. Only a source that did not parse
+ * is read this way, once more (ParsesAsItStands); a build stops at the first error. What is left out is a whole statement or a whole member; where a `}` is missing, the
+ * columns say it - a member, a class or a `}` that stands further left than the block began. */
+static FcRecovered* RecoverNote(FcParser* p, const FcError* e, int from, int to) {
+    FcCtx* c = p->ctx;
+    FcRecovered* r = (FcRecovered*)fcAlloc(c, sizeof *r);
+    int k;
+    r->error = *e;
+    r->error.source = p->sourceIndex;
+    if (p->fileName && !r->error.file) r->error.file = p->fileName;
+    r->source = p->sourceIndex;
+    r->names = fcListNew(c);
+    r->memberFrom = r->memberTo = 0;
+    for (k = from; k < to; k++) {   /* (what was declared there: the program goes without it) */
+        const FcToken* t = &p->tokens[k];
+        const FcToken* b = k > from ? &p->tokens[k - 1] : NULL;
+        if (t->type != TT_Identifier) continue;
+        if (b == NULL || t->newlineBefore) { if (p->tokens[k + 1].type == TT_Assign || (p->tokens[k + 1].type == TT_LParen && p->bracketDepth == 0)) fcListAdd(c, r->names, (void*)t->lexeme); continue; }
+        if (b->type == TT_Identifier || IsTypeKeyword(b->type) || b->type == TT_Gt || b->type == TT_RBracket || b->type == TT_Var || b->type == TT_Comma || b->type == TT_LParen || b->type == TT_Interface || b->type == TT_Enum || b->type == TT_Func || b->type == TT_Actor)
+            fcListAdd(c, r->names, (void*)t->lexeme);
+    }
+    fcListAdd(c, c->recovered, r);
+    return r;
+}
+static bool StartsMember(FcTokenType t) {
+    return t == TT_Public || t == TT_Private || t == TT_Protected || t == TT_Static || t == TT_Override || t == TT_Class || t == TT_Interface || t == TT_Enum || t == TT_Namespace || t == TT_Construct
+        || t == TT_Destruct || t == TT_Actor;
+}
+/* The end of the program inside a block, or a token that lies outside of it by its column: the `}` of the block that began at the token `open` is missing. It is
+ * noted (once for the end of the program) and the block ends here. */
+static bool BraceMissing(FcParser* p, int open, int begun, const char* message) {
+    const FcToken* t = Peek(p);
+    FcError e;
+    int column;
+    if (!p->recover) return false;
+    if (t->type != TT_Eof) {
+        if (!t->newlineBefore) return false;
+        column = LineStartColumn(p, open);   /* (the `{` may stand on a continuation line, further right than the statement) */
+        if (begun < open && LineStartColumn(p, begun) < column) column = LineStartColumn(p, begun);
+        if (t->column > column || (t->column == column && (t->type == TT_RBrace || !StartsMember(t->type)))) return false;
+        if (t->type != TT_RBrace && !StartsMember(t->type)) return false;
+    }
+    memset(&e, 0, sizeof e);
+    e.kind = FC_ERR_PARSE; e.message = message; e.line = p->tokens[open].line; e.column = p->tokens[open].column;
+    if (t->type != TT_Eof || !p->endNoted) RecoverNote(p, &e, open, open);
+    if (t->type == TT_Eof) p->endNoted = true;
+    return true;
+}
+/* past what began at `start` and went wrong at `at`: to the next line that is no continuation (not further right than the first), a `;` or the `}` around it */
+static void RecoverSkip(FcParser* p, int start, int at) {
+    int k, level = 0, column = LineStartColumn(p, start);
+    for (k = start; k < p->count - 1; k++) {
+        const FcToken* t = &p->tokens[k];
+        if (k > start && level == 0) {
+            if (t->type == TT_RBrace) break;
+            if (k >= at && t->newlineBefore && (t->column <= column || StartsMember(t->type))) break;
+        }
+        if (level > 0 && k > at && t->newlineBefore && t->column <= column && (t->column < column || StartsMember(t->type)) && t->type != TT_RBrace) break;   /* (a `}` is missing in it) */
+        if (t->type == TT_LBrace) level++;
+        else if (t->type == TT_RBrace && level > 0) level--;
+        else if (t->type == TT_Semicolon && level == 0 && k >= at) { k++; break; }
+    }
+    p->pos = k;
+}
+/* What is missing at the end of a line is found at the first token of the next one (`int y = 3 +`, `var x = `): it is said where it is missing. */
+static void RecoverPlace(FcParser* p, FcError* e, int start, int at) {
+    const FcToken* t = &p->tokens[at];
+    const FcToken* before = at > start ? &p->tokens[at - 1] : NULL;
+    if (before == NULL || (!t->newlineBefore && t->type != TT_Eof) || before->line >= t->line || e->line != t->line || e->column != t->column) return;
+    e->line = before->line; e->column = before->column + before->length;
+    {   /* (the hint about a keyword speaks of the token of the next line) */
+        const char* hint = KeywordHint(p, e->message, t);
+        size_t n = strlen(hint), all = strlen(e->message);
+        if (n > 0 && n < all && streq(e->message + all - n, hint)) e->message = fcStrN(p->ctx, e->message, all - n);
+    }
+    if (fcStartsWith(e->message, "Unexpected token '"))
+        e->message = t->type == TT_Eof ? "Something is missing at the end of the line" : S(p, "Something is missing at the end of the line: the next one begins with '%s'", t->lexeme);
+}
+/* ParseStatement (or `member`: ParseClassMember), going on after an error; NULL: there was one and nothing is left */
+static void* ParseRecovering(FcParser* p, void* (*parse)(FcParser*)) {
+    FcCtx* c = p->ctx;
+    FcParser* saved;
+    void* volatile result = NULL;
+    int lists[5];
+    if (!p->recover) return parse(p);
+    saved = (FcParser*)fcAlloc(c, sizeof *saved);
+    *saved = *p;
+    p->begun = p->pos;
+    lists[0] = p->withVarStack->count; lists[1] = p->captureUses->count; lists[2] = p->pendingStmts->count; lists[3] = p->patterns->count; lists[4] = p->usingNamespaces->count;
+    FC_TRY(c) {
+        result = parse(p);
+        p->begun = saved->begun;
+    } FC_CATCH(c) {
+        FcError e = c->err;
+        int at = p->pos, patternTemps = p->patternTemps, withCounter = p->withCounter, switchCounter = p->switchCounter;
+        bool endNoted = p->endNoted;
+        if (e.kind != FC_ERR_PARSE) fcRethrow(c);
+        pRunCleanupsTo(p, saved->cleanupCount);
+        *p = *saved;
+        p->endNoted = endNoted; p->patternTemps = patternTemps; p->withCounter = withCounter; p->switchCounter = switchCounter;
+        p->withVarStack->count = lists[0]; p->captureUses->count = lists[1]; p->pendingStmts->count = lists[2]; p->patterns->count = lists[3]; p->usingNamespaces->count = lists[4];
+        RecoverSkip(p, saved->pos, at);
+        if (p->pos == saved->pos && !Check(p, TT_Eof)) Advance(p);
+        p->bracketDepth = saved->bracketDepth;
+        RecoverPlace(p, &e, saved->pos, at);
+        RecoverNote(p, &e, saved->pos, p->pos);
+        result = NULL;
+    } FC_END_TRY;
+    return result;
+}
+static void* StatementToParse(FcParser* p) { return ParseStatement(p); }
+static void* MemberToParse(FcParser* p) { return ParseClassMember(p); }
+/* ParseClassMember with its errors noted, and where the member lies noted with them */
+static FcList* ParseMemberRecovering(FcParser* p) {
+    int before, line, i;
+    FcList* m;
+    if (!p->recover) return ParseClassMember(p);
+    before = p->ctx->recovered->count; line = Peek(p)->line;
+    m = (FcList*)ParseRecovering(p, MemberToParse);
+    for (i = before; i < p->ctx->recovered->count; i++) {
+        FcRecovered* r = (FcRecovered*)p->ctx->recovered->items[i];
+        if (r->memberFrom == 0) { r->memberFrom = line; r->memberTo = p->pos > 0 ? Previous(p)->line : line; }
+    }
+    return m ? m : L(p);
+}
+/* the `}` of a body whose `{` is the token `open` */
+static void ExpectClosing(FcParser* p, int open, int begun, const char* message) { if (BraceMissing(p, open, begun, message)) return; Expect(p, TT_RBrace, message); }
 
 static FcList* ParseProgram(FcParser* p) {
     FcList* statements = L(p);
+    FcStmt* one;
     int i, k;
     while (!Check(p, TT_Eof)) {
         if (Match(p, TT_Semicolon)) continue;
         if (TryParseWarn(p)) continue;
         if (Check(p, TT_Catch) && NextLooksLikeGlobalHandler(p)) LA(p, statements, ParseGlobalHandlerDecl(p));
         else if (IsUnitDeclStart(p)) LA(p, statements, ParseUnitDecl(p));
-        else LA(p, statements, ParseStatement(p));
+        else if ((one = (FcStmt*)ParseRecovering(p, StatementToParse)) != NULL) LA(p, statements, one);
     }
     for (i = 0; i < p->enumDecls->count; i++) {
         FcList* helper = EnumHelperClass(p, (FcEnumDecl*)p->enumDecls->items[i]);
@@ -957,10 +1674,10 @@ static FcList* EnumHelperClass(FcParser* p, FcEnumDecl* ed) {
         fcBufFmt(&parse, "if (s == \"%s\") { return %s.%s } ", m->name, ed->name, m->name);
     }
     fcBufFmt(&source, "class %s {\n", EnumHelperClassName(p, ed->name));
-    fcBufFmt(&source, "    static string Name(any v) { %sreturn \"\" + (v!int) }\n", name.p);
-    fcBufFmt(&source, "    static %s Parse(string s) { %sthrow new ArgumentException(\"'\" + s + \"' is not a member of '%s'.\") }\n", ed->name, parse.p, ed->name);
-    fcBufFmt(&source, "    static bool IsDefined(any v) { %sreturn false }\n", defined.p);
-    fcBufFmt(&source, "    static %s[] Values() { return [%s] }\n", ed->name, values.p);
+    fcBufFmt(&source, "    public static string Name(any v) { %sreturn \"\" + (v!int) }\n", name.p);
+    fcBufFmt(&source, "    public static %s Parse(string s) { %sthrow new ArgumentException(\"'\" + s + \"' is not a member of '%s'.\") }\n", ed->name, parse.p, ed->name);
+    fcBufFmt(&source, "    public static bool IsDefined(any v) { %sreturn false }\n", defined.p);
+    fcBufFmt(&source, "    public static %s[] Values() { return [%s] }\n", ed->name, values.p);
     fcBufStr(&source, "}");
     fcBufFree(&name); fcBufFree(&parse); fcBufFree(&defined); fcBufFree(&values);
     parser = fcParserNew(p->ctx, fcTokenizeFc8(p->ctx, fcBufDone(p->ctx, &source)));
@@ -1059,7 +1776,7 @@ static bool TryParseWarn(FcParser* p) {
         FcDeclaredWarning* dw = (FcDeclaredWarning*)fcAlloc(p->ctx, sizeof *dw);
         dw->cls = PlainName(p, className); dw->target = FC_WARN_CLASS; dw->id = (int)number; dw->text = warning; dw->line = keyword->line; dw->file = p->fileName;
         fcDeclare(p->ctx, dw);
-    } else fcWarn(p->ctx, (int)number, warning, keyword->line, p->fileName);
+    } else fcWarnAt(p->ctx, (int)number, warning, p->sourceIndex, keyword->line, p->fileName);
     return true;
 }
 
@@ -1082,6 +1799,15 @@ static FcStmt* ParseForeach(FcParser* p);
 static FcStmt* ParseReturn(FcParser* p);
 static FcStmt* ParseThrowStmt(FcParser* p);
 static FcStmt* ParseTry(FcParser* p);
+static FcStmt* ParseCatchStmt(FcParser* p);
+static void NoLoneComparison(FcParser* p, FcExpr* expr, FcToken* at);
+static bool TokensTouch(const FcToken* a, const FcToken* b);
+static bool GenericAhead(FcParser* p, int offset);
+static FcExpr* ParseOr(FcParser* p);
+static FcExpr* ParseAssignmentRest(FcParser* p, FcExpr* left);
+static FcExpr* ParseCoalesceRest(FcParser* p, FcExpr* left);
+static FcExpr* ParseConditionalRest(FcParser* p, FcExpr* condition);
+static FcBinaryOp CompoundOperator(FcTokenType t);
 static FcStmt* ParseDirective(FcParser* p);
 static FcStmt* ParseExternDecl(FcParser* p);
 static FcStmt* ParseUnsafeStmt(FcParser* p);
@@ -1094,8 +1820,16 @@ static FcStmt* ParseProcessStmt(FcParser* p);
 static int ParseLoopLevels(FcParser* p, const char* keyword);
 static FcStmt* ParseImplicitCatchTail(FcParser* p);
 
+/* `delete` is a word only in front of a name (`this`, `*p`) on the same line (SPEC 2.5) - also in `try delete x` */
+static bool IsDeleteAt(FcParser* p, int offset) {
+    FcTokenType next = PeekAt(p, offset + 1)->type;
+    return PeekAt(p, offset)->type == TT_Identifier && streq(PeekAt(p, offset)->lexeme, "delete") && !PeekAt(p, offset + 1)->newlineBefore
+        && (next == TT_Identifier || next == TT_This || next == TT_Star);
+}
+
 static FcStmt* ParseStatement(FcParser* p) {
     FcExpr* expr;
+    FcToken* startTok;
     if (TryParseWarn(p)) return (FcStmt*)mkBlock(p, Previous(p)->line, L(p));
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "silence") && IsProbeOperandNext(p)) return ParseSilence(p);
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "probe") && IsProbeOperandNext(p)) {
@@ -1104,9 +1838,7 @@ static FcStmt* ParseStatement(FcParser* p) {
         ExpectStatementTerminator(p);
         return mkExprStmt(p, probeLine, probe);
     }
-    if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "delete") && !PeekAt(p, 1)->newlineBefore
-        && (PeekAt(p, 1)->type == TT_Identifier || PeekAt(p, 1)->type == TT_This || PeekAt(p, 1)->type == TT_Star))
-        return ParseDelete(p);
+    if (IsDeleteAt(p, 0)) return ParseDelete(p);
     if (IsUnitDeclStart(p)) Error(p, "A unit is declared at the top level of a file, not inside a block, a class or a namespace", Peek(p));
     if (Check(p, TT_Replace)) return ParseReplace(p);
     if (Check(p, TT_Var)) return ParseVarDecl(p);
@@ -1120,7 +1852,8 @@ static FcStmt* ParseStatement(FcParser* p) {
     }
     if (Check(p, TT_Namespace)) return ParseNamespaceDecl(p);
     if (Check(p, TT_Actor)) return ParseActorDecl(p);
-    if (IsRecordStart(p)) return ParseRecordDecl(p);
+    if (IsFrozenStart(p)) return ParseFrozenDecl(p);
+    if (IsTypeWordStart(p, "record")) Error(p, fcFmt(p->ctx, "'record' is called 'frozen': write 'frozen %s { ... }'", PeekAt(p, 1)->lexeme), Peek(p));
     if (Check(p, TT_Interface)) return ParseInterfaceDecl(p);
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "inline") && PeekAt(p, 1)->type == TT_Identifier && streq(PeekAt(p, 1)->lexeme, "c")
         && !PeekAt(p, 1)->newlineBefore && PeekAt(p, 2)->type != TT_Assign)
@@ -1139,6 +1872,7 @@ static FcStmt* ParseStatement(FcParser* p) {
     if (Check(p, TT_Return)) return ParseReturn(p);
     if (Check(p, TT_Throw)) return ParseThrowStmt(p);
     if (Check(p, TT_Try) && PeekAt(p, 1)->type == TT_LBrace) return ParseTry(p);
+    if (Check(p, TT_Catch)) return ParseCatchStmt(p);
     if (Check(p, TT_Hash)) return ParseDirective(p);
     if (Check(p, TT_Extern)) return ParseExternDecl(p);
     if (Check(p, TT_Unsafe)) return ParseUnsafeStmt(p);
@@ -1167,22 +1901,142 @@ static FcStmt* ParseStatement(FcParser* p) {
     if (Check(p, TT_Terminate)) return ParseTerminateStmt(p);
     if (Check(p, TT_Process)) return ParseProcessStmt(p);
     if (Check(p, TT_LBrace)) return (FcStmt*)ParseBlock(p);
+    startTok = Peek(p);
     expr = ParseExpression(p);
+    NoLoneComparison(p, expr, startTok);
     ExpectStatementTerminator(p);
     return mkExprStmt(p, expr->line, expr);
 }
 
-static FcBlockStmt* ParseBlock(FcParser* p) {
+static void NoLoneComparison(FcParser* p, FcExpr* expr, FcToken* at) {
+    if (expr->kind == EK_BinaryExpr && fcIsComparison(((FcBinaryExpr*)expr)->op)) {   /* (`b != 1` where `b! = 1` is meant, `a == b` for `a = b`: DECISIONS "Lücken der Typisierung" 6) */
+        const char* name = ((FcBinaryExpr*)expr)->left->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)((FcBinaryExpr*)expr)->left)->name : "x";
+        Error(p, S(p, "A comparison alone does nothing: '%s = ...' assigns, '%s! = ...' assigns with a checked cast ('!' touches its value, a space before the '=')", name, name), at);
+    }
+}
+
+/* ---- `catch` in front of an expression (SPEC 7.7) ---- */
+static bool AssignmentAhead(FcParser* p) {
+    return LineContinues(p) && (Check(p, TT_Assign) || Check(p, TT_QuestionQuestionAssign) || CompoundOperator(Peek(p)->type) != BOP__NONE);
+}
+
+/* What stands behind `catch Name`, by the token at `offset`: 1 - an expression starts there, which no operator can be: Name is the type; -1 - Name belongs to
+ * the expression; 0 - both can be meant (`Name (a + b)`, `Name [1][0]`, `Name -x`): what Name is decides. */
+static int CatchTypeAhead(FcParser* p, int offset) {
+    FcToken* t = PeekAt(p, offset);
+    if (t->newlineBefore && p->bracketDepth == 0) return -1;
+    switch (t->type) {
+        case TT_Identifier: return IsOperatorAt(p, offset) || streq(t->lexeme, "until") ? -1 : 1;
+        case TT_IntLiteral: case TT_FloatLiteral: case TT_StringLiteral: case TT_InterpolatedStringLiteral: case TT_CharLiteral: case TT_New: case TT_This: case TT_Base:
+        case TT_True: case TT_False: case TT_Undefined: case TT_Func: case TT_Copy: case TT_Flat: case TT_Take: case TT_Try: case TT_Catch: case TT_Throw: case TT_Sync:
+        case TT_Tilde: case TT_KwInt: case TT_KwFloat: case TT_KwBool: case TT_KwChar: case TT_KwString: case TT_KwByte: return 1;
+        case TT_Bang: return !TokensTouch(PeekAt(p, offset - 1), t) && TokensTouch(t, PeekAt(p, offset + 1)) ? 1 : 0;   /* (`x !y` is no expression) */
+        case TT_LBracket: {   /* (an index has one value: `Name [a, b]` and `Name []` are arrays) */
+            int depth = 0, i;
+            for (i = offset; PeekAt(p, i)->type != TT_Eof; i++) {
+                FcTokenType x = PeekAt(p, i)->type;
+                if (x == TT_LBracket || x == TT_LParen || x == TT_LBrace) depth++;
+                else if ((x == TT_RBracket || x == TT_RParen || x == TT_RBrace) && --depth == 0) return i == offset + 1 ? 1 : 0;
+                else if (x == TT_Comma && depth == 1) return 1;
+            }
+            return 0;
+        }
+        case TT_LParen: case TT_Minus: case TT_Star: case TT_Amp: case TT_PlusPlus: case TT_MinusMinus: case TT_Dot: return 0;
+        default: return -1;
+    }
+}
+
+/* `catch` and the type behind it (NULL: none). An error where no expression can follow. */
+static FcTypeRef* ParseCatchHead(FcParser* p) {
+    FcToken* tok = Advance(p);
+    FcToken* next = Peek(p);
+    FcTypeRef* type = NULL;
+    if (next->type == TT_Terminate || (next->type == TT_Identifier && streq(next->lexeme, "threads") && BlockAfterParens(p, 1)))
+        Error(p, S(p, "'catch %s(...) { ... }' stands at the top level of a file, not inside a block, a class or a namespace", next->lexeme), tok);
+    if (BlockAfterParens(p, 0))
+        Error(p, "'catch (e) { ... }' handles a block and has none here: it stands behind 'try { ... }' or inside a block whose rest it handles ('catch' in front of an expression has no block)", tok);
+    if (next->type == TT_LBrace || next->type == TT_RBrace || next->type == TT_Eof || next->type == TT_Semicolon || next->type == TT_RParen || next->type == TT_RBracket
+        || next->type == TT_Comma || (next->newlineBefore && p->bracketDepth == 0))
+        Error(p, "Expected an expression after 'catch' on its line ('catch F()', 'catch IOException F()'); a block is handled with 'try { ... } catch (e) { ... }'", tok);
+    if (next->type == TT_Var || (IsTypeKeyword(next->type) && PeekAt(p, 1)->type == TT_Identifier))
+        Error(p, "A declaration cannot stand behind 'catch': write 'var x = catch F()'", tok);
+    if (next->type == TT_Identifier && !IsAwaitStart(p) && !IsDeleteAt(p, 0)) {
+        const char* name = next->lexeme;
+        int n = 1, ahead;
+        /* (inside `with x { ... }` a name ends before ` .Read()`, the member of x) */
+        while (PeekAt(p, n)->type == TT_Dot && PeekAt(p, n + 1)->type == TT_Identifier
+               && !(p->withVarStack->count > 0 && !TokensTouch(PeekAt(p, n - 1), PeekAt(p, n)) && IsExceptionName(p, name))) {
+            name = S(p, "%s.%s", name, PeekAt(p, n + 1)->lexeme);
+            n += 2;
+        }
+        ahead = CatchTypeAhead(p, n);
+        if (ahead == 1 && n == 1 && (streq(name, "trust") || streq(name, "generic") || (streq(name, "probe") && IsProbeOperandNext(p)))) ahead = -1;
+        if (ahead > 0 || (ahead == 0 && IsExceptionName(p, name))) {
+            type = newTypeRef(p, name, FC_NULL_INT, 0);
+            type->namespaces = CurrentNamespaces(p);
+            while (n-- > 0) Advance(p);
+        }
+    }
+    return type;
+}
+
+/* `catch expr`, `catch Type expr`: binds weaker than every operator but `??`, `? :` and the assignments - `catch a + b * c ?? 0` is `(catch (a + b * c)) ?? 0` */
+static FcExpr* ParseCatchExpr(FcParser* p) {
     int line = Peek(p)->line;
+    FcTypeRef* type = ParseCatchHead(p);
+    return mkCatch(p, line, type, ParseOr(p));
+}
+
+/* `catch` as a statement: an assignment and `delete` belong to what is tried (`catch x = F()`: x keeps its value when F throws). It is a `try` with a handler
+ * that does nothing. With a `??` or a `? :` behind the operand it is an ordinary expression. */
+static FcStmt* ParseCatchStmt(FcParser* p) {
+    FcList* types = L(p);   /* (`catch A catch B F()`: from the outside to the inside) */
+    int line = Peek(p)->line, i;
+    FcStmt* tried;
+    while (Check(p, TT_Catch)) LA(p, types, ParseCatchHead(p));
+    if (IsDeleteAt(p, 0)) tried = ParseDelete(p);
+    else {
+        FcToken* operandTok = Peek(p);
+        FcExpr* operand = ParseOr(p);
+        if (AssignmentAhead(p)) operand = ParseAssignmentRest(p, operand);
+        else if (LineContinues(p) && (Check(p, TT_QuestionQuestion) || Check(p, TT_Question))) {
+            for (i = types->count - 1; i >= 0; i--) operand = mkCatch(p, line, (FcTypeRef*)types->items[i], operand);
+            operand = ParseConditionalRest(p, ParseCoalesceRest(p, operand));
+            ExpectStatementTerminator(p);
+            return mkExprStmt(p, line, operand);
+        }
+        NoLoneComparison(p, operand, operandTok);
+        ExpectStatementTerminator(p);
+        tried = mkExprStmt(p, operand->line, operand);
+    }
+    for (i = types->count - 1; i >= 0; i--) {
+        FcCatchClause* cc = (FcCatchClause*)fcAlloc(p->ctx, sizeof *cc);
+        cc->source = p->sourceIndex; cc->line = line; cc->typeRef = (FcTypeRef*)types->items[i]; cc->varName = "__caught";
+        cc->body = mkBlock(p, line, L(p));
+        tried = (FcStmt*)FC_NEW(C_, FcTryStmt, .h = {SK_TryStmt, p->sourceIndex, line}, .tryBlock = mkBlock(p, line, L1(p, tried)), .catches = L1(p, cc));
+    }
+    return tried;
+}
+
+static FcBlockStmt* ParseBlock(FcParser* p) {
+    int line = Peek(p)->line, open = p->pos, begun = p->begun;
     FcList* statements = L(p);
     Expect(p, TT_LBrace, "Expected '{'");
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         if (Match(p, TT_Semicolon)) continue;
-        if (Check(p, TT_Catch)) { LA(p, statements, ParseImplicitCatchTail(p)); break; }
+        if (BraceMissing(p, open, begun, "Expected '}' at the end of the block")) return mkBlock(p, line, statements);
+        if (CatchBlockAhead(p)) { LA(p, statements, ParseImplicitCatchTail(p)); break; }
         if (TryParseWarn(p)) continue;
-        LA(p, statements, ParseStatement(p));
+        p->stmtListStart = Peek(p);
+        {
+            FcStmt* s = (FcStmt*)ParseRecovering(p, StatementToParse);
+            int k;
+            for (k = 0; k < p->pendingStmts->count; k++) LA(p, statements, p->pendingStmts->items[k]);
+            p->pendingStmts->count = 0;
+            if (s) LA(p, statements, s);
+        }
     }
-    Expect(p, TT_RBrace, "Expected '}' at the end of the block");
+    ExpectClosing(p, open, begun, "Expected '}' at the end of the block");
     return mkBlock(p, line, statements);
 }
 
@@ -1193,11 +2047,11 @@ static FcStmt* ParseImplicitCatchTail(FcParser* p) {
     FcList* catches = L(p);
     FcBlockStmt* finallyBlock = NULL;
     FcList* restStatements = L(p);
-    while (Check(p, TT_Catch)) LA(p, catches, ParseCatchClause(p));
+    while (CatchBlockAhead(p)) LA(p, catches, ParseCatchClause(p));
     if (Match(p, TT_Finally)) finallyBlock = ParseBlock(p);
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         if (Match(p, TT_Semicolon)) continue;
-        if (Check(p, TT_Catch)) { LA(p, restStatements, ParseImplicitCatchTail(p)); break; }
+        if (CatchBlockAhead(p)) { LA(p, restStatements, ParseImplicitCatchTail(p)); break; }
         if (TryParseWarn(p)) continue;
         LA(p, restStatements, ParseStatement(p));
     }
@@ -1210,7 +2064,8 @@ static FcCatchClause* ParseCatchClause(FcParser* p) {
     const char* varName;
     FcCatchClause* cc;
     Expect(p, TT_Catch, "Expected 'catch'");
-    Expect(p, TT_LParen, "Expected '(' after 'catch'");
+    if (!Check(p, TT_LParen)) Error(p, "Expected '(' after 'catch' (the handler of the 'try' block: 'catch (e) { ... }')", Peek(p));
+    Advance(p);
     if (NextLooksLikeTypeThenName(p)) {
         typeRef = newTypeRef(p, ParseDottedName(p, "type name in catch(...)"), FC_NULL_INT, 0);
         typeRef->namespaces = CurrentNamespaces(p);
@@ -1230,7 +2085,8 @@ static FcStmt* ParseTry(FcParser* p) {
     FcBlockStmt* finallyBlock = NULL;
     Expect(p, TT_Try, "Expected 'try'");
     tryBlock = ParseBlock(p);
-    while (Check(p, TT_Catch)) LA(p, catches, ParseCatchClause(p));
+    /* (behind the block of a `try` without a handler yet every `catch` is one: the errors of ParseCatchClause) */
+    while (CatchBlockAhead(p) || (catches->count == 0 && Check(p, TT_Catch))) LA(p, catches, ParseCatchClause(p));
     if (Match(p, TT_Finally)) finallyBlock = ParseBlock(p);
     if (catches->count == 0 && !finallyBlock) Error(p, "'try' needs at least one 'catch' block or 'finally'", Peek(p));
     return (FcStmt*)FC_NEW(C_, FcTryStmt, .h = {SK_TryStmt, p->sourceIndex, line}, .tryBlock = tryBlock, .catches = catches, .finallyBlock = finallyBlock);
@@ -1317,13 +2173,17 @@ static const char* ParseCombinedUnitTail(FcParser* p) {
 
 static int CombinedUnitLengthAt(FcParser* p, int offset);
 
+static bool WordAt(FcParser* p, int offset, const char* word);
 static bool UnitNameAt(FcParser* p, int offset) {
-    return PeekAt(p, offset)->type == TT_Identifier || (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket);
+    /* (`int:m operator+(int i)` as `int:m Sum(int i)`) */
+    return PeekAt(p, offset)->type == TT_Identifier || PeekAt(p, offset)->type == TT_Operator || (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket);
 }
 
 static const char* ParseUnitAtType(FcParser* p) {
     if (!Check(p, TT_Colon) || (PeekAt(p, 1)->type != TT_Identifier && !IsCustomUnitWordAt(p, 1))) return NULL;
-    if (streq(PeekAt(p, 1)->lexeme, "any") && (PeekAt(p, 2)->type == TT_Identifier || IsCustomUnitWordAt(p, 2))) {
+    if (streq(PeekAt(p, 1)->lexeme, "is") && (PeekAt(p, 2)->type == TT_In || streq(PeekAt(p, 2)->lexeme, "of"))) return NULL;   /* (`where T is of float : is of Dog`) */
+    /* (`float:any lambda f`: the result of a lambda type - no dimension has that name) */
+    if (streq(PeekAt(p, 1)->lexeme, "any") && (PeekAt(p, 2)->type == TT_Identifier || IsCustomUnitWordAt(p, 2)) && !WordAt(p, 2, "lambda")) {
         int anyLength = CombinedUnitLengthAt(p, 2);
         if (UnitNameAt(p, 2 + anyLength)) {
             const char* first;
@@ -1384,14 +2244,44 @@ static const char* ParseTypeAnnotationName(FcParser* p) {
     return name;
 }
 
+/* DottedNameLength: the tokens of `Name` or `Geo.Deep.Name` from here (an identifier and `.identifier`s) - `new Geo.Side[n]` is an array as `new Side[n]` is */
+static int DottedNameLength(FcParser* p) {
+    int n = 1;
+    while (PeekAt(p, n)->type == TT_Dot && PeekAt(p, n + 1)->type == TT_Identifier) n += 2;
+    return n;
+}
+
 static bool DefinedAhead(FcParser* p, int offset);
+static bool UndefinedAhead(FcParser* p, int offset);
+static bool FrozenAhead(FcParser* p, int offset);
+static FcTypeRef* ParseFrozenTypeRef(FcParser* p, bool allowArray);
 static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray);
+/* `generic List` (DECISIONS Nachtrag 21.12.2026 (7), the owner: "x is generic List", then "Überall erlauben"): the word `generic` before the name of a
+ * generic class on its line - an object of that class with whatever type arguments. `generic` is no keyword: a name `generic` (a variable, a call
+ * `generic(1)`, `generic.M()`) stays what it was, only `generic Name` is the type. */
+static bool GenericAhead(FcParser* p, int offset) {
+    FcToken* g = PeekAt(p, offset);
+    FcToken* n = PeekAt(p, offset + 1);
+    return g->type == TT_Identifier && streq(g->lexeme, "generic") && n->type == TT_Identifier && !n->newlineBefore && !streq(n->lexeme, "lambda")
+        && !streq(n->lexeme, "is") && !streq(n->lexeme, "generic");
+}
 
 static FcTypeRef* ParseTypeRef(FcParser* p, bool allowArray) {
     FcToken* definedTok;
     FcTypeRef* type;
+    if (FrozenAhead(p, 0)) return ParseFrozenTypeRef(p, allowArray);
+    if (WordAt(p, 0, "defined") && FrozenAhead(p, 1)) Error(p, "'frozen' comes first: 'frozen defined int xs[]' - a frozen array whose elements are never undefined", Peek(p));
+    if (UndefinedAhead(p, 0)) {   /* (`undefined T x`: said explicitly that the value may be undefined) */
+        definedTok = Advance(p);
+        if (WordAt(p, 0, "defined") || Check(p, TT_Undefined))
+            Error(p, S(p, "'undefined %s' says two things: 'defined T' is never undefined, 'undefined T' may be - write one of them", Peek(p)->lexeme), definedTok);
+        type = copyTypeRef(p, ParseTypeRefCore(p, allowArray));
+        type->mayUndef = true;
+        return type;
+    }
     if (!DefinedAhead(p, 0)) return ParseTypeRefCore(p, allowArray);
     definedTok = Advance(p);
+    if (Check(p, TT_Undefined)) Error(p, "'defined undefined' says two things: 'defined T' is never undefined, 'undefined T' may be - write one of them", definedTok);
     type = ParseTypeRefCore(p, allowArray);
     if (type->pointerDepth > 0) Error(p, S(p, "'defined' marks a value that never holds undefined - a pointer is written '%s*' without it", type->baseName), definedTok);
     type = copyTypeRef(p, type);
@@ -1399,27 +2289,170 @@ static FcTypeRef* ParseTypeRef(FcParser* p, bool allowArray) {
     return type;
 }
 
+/* `frozen int xs[]`, `frozen int[] Load()` (docs/spec/FROZEN_ARRAYS.md): the array of the type behind the word never changes. The brackets stand behind the type or behind the
+ * name; behind `frozen int[] lambda<string>` the array is the result of the lambda. */
+static FcTypeRef* ParseFrozenTypeRef(FcParser* p, bool allowArray) {
+    FcToken* word = Advance(p);
+    FcTypeRef* type;
+    if (FrozenAhead(p, 0)) Error(p, "'frozen' stands once in front of an array type", Peek(p));
+    type = copyTypeRef(p, ParseTypeRef(p, allowArray));
+    if (type->pointerDepth > 0) Error(p, S(p, "'frozen' stands in front of an array type - '%s*' is a pointer", type->baseName), word);
+    if (type->lambdaSignature != NULL && type->arrayRank == 0 && type->lambdaSignature->returnType != NULL && type->lambdaSignature->returnType->arrayRank > 0) {
+        FcLambdaSignature* sig = (FcLambdaSignature*)fcNodeDup(p->ctx, type->lambdaSignature, sizeof *sig);
+        sig->returnType = copyTypeRef(p, sig->returnType);
+        sig->returnType->frozen = word->line;
+        type->lambdaSignature = sig;
+        return type;
+    }
+    if (type->arrayRank == 0) {
+        if (!(Check(p, TT_Identifier) && PeekAt(p, 1)->type == TT_LBracket))
+            Error(p, S(p, "'frozen' stands in front of an array type: 'frozen %s xs[] = [...]' - a variable that is set once is 'readonly', a class whose objects never change is 'frozen Name { ... }'",
+                type->baseName), word);
+        if (PeekAt(p, 2)->type != TT_RBracket)
+            Error(p, S(p, "A frozen array gets its elements when it is made, not its length: 'frozen %s %s[] = [...]', or fill an array without 'frozen' and copy it ('copy!frozen %s[] x')",
+                type->baseName, Peek(p)->lexeme, type->baseName), PeekAt(p, 1));
+    }
+    if (streq(type->baseName, "any"))
+        Error(p, "A frozen array has an element type: 'any' elements could be anything, also what changes ('frozen int xs[]', 'frozen string names[]')", word);
+    type->frozen = word->line;
+    return type;
+}
+static bool WordAt(FcParser* p, int offset, const char* word) { return PeekAt(p, offset)->type == TT_Identifier && streq(PeekAt(p, offset)->lexeme, word); }
+/* The end of the type `Name`, `Geo.Name<...>`, `generic List`, `int[16] : m`, with its `[]`, that starts at `at` (-1: none) */
+static int TypeRefEnd(FcParser* p, int at) {
+    FcTokenType t = PeekAt(p, at)->type;
+    if (GenericAhead(p, at)) at++;
+    if (t == TT_KwInt || t == TT_KwFloat) {
+        at++;
+        if (PeekAt(p, at)->type == TT_LBracket && PeekAt(p, at + 1)->type == TT_IntLiteral && PeekAt(p, at + 2)->type == TT_RBracket) at += 3;
+        if (PeekAt(p, at)->type == TT_Colon) at += 1 + CombinedUnitLengthAt(p, at + 1);
+    } else if (IsTypeKeyword(t) && t != TT_Undefined && t != TT_Class) at++;
+    else if (PeekAt(p, at)->type == TT_Identifier) {
+        at++;
+        while (PeekAt(p, at)->type == TT_Dot && PeekAt(p, at + 1)->type == TT_Identifier) at += 2;
+        if (PeekAt(p, at)->type == TT_Lt && (at = TypeArgListEnd(p, at)) < 0) return -1;
+    } else return -1;
+    while (PeekAt(p, at)->type == TT_LBracket && PeekAt(p, at + 1)->type == TT_RBracket) at += 2;
+    return at;
+}
+/* `undefined T x`, `undefined T Try()`, `undefined T operator[](int i)`: the word `undefined` in front of a type on its line, a name after the type.
+ * `undefined Name(...)` stays the method without a result, `undefined lambda<...> f` the lambda without one. */
+static bool UndefinedAhead(FcParser* p, int offset) {
+    FcToken* n = PeekAt(p, offset + 1);
+    int end;
+    if (PeekAt(p, offset)->type != TT_Undefined || n->newlineBefore) return false;
+    if (n->type == TT_Undefined || (IsTypeKeyword(n->type) && n->type != TT_Class)) return true;
+    if (n->type != TT_Identifier || streq(n->lexeme, "lambda")) return false;
+    if (streq(n->lexeme, "defined") && (IsTypeKeyword(PeekAt(p, offset + 2)->type) || PeekAt(p, offset + 2)->type == TT_Identifier)) return true;
+    end = TypeRefEnd(p, offset + 1);
+    if (end < 0) return false;
+    n = PeekAt(p, end);
+    return !n->newlineBefore && ((n->type == TT_Identifier && !IsOperatorAt(p, end)) || n->type == TT_Operator);
+}
+/* `frozen` in front of a type: with the brackets of an array behind it or a name (`frozen Dog {` is the declaration of a class, `frozen is of X` a variable) */
+static bool FrozenAhead(FcParser* p, int offset) {
+    FcToken* n = PeekAt(p, offset + 1);
+    int end = offset + 1;
+    if (!WordAt(p, offset, "frozen") || n->newlineBefore || IsOperatorAt(p, offset + 1)) return false;
+    if (WordAt(p, end, "defined") && !PeekAt(p, end + 1)->newlineBefore && (PeekAt(p, end + 1)->type == TT_Identifier || IsTypeKeyword(PeekAt(p, end + 1)->type))) return true;
+    if (WordAt(p, end, "frozen") && FrozenAhead(p, end)) return true;
+    if (n->type == TT_Class || n->type == TT_Undefined) return false;
+    end = TypeRefEnd(p, end);
+    if (end < 0) return false;
+    if (PeekAt(p, end - 1)->type == TT_RBracket && PeekAt(p, end - 2)->type == TT_LBracket) return true;
+    n = PeekAt(p, end);
+    return !n->newlineBefore && ((n->type == TT_Identifier && !IsOperatorAt(p, end)) || n->type == TT_Operator || (n->type == TT_Star && IsTypeKeyword(PeekAt(p, offset + 1)->type)));
+}
+/* `List<defined int>`, `Box<undefined T>`: one of the two words in front of a type argument */
+static bool ArgWordAhead(FcParser* p, int offset) {
+    FcToken* n = PeekAt(p, offset + 1);
+    if (!WordAt(p, offset, "defined") && PeekAt(p, offset)->type != TT_Undefined) return false;
+    return (n->type == TT_Identifier && !streq(n->lexeme, "lambda")) || (IsTypeKeyword(n->type) && n->type != TT_Class);
+}
+
 static bool DefinedAhead(FcParser* p, int offset) {
     FcTokenType t;
     int at;
-    if (PeekAt(p, offset)->type != TT_Identifier || !streq(PeekAt(p, offset)->lexeme, "defined")) return false;
+    if (!WordAt(p, offset, "defined")) return false;
     t = PeekAt(p, offset + 1)->type;
+    if (t == TT_Undefined && UndefinedAhead(p, offset + 1)) return true;   /* (the error `defined undefined T x`) */
     if (t == TT_KwInt || t == TT_KwFloat || t == TT_KwBool || t == TT_KwWord || t == TT_KwChar || t == TT_KwByte) return true;
     at = offset + 1;
+    if (GenericAhead(p, at)) at++;   /* (`defined generic List l`) */
     if (PeekAt(p, at)->type == TT_KwString) at++;
     else if (PeekAt(p, at)->type == TT_Identifier) {
         at++;
         while (PeekAt(p, at)->type == TT_Dot && PeekAt(p, at + 1)->type == TT_Identifier) at += 2;
     } else return false;
-    return PeekAt(p, at)->type == TT_Identifier || PeekAt(p, at)->type == TT_Lt;
+    if (PeekAt(p, at)->type == TT_Lt) return true;
+    /* (`defined Dog[] Kennel()`, `defined Dog[][] Kennels()`: a defined array as what a method, a property or an operator gives) */
+    while (PeekAt(p, at)->type == TT_LBracket && PeekAt(p, at + 1)->type == TT_RBracket) at += 2;
+    return PeekAt(p, at)->type == TT_Identifier || PeekAt(p, at)->type == TT_Operator;
 }
 
 static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTypeName);
 static int ParseArrayTypeSuffix(FcParser* p, bool allowArray);
+static const char* ParseUnitName(FcParser* p);
+static FcTypeRef* UnitOfInnerType(FcParser* p, FcTypeRef* type);
 static bool NextIsEmptyBrackets(FcParser* p) { return Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_RBracket; }
+/* `x!int[]`, `x!Circle[][]` (SPEC 6): the empty brackets after the type of a cast on its line - the rank of an array cast (0: none) */
+static int CastArrayRank(FcParser* p) {
+    int rank = 0;
+    while (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) { Advance(p); Advance(p); rank++; }
+    return rank;
+}
 static bool CanBeNonNull(const char* b) { return streq(b, "int") || streq(b, "float") || streq(b, "bool") || streq(b, "word") || streq(b, "char"); }
 
+/* `[]`... and then `lambda` on the line: the array type that is the result of a lambda type (`int[] lambda<string>`) */
+static bool BracketsThenLambda(FcParser* p) {
+    int i = 0;
+    while (PeekAt(p, i)->type == TT_LBracket && PeekAt(p, i + 1)->type == TT_RBracket) i += 2;
+    return i > 0 && PeekAt(p, i)->type == TT_Identifier && streq(PeekAt(p, i)->lexeme, "lambda") && !PeekAt(p, i)->newlineBefore;
+}
+/* A lambda type whose result is a whole type (DECISIONS Nachtrag 22.12.2026 (5): "Ja, bitte."): `List<int> lambda<int>`, `Dictionary<string, int>
+ * lambda`, `int[] lambda<string>` - the type read so far (with type arguments or an array) and then `lambda` on its line. The result of a lambda type
+ * can be a lambda type again (`int lambda<int> lambda<string>`: a lambda that takes a string and gives an `int lambda<int>`): there the word `lambda`
+ * is the type only before its parameter types, another `lambda` or a name - `int lambda<int> lambda = f` declares the variable `lambda` as before.
+ * A number as the result can have a unit (DECISIONS Nachtrag 25.12.2026 (10)): `float:m lambda<int>`, `int:any lambda f`. `float:m lambda = 3m`,
+ * `float:m lambda[] = [1m]`, `(float:m lambda, int x)` and the method `float:m lambda<T>(T x)` keep the name `lambda`: LambdaAfterUnit. */
+static bool LambdaAfterUnit(FcParser* p) {
+    int i = 1, end;
+    if (PeekAt(p, 1)->newlineBefore) return false;
+    if (PeekAt(p, 1)->type == TT_Lt) return !((end = TypeArgListEnd(p, 1)) > 0 && PeekAt(p, end)->type == TT_LParen);
+    while (PeekAt(p, i)->type == TT_LBracket && PeekAt(p, i + 1)->type == TT_RBracket) i += 2;
+    return !PeekAt(p, i)->newlineBefore && ((PeekAt(p, i)->type == TT_Identifier && !IsOperatorAt(p, i)) || PeekAt(p, i)->type == TT_Operator);
+}
+/* (`int[32] lambda<int>`: a variable `lambda` of that type stays one) */
+static void RefuseLambdaOfWidth(FcParser* p, const FcTypeRef* t, bool isType) {
+    FcToken* k = Peek(p);
+    if (isType && k->type == TT_Identifier && streq(k->lexeme, "lambda") && !k->newlineBefore)
+        Error(p, S(p, "The result of a lambda type has no width: write '%s%s%s%s lambda' without '[%d]' and give the width where the result is stored ('%s[%d] x = f()')", t->baseName, t->unit ? ":" : "", t->unit ? t->unit : "",
+            t->arrayRank > 0 ? "[]" : "", t->bitWidth, t->baseName, t->bitWidth), k);
+}
+/* `noName`: no name can follow the type (a type argument, a parameter of a lambda type, a cast) - a `lambda` there is always the type */
+static FcTypeRef* LambdaOfResultAt(FcParser* p, FcTypeRef* result, FcList* namespaces, bool allowArray, bool noName) {
+    for (;;) {
+        FcToken* k = Peek(p);
+        FcToken* after = PeekAt(p, 1);
+        FcTypeRef* t;
+        const char* name;
+        if (!(k->type == TT_Identifier && streq(k->lexeme, "lambda") && !k->newlineBefore)) return result;
+        if (result->lambdaSignature != NULL && result->arrayRank == 0 && !(!after->newlineBefore && (after->type == TT_Lt || after->type == TT_Identifier))) return result;
+        if (result->unit != NULL && result->arrayRank == 0 && !noName && !LambdaAfterUnit(p)) return result;
+        if (result->lambdaSignature == NULL && result->typeArgs == NULL && result->arrayRank == 0 && result->unit == NULL) return result;
+        Advance(p);
+        name = result->lambdaSignature ? "lambda" : streq(result->baseName, "int") && result->bitWidth == 8 && result->isUnsigned ? "byte" : result->baseName;
+        t = newTypeRef(p, "lambda", FC_NULL_INT, 0);
+        t->lambdaSignature = ParseLambdaSignature(p, name);
+        t->lambdaSignature->returnType = result;
+        t->namespaces = namespaces;
+        t->arrayRank = ParseArrayTypeSuffix(p, allowArray || BracketsThenLambda(p));
+        result = t;
+    }
+}
+static FcTypeRef* LambdaOfResult(FcParser* p, FcTypeRef* result, FcList* namespaces, bool allowArray) { return LambdaOfResultAt(p, result, namespaces, allowArray, false); }
 static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray) {
+    FcToken* genericTok = GenericAhead(p, 0) ? Advance(p) : NULL;
     const char* baseName = ParseTypeAnnotationName(p);
     FcList* namespaces = CurrentNamespaces(p);
     FcTypeRef* t;
@@ -1430,7 +2463,19 @@ static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray) {
         Advance(p);
         t = newTypeRef(p, "lambda", FC_NULL_INT, 0);
         t->lambdaSignature = ParseLambdaSignature(p, baseName);
+        t->lambdaSignature->returnAnyArgs = genericTok != NULL;
         t->namespaces = namespaces;
+        t->arrayRank = ParseArrayTypeSuffix(p, allowArray || BracketsThenLambda(p));   /* (`List<int lambda<int>[]>`) */
+        return LambdaOfResult(p, t, namespaces, allowArray);
+    }
+    if (genericTok != NULL) {
+        /* `generic List`: the class alone - `generic List<int>` says two things, an array of them is written with the brackets after the name */
+        if (Check(p, TT_Lt) && TypeArgListEnd(p, 0) > 0)
+            Error(p, S(p, "'generic %s' is a %s with whatever type arguments - it names none: write 'generic %s', or the type with its arguments without 'generic'", baseName, baseName, baseName), Peek(p));
+        t = newTypeRef(p, baseName, FC_NULL_INT, 0);
+        t->namespaces = namespaces;
+        t->arrayRank = ParseArrayTypeSuffix(p, allowArray);
+        t->anyArgs = true;
         return t;
     }
     if (streq(baseName, "lambda")) {
@@ -1452,6 +2497,7 @@ static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray) {
         t = newTypeRef(p, "lambda", FC_NULL_INT, 0);
         t->lambdaSignature = ParseLambdaSignature(p, NULL);
         t->namespaces = namespaces;
+        t->arrayRank = ParseArrayTypeSuffix(p, allowArray);
         return t;
     }
     if (streq(baseName, "word")) {
@@ -1461,8 +2507,8 @@ static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray) {
         while (Match(p, TT_Star)) wordPointerDepth++;
         t = newTypeRef(p, "word", FC_NULL_INT, wordPointerDepth);
         t->namespaces = namespaces;
-        t->arrayRank = ParseArrayTypeSuffix(p, allowArray);
-        return t;
+        t->arrayRank = ParseArrayTypeSuffix(p, allowArray || BracketsThenLambda(p));
+        return wordPointerDepth == 0 ? LambdaOfResult(p, t, namespaces, allowArray) : t;
     }
     if (streq(baseName, "byte")) {
         int bytePointerDepth = 0;
@@ -1470,9 +2516,9 @@ static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray) {
         while (Match(p, TT_Star)) bytePointerDepth++;
         t = newTypeRef(p, "int", 8, bytePointerDepth);
         t->namespaces = namespaces;
-        t->arrayRank = ParseArrayTypeSuffix(p, allowArray);
+        t->arrayRank = ParseArrayTypeSuffix(p, allowArray || BracketsThenLambda(p));
         t->isUnsigned = true;
-        return t;
+        return bytePointerDepth == 0 ? LambdaOfResult(p, t, namespaces, allowArray) : t;
     }
     if (Check(p, TT_LBracket) && !NextIsEmptyBrackets(p)) {
         FcToken* widthTok;
@@ -1489,33 +2535,55 @@ static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray) {
     t = newTypeRef(p, baseName, width, pointerDepth);
     t->unit = unit;
     t->namespaces = namespaces;
-    t->arrayRank = ParseArrayTypeSuffix(p, allowArray);
+    t->arrayRank = ParseArrayTypeSuffix(p, allowArray || BracketsThenLambda(p));
     t->typeArgCount = typeArgs ? typeArgs->count : 0;
     t->typeArgs = typeArgs;
-    return t;
+    if (width != FC_NULL_INT && pointerDepth == 0) RefuseLambdaOfWidth(p, t, LambdaAfterUnit(p));
+    return pointerDepth == 0 && width == FC_NULL_INT ? LambdaOfResult(p, t, namespaces, allowArray) : t;
 }
 
+/* The unit behind a number inside `<...>`: a type argument (`List<float:km/h>`) or a parameter of a lambda type (`undefined lambda<float:m>`) - no name
+ * follows it there, so ParseUnitAtType leaves it alone; then the brackets of an array of such numbers (`List<float:m[]>`) */
+static FcTypeRef* UnitOfInnerType(FcParser* p, FcTypeRef* type) {
+    const char* unit;
+    if (!(streq(type->baseName, "int") || streq(type->baseName, "float")) || type->lambdaSignature != NULL) return type;
+    if (type->bitWidth != FC_NULL_INT && type->pointerDepth == 0 && !type->isUnsigned) RefuseLambdaOfWidth(p, type, true);
+    if (type->arrayRank > 0) return type;
+    if (!type->unit && Check(p, TT_Colon) && (PeekAt(p, 1)->type == TT_Identifier || IsCustomUnitWordAt(p, 1))) {
+        Advance(p);
+        unit = ParseUnitName(p);   /* (a combined one too) */
+    } else if (!type->unit) return type;
+    else unit = type->unit;
+    if (streq(unit, "any") && (Check(p, TT_Identifier) || IsCustomUnitWordAt(p, 0)) && !WordAt(p, 0, "lambda")) unit = S(p, "any %s", Advance(p)->lexeme);
+    type = copyTypeRef(p, type);
+    type->unit = unit;
+    type->arrayRank = ParseArrayTypeSuffix(p, true);
+    if (type->bitWidth != FC_NULL_INT && type->pointerDepth == 0) RefuseLambdaOfWidth(p, type, true);
+    return type->bitWidth == FC_NULL_INT && type->pointerDepth == 0 ? LambdaOfResultAt(p, type, type->namespaces, true, true) : type;   /* (`List<float:m lambda<int>>`) */
+}
 static FcList* ParseTypeArgRefs(FcParser* p) {
     FcList* args = L(p);
+    bool lambda = streq(Previous(p)->lexeme, "lambda");   /* (`x!lambda<ref int>`: CastLambdaSignature) */
     Expect(p, TT_Lt, "Expected '<'");
+    if (lambda && Match(p, TT_Gt)) return args;   /* (`x is of lambda<>`) */
     do {
         FcTypeRef* arg;
-        if (DefinedAhead(p, 0))
-            Error(p, S(p, "'defined %s' cannot be a type argument - 'defined' belongs to variables, parameters, fields, properties and return types", PeekAt(p, 1)->lexeme), Peek(p));
-        arg = ParseTypeRef(p, true);
-        if ((streq(arg->baseName, "int") || streq(arg->baseName, "float")) && !arg->unit && arg->arrayRank == 0 && Check(p, TT_Colon)
-            && (PeekAt(p, 1)->type == TT_Identifier || IsCustomUnitWordAt(p, 1))) {
-            const char* unit;
-            Advance(p);
-            unit = Advance(p)->lexeme;
-            if (streq(unit, "any") && (Check(p, TT_Identifier) || IsCustomUnitWordAt(p, 0))) unit = S(p, "any %s", Advance(p)->lexeme);
-            arg = copyTypeRef(p, arg);
-            arg->unit = unit;
-        } else if ((streq(arg->baseName, "int") || streq(arg->baseName, "float")) && streq(arg->unit, "any") && (Check(p, TT_Identifier) || IsCustomUnitWordAt(p, 0))) {
-            const char* dim = Advance(p)->lexeme;
-            arg = copyTypeRef(p, arg);
-            arg->unit = S(p, "any %s", dim);
-        }
+        FcToken* refWord = RefTypeAhead(p, 0) ? Advance(p) : NULL;
+        if (refWord != NULL && !lambda) Error(p, "'ref' stands only in front of a parameter: of a method, a lambda or a lambda type ('undefined lambda<ref int>')", refWord);
+        if (ArgWordAhead(p, 0)) {   /* (`List<defined int>`, `List<undefined T>`) */
+            FcToken* word = Advance(p);
+            if (ArgWordAhead(p, 0)) Error(p, S(p, "'%s %s' says two things: 'defined T' is never undefined, 'undefined T' may be - write one of them", word->lexeme, Peek(p)->lexeme), word);
+            arg = copyTypeRef(p, ParseTypeRefCore(p, true));
+            if (word->type == TT_Undefined) arg->mayUndef = true;
+            else {   /* (`defined int[]`: an array whose elements are never undefined, as the return type of a method - of rank 1) */
+                if (arg->arrayRank > 1)
+                    Error(p, S(p, "'defined %s%s' cannot be a type argument: 'defined' says that the elements of an array are never undefined, and only an array of rank 1 carries that - write 'defined %s[]', or a list 'List<defined %s[]>' of them",
+                        TypeArgName(arg), arg->arrayRank == 2 ? "[][]" : "[][][]", TypeArgName(arg), TypeArgName(arg)), word);
+                arg->nonNull = true;
+            }
+        } else arg = ParseTypeRef(p, true);
+        arg = UnitOfInnerType(p, arg);
+        if (refWord != NULL) { arg = copyTypeRef(p, arg); arg->byRef = true; }
         LA(p, args, arg);
     } while (Match(p, TT_Comma));
     Expect(p, TT_Gt, "Expected '>' after the type arguments");
@@ -1524,6 +2592,19 @@ static FcList* ParseTypeArgRefs(FcParser* p) {
 
 static const char* TypeArgName(const FcTypeRef* arg) { return streq(arg->baseName, "int") && arg->bitWidth == 8 ? "byte" : arg->baseName; }
 
+/* `ref` in front of a parameter type of a lambda type: `lambda<ref int, ref List<int>>` (`lambda<ref>` is a class of that name) */
+static bool RefTypeAhead(FcParser* p, int offset) {
+    FcToken* n = PeekAt(p, offset + 1);
+    return WordAt(p, offset, "ref") && (n->type == TT_Identifier || n->type == TT_Undefined || IsTypeKeyword(n->type));
+}
+static const char* SigTypeName(FcParser* p, const FcTypeRef* type) {
+    const char* name = type->lambdaSignature ? "lambda" : streq(type->baseName, "int") && type->bitWidth == 8 && type->isUnsigned ? "byte" : type->baseName;
+    int k;
+    if (!type->lambdaSignature && !(type->bitWidth == 8 && type->isUnsigned) && type->bitWidth != FC_NULL_INT) name = S(p, "%s[%d]", name, type->bitWidth);
+    for (k = 0; k < type->arrayRank; k++) name = S(p, "%s[]", name);
+    if (type->frozen && type->arrayRank > 0) name = S(p, "frozen %s", name);
+    return type->byRef ? S(p, "ref %s", name) : name;
+}
 static int TypeArgListEnd(FcParser* p, int offset) {
     int depth = 0, i;
     bool expectName = true;
@@ -1537,7 +2618,9 @@ static int TypeArgListEnd(FcParser* p, int offset) {
                 expectName = true;
                 break;
             case TT_Gt:
-                if (expectName) return -1;
+                /* (`List<int lambda<>>`, `x is of lambda<>`: a lambda type without parameters) */
+                if (expectName && !(PeekAt(p, i - 1)->type == TT_Lt && PeekAt(p, i - 2)->type == TT_Identifier && streq(PeekAt(p, i - 2)->lexeme, "lambda"))) return -1;
+                expectName = false;
                 if (--depth == 0) return i + 1;
                 break;
             case TT_Comma:
@@ -1549,17 +2632,25 @@ static int TypeArgListEnd(FcParser* p, int offset) {
                 expectName = true;
                 break;
             case TT_LBracket:
+                /* (a width, `List<int[16]>`, `Box<float[32]>`: the number in the brackets right behind `int` or `float`) */
+                if (!expectName && PeekAt(p, i + 1)->type == TT_IntLiteral && PeekAt(p, i + 2)->type == TT_RBracket
+                    && (PeekAt(p, i - 1)->type == TT_KwInt || PeekAt(p, i - 1)->type == TT_KwFloat)) { i += 2; break; }
                 if (expectName || PeekAt(p, i + 1)->type != TT_RBracket) return -1;
                 i++;
                 break;
             case TT_Colon:
-                if (expectName || !(streq(PeekAt(p, i - 1)->lexeme, "int") || streq(PeekAt(p, i - 1)->lexeme, "float"))
+                if (expectName || !(streq(PeekAt(p, i - 1)->lexeme, "int") || streq(PeekAt(p, i - 1)->lexeme, "float")
+                        || (PeekAt(p, i - 1)->type == TT_RBracket && i - offset >= 4 && PeekAt(p, i - 2)->type == TT_IntLiteral))
                     || (PeekAt(p, i + 1)->type != TT_Identifier && !IsCustomUnitWordAt(p, i + 1))) return -1;
                 i++;
                 if (streq(PeekAt(p, i)->lexeme, "any") && (PeekAt(p, i + 1)->type == TT_Identifier || IsCustomUnitWordAt(p, i + 1))) i++;
+                /* (a combined unit, ParseCombinedUnitTail: `List<float:km/h>`, `List<float:m/s^2>`) */
+                while ((PeekAt(p, i + 1)->type == TT_Caret && PeekAt(p, i + 2)->type == TT_IntLiteral)
+                    || ((PeekAt(p, i + 1)->type == TT_Slash || PeekAt(p, i + 1)->type == TT_Star) && (PeekAt(p, i + 2)->type == TT_Identifier || IsCustomUnitWordAt(p, i + 2)))) i += 2;
                 break;
             default:
                 if (token->type == TT_Identifier && !expectName && streq(token->lexeme, "lambda")) break;
+                if (expectName && (GenericAhead(p, i) || ArgWordAhead(p, i) || FrozenAhead(p, i) || (RefTypeAhead(p, i) && PeekAt(p, i - 1)->type != TT_Dot))) break;   /* (`List<generic List>`, `List<defined int>`) */
                 if (!(token->type == TT_Identifier || IsTypeKeyword(token->type)) || !expectName) return -1;
                 expectName = false;
                 break;
@@ -1582,6 +2673,14 @@ static int ParseArrayTypeSuffix(FcParser* p, bool allowArray) {
 
 static void SkipOptionalNestedTypeArgs(FcParser* p);
 
+static void NoteLambdaRef(FcParser* p, int index, int count) { if (count <= 16) p->ctx->lambdaRefs[count] |= 1u << index; }
+static void NoteSigRefs(FcParser* p, FcList* types) { int i; for (i = 0; i < types->count; i++) if (((FcTypeRef*)types->items[i])->byRef) NoteLambdaRef(p, i, types->count); }
+static FcList* ParseLambdaParams(FcParser* p) {
+    FcList* parms = ParseParamList(p, true);
+    int i;
+    for (i = 0; i < parms->count; i++) if (((FcLambdaParam*)parms->items[i])->byRef) NoteLambdaRef(p, i, parms->count);
+    return parms;
+}
 static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTypeName) {
     FcList* paramTypes = L(p);
     FcList* paramRefs = L(p);
@@ -1593,12 +2692,14 @@ static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTy
             do {
                 /* the whole type (an array, a width, type arguments, a lambda type with its own signature), and its name as before ('lambda',
                  * 'byte', 'List' of `List<int>`) - 'defined' stays no part of a signature */
-                FcTypeRef* type = ParseTypeRefCore(p, true);
-                const char* name = type->lambdaSignature ? "lambda" : streq(type->baseName, "int") && type->bitWidth == 8 && type->isUnsigned ? "byte" : type->baseName;
-                int k;
-                if (!type->lambdaSignature && !(type->bitWidth == 8 && type->isUnsigned) && type->bitWidth != FC_NULL_INT) name = S(p, "%s[%d]", name, type->bitWidth);
-                for (k = 0; k < type->arrayRank; k++) name = S(p, "%s[]", name);
-                LA(p, paramTypes, name);
+                FcToken* refWord = RefTypeAhead(p, 0) ? Advance(p) : NULL;
+                FcTypeRef* type = UnitOfInnerType(p, FrozenAhead(p, 0) ? ParseTypeRef(p, true) : ParseTypeRefCore(p, true));
+                if (refWord != NULL) {
+                    if (expression) Error(p, "An expression tree has no 'ref' parameter: it is data that is translated, no function that is called with a variable", refWord);
+                    type = copyTypeRef(p, type);
+                    type->byRef = true;
+                }
+                LA(p, paramTypes, SigTypeName(p, type));
                 LA(p, paramRefs, type);
             } while (Match(p, TT_Comma));
         }
@@ -1607,7 +2708,53 @@ static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTy
     sig = (FcLambdaSignature*)fcAlloc(p->ctx, sizeof *sig);
     sig->returnTypeName = returnTypeName; sig->paramTypeNames = paramTypes; sig->selectorKind = "member"; sig->isExpression = expression;
     sig->paramTypes = paramRefs; sig->namespaces = CurrentNamespaces(p);
+    NoteSigRefs(p, paramRefs);
     return sig;
+}
+
+/* `(int lambda<string>)` after `!` or `is of` (DECISIONS Nachtrag 21.12.2026 (6)): a '(' on the line, a return type and then `lambda` before the ')' that
+ * closes it - `x!(a)` and `x is of (...)` of every other kind stay what they were */
+static bool ParenLambdaTypeAhead(FcParser* p) {
+    int i, depth = 0;
+    FcToken* first;
+    if (!Check(p, TT_LParen) || Peek(p)->newlineBefore) return false;
+    first = PeekAt(p, 1);
+    if (!(first->type == TT_Identifier || first->type == TT_Undefined || IsTypeKeyword(first->type)) || (first->type == TT_Identifier && streq(first->lexeme, "lambda"))) return false;
+    for (i = 2; i < 48; i++) {
+        FcToken* k = PeekAt(p, i);
+        if (k->type == TT_Eof || k->newlineBefore || k->type == TT_RParen || k->type == TT_LParen || k->type == TT_Arrow) return false;
+        if (k->type == TT_Lt) depth++;
+        else if (k->type == TT_Gt) depth--;
+        else if (depth == 0 && k->type == TT_Identifier && streq(k->lexeme, "lambda")) return true;
+    }
+    return false;
+}
+static FcTypeRef* ParseParenLambdaType(FcParser* p) {
+    FcTypeRef* t;
+    Advance(p);
+    t = UnitOfInnerType(p, ParseTypeRefCore(p, true));
+    if (t->lambdaSignature != NULL && t->arrayRank > 0)
+        Error(p, "A cast or a test names no array of lambdas: declare a variable for it, with the brackets after the name ('int lambda<string> fs[] = x')", Previous(p));
+    Expect(p, TT_RParen, "Expected ')' after the lambda type of the cast ('x!(int lambda<string>)')");
+    return t;
+}
+
+/* `x!lambda<int, Dog>`, `x is of lambda<int> f` (TYPING phase 4, DECISIONS Nachtrag 21.12.2026 (5)): the type arguments read after `lambda` are the parameter
+ * types of a lambda type - the cast and the test keep the whole signature (no return type: there is no form for one here) */
+static void CastLambdaSignature(FcParser* p, FcTypeRef* t) {
+    FcLambdaSignature* sig;
+    FcList* names = L(p);
+    int i;
+    if (!streq(t->baseName, "lambda") || t->typeArgs == NULL || t->arrayRank > 0) return;
+    for (i = 0; i < t->typeArgs->count; i++) {
+        LA(p, names, SigTypeName(p, (FcTypeRef*)t->typeArgs->items[i]));
+    }
+    sig = (FcLambdaSignature*)fcAlloc(p->ctx, sizeof *sig);
+    sig->paramTypeNames = names; sig->paramTypes = t->typeArgs; sig->selectorKind = "member"; sig->namespaces = CurrentNamespaces(p);
+    NoteSigRefs(p, t->typeArgs);
+    t->lambdaSignature = sig;
+    t->typeArgs = NULL;
+    t->typeArgCount = 0;
 }
 
 static FcList* ParseArrayRanks(FcParser* p) {
@@ -1624,8 +2771,24 @@ static FcList* ParseArrayRanks(FcParser* p) {
 
 static bool NextLooksLikeTypeThenName(FcParser* p) {
     int offset = 1;
-    if (IsTypeKeyword(Peek(p)->type) || DefinedAhead(p, 0)) return true;
+    if ((Check(p, TT_KwInt) || Check(p, TT_KwFloat)) && PeekAt(p, 1)->type == TT_Dot) return false;   /* (`int.Parse(text)`) */
+    if (IsTypeKeyword(Peek(p)->type) || DefinedAhead(p, 0) || UndefinedAhead(p, 0) || FrozenAhead(p, 0)) return true;
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "lambda")) return true;
+    if (GenericAhead(p, 0)) {   /* (`generic List xs`, `generic List lambda<int> f`: a name after the class - `generic x` alone is no declaration) */
+        offset = 2;
+        while (PeekAt(p, offset)->type == TT_Dot && PeekAt(p, offset + 1)->type == TT_Identifier) offset += 2;
+        if (PeekAt(p, offset)->type == TT_Lt) return true;   /* (`generic List<int> xs`: the type says that it is one or the other) */
+        while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+        return PeekAt(p, offset)->type == TT_Identifier && !PeekAt(p, offset)->newlineBefore && !IsOperatorAt(p, offset);
+    }
+    if (IsWordTypeAt(p, 0) && PeekAt(p, 1)->type == TT_Star) {
+        /* `word* p` (`word** p`) declares a pointer; a variable `word` times something is no statement */
+        while (PeekAt(p, offset)->type == TT_Star) offset++;
+        return PeekAt(p, offset)->type == TT_Identifier;
+    }
+    if (IsWordTypeAt(p, 0) && PeekAt(p, 1)->type == TT_LBracket && PeekAt(p, 2)->type == TT_IntLiteral && PeekAt(p, 3)->type == TT_RBracket
+        && PeekAt(p, 4)->type == TT_Identifier && !PeekAt(p, 4)->newlineBefore)
+        return true;   /* (`word[16] w`: a declaration - the type says that 'word' takes no width) */
     if (!Check(p, TT_Identifier)) return false;
     while (PeekAt(p, offset)->type == TT_Dot && PeekAt(p, offset + 1)->type == TT_Identifier) offset += 2;
     if (PeekAt(p, offset)->type == TT_Lt) {
@@ -1638,20 +2801,141 @@ static bool NextLooksLikeTypeThenName(FcParser* p) {
     return PeekAt(p, offset)->type == TT_Identifier && !IsOperatorAt(p, offset);
 }
 
+/* A type and then `operator` (`T operator+(T other)`): every type a method can give, with its width, its unit, its brackets, `defined`, `undefined` */
 static bool TypeThenOperatorAhead(FcParser* p) {
-    int offset;
-    if (DefinedAhead(p, 0) && PeekAt(p, 2)->type == TT_Operator) return true;
-    if (IsTypeKeyword(Peek(p)->type)) offset = 1;
-    else if (Check(p, TT_Identifier)) {
+    int words = WordAt(p, 0, "frozen") ? (WordAt(p, 1, "defined") ? 2 : 1) : WordAt(p, 0, "defined") || Check(p, TT_Undefined) ? 1 : 0;
+    int offset = words ? TypeRefEnd(p, words) : -1;
+    if (offset < 0) offset = TypeRefEnd(p, 0);
+    if (offset < 0) {
+        if (!IsTypeKeyword(Peek(p)->type)) return false;   /* (`undefined`, `class`) */
         offset = 1;
-        while (PeekAt(p, offset)->type == TT_Dot && PeekAt(p, offset + 1)->type == TT_Identifier) offset += 2;
-        if (PeekAt(p, offset)->type == TT_Lt) {
-            offset = TypeArgListEnd(p, offset);
-            if (offset < 0) return false;
-        }
-    } else return false;
-    while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+        while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+    }
+    if (WordAt(p, offset - 1, "any") && PeekAt(p, offset - 2)->type == TT_Colon && UnitNameAt(p, offset) && !WordAt(p, offset, "lambda")) {   /* (`float:any m operator+`) */
+        offset += CombinedUnitLengthAt(p, offset);
+        while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+    }
+    while (WordAt(p, offset, "lambda")) {   /* (`float:m lambda<int> operator[](int i)`) */
+        offset++;
+        if (PeekAt(p, offset)->type == TT_Lt && (offset = TypeArgListEnd(p, offset)) < 0) return false;
+        while (PeekAt(p, offset)->type == TT_LBracket && PeekAt(p, offset + 1)->type == TT_RBracket) offset += 2;
+    }
     return PeekAt(p, offset)->type == TT_Operator;
+}
+
+/* ---- patterns `x is of T y` in the condition of an if or a while (SPEC 6) ---- */
+/* PatternSlots: the patterns the condition binds when it is `whenTrue` - the test itself, the operands of `&&` (true), of `||` (false), under `!` the
+ * other way round (their slots, so that each can be replaced) */
+static void PatternSlots(FcCtx* c, FcExpr** slot, bool whenTrue, FcList* out) {
+    FcExpr* e = *slot;
+    switch (e->kind) {
+        case EK_IsOfExpr: if (whenTrue && ((FcIsOfExpr*)e)->bindName) fcListAdd(c, out, slot); return;
+        case EK_UnaryExpr: if (((FcUnaryExpr*)e)->op == UOP_LogicalNot) PatternSlots(c, &((FcUnaryExpr*)e)->operand, !whenTrue, out); return;
+        case EK_BinaryExpr: {
+            FcBinaryExpr* b = (FcBinaryExpr*)e;
+            if ((b->op == BOP_And && whenTrue) || (b->op == BOP_Or && !whenTrue)) { PatternSlots(c, &b->left, whenTrue, out); PatternSlots(c, &b->right, whenTrue, out); }
+            return;
+        }
+        default: return;
+    }
+}
+/* a statement after which the code does not go on (return, throw, break, continue, terminate, a block or an if/else that ends so) */
+static bool StmtLeaves(FcStmt* s) {
+    if (s == NULL) return false;
+    switch (s->kind) {
+        case SK_ReturnStmt: case SK_ThrowStmt: case SK_BreakStmt: case SK_ContinueStmt: case SK_TerminateStmt: return true;
+        case SK_BlockStmt: { FcList* l = ((FcBlockStmt*)s)->statements; return l->count > 0 && StmtLeaves((FcStmt*)l->items[l->count - 1]); }
+        case SK_IfStmt: return ((FcIfStmt*)s)->otherwise != NULL && StmtLeaves(((FcIfStmt*)s)->then) && StmtLeaves(((FcIfStmt*)s)->otherwise)
+            && (((FcIfStmt*)s)->undefinedBranch == NULL || StmtLeaves(((FcIfStmt*)s)->undefinedBranch));
+        default: return false;
+    }
+}
+static int PatternCastKeyword(const char* typeName) {
+    if (streq(typeName, "int")) return TT_KwInt;
+    if (streq(typeName, "float")) return TT_KwFloat;
+    if (streq(typeName, "bool")) return TT_KwBool;
+    if (streq(typeName, "char")) return TT_KwChar;
+    if (streq(typeName, "string")) return TT_KwString;
+    if (streq(typeName, "word")) return TT_KwWord;
+    if (streq(typeName, "byte")) return TT_KwByte;
+    return -1;
+}
+/* The patterns of a condition (p->patterns): every one binds where the condition decides it (true, or false under '!'); each becomes
+ * `x is of T && ((y = x!T) is alive)` - with a hidden `any` variable for an operand that is not a name (`(tmp = e) is of T && ((y = tmp!T) is alive)`),
+ * so that the operand is evaluated once - and its variable is declared into decls. Returns whether one binds where the condition is false. */
+static bool DesugarPatterns(FcParser* p, FcExpr** cond, bool loop, FcList* decls) {
+    FcList* trueSlots = fcListNew(p->ctx);
+    FcList* falseSlots = fcListNew(p->ctx);
+    bool anyFalse = false;
+    int i, k;
+    PatternSlots(p->ctx, cond, true, trueSlots);
+    PatternSlots(p->ctx, cond, false, falseSlots);
+    for (i = 0; i < p->patterns->count; i++) {
+        FcPattern* pat = (FcPattern*)p->patterns->items[i];
+        bool found = false, onFalse = false;
+        if (pat->done) continue;
+        pat->done = true;
+        for (k = 0; k < trueSlots->count && !found; k++) if (*(FcExpr**)trueSlots->items[k] == (FcExpr*)pat->e) found = true;
+        for (k = 0; k < falseSlots->count && !found; k++) if (*(FcExpr**)falseSlots->items[k] == (FcExpr*)pat->e) found = onFalse = true;
+        if (!found)
+            Error(p, S(p, "The pattern variable '%s' is bound only by a test that decides the condition: alone, joined with '&&', or negated with '!' (then the 'if' binds it in 'else', or after the 'if' when it leaves)", pat->e->bindName), pat->tok);
+        if (onFalse && loop)
+            Error(p, S(p, "In a 'while' a pattern binds its variable '%s' in the loop body: it cannot be negated", pat->e->bindName), pat->tok);
+        if (onFalse) anyFalse = true;
+    }
+    for (i = 0; i < trueSlots->count + falseSlots->count; i++) {
+        FcExpr** slot = (FcExpr**)(i < trueSlots->count ? trueSlots->items[i] : falseSlots->items[i - trueSlots->count]);
+        FcIsOfExpr* iof = (FcIsOfExpr*)*slot;
+        int line = iof->h.line;
+        FcExpr* source;
+        FcExpr* cast;
+        FcTypeRef* declType = (FcTypeRef*)fcAlloc(p->ctx, sizeof *declType);
+        int kw = PatternCastKeyword(iof->typeRef->baseName);
+        FcAssignExpr* bind;
+        FcVarDeclStmt* d;
+        FcList* declRanks = L(p);
+        *declType = *iof->typeRef;
+        if ((streq(declType->baseName, "int") || streq(declType->baseName, "float")) && declType->arrayRank == 0) declType->unit = "any";   /* (the test says nothing about the unit) */
+        if (declType->arrayRank > 0) {
+            /* (`x is of int[] a`: the variable is `int a[]` - the brackets after the name) */
+            for (k = 0; k < declType->arrayRank; k++) LA(p, declRanks, NULL);
+            declType->arrayRank = 0;
+            kw = -1;
+        }
+        if (iof->operand->kind == EK_IdentifierExpr) source = (FcExpr*)FC_NEW(C_, FcIdentifierExpr, .h = {EK_IdentifierExpr, line}, .name = ((FcIdentifierExpr*)iof->operand)->name);
+        else {
+            const char* tmp = S(p, "__is_%s_%d", iof->bindName, ++p->patternTemps);
+            FcAssignExpr* keep = (FcAssignExpr*)mkAssign(p, line, (FcExpr*)FC_NEW(C_, FcIdentifierExpr, .h = {EK_IdentifierExpr, line}, .name = tmp), iof->operand);
+            keep->parenthesized = true;
+            keep->pattern = true;
+            iof->operand = (FcExpr*)keep;
+            LA(p, decls, mkVarDecl(p, line, tmp, newTypeRef(p, "any", FC_NULL_INT, 0), L(p), NULL, false));
+            source = (FcExpr*)FC_NEW(C_, FcIdentifierExpr, .h = {EK_IdentifierExpr, line}, .name = tmp);
+        }
+        if (kw == TT_KwByte) cast = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = source, .targetTypeKeyword = TT_KwInt, .width = 8, .isUnsigned = true);
+        else if (kw >= 0) cast = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = source, .targetTypeKeyword = kw);
+        else cast = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = source, .targetTypeKeyword = -1, .targetClass = iof->typeRef);
+        bind = (FcAssignExpr*)mkAssign(p, line, (FcExpr*)FC_NEW(C_, FcIdentifierExpr, .h = {EK_IdentifierExpr, line}, .name = iof->bindName), cast);
+        bind->parenthesized = true;
+        bind->pattern = true;
+        d = (FcVarDeclStmt*)mkVarDecl(p, line, iof->bindName, declType, declRanks, NULL, false);
+        d->isPattern = true;
+        LA(p, decls, d);
+        *slot = mkBinary(p, line, BOP_And, (FcExpr*)iof,
+            (FcExpr*)FC_NEW(C_, FcIsFromExpr, .h = {EK_IsFromExpr, line}, .operand = (FcExpr*)bind, .ownerExpr = mkUndefined(p, line), .place = "alive"));
+    }
+    return anyFalse;
+}
+/* the patterns parsed from `mark` to `markEnd` (the condition of this statement) desugared, see DesugarPatterns */
+static bool DesugarPatternsOf(FcParser* p, FcExpr** cond, int mark, int markEnd, bool loop, FcList* decls) {
+    FcList* patterns = p->patterns;
+    bool anyFalse;
+    int k;
+    p->patterns = fcListNew(p->ctx);
+    for (k = mark; k < markEnd; k++) LA(p, p->patterns, patterns->items[k]);
+    anyFalse = DesugarPatterns(p, cond, loop, decls);
+    p->patterns = patterns;
+    return anyFalse;
 }
 
 static FcStmt* ParseIf(FcParser* p) {
@@ -1659,13 +2943,42 @@ static FcStmt* ParseIf(FcParser* p) {
     FcExpr* cond;
     FcStmt* thenBranch;
     FcStmt* elseBranch = NULL;
+    FcStmt* undefinedBranch = NULL;
+    FcStmt* ifStmt;
+    bool inList = p->stmtListStart == Peek(p);
+    int mark = p->patterns->count, markEnd, savedCond = p->patternCond;
     Expect(p, TT_If, "Expected 'if'");
     Expect(p, TT_LParen, "Expected '(' after 'if'");
+    p->patternCond = 1;
     cond = ParseExpression(p);
+    p->patternCond = savedCond;
+    markEnd = p->patterns->count;
     Expect(p, TT_RParen, "Expected ')' after the if condition");
     thenBranch = ParseStatement(p);
-    if (Match(p, TT_Else)) elseBranch = ParseStatement(p);
-    return (FcStmt*)FC_NEW(C_, FcIfStmt, .h = {SK_IfStmt, p->sourceIndex, line}, .condition = cond, .then = thenBranch, .otherwise = elseBranch);
+    /* `undefined { }` (the condition undefined) and `else`, in either order, each at most once; after an `else if` it is the inner if's (the nearest) */
+    for (;;) {
+        if (Check(p, TT_Undefined) && PeekAt(p, 1)->type == TT_LBrace) {
+            FcToken* at = Advance(p);
+            if (undefinedBranch) Error(p, "An 'if' has at most one 'undefined' branch", at);
+            undefinedBranch = ParseStatement(p);
+        } else if (!elseBranch && Match(p, TT_Else)) {
+            elseBranch = ParseStatement(p);
+        } else break;
+    }
+    ifStmt = (FcStmt*)FC_NEW(C_, FcIfStmt, .h = {SK_IfStmt, p->sourceIndex, line}, .condition = cond, .then = thenBranch, .otherwise = elseBranch, .undefinedBranch = undefinedBranch);
+    if (markEnd > mark) {
+        /* (the variables of patterns: declared in a block around the 'if' - or, when a negated one binds after an 'if' that leaves, before it in its block) */
+        FcList* decls = L(p);
+        int k;
+        bool anyFalse = DesugarPatternsOf(p, &((FcIfStmt*)ifStmt)->condition, mark, markEnd, false, decls);
+        if (anyFalse && inList && elseBranch == NULL && undefinedBranch == NULL && StmtLeaves(thenBranch)) {
+            for (k = 0; k < decls->count; k++) LA(p, p->pendingStmts, decls->items[k]);
+            return ifStmt;
+        }
+        LA(p, decls, ifStmt);
+        return (FcStmt*)mkBlock(p, line, decls);
+    }
+    return ifStmt;
 }
 
 static int ParseLoopLevels(FcParser* p, const char* keyword) {
@@ -1701,11 +3014,23 @@ static FcStmt* ParseDoWhile(FcParser* p) {
 static FcStmt* ParseWhile(FcParser* p) {
     int line = Peek(p)->line;
     FcExpr* cond;
+    FcStmt* whileStmt;
+    int mark = p->patterns->count, markEnd, savedCond = p->patternCond;
     Expect(p, TT_While, "Expected 'while'");
     Expect(p, TT_LParen, "Expected '(' after 'while'");
+    p->patternCond = 1;
     cond = ParseExpression(p);
+    p->patternCond = savedCond;
+    markEnd = p->patterns->count;
     Expect(p, TT_RParen, "Expected ')' after the while condition");
-    return (FcStmt*)FC_NEW(C_, FcWhileStmt, .h = {SK_WhileStmt, p->sourceIndex, line}, .condition = cond, .body = ParseStatement(p));
+    whileStmt = (FcStmt*)FC_NEW(C_, FcWhileStmt, .h = {SK_WhileStmt, p->sourceIndex, line}, .condition = cond, .body = ParseStatement(p));
+    if (markEnd > mark) {
+        FcList* decls = L(p);
+        DesugarPatternsOf(p, &((FcWhileStmt*)whileStmt)->condition, mark, markEnd, true, decls);
+        LA(p, decls, whileStmt);
+        return (FcStmt*)mkBlock(p, line, decls);
+    }
+    return whileStmt;
 }
 
 static FcStmt* ParseFor(FcParser* p) {
@@ -1755,8 +3080,7 @@ static FcStmt* ParseReplace(FcParser* p) {
     FcToken* keyword = Advance(p);
     FcExpr* expr = ParseExpression(p);
     FcAssignExpr* assign;
-    if (expr->kind != EK_AssignExpr
-        || (((FcAssignExpr*)expr)->value->kind == EK_BinaryExpr && ((FcBinaryExpr*)((FcAssignExpr*)expr)->value)->left == ((FcAssignExpr*)expr)->target))
+    if (expr->kind != EK_AssignExpr || fcCompoundOf((FcAssignExpr*)expr) != NULL)
         Error(p, "'replace' needs an assignment with '=': replace this.field = value", keyword);
     assign = (FcAssignExpr*)expr;
     if (assign->target->kind != EK_MemberExpr && assign->target->kind != EK_IdentifierExpr)
@@ -1764,7 +3088,7 @@ static FcStmt* ParseReplace(FcParser* p) {
     ExpectStatementTerminator(p);
     assign = (FcAssignExpr*)fcNodeDup(p->ctx, assign, sizeof *assign);
     assign->replace = true;
-    assign->parenthesized = false;   /* (a copy: not the object of Parser.ParenthesizedAssignments) */
+    assign->parenthesized = false;   /* (a copy: the statement has no parentheses) */
     return mkExprStmt(p, keyword->line, (FcExpr*)assign);
 }
 
@@ -1938,9 +3262,10 @@ static FcStmt* ParseWithStmt(FcParser* p) {
     LA(p, p->withVarStack, tempName);
     Expect(p, TT_LBrace, "Expected '{' after the with expression");
     statements = L1(p, mkVarDecl(p, line, tempName, NULL, L(p), target, false));
+    ((FcVarDeclStmt*)statements->items[0])->isGenerated = true;
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         if (Match(p, TT_Semicolon)) continue;
-        if (Check(p, TT_Catch)) { LA(p, statements, ParseImplicitCatchTail(p)); break; }
+        if (CatchBlockAhead(p)) { LA(p, statements, ParseImplicitCatchTail(p)); break; }
         if (TryParseWarn(p)) continue;
         LA(p, statements, ParseStatement(p));
     }
@@ -2020,6 +3345,7 @@ static FcStmt* ParseSwitchStmt(FcParser* p) {
             valueExpr = ParseSwitchCaseValue(p);
             if (op == BOP_Eq) LA(p, equalValues, valueExpr);
             test = mkBinary(p, line, op, mkIdent(p, line, tempName), valueExpr);
+            ((FcBinaryExpr*)test)->caseTest = op == BOP_Eq || op == BOP_NotEq;
             condition = condition == NULL ? test : mkBinary(p, line, BOP_Or, condition, test);
         } while (Match(p, TT_Comma));
         Expect(p, TT_Colon, "Expected ':' after the case condition");
@@ -2032,6 +3358,7 @@ static FcStmt* ParseSwitchStmt(FcParser* p) {
         chain = (FcStmt*)FC_NEW(C_, FcIfStmt, .h = {SK_IfStmt, p->sourceIndex, line}, .condition = (FcExpr*)caseConditions->items[i],
             .then = (FcStmt*)mkBlock(p, line, (FcList*)caseBodies->items[i]), .otherwise = chain);
     subjectDecl = (FcVarDeclStmt*)mkVarDecl(p, line, tempName, NULL, L(p), subject, false);
+    subjectDecl->isGenerated = true;
     if (!defaultBody) subjectDecl->switchValues = equalValues;
     outerStatements = L1(p, subjectDecl);
     if (chain) LA(p, outerStatements, chain);
@@ -2042,6 +3369,7 @@ static FcStmt* ParseSwitchStmt(FcParser* p) {
 static FcFireTakingCapture* newCapture(FcParser* p, const char* name, FcExpr* source, bool handover) {
     FcFireTakingCapture* c = (FcFireTakingCapture*)fcAlloc(p->ctx, sizeof *c);
     c->varName = name; c->source = source; c->handover = handover;
+    if (source->kind == EK_IdentifierExpr) ((FcIdentifierExpr*)source)->captureWord = handover ? 2 : 1;
     return c;
 }
 
@@ -2065,20 +3393,34 @@ static void NoteCaptureUse(FcParser* p, const char* name, bool handover, const F
     if (before && before->handover != handover)
         Error(p, S(p, "'%s' is written with 'taking' and with 'handover' in the same block - one way only (a copy or moved)", name), at);
     CaptureSet(p, uses, name, handover);
+    CaptureFind(uses, name)->direct = true;
 }
 
-static FcList* PopCaptureUses(FcParser* p) {
+/* The words of a body that was read: of the names it does not declare itself (what a word in a lambda inside says about a variable of this body
+ * concerns that lambda only), and those written directly at a variable of its own (`own`), which is an error. */
+static FcList* PopCaptureUses(FcParser* p, FcBlockStmt* body, FcList* parameters) {
     FcList* uses = (FcList*)p->captureUses->items[p->captureUses->count - 1];
+    FcList* result = L(p);
+    FcFreeNames free;
     int i;
     p->captureUses->count--;
-    if (p->captureUses->count > 0) {
-        FcList* outer = (FcList*)p->captureUses->items[p->captureUses->count - 1];
-        for (i = 0; i < uses->count; i++) {
-            FcCapture* c = (FcCapture*)uses->items[i];
+    if (uses->count == 0) return result;
+    fcFreeInit(&free, p->ctx, false);
+    fcFreeDeclareParams(&free, parameters);
+    fcFreeBody(&free, body);
+    for (i = 0; i < uses->count; i++) {
+        FcCapture* c = (FcCapture*)uses->items[i];
+        int words = FC_VALI(fcDictGet(free.words, c->name));
+        if (words == 0 ? !c->direct : (words & 6) == 0) continue;
+        if (words == 0) c->own = true;
+        else c->handover = (words & 2) == 0;
+        LA(p, result, c);
+        if (words != 0 && p->captureUses->count > 0) {
+            FcList* outer = (FcList*)p->captureUses->items[p->captureUses->count - 1];
             if (!CaptureFind(outer, c->name)) CaptureSet(p, outer, c->name, c->handover);
         }
     }
-    return uses;
+    return result;
 }
 
 static bool IsUntilClause(FcParser* p) {
@@ -2097,7 +3439,9 @@ static FcList* ParseUntilLimits(FcParser* p) {
     return limits;
 }
 
-static bool IsOnClause(FcParser* p) { return Check(p, TT_On) && (PeekAt(p, 1)->type == TT_Identifier || PeekAt(p, 1)->type == TT_This); }
+static bool IsOnClause(FcParser* p) {
+    return Check(p, TT_On) && (PeekAt(p, 1)->type == TT_Identifier || PeekAt(p, 1)->type == TT_This);
+}
 
 static void ParseFireTakingWithClauses(FcParser* p, FcList** takingOut, FcList** withOut);
 
@@ -2261,12 +3605,13 @@ static FcStmt* ParseFireStmt(FcParser* p) {
     pPushCleanup(p, CL_CAPTURE_USES, 0, false, NULL);
     body = ParseBlock(p);
     pPopCleanup(p);
-    uses = PopCaptureUses(p);
+    uses = PopCaptureUses(p, body, NULL);
     for (i = 0; i < uses->count; i++) {
         FcCapture* u = (FcCapture*)uses->items[i];
         int named = -1, firstMoved = -1;
         bool inWith = false;
         FcFireTakingCapture* capture;
+        if (u->own) Error(p, S(p, "'%s %s' in a thread names a variable of the code around it - this '%s' is declared in the block", u->handover ? "handover" : "taking", u->name, u->name), Peek(p));
         for (k = 0; k < takingCaptures->count && named < 0; k++) if (streq(((FcFireTakingCapture*)takingCaptures->items[k])->varName, u->name)) named = k;
         if (named >= 0) {
             bool h = ((FcFireTakingCapture*)takingCaptures->items[named])->handover;
@@ -2383,7 +3728,7 @@ static FcExpr* ParseAwaitAll(FcParser* p, FcToken* awaitTok) {
             res = (FcExpr*)FC_NEW(C_, FcIndexExpr, .h = {EK_IndexExpr, at}, .target = mkIdent(p, at, "__res"), .index = mkIdent(p, at, "__i"));
             fails = (FcExpr*)FC_NEW(C_, FcIndexExpr, .h = {EK_IndexExpr, at}, .target = mkIdent(p, at, "__fails"), .index = mkIdent(p, at, "__i"));
             tryBlock = mkBlock(p, at, L1(p, mkExprStmt(p, at, mkAssign(p, at, res, call))));
-            catchBody = mkBlock(p, at, L1(p, mkExprStmt(p, at, mkAssign(p, at, fails, mkIdent(p, at, "__e")))));
+            catchBody = mkBlock(p, at, L1(p, mkExprStmt(p, at, mkAssign(p, at, fails, mkUnary(p, at, UOP_Take, mkIdent(p, at, "__e"))))));   /* (the exception belongs to its handler: `take` hands it to the array, which keeps it for `throw fails[i]`) */
             exceptionType = newTypeRef(p, "Exception", FC_NULL_INT, 0);
             cc = (FcCatchClause*)fcAlloc(p->ctx, sizeof *cc);
             cc->source = p->sourceIndex; cc->line = at; cc->typeRef = exceptionType; cc->varName = "__e"; cc->body = catchBody;
@@ -2508,7 +3853,7 @@ static FcExpr* ApplyAwaitModes(FcParser* p, FcCallExpr* call, FcList* modeNames,
     FcCallExpr* result;
     FcList* args;
     int i;
-    if (call->callee->kind == EK_MemberExpr) {
+    if (call->callee->kind == EK_MemberExpr || call->callee->kind == EK_IdentifierExpr) {   /* (`await Load(x)` in an actor: a message to itself, as `await this.Load(x)`) */
         call = (FcCallExpr*)fcNodeDup(p->ctx, call, sizeof *call);
         call->awaited = true;
     }
@@ -2566,24 +3911,31 @@ static FcStmt* ParseGlobalHandlerDecl(FcParser* p) {
     Expect(p, TT_Identifier, "Expected 'threads' or 'terminate' after 'catch'");
     Expect(p, TT_LParen, "Expected '(' after 'catch threads'");
     if (!Check(p, TT_RParen)) {
-        const char* typeName = Expect(p, TT_Identifier, "Expected a type name in 'catch threads(...)'")->lexeme;
-        typeRef = newTypeRef(p, typeName, FC_NULL_INT, 0);
-        typeRef->namespaces = CurrentNamespaces(p);
-        varName = Expect(p, TT_Identifier, "Expected a parameter name in 'catch threads(...)'")->lexeme;
+        /* (the type as in `catch (T e)`: a name, also qualified - `Net.TimeoutException e` (no type arguments, as there); without a type, `catch threads(e)`
+         * is untyped and catches every exception - `e` is an Exception, SPEC 7.3) */
+        const char* typeName = ParseDottedName(p, "a type name in 'catch threads(...)'");
+        if (Check(p, TT_RParen) && strchr(typeName, '.') == NULL) varName = typeName;
+        else {
+            typeRef = newTypeRef(p, typeName, FC_NULL_INT, 0);
+            typeRef->namespaces = CurrentNamespaces(p);
+            varName = Expect(p, TT_Identifier, "Expected a parameter name in 'catch threads(...)'")->lexeme;
+        }
     }
     Expect(p, TT_RParen, "Expected ')' after 'catch threads(...)'");
     return (FcStmt*)FC_NEW(C_, FcCatchThreadsDecl, .h = {SK_CatchThreadsDecl, p->sourceIndex, line}, .typeRef = typeRef, .varName = varName, .body = ParseBlock(p));
 }
 
 /* ---- classes ---- */
-static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord);
+static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isFrozen);
 static FcStmt* ParseClassDecl(FcParser* p) { return ParseClassOrActorDecl(p, false, false); }
 static FcStmt* ParseActorDecl(FcParser* p) { return ParseClassOrActorDecl(p, true, false); }
-static FcStmt* ParseRecordDecl(FcParser* p) { return ParseClassOrActorDecl(p, false, true); }
-static bool IsRecordStart(FcParser* p) {
+static FcStmt* ParseFrozenDecl(FcParser* p) { return ParseClassOrActorDecl(p, false, true); }
+/* `frozen Name {`, `frozen Name : Base {`, `frozen Name<T> ... {` (`record`: the word until 1.1.2027) */
+static bool IsTypeWordStart(FcParser* p, const char* word) {
     FcTokenType t2 = PeekAt(p, 2)->type;
-    return Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "record") && PeekAt(p, 1)->type == TT_Identifier && (t2 == TT_LBrace || t2 == TT_Colon || t2 == TT_Lt);
+    return Check(p, TT_Identifier) && streq(Peek(p)->lexeme, word) && PeekAt(p, 1)->type == TT_Identifier && (t2 == TT_LBrace || t2 == TT_Colon || t2 == TT_Lt);
 }
+static bool IsFrozenStart(FcParser* p) { return IsTypeWordStart(p, "frozen") && !FrozenAhead(p, 0); }
 
 static FcStmt* ParseClassExtensionDecl(FcParser* p, int line);
 
@@ -2596,7 +3948,26 @@ static FcTypeRef* BaseRef(FcParser* p, const char* baseName, const char* name, F
     return t;
 }
 
-static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
+/* a specialization `Add<int>(...)` without a modifier has the access of its generic method `Add` (when the class has one) */
+static void SpecializationAccess(FcList* members) {
+    int i, k;
+    for (i = 0; i < members->count; i++) {
+        FcMethodDecl* sp = (FcMethodDecl*)members->items[i];
+        const char* lt;
+        if (sp->h.kind != SK_MethodDecl || !sp->specialization || sp->accessExplicit || (lt = strchr(sp->name, '<')) == NULL) continue;
+        for (k = 0; k < members->count; k++) {
+            FcMethodDecl* g = (FcMethodDecl*)members->items[k];
+            if (g->h.kind == SK_MethodDecl && !g->specialization && strlen(g->name) == (size_t)(lt - sp->name) && strncmp(g->name, sp->name, (size_t)(lt - sp->name)) == 0) {
+                sp->access = g->access;
+                break;
+            }
+        }
+    }
+}
+
+static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isFrozen) {
+    int open, begun = p->begun;
+    bool unclosed = false;
     int line = Peek(p)->line;
     const char* name;
     FcList* typeParamNames;
@@ -2607,9 +3978,9 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
     const char* savedClassName;
     bool savedClassIsGeneric;
     if (isActor) Expect(p, TT_Actor, "Expected 'actor'");
-    else if (isRecord) Advance(p);
+    else if (isFrozen) Advance(p);
     else Expect(p, TT_Class, "Expected 'class'");
-    if (!isRecord && Check(p, TT_Extends)) return ParseClassExtensionDecl(p, line);
+    if (!isFrozen && Check(p, TT_Extends)) return ParseClassExtensionDecl(p, line);
     name = Expect(p, TT_Identifier, "Expected a class name")->lexeme;
     typeParamNames = ParseOptionalTypeParamNames(p);
     namespaces = CurrentNamespaces(p);
@@ -2622,24 +3993,29 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
     }
     typeParams = ParseWhereClauses(p, typeParamNames, line);
     Expect(p, TT_LBrace, "Expected '{' after the class head");
+    open = p->pos - 1;
     savedClassName = p->currentClassName;
     savedClassIsGeneric = p->currentClassIsGeneric;
     p->currentClassName = QualifyDeclName(p, name);
     p->currentClassIsGeneric = typeParamNames->count > 0;
+    p->ownerTypeParams = typeParamNames;
     pPushCleanup(p, CL_CLASS_NAME, 0, savedClassIsGeneric, savedClassName);
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         FcList* m;
         int i;
         if (TryParseWarn(p)) continue;
-        m = ParseClassMember(p);
+        if (BraceMissing(p, open, begun, "Expected '}' at the end of the class")) { unclosed = true; break; }
+        m = ParseMemberRecovering(p);
         for (i = 0; i < m->count; i++) LA(p, members, m->items[i]);
     }
     pPopCleanup(p);
     p->currentClassName = savedClassName;
     p->currentClassIsGeneric = savedClassIsGeneric;
-    Expect(p, TT_RBrace, "Expected '}' at the end of the class");
+    p->ownerTypeParams = NULL;
+    if (!unclosed) ExpectClosing(p, open, begun, "Expected '}' at the end of the class");
+    SpecializationAccess(members);
     return (FcStmt*)FC_NEW(C_, FcClassDecl, .h = {SK_ClassDecl, p->sourceIndex, line}, .name = QualifyDeclName(p, name), .baseRefs = baseRefs, .members = members,
-        .typeParams = typeParams, .isActor = isActor, .isRecord = isRecord);
+        .typeParams = typeParams, .isActor = isActor, .isFrozen = isFrozen);
 }
 
 static void SkipOptionalNestedTypeArgs(FcParser* p) {
@@ -2651,10 +4027,21 @@ static void SkipOptionalNestedTypeArgs(FcParser* p) {
     Expect(p, TT_Gt, "Expected '>' after the nested type argument list");
 }
 
-static FcList* ParseOptionalTypeParamNames(FcParser* p) {
+static FcList* ParseOptionalTypeParamNames(FcParser* p) { return ParseTypeParamNamesVariance(p, NULL); }
+/* variances (an interface, TYPING 3.2): per name 0, 1 (`out T`) or 2 (`in T`) as a pointer-sized number; NULL - a class or a method, which declares none */
+static FcList* ParseTypeParamNamesVariance(FcParser* p, FcList* variances) {
     FcList* names = L(p);
     if (!Match(p, TT_Lt)) return names;
     do {
+        int variance = 0;
+        if ((CheckWord(p, "out", 0) || Check(p, TT_In)) && PeekAt(p, 1)->type == TT_Identifier) {
+            FcToken* v = Advance(p);
+            if (!variances)
+                Error(p, S(p, "Only the type parameter of an interface declares a variance ('interface I<%s T>') - a class or a method reads and writes its '%s'",
+                    v->lexeme, Peek(p)->lexeme), v);
+            variance = v->type == TT_In ? 2 : 1;
+        }
+        if (variances) LA(p, variances, (void*)(intptr_t)variance);
         LA(p, names, ParseTypeAnnotationName(p));
         SkipOptionalNestedTypeArgs(p);
     } while (Match(p, TT_Comma));
@@ -2665,7 +4052,16 @@ static FcList* ParseOptionalTypeParamNames(FcParser* p) {
 static FcTypeConstraint* ParseOneTypeConstraint(FcParser* p) {
     FcTypeConstraint* tc = (FcTypeConstraint*)fcAlloc(p->ctx, sizeof *tc);
     if (!MatchWord(p, "is")) Error(p, "Expected 'is' in a where condition", Peek(p));
-    if (MatchWord(p, "of")) { tc->kind = TCK_IsOf; tc->name = ParseTypeAnnotationName(p); return tc; }
+    if (MatchWord(p, "of")) {
+        FcToken* first = Peek(p);
+        if (DefinedAhead(p, 0))
+            Error(p, S(p, "'is of defined %s' is no condition of a type parameter - 'defined' belongs to variables, parameters, fields, properties and return types", PeekAt(p, 1)->lexeme), first);
+        tc->kind = TCK_IsOf;
+        tc->type = ParseTypeRef(p, true);
+        tc->name = tc->type->isUnsigned && streq(tc->type->baseName, "int") && streq(first->lexeme, "byte") ? "byte" : tc->type->baseName;
+        tc->namespaces = CurrentNamespaces(p);
+        return tc;
+    }
     if (Match(p, TT_In)) {
         FcToken* tok = Expect(p, TT_StringLiteral, "Expected a unit name (as a string) after 'is in'");
         tc->kind = TCK_IsIn; tc->name = tok->stringValue;
@@ -2735,40 +4131,96 @@ static void ValidateBaseTypeExtensionMember(FcParser* p, const char* typeName, F
     }
 }
 
+static void ParseExtensionMembers(FcParser* p, FcList* members) {
+    int i;
+    while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
+        FcList* m;
+        if (TryParseWarn(p)) continue;
+        m = ParseMemberRecovering(p);
+        for (i = 0; i < m->count; i++) LA(p, members, m->items[i]);
+    }
+}
+/* the members of the block once more, as nodes of their own (FcClassExtensionDecl.again) */
+static FcList* ExtensionMembersAgain(FcCtx* c, const FcClassExtensionDecl* e) {
+    FcList* members = fcListNew(c);
+    FcParser* p = (FcParser*)fcNodeDup(c, e->again, sizeof *p);
+    p->cleanups = NULL; p->cleanupCount = p->cleanupCap = 0;
+    p->withVarStack = fcListNew(c); p->enumDecls = fcListNew(c); p->hoistedInlineC = fcListNew(c); p->captureUses = fcListNew(c); p->braceArrayTokens = fcListNew(c);
+    p->patterns = fcListNew(c); p->pendingStmts = fcListNew(c);
+    ParseExtensionMembers(p, members);
+    return members;
+}
+
 static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     bool isBaseType;
     const char* targetName;
     FcTypeRef* targetRef;
     FcList* members = L(p);
+    FcList* extTypeParams = NULL;
+    const char* elementParam = NULL;
     const char* savedExtension;
-    int i;
+    FcParser* again = NULL;
+    int i, first = 0;
     Expect(p, TT_Extends, "Expected 'extends'");
-    isBaseType = IsTypeKeyword(Peek(p)->type) && Peek(p)->type != TT_Class && Peek(p)->type != TT_Undefined;
+    isBaseType = IsTypeKeywordAt(p, 0) && Peek(p)->type != TT_Class && Peek(p)->type != TT_Undefined;
     targetName = isBaseType ? Advance(p)->lexeme : Expect(p, TT_Identifier, "Expected the name of the class to extend")->lexeme;
     while (!isBaseType && Check(p, TT_Dot) && PeekAt(p, 1)->type == TT_Identifier) {
         Advance(p);
         targetName = S(p, "%s.%s", targetName, Advance(p)->lexeme);
     }
+    if (Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_RBracket) {
+        /* `class extends T[]` (ARRAY_EXTENSIONS, DECISIONS Nachtrag 21.12.2026 (5)): every array and buffer, `T` its element type - a type parameter
+         * the block declares, no concrete element type */
+        if (isBaseType || strchr(targetName, '.'))
+            Error(p, S(p, "'class extends %s[]': an extension of arrays names a type parameter for the element type, not a type - write 'class extends T[]' (it extends every array, 'T' is the element type)", targetName), Previous(p));
+        Advance(p); Advance(p);
+        if (Check(p, TT_LBracket))
+            Error(p, S(p, "'class extends %s[][]': an extension of arrays is written 'class extends %s[]' - it extends every array, also an array of arrays ('%s' is 'int[]' for an 'int[][]')", targetName, targetName, targetName), Peek(p));
+        elementParam = targetName;
+        targetName = "array";
+    } else if (!isBaseType && streq(targetName, "array"))
+        Error(p, "'class extends array' is written 'class extends T[]': it extends every array, and 'T' names the element type inside the block ('bool lambda<T> pred', 'T First()')", Previous(p));
+    else if (!isBaseType && Check(p, TT_Lt)) {   /* (`class extends List<T>`: how the block names the class's type parameters) */
+        int q = 1;
+        /* (`class extends List<int>`, `<string>`, `<My.Dog>`, `<List<int>>`: a type where a name of a type parameter stands) */
+        for (; PeekAt(p, q)->type != TT_Gt && PeekAt(p, q)->type != TT_Eof && PeekAt(p, q)->type != TT_LBrace && q < 64; q++) {
+            FcToken* k = PeekAt(p, q);
+            if (IsTypeKeyword(k->type) || (k->type == TT_Identifier && (streq(k->lexeme, "any") || streq(k->lexeme, "lambda") || streq(k->lexeme, "byte") || streq(k->lexeme, "word"))) || k->type == TT_Dot || k->type == TT_Lt || k->type == TT_LBracket)
+                Error(p, S(p, FC_EXT_TYPE_ARG_TEXT, targetName, k->type == TT_Dot || k->type == TT_Lt || k->type == TT_LBracket ? PeekAt(p, q - 1)->lexeme : k->lexeme,
+                    k->type == TT_Dot || k->type == TT_Lt || k->type == TT_LBracket ? PeekAt(p, q - 1)->lexeme : k->lexeme, targetName, targetName, targetName), k);
+        }
+        extTypeParams = ParseOptionalTypeParamNames(p);
+    }
     if (isBaseType && !IsExtendable(targetName))
         Error(p, streq(targetName, "byte") ? "'byte' cannot be extended - a byte is an int at run time, extend 'int'" : S(p, "'%s' cannot be extended", targetName), Previous(p));
     targetRef = newTypeRef(p, targetName, FC_NULL_INT, 0);
     targetRef->namespaces = CurrentNamespaces(p);
-    Expect(p, TT_LBrace, S(p, "Expected '{' after 'class extends %s'", targetName));
+    Expect(p, TT_LBrace, S(p, "Expected '{' after 'class extends %s'", elementParam ? S(p, "%s[]", elementParam) : targetName));
     savedExtension = p->extensionClassName;
     p->extensionClassName = targetName;
+    p->ownerTypeParams = elementParam ? L1(p, (void*)elementParam) : extTypeParams;
     pPushCleanup(p, CL_EXTENSION_NAME, 0, false, savedExtension);
-    while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
-        FcList* m;
-        if (TryParseWarn(p)) continue;
-        m = ParseClassMember(p);
-        for (i = 0; i < m->count; i++) LA(p, members, m->items[i]);
+    if (!isBaseType && elementParam == NULL) {   /* (it may be an interface's: MergeInterfaceExtensions reads the block again) */
+        again = (FcParser*)fcNodeDup(C_, p, sizeof *p);
+        first = p->pos;
+    }
+    ParseExtensionMembers(p, members);
+    if (again) {
+        int n = p->pos - first;
+        again->tokens = (FcToken*)fcAlloc(C_, sizeof(FcToken) * (size_t)(n + 2));
+        memcpy(again->tokens, p->tokens + first, sizeof(FcToken) * (size_t)(n + 1));   /* (with the '}') */
+        again->tokens[n + 1] = again->tokens[n];
+        again->tokens[n + 1].type = TT_Eof;
+        again->count = n + 2; again->pos = 0;
     }
     pPopCleanup(p);
     p->extensionClassName = savedExtension;
+    p->ownerTypeParams = NULL;
     Expect(p, TT_RBrace, "Expected '}' at the end of the extension");
     if (isBaseType || IsExtendable(targetName))
-        for (i = 0; i < members->count; i++) ValidateBaseTypeExtensionMember(p, targetName, (FcStmt*)members->items[i]);
-    return (FcStmt*)FC_NEW(C_, FcClassExtensionDecl, .h = {SK_ClassExtensionDecl, p->sourceIndex, line}, .targetRef = targetRef, .members = members);
+        for (i = 0; i < members->count; i++) ValidateBaseTypeExtensionMember(p, elementParam ? S(p, "%s[]", elementParam) : targetName, (FcStmt*)members->items[i]);
+    return (FcStmt*)FC_NEW(C_, FcClassExtensionDecl, .h = {SK_ClassExtensionDecl, p->sourceIndex, line}, .targetRef = targetRef, .members = members,
+        .typeParams = extTypeParams && extTypeParams->count > 0 ? extTypeParams : NULL, .elementParam = elementParam, .again = again);
 }
 
 static FcStmt* ParseNamespaceDecl(FcParser* p) {
@@ -2776,17 +4228,20 @@ static FcStmt* ParseNamespaceDecl(FcParser* p) {
     const char* name;
     const char* savedNamespace;
     FcList* members = L(p);
+    FcStmt* one;
+    int open, begun = p->begun;
     Expect(p, TT_Namespace, "Expected 'namespace'");
     name = ParseDottedName(p, "Namespace-Namen");
     Expect(p, TT_LBrace, "Expected '{' after the namespace name");
+    open = p->pos - 1;
     savedNamespace = p->currentNamespace;
     p->currentNamespace = p->currentNamespace == NULL || (p->namespaceDepth == 0 && p->implicitNamespace != NULL) ? name : S(p, "%s.%s", p->currentNamespace, name);
     p->namespaceDepth++;
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         if (TryParseWarn(p)) continue;
-        LA(p, members, ParseStatement(p));
+        if ((one = (FcStmt*)ParseRecovering(p, StatementToParse)) != NULL) LA(p, members, one);
     }
-    Expect(p, TT_RBrace, "Expected '}' at the end of the namespace");
+    ExpectClosing(p, open, begun, "Expected '}' at the end of the namespace");
     p->namespaceDepth--;
     p->currentNamespace = savedNamespace;
     return (FcStmt*)FC_NEW(C_, FcNamespaceDecl, .h = {SK_NamespaceDecl, p->sourceIndex, line}, .name = name, .members = members);
@@ -2833,9 +4288,10 @@ static FcStmt* ParseInterfaceDecl(FcParser* p) {
     FcList* typeParams;
     FcList* methods = L(p);
     FcList* properties = L(p);
+    FcList* variances = L(p);
     Expect(p, TT_Interface, "Expected 'interface'");
     name = Expect(p, TT_Identifier, "Expected an interface name")->lexeme;
-    typeParamNames = ParseOptionalTypeParamNames(p);
+    typeParamNames = ParseTypeParamNamesVariance(p, variances);
     if (Match(p, TT_Colon)) {
         FcList* namespaces = CurrentNamespaces(p);
         baseRefs = L(p);
@@ -2846,6 +4302,7 @@ static FcStmt* ParseInterfaceDecl(FcParser* p) {
         } while (Match(p, TT_Comma));
     }
     typeParams = typeParamNames->count > 0 ? ParseWhereClauses(p, typeParamNames, line) : NULL;
+    if (typeParams) { int v; for (v = 0; v < typeParams->count && v < variances->count; v++) ((FcTypeParam*)typeParams->items[v])->variance = (int)(intptr_t)variances->items[v]; }
     Expect(p, TT_LBrace, "Expected '{' after the interface head");
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         int mLine = Peek(p)->line;
@@ -2853,6 +4310,22 @@ static FcStmt* ParseInterfaceDecl(FcParser* p) {
         const char* methodName;
         FcList* parms;
         FcInterfaceMethodSig* sig;
+        if (TypeThenOperatorAhead(p) || Check(p, TT_Operator)) {
+            /* `T operator[](int index)` (TYPING 3.2, IReadOnlyList): the indexer of an interface - its read (1 parameter: GetIndex) or its write (2: SetIndex),
+             * no body; the other operators are no member of an interface */
+            FcToken* op;
+            if (!Check(p, TT_Operator)) returnType = ParseTypeRef(p, true);
+            op = Advance(p);
+            if (!(Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_RBracket)) Error(p, "An interface declares only the indexer 'operator[]' - the other operators belong to a class", op);
+            Advance(p); Advance(p);
+            parms = ParseParamList(p, true);
+            if (parms->count != 1 && parms->count != 2) Error(p, "'operator[]' needs either 1 parameter (read access: index) or 2 parameters (write access: index, value)", Peek(p));
+            ExpectStatementTerminator(p);
+            sig = (FcInterfaceMethodSig*)fcAlloc(p->ctx, sizeof *sig);
+            sig->line = mLine; sig->returnType = returnType; sig->name = parms->count == 1 ? "GetIndex" : "SetIndex"; sig->params = parms;
+            LA(p, methods, sig);
+            continue;
+        }
         if (NextLooksLikeTypeThenName(p)) returnType = ParseTypeRef(p, true);
         methodName = Expect(p, TT_Identifier, "Expected a method name")->lexeme;
         if (returnType && Check(p, TT_Colon) && PeekAt(p, 1)->type == TT_Identifier
@@ -2896,6 +4369,7 @@ static FcStmt* ParseEnumDecl(FcParser* p, bool isFlags) {
                     memset(&v, 0, sizeof v);
                     v.kind = VK_Int;
                     v.i = (int64_t)(0 - (uint64_t)negated->value.i);
+                    if (negated->value.decimal && negated->value.i < 0 && negated->value.i != INT64_MIN) { v.i = negated->value.i; v.decimal = true; }   /* (below -2^63: TC070 names it) */
                     valueExpr = (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, negated->h.line}, .value = v);
                 }
             }
@@ -2955,11 +4429,12 @@ static FcList* ParsePropertyBody(FcParser* p, int line, FcTypeRef* type, const c
     return result;
 }
 
+/* the access modifier of a member; none: private (SPEC 5.1 "Access" - a constructor without one is public, ParseClassMemberAfterAttributes) */
 static FcAccess ParseOptionalAccessModifier(FcParser* p) {
     if (Match(p, TT_Public)) return ACC_Public;
     if (Match(p, TT_Private)) return ACC_Private;
     if (Match(p, TT_Protected)) return ACC_Protected;
-    return ACC_Public;
+    return ACC_Private;
 }
 
 static FcList* ParseClassMemberCore(FcParser* p);
@@ -2986,7 +4461,7 @@ static FcList* ParseClassMember(FcParser* p) {
     for (i = 0; i < mine->count; i++) {
         FcMemberWarning* w = (FcMemberWarning*)mine->items[i];
         const char* plain;
-        if (!className) { fcWarn(p->ctx, w->id, w->text, w->line, p->fileName); continue; }
+        if (!className) { fcWarnAt(p->ctx, w->id, w->text, p->sourceIndex, w->line, p->fileName); continue; }
         plain = PlainName(p, className);
         for (k = 0; k < result->count; k++) {
             FcStmt* member = (FcStmt*)result->items[k];
@@ -3013,8 +4488,13 @@ static FcList* ParseClassMember(FcParser* p) {
     return result;
 }
 
-/* AttributesBeforeClass: a ParseException while the attributes are read means they are no attributes (the position goes back; what the
- * `finally` blocks of the code in between restore is restored, as in C#) */
+enum { DA_Class, DA_Method, DA_Constructor, DA_Field, DA_Property };   /* ([RuntimeOnly], [DesignOnly], [DesignAllow]: where an attribute stands) */
+static void CheckDesignAttributes(FcParser* p, FcList* attributes, int where, const FcTypeRef* returnType);
+static void CheckRawListAttribute(FcParser* p, FcList* attributes, int where, const FcFieldDecl* field);
+static void CheckRawAddAttribute(FcParser* p, FcList* attributes, const FcMethodDecl* method);
+
+/* An error while the attributes are read means they are no attributes (the position goes back; what the
+ * code in between would restore at its end is restored here) */
 static FcList* fcTryAttributes(FcParser* p, int start, int depth) {
     FcList* volatile attributes = NULL;
     FC_TRY(p->ctx) {
@@ -3033,9 +4513,10 @@ static FcStmt* AttributesBeforeClass(FcParser* p) {
     FcList* attributes = fcTryAttributes(p, start, p->cleanupCount);
     FcClassDecl* decl;
     if (!attributes) return NULL;
-    if (attributes->count == 0 || !(Check(p, TT_Class) || Check(p, TT_Actor) || IsRecordStart(p))) { p->pos = start; return NULL; }
-    decl = (FcClassDecl*)(Check(p, TT_Class) ? ParseClassDecl(p) : IsRecordStart(p) ? ParseRecordDecl(p) : ParseActorDecl(p));
+    if (attributes->count == 0 || !(Check(p, TT_Class) || Check(p, TT_Actor) || IsFrozenStart(p))) { p->pos = start; return NULL; }
+    decl = (FcClassDecl*)(Check(p, TT_Class) ? ParseClassDecl(p) : IsFrozenStart(p) ? ParseFrozenDecl(p) : ParseActorDecl(p));
     decl = (FcClassDecl*)fcNodeDup(p->ctx, decl, sizeof *decl);
+    CheckDesignAttributes(p, attributes, DA_Class, NULL); CheckRawListAttribute(p, attributes, DA_Class, NULL); CheckRawAddAttribute(p, attributes, NULL);
     decl->attributes = attributes;
     return (FcStmt*)decl;
 }
@@ -3043,10 +4524,127 @@ static FcStmt* AttributesBeforeClass(FcParser* p) {
 static FcExpr* ParseBraceArray(FcParser* p);
 static const char* TokensText(FcParser* p, int first, int end);
 
+/* ---- [RuntimeOnly], [DesignOnly], [DesignAllow ...] (docs/spec/SANDBOX.md, docs/ui/markup.md "Code at design time and at run time") ----
+ * Three attributes the compiler itself reads. Where they may stand is checked here (E3168 - E3171); `[RuntimeOnly]` on a method or a constructor and `[DesignOnly]` on a method
+ * are lowered into a first statement of the body that tests the design flag of the `ui` package: `if (UI.Design.Active) { return }` / `if (!UI.Design.Active) { return }`
+ * (a method with a result returns undefined, or 0, 0.0, false, "" where its type is `defined`). The attributes stay in the lists the reflection tables are built from. */
+static const char* const kDesignCapabilities[] = { "file-read", "file-write", "network", "database", "process", "shell", "library", "thread", "sleep", "console", "clipboard", "window", "device", "audio", "ai", NULL };
+
+static FcAttributeDecl* FindAttribute(FcList* attributes, const char* name) {
+    int i;
+    if (!attributes) return NULL;
+    for (i = 0; i < attributes->count; i++) if (streq(((FcAttributeDecl*)attributes->items[i])->name, name)) return (FcAttributeDecl*)attributes->items[i];
+    return NULL;
+}
+
+/* `[RawList "count"] private T items[]` (SPEC 8.5, DECISIONS Nachtrag 25.12.2026 (3)): the array `foreach` reads itself. Where it stands and what it is
+ * given is checked here (E3199 - E3202); what the types say of it - one per class, the element type, the field of the count - by the type checker (TC064 - TC066). */
+static void CheckRawListAttribute(FcParser* p, FcList* attributes, int where, const FcFieldDecl* field) {
+    FcAttributeDecl* raw = FindAttribute(attributes, "RawList");
+    int i;
+    if (!raw) return;
+    for (i = 0; i < attributes->count; i++) {
+        FcAttributeDecl* other = (FcAttributeDecl*)attributes->items[i];
+        if (other != raw && streq(other->name, "RawList")) ParseError(p, "[RawList] stands twice before the same field", other->line, other->column);
+    }
+    if (where != DA_Field)
+        ParseError(p, "[RawList] stands before a field, the array that holds the elements - not before a class, a constructor, a method or a property", raw->line, raw->column);
+    if (field->isStatic || !field->arrayRanks || field->arrayRanks->count != 1 || field->type->pointerDepth > 0)
+        ParseError(p, S(p, "[RawList] stands before an array of the object with one dimension ('private T items[]') - '%s' is none", field->name), raw->line, raw->column);
+    if (raw->args->count > 1 || (raw->args->count == 1 && (((FcExpr*)raw->args->items[0])->kind != EK_LiteralExpr || ((FcLiteralExpr*)raw->args->items[0])->value.kind != VK_String)))
+        ParseError(p, "[RawList] takes the name of the field with the number of elements as a text ([RawList \"count\"]) - or nothing: then all elements of the array count", raw->line, raw->column);
+}
+
+/* `[RawAdd] public undefined Add(T value)` (SPEC 8.5, DECISIONS Nachtrag 25.12.2026 (7)): the run time puts an element without an owner behind the last one itself.
+ * Where it stands and what it is given is checked here (E3203 - E3207); the `[RawList "count"]` of its class and the types by the type checker (TC067, TC068).
+ * method: NULL before anything else. */
+static void CheckRawAddAttribute(FcParser* p, FcList* attributes, const FcMethodDecl* method) {
+    FcAttributeDecl* add = FindAttribute(attributes, "RawAdd");
+    int i;
+    if (!add) return;
+    if (!method || method->isStatic || method->specialization || strncmp(method->name, "operator", 8) == 0 || streq(method->name, "GetIndex") || streq(method->name, "SetIndex"))
+        ParseError(p, "[RawAdd] stands before a method of the object ('public undefined Add(T value)') - not before a class, a constructor, a field, a property, an operator, a static method or a specialization ('Add<int>': the attribute of 'Add' counts for it)", add->line, add->column);
+    for (i = 0; i < attributes->count; i++) {
+        FcAttributeDecl* other = (FcAttributeDecl*)attributes->items[i];
+        if (other != add && streq(other->name, "RawAdd")) ParseError(p, "[RawAdd] stands twice before the same method", other->line, other->column);
+    }
+    if (add->args->count > 0)
+        ParseError(p, "[RawAdd] takes nothing behind its name - the array and the number of elements are those of [RawList \"count\"]", add->line, add->column);
+    if (method->params->count != 1)
+        ParseError(p, S(p, "[RawAdd] stands before a method with one parameter, the new element - '%s' has %s", method->name, method->params->count == 0 ? "none" : S(p, "%d", method->params->count)), add->line, add->column);
+    if (((FcLambdaParam*)method->params->items[0])->byRef)
+        ParseError(p, S(p, "[RawAdd] before '%s': the parameter '%s' is a reference - the new element is a value", method->name, ((FcLambdaParam*)method->params->items[0])->name), add->line, add->column);
+}
+
+static void CheckDesignAttributes(FcParser* p, FcList* attributes, int where, const FcTypeRef* returnType) {
+    FcAttributeDecl* runtimeOnly = FindAttribute(attributes, "RuntimeOnly");
+    FcAttributeDecl* designOnly = FindAttribute(attributes, "DesignOnly");
+    FcAttributeDecl* designAllow = FindAttribute(attributes, "DesignAllow");
+    int i, k;
+    if (runtimeOnly && runtimeOnly->args->count > 0) ParseError(p, "[RuntimeOnly] takes no arguments", runtimeOnly->line, runtimeOnly->column);
+    if (designOnly && designOnly->args->count > 0) ParseError(p, "[DesignOnly] takes no arguments", designOnly->line, designOnly->column);
+    if (runtimeOnly && where != DA_Class && where != DA_Method && where != DA_Constructor)
+        ParseError(p, "[RuntimeOnly] stands before a class, a method or a constructor - not before a field or a property", runtimeOnly->line, runtimeOnly->column);
+    if (designOnly && where != DA_Method)
+        ParseError(p, "[DesignOnly] stands before a method - not before a class, a constructor, a field or a property", designOnly->line, designOnly->column);
+    if (runtimeOnly && designOnly)
+        ParseError(p, "[RuntimeOnly] and [DesignOnly] exclude each other - a member is not executed in the designer, or only there", designOnly->line, designOnly->column);
+    if (designOnly && returnType && !(streq(returnType->baseName, "undefined") && returnType->pointerDepth == 0))
+        ParseError(p, "A [DesignOnly] method returns nothing (undefined): at run time it does nothing, so it has no result to give", designOnly->line, designOnly->column);
+    if (designAllow && where != DA_Class)
+        ParseError(p, "[DesignAllow ...] stands before a class - it names the capabilities its code needs in the designer", designAllow->line, designAllow->column);
+    if (designAllow) {
+        if (designAllow->args->count == 0) ParseError(p, "[DesignAllow ...] names at least one capability category (\"device\", \"audio\", ...)", designAllow->line, designAllow->column);
+        for (i = 0; i < designAllow->args->count; i++) {
+            FcExpr* e = (FcExpr*)designAllow->args->items[i];
+            bool known = false;
+            if (e->kind != EK_LiteralExpr || ((FcLiteralExpr*)e)->value.kind != VK_String)
+                ParseError(p, "[DesignAllow ...] takes the names of capability categories as text (\"device\", \"audio\", ...)", designAllow->line, designAllow->column);
+            for (k = 0; kDesignCapabilities[k]; k++) if (streq(kDesignCapabilities[k], ((FcLiteralExpr*)e)->value.s)) known = true;
+            if (!known)
+                ParseError(p, S(p, "'%s' is no capability category of the sandbox (file-read, file-write, network, database, process, shell, library, thread, sleep, console, clipboard, window, device, audio, ai)",
+                    ((FcLiteralExpr*)e)->value.s), designAllow->line, designAllow->column);
+        }
+    }
+}
+
+/* the value `return` gives in a lowered guard: nothing for undefined, else undefined - or the zero of a `defined` type */
+static FcExpr* DesignGuardResult(FcParser* p, int line, const FcTypeRef* returnType) {
+    FcValue v;
+    const char* b;
+    if (!returnType || (streq(returnType->baseName, "undefined") && returnType->pointerDepth == 0)) return NULL;
+    memset(&v, 0, sizeof v);
+    b = returnType->baseName;
+    if (returnType->nonNull && returnType->pointerDepth == 0 && returnType->arrayRank == 0) {
+        if (streq(b, "int") || streq(b, "byte") || streq(b, "word") || streq(b, "long")) { v.kind = VK_Int; return (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, line}, .value = v); }
+        if (streq(b, "float")) { v.kind = VK_Float; return (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, line}, .value = v); }
+        if (streq(b, "bool")) { v.kind = VK_Bool; return (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, line}, .value = v); }
+        if (streq(b, "string")) { v.kind = VK_String; v.s = ""; return (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, line}, .value = v); }
+    }
+    return mkUndefined(p, line);
+}
+
+/* `if (UI.Design.Active) { return <result> }` (negate: `if (!UI.Design.Active) ...`) as the first statement of a body */
+static FcBlockStmt* DesignGuard(FcParser* p, FcBlockStmt* body, int line, bool negate, const FcTypeRef* returnType) {
+    FcExpr* active = mkMember(p, line, mkMember(p, line, mkIdent(p, line, "UI"), "Design"), "Active");
+    FcBlockStmt* then = mkBlock(p, line, L1(p, mkReturn(p, line, DesignGuardResult(p, line, returnType))));
+    FcStmt* guard = (FcStmt*)FC_NEW(C_, FcIfStmt, .h = {SK_IfStmt, p->sourceIndex, line}, .condition = negate ? mkUnary(p, line, UOP_LogicalNot, active) : active, .then = (FcStmt*)then);
+    FcList* statements = L(p);
+    int i;
+    FcBlockStmt* copy;
+    if (!body) return body;
+    LA(p, statements, guard);
+    for (i = 0; i < body->statements->count; i++) LA(p, statements, body->statements->items[i]);
+    copy = (FcBlockStmt*)fcNodeDup(p->ctx, body, sizeof *body);
+    copy->statements = statements;
+    return copy;
+}
+
 static FcList* ParseAttributes(FcParser* p) {
     FcList* attributes = L(p);
     while (Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_Identifier) {
-        int line = Advance(p)->line;
+        FcToken* open = Advance(p);
+        int line = open->line;
         const char* name = Advance(p)->lexeme;
         FcList* args = L(p);
         FcList* texts = L(p);
@@ -3060,7 +4658,7 @@ static FcList* ParseAttributes(FcParser* p) {
         }
         Expect(p, TT_RBracket, S(p, "Expected ']' after the attribute '%s'", name));
         a = (FcAttributeDecl*)fcAlloc(p->ctx, sizeof *a);
-        a->line = line; a->name = name; a->args = args; a->argTexts = texts;
+        a->line = line; a->column = open->column; a->name = name; a->args = args; a->argTexts = texts;
         LA(p, attributes, a);
     }
     return attributes;
@@ -3104,13 +4702,36 @@ static void EscapeInto(FcBuf* sb, const char* text, char quote) {
     }
 }
 
+/* The '>' that closes the type arguments opened by the '<' at `at` (-1: a comparison): a name before it, only names, types, ',', '.', '[]' and nested
+ * type arguments inside, and after it what follows a type - `new List<any>()`, `Dictionary<string, List<int>>`, `x!List<int>` */
+static int TypeArgsTextEnd(FcParser* p, int first, int at, int end) {
+    int depth = 0, i;
+    FcTokenType after;
+    if (at <= first || p->tokens[at].type != TT_Lt || p->tokens[at - 1].type != TT_Identifier) return -1;
+    for (i = at; i < end; i++) {
+        FcTokenType k = p->tokens[i].type;
+        if (k == TT_Lt) depth++;
+        else if (k == TT_Gt) { if (--depth == 0) break; }
+        else if (!(k == TT_Identifier || IsTypeKeyword(k) || k == TT_Comma || k == TT_Dot || k == TT_LBracket || k == TT_RBracket)) return -1;
+    }
+    if (i >= end || i == at + 1) return -1;
+    if (i + 1 >= end) return i;
+    after = p->tokens[i + 1].type;
+    return after == TT_LParen || after == TT_RParen || after == TT_Comma || after == TT_RBracket || after == TT_LBracket || after == TT_Dot || after == TT_Gt ? i : -1;
+}
 static const char* TokensText(FcParser* p, int first, int end) {
     FcBuf sb = {0};
-    int i;
+    int i, genericEnd = -1;
     fcBufStr(&sb, "");
     for (i = first; i < end; i++) {
         FcToken* t = &p->tokens[i];
-        if (sb.len > 0) {
+        /* (type arguments are written as a type is, without spaces: `new List<any>()`, `Dictionary<string, int>`) */
+        int closes = t->type == TT_Lt && i > genericEnd ? TypeArgsTextEnd(p, first, i, end) : -1;
+        bool inGeneric = i <= genericEnd;
+        if (closes > genericEnd) genericEnd = closes;
+        if (sb.len > 0 && (closes >= 0 || (inGeneric && p->tokens[i - 1].type != TT_Comma))) { }
+        else if (sb.len > 0 && i - 1 == genericEnd && i - 1 >= first && p->tokens[i - 1].type == TT_Gt && (t->type == TT_LParen || t->type == TT_LBracket)) { }
+        else if (sb.len > 0) {
             FcTokenType type = TokenKind(p, i), before = TokenKind(p, i - 1);
             bool callOrIndex = (type == TT_LParen || type == TT_LBracket) && (before == TT_Identifier || before == TT_RParen || before == TT_RBracket);
             bool minusSign = before == TT_Minus && (i - 1 == first || TokenKind(p, i - 2) == TT_Comma || TokenKind(p, i - 2) == TT_LParen
@@ -3138,22 +4759,41 @@ static FcList* ParseClassMemberCore(FcParser* p) {
     int line = Peek(p)->line, i;
     FcList* result = ParseClassMemberAfterAttributes(p, line);
     FcList* withAttributes;
-    bool allMembers = true, anyNotField = false;
+    bool allMembers = true, anyNotField = false, autoProperty;
     if (attributes->count == 0) return result;
     for (i = 0; i < result->count; i++) {
         FcStmtKind k = ((FcStmt*)result->items[i])->kind;
-        if (k != SK_MethodDecl && k != SK_FieldDecl && k != SK_PropertyDecl) allMembers = false;
+        if (k != SK_MethodDecl && k != SK_FieldDecl && k != SK_PropertyDecl && k != SK_ConstructorDecl) allMembers = false;
         if (k != SK_FieldDecl) anyNotField = true;
     }
-    if (result->count == 0 || !allMembers || (result->count > 1 && anyNotField))
-        Error(p, "Attributes ('[Name ...]') can only stand before a method, a field or a property", &p->tokens[p->pos - 1 > 0 ? p->pos - 1 : 0]);
+    /* (an auto-property comes with its hidden field: the attributes are the property's) */
+    autoProperty = result->count == 2 && ((FcStmt*)result->items[0])->kind == SK_FieldDecl && ((FcStmt*)result->items[1])->kind == SK_PropertyDecl;
+    if (result->count == 0 || !allMembers || (result->count > 1 && anyNotField && !autoProperty))
+        Error(p, "Attributes ('[Name ...]') can only stand before a method, a constructor, a field or a property", &p->tokens[p->pos - 1 > 0 ? p->pos - 1 : 0]);
     withAttributes = L(p);
     for (i = 0; i < result->count; i++) {
         FcStmt* m = (FcStmt*)result->items[i];
+        if (autoProperty && i == 0) { LA(p, withAttributes, m); continue; }
         switch (m->kind) {
-            case SK_MethodDecl: { FcMethodDecl* x = (FcMethodDecl*)fcNodeDup(p->ctx, m, sizeof *x); x->attributes = attributes; m = (FcStmt*)x; break; }
-            case SK_FieldDecl: { FcFieldDecl* x = (FcFieldDecl*)fcNodeDup(p->ctx, m, sizeof *x); x->attributes = attributes; m = (FcStmt*)x; break; }
-            case SK_PropertyDecl: { FcPropertyDecl* x = (FcPropertyDecl*)fcNodeDup(p->ctx, m, sizeof *x); x->attributes = attributes; m = (FcStmt*)x; break; }
+            case SK_MethodDecl: {
+                FcMethodDecl* x = (FcMethodDecl*)fcNodeDup(p->ctx, m, sizeof *x);
+                CheckDesignAttributes(p, attributes, DA_Method, x->returnType); CheckRawListAttribute(p, attributes, DA_Method, NULL); CheckRawAddAttribute(p, attributes, x);
+                x->attributes = attributes;
+                if (FindAttribute(attributes, "RuntimeOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "RuntimeOnly")->line, false, x->returnType);
+                else if (FindAttribute(attributes, "DesignOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "DesignOnly")->line, true, x->returnType);
+                m = (FcStmt*)x;
+                break;
+            }
+            case SK_ConstructorDecl: {
+                FcConstructorDecl* x = (FcConstructorDecl*)fcNodeDup(p->ctx, m, sizeof *x);
+                CheckDesignAttributes(p, attributes, DA_Constructor, NULL); CheckRawListAttribute(p, attributes, DA_Constructor, NULL); CheckRawAddAttribute(p, attributes, NULL);
+                x->attributes = attributes;
+                if (FindAttribute(attributes, "RuntimeOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "RuntimeOnly")->line, false, NULL);
+                m = (FcStmt*)x;
+                break;
+            }
+            case SK_FieldDecl: { FcFieldDecl* x = (FcFieldDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Field, NULL); CheckRawListAttribute(p, attributes, DA_Field, x); CheckRawAddAttribute(p, attributes, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
+            case SK_PropertyDecl: { FcPropertyDecl* x = (FcPropertyDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Property, NULL); CheckRawListAttribute(p, attributes, DA_Property, NULL); CheckRawAddAttribute(p, attributes, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
             default: break;
         }
         LA(p, withAttributes, m);
@@ -3175,7 +4815,28 @@ static FcStmt* ParseOperatorMember(FcParser* p, int line, FcTypeRef* returnType)
 static FcList* TryParseSpecialization(FcParser* p, bool isStatic);
 static const char* SpecializedName(FcParser* p, const char* name, FcList* specTypes);
 
+static FcList* ParseClassMemberWithAccess(FcParser* p, int line, bool* explicitAccess);
+
+/* a member and whether its access was written (accessExplicit of its declarations; the backing field of an auto-property is private as written) */
+
 static FcList* ParseClassMemberAfterAttributes(FcParser* p, int line) {
+    bool explicitAccess = false;
+    FcList* result = ParseClassMemberWithAccess(p, line, &explicitAccess);
+    int i;
+    for (i = 0; i < result->count; i++) {
+        FcStmt* m = (FcStmt*)result->items[i];
+        switch (m->kind) {
+            case SK_MethodDecl: ((FcMethodDecl*)m)->accessExplicit = explicitAccess; break;
+            case SK_PropertyDecl: ((FcPropertyDecl*)m)->accessExplicit = explicitAccess; break;
+            case SK_ConstructorDecl: ((FcConstructorDecl*)m)->accessExplicit = explicitAccess; break;
+            case SK_FieldDecl: ((FcFieldDecl*)m)->accessExplicit = explicitAccess || fcStartsWith(((FcFieldDecl*)m)->name, "_Auto"); break;
+            default: break;
+        }
+    }
+    return result;
+}
+
+static FcList* ParseClassMemberWithAccess(FcParser* p, int line, bool* explicitAccess) {
     FcAccess access;
     FcToken* overrideToken;
     bool isOverride, isStatic, isReadonly;
@@ -3187,20 +4848,23 @@ static FcList* ParseClassMemberAfterAttributes(FcParser* p, int line) {
     FcExpr* initializer = NULL;
     if (Check(p, TT_Override) && (PeekAt(p, 1)->type == TT_Public || PeekAt(p, 1)->type == TT_Private || PeekAt(p, 1)->type == TT_Protected))
         Error(p, S(p, "The access modifier comes first: '%s override ...'", PeekAt(p, 1)->lexeme), Peek(p));
+    *explicitAccess = Check(p, TT_Public) || Check(p, TT_Private) || Check(p, TT_Protected);
     access = ParseOptionalAccessModifier(p);
     overrideToken = Check(p, TT_Override) ? Advance(p) : NULL;
     isOverride = overrideToken != NULL;
     if (Check(p, TT_Construct)) {
         if (isOverride) Error(p, "A constructor is not inherited - it cannot be 'override'", overrideToken);
-        return L1(p, ParseConstructor(p, access));
+        return L1(p, ParseConstructor(p, *explicitAccess ? access : ACC_Public));
     }
     if (Check(p, TT_Destruct)) {
         if (isOverride) Error(p, "A destructor does not replace the one of the base class (both run) - it cannot be 'override'", overrideToken);
         return L1(p, ParseDestructor(p));
     }
-    if (Check(p, TT_Operator)) return L1(p, WithOverride(p, ParseOperatorMember(p, line, NULL), isOverride));
+    /* (an operator is public: its access is not written - `public` before it is allowed and changes nothing) */
+    if (Check(p, TT_Operator)) { *explicitAccess = true; return L1(p, WithOverride(p, ParseOperatorMember(p, line, NULL), isOverride)); }
     if (TypeThenOperatorAhead(p)) {
         FcTypeRef* operatorType = ParseTypeRef(p, true);
+        *explicitAccess = true;
         return L1(p, WithOverride(p, ParseOperatorMember(p, line, operatorType), isOverride));
     }
     isStatic = Match(p, TT_Static);
@@ -3234,13 +4898,28 @@ static FcList* ParseClassMemberAfterAttributes(FcParser* p, int line) {
     if (Check(p, TT_LParen)) {
         FcList* parms;
         FcList* methodTypeParams;
+        FcList* receiverWhere = NULL;
         FcBlockStmt* body;
         if (isReadonly) Error(p, "'readonly' is only valid for fields, not for methods", Peek(p));
         parms = ParseParamList(p, true);
-        methodTypeParams = ParseWhereClauses(p, methodTypeParamNames, line);
+        if (p->ownerTypeParams && !isStatic) {
+            /* (a method may ask something of the type parameters of its class - `public T Sum() where T is of float` -, the ones its own do not hide) */
+            FcList* names = fcListCopy(p->ctx, methodTypeParamNames);
+            FcList* all;
+            int q;
+            for (q = 0; q < p->ownerTypeParams->count; q++) if (!fcListHasStr(methodTypeParamNames, (const char*)p->ownerTypeParams->items[q])) LA(p, names, p->ownerTypeParams->items[q]);
+            all = ParseWhereClauses(p, names, line);
+            methodTypeParams = L(p);
+            for (q = 0; q < all->count; q++) {
+                if (q < methodTypeParamNames->count) { LA(p, methodTypeParams, all->items[q]); continue; }
+                if (((FcTypeParam*)all->items[q])->constraintGroups->count == 0) continue;
+                if (receiverWhere == NULL) receiverWhere = L(p);
+                LA(p, receiverWhere, all->items[q]);
+            }
+        } else methodTypeParams = ParseWhereClauses(p, methodTypeParamNames, line);
         body = ParseBlock(p);
         return L1(p, FC_NEW(C_, FcMethodDecl, .h = {SK_MethodDecl, p->sourceIndex, line}, .returnType = type, .name = name, .params = parms, .body = body,
-            .typeParams = methodTypeParamNames->count > 0 ? methodTypeParams : NULL, .access = access, .isStatic = isStatic, .isOverride = isOverride));
+            .typeParams = methodTypeParamNames->count > 0 ? methodTypeParams : NULL, .access = access, .isStatic = isStatic, .isOverride = isOverride, .receiverWhere = receiverWhere));
     }
     if (methodTypeParamNames->count > 0) Error(p, "A generic type parameter head '<...>' must be followed by a parameter list '(...)'", Peek(p));
     if (type && Check(p, TT_Colon) && PeekAt(p, 1)->type == TT_Identifier
@@ -3285,7 +4964,7 @@ static FcList* TryParseSpecialization(FcParser* p, bool isStatic) {
     FcList* specTypes = L(p);
     bool allAny = true;
     int i;
-    if (!Check(p, TT_Lt) || (!anyFirst && (!IsTypeKeyword(PeekAt(p, 1)->type) || PeekAt(p, 1)->type == TT_Class || PeekAt(p, 1)->type == TT_Undefined))) return NULL;
+    if (!Check(p, TT_Lt) || (!anyFirst && (!IsTypeKeywordAt(p, 1) || PeekAt(p, 1)->type == TT_Class || PeekAt(p, 1)->type == TT_Undefined))) return NULL;
     ltToken = Advance(p);
     do {
         FcTypeRef* specType = ParseTypeRef(p, false);
@@ -3391,7 +5070,7 @@ static FcLambdaParam* ParseOneParam(FcParser* p, bool allowRef) {
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "ref")) {
         FcTokenType t = PeekAt(p, 1)->type;
         if (!(t == TT_Comma || t == TT_RParen || t == TT_Assign || t == TT_Colon || t == TT_LBracket)) {
-            if (!allowRef) Error(p, "'ref' parameters are only possible in methods and constructors", Peek(p));
+            if (!allowRef) Error(p, "'ref' parameters are only possible in methods, constructors and lambdas", Peek(p));
             Advance(p);
             byRef = true;
         }
@@ -3444,7 +5123,7 @@ static bool IsNamedArgumentStart(FcParser* p) {
     if (after->type == TT_Bang) {
         FcToken* negated = PeekAt(p, 3);
         if (negated->type == TT_RParen || negated->type == TT_Comma || negated->type == TT_Eof || negated->type == TT_Colon || negated->type == TT_Minus
-            || NoExpressionStart(negated->type) || IsOperatorAt(p, 3) || IsTypeKeyword(negated->type)) return false;
+            || NoExpressionStart(negated->type) || IsOperatorAt(p, 3) || IsTypeKeywordAt(p, 3)) return false;
     }
     adjacent = after->line == colon->line && after->column == colon->column + 1 && !after->newlineBefore;
     return !(adjacent && (after->type == TT_Identifier || IsCustomUnitWordAt(p, 2)));
@@ -3514,16 +5193,34 @@ static bool IsAssignTarget(FcExpr* e) {
     return e->kind == EK_IdentifierExpr || e->kind == EK_MemberExpr || e->kind == EK_IndexExpr || (e->kind == EK_UnaryExpr && ((FcUnaryExpr*)e)->op == UOP_Dereference);
 }
 
-static FcExpr* ParseAssignment(FcParser* p) {
-    FcExpr* left = ParseConditional(p);
+/* `x! = y`, `x$ += y` (docs/spec/TYPING.md 4.2.1 "A cast on the left"): the cast to the type of the target, applied to what goes into it - `x = y!`, `x = (x + y)$` */
+static FcExpr* CastLeft(FcParser* p, FcExpr** left, char* cast) {
+    FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)*left;
+    *cast = 0;
+    if ((*left)->kind != EK_TypeCoerceExpr || tc->targetClass != NULL || tc->targetTypeKeyword >= 0 || tc->width != 0 || !IsAssignTarget(tc->operand)) return NULL;
+    if (!(Check(p, TT_Assign) || CompoundOperator(Peek(p)->type) != BOP__NONE)) return NULL;
+    *cast = tc->cut ? '$' : '!';
+    *left = tc->operand;
+    return (FcExpr*)tc;
+}
+static FcExpr* CastValue(FcParser* p, FcExpr* value, int line, char cast) {
+    if (cast == 0) return value;
+    return (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = value, .targetTypeKeyword = -1, .cut = cast == '$');
+}
+static FcExpr* CastAssign(FcExpr* assign, char cast) { ((FcAssignExpr*)assign)->cast = cast; return assign; }
+
+static FcExpr* ParseAssignment(FcParser* p) { return ParseAssignmentRest(p, ParseConditional(p)); }
+static FcExpr* ParseAssignmentRest(FcParser* p, FcExpr* left) {
     FcBinaryOp op;
+    char cast = 0;
+    if (LineContinues(p)) CastLeft(p, &left, &cast);
     if (LineContinues(p) && Check(p, TT_Assign)) {
         int line;
         FcExpr* value;
         Advance(p);
         line = Previous(p)->line;
         value = ParseAssignment(p);
-        if (IsAssignTarget(left)) return mkAssign(p, line, left, value);
+        if (IsAssignTarget(left)) return CastAssign(mkAssign(p, line, left, CastValue(p, value, line, cast)), cast);
         Error(p, "Invalid assignment target", Previous(p));
     }
     if (LineContinues(p) && Check(p, TT_QuestionQuestionAssign)) {
@@ -3541,7 +5238,9 @@ static FcExpr* ParseAssignment(FcParser* p) {
         if (!IsAssignTarget(left)) Error(p, "Invalid assignment target", opTok);
         if (!IsPlainTarget(left))
             Error(p, S(p, "The target of '%s' must not contain a call, '++', '--' or an assignment (write the assignment out)", opTok->lexeme), opTok);
-        return mkAssign(p, opTok->line, left, mkBinary(p, opTok->line, op, left, value));
+        value = mkBinary(p, opTok->line, op, left, value);
+        ((FcBinaryExpr*)value)->checked = cast != '$' && (op == BOP_Add || op == BOP_Sub || op == BOP_Mul || op == BOP_Div || op == BOP_Power);
+        return CastAssign(mkAssign(p, opTok->line, left, CastValue(p, value, opTok->line, cast)), cast);
     }
     return left;
 }
@@ -3549,8 +5248,8 @@ static FcExpr* ParseAssignment(FcParser* p) {
 static FcExpr* ParseOr(FcParser* p);
 
 /* `a ?? b` (null-coalescing, as in C#): below `||`, above `?:`, right-associative (`a ?? b ?? c` is `a ?? (b ?? c)`) */
-static FcExpr* ParseCoalesce(FcParser* p) {
-    FcExpr* left = ParseOr(p);
+static FcExpr* ParseCoalesce(FcParser* p) { return ParseCoalesceRest(p, ParseOr(p)); }
+static FcExpr* ParseCoalesceRest(FcParser* p, FcExpr* left) {
     int line;
     FcExpr* right;
     if (!(LineContinues(p) && Check(p, TT_QuestionQuestion))) return left;
@@ -3559,8 +5258,8 @@ static FcExpr* ParseCoalesce(FcParser* p) {
     return mkBinary(p, line, BOP_Coalesce, left, right);
 }
 
-static FcExpr* ParseConditional(FcParser* p) {
-    FcExpr* condition = ParseCoalesce(p);
+static FcExpr* ParseConditional(FcParser* p) { return ParseConditionalRest(p, ParseCoalesce(p)); }
+static FcExpr* ParseConditionalRest(FcParser* p, FcExpr* condition) {
     int line, savedSuppress;
     FcExpr* then;
     FcExpr* otherwise;
@@ -3646,11 +5345,95 @@ static FcExpr* ParseRelationalOrIs(FcParser* p) {
             if (Match(p, TT_In)) {
                 const char* unitName = IsCustomUnitWordAt(p, 0) ? Advance(p)->lexeme : Expect(p, TT_Identifier, "Expected a unit name after 'is in'")->lexeme;
                 left = (FcExpr*)FC_NEW(C_, FcIsInExpr, .h = {EK_IsInExpr, line}, .operand = left, .unitName = unitName);
-            } else if (MatchWord(p, "of")) {
-                const char* typeName = ParseTypeAnnotationName(p);
-                FcTypeRef* t = newTypeRef(p, typeName, FC_NULL_INT, 0);
+            } else if (GenericAhead(p, 0)) {
+                /* `x is generic List`, `if (x is generic List l)` (DECISIONS Nachtrag 21.12.2026 (7)): an object of the generic class, whatever its type
+                 * arguments - the test `is of List<int>` without them */
+                FcTypeRef* t;
+                const char* typeName;
+                Advance(p);
+                typeName = ParseTypeAnnotationName(p);
+                if (Check(p, TT_Lt) && TokensTouch(Previous(p), Peek(p)) && TypeArgListEnd(p, 0) > 0)
+                    Error(p, S(p, "'is generic %s' tests for a %s with whatever type arguments - it names none: write 'is generic %s' or 'is of %s<...>'", typeName, typeName, typeName, typeName), Peek(p));
+                t = newTypeRef(p, typeName, FC_NULL_INT, 0);
                 t->namespaces = CurrentNamespaces(p);
+                t->anyArgs = true;
                 left = (FcExpr*)FC_NEW(C_, FcIsOfExpr, .h = {EK_IsOfExpr, line}, .operand = left, .typeRef = t);
+                if (Check(p, TT_Identifier) && !Peek(p)->newlineBefore && !CheckWord(p, "is", 0) && !IsUntilClause(p)) {
+                    const FcToken* nameTok = Advance(p);
+                    FcPattern* pat = (FcPattern*)fcAlloc(p->ctx, sizeof *pat);
+                    if (p->patternCond == 0)
+                        Error(p, S(p, "The pattern '... is generic %s %s' declares '%s': it stands only in the condition of an 'if' or a 'while'", typeName, nameTok->lexeme, nameTok->lexeme), nameTok);
+                    ((FcIsOfExpr*)left)->bindName = nameTok->lexeme;
+                    pat->e = (FcIsOfExpr*)left; pat->tok = nameTok;
+                    LA(p, p->patterns, pat);
+                }
+            } else if (MatchWord(p, "of")) {
+                const char* typeName;
+                FcTypeRef* t;
+                if (ParenLambdaTypeAhead(p)) {
+                    /* `x is of (int lambda<string>) l` (DECISIONS Nachtrag 21.12.2026 (6)): the test of the cast `x!(int lambda<string>)` - its whole type */
+                    t = ParseParenLambdaType(p);
+                    left = (FcExpr*)FC_NEW(C_, FcIsOfExpr, .h = {EK_IsOfExpr, line}, .operand = left, .typeRef = t);
+                    if (Check(p, TT_Identifier) && !Peek(p)->newlineBefore && !CheckWord(p, "is", 0) && !IsUntilClause(p)) {
+                        const FcToken* nameTok = Advance(p);
+                        FcPattern* pat = (FcPattern*)fcAlloc(p->ctx, sizeof *pat);
+                        if (p->patternCond == 0)
+                            Error(p, S(p, "The pattern '... is of (...) %s' declares '%s': it stands only in the condition of an 'if' or a 'while'", nameTok->lexeme, nameTok->lexeme), nameTok);
+                        ((FcIsOfExpr*)left)->bindName = nameTok->lexeme;
+                        pat->e = (FcIsOfExpr*)left; pat->tok = nameTok;
+                        LA(p, p->patterns, pat);
+                    }
+                    continue;
+                }
+                if (FrozenAhead(p, 0)) {   /* (`x is of frozen int[] a`) */
+                    t = ParseFrozenTypeRef(p, true);
+                    typeName = S(p, "frozen %s[]", t->baseName);
+                    goto haveType;
+                }
+                typeName = ParseTypeAnnotationName(p);
+                t = newTypeRef(p, typeName, FC_NULL_INT, 0);
+                t->namespaces = CurrentNamespaces(p);
+                /* `is of List<int> l`, `is of IEnumerable<string>`, `is of int[] a`, `is of int[8][] a`, `is of Dog[] d` (TYPING 5, the owner's Q7): the test of
+                 * the cast - the type arguments right behind the name (no space, closed on the line), the array brackets right behind the type */
+                if (Check(p, TT_Lt) && TokensTouch(Previous(p), Peek(p)) && TypeArgListEnd(p, 0) > 0) {
+                    t->typeArgs = ParseTypeArgRefs(p);
+                    t->typeArgCount = t->typeArgs->count;
+                    typeName = S(p, "%s<...>", typeName);
+                }
+                if ((streq(t->baseName, "int") || streq(t->baseName, "float")) && t->typeArgs == NULL && Check(p, TT_LBracket) && TokensTouch(Previous(p), Peek(p))
+                    && PeekAt(p, 1)->type == TT_IntLiteral && PeekAt(p, 2)->type == TT_RBracket) {
+                    FcToken* widthTok;
+                    Advance(p);
+                    widthTok = Advance(p);
+                    Advance(p);
+                    if (!(widthTok->intValue == 8 || widthTok->intValue == 16 || widthTok->intValue == 32 || widthTok->intValue == 64))
+                        Error(p, S(p, "A bit width after 'is of %s' is 8, 16, 32 or 64", t->baseName), widthTok);
+                    t->bitWidth = (int)widthTok->intValue;
+                    if (!(Check(p, TT_LBracket) && TokensTouch(Previous(p), Peek(p)) && PeekAt(p, 1)->type == TT_RBracket))
+                        Error(p, S(p, "'is of %s[%d]' tests an array of that width: write 'is of %s[%d][]' (a single number is tested with 'is of %s')", t->baseName, t->bitWidth,
+                            t->baseName, t->bitWidth, t->baseName), Peek(p));
+                }
+                if (Check(p, TT_LBracket) && TokensTouch(Previous(p), Peek(p)) && PeekAt(p, 1)->type == TT_RBracket) {
+                    if (t->typeArgs) Error(p, "An array test names the element's class without type arguments ('is of List[]')", Peek(p));
+                    if (streq(t->baseName, "byte")) { t->baseName = "int"; t->bitWidth = 8; t->isUnsigned = true; }
+                    t->arrayRank = CastArrayRank(p);
+                    typeName = S(p, "%s[]", typeName);
+                }
+            haveType:
+                CastLambdaSignature(p, t);
+                left = (FcExpr*)FC_NEW(C_, FcIsOfExpr, .h = {EK_IsOfExpr, line}, .operand = left, .typeRef = t);
+                /* the pattern `x is of T y`: a name on the line of the type binds the value where the test succeeds */
+                if (Check(p, TT_Identifier) && !Peek(p)->newlineBefore && !CheckWord(p, "is", 0) && !IsUntilClause(p)) {
+                    const FcToken* nameTok = Advance(p);
+                    FcPattern* pat = (FcPattern*)fcAlloc(p->ctx, sizeof *pat);
+                    if (p->patternCond == 0)
+                        Error(p, S(p, "The pattern '... is of %s %s' declares '%s': it stands only in the condition of an 'if' or a 'while'", typeName, nameTok->lexeme, nameTok->lexeme), nameTok);
+                    if (streq(typeName, "any") || streq(typeName, "class") || streq(typeName, "undefined") || streq(typeName, "lambda"))
+                        Error(p, S(p, "A pattern binds a class, an interface, an enum or a value type, not '%s' (test it with 'is of %s' alone)", typeName, typeName), nameTok);
+                    ((FcIsOfExpr*)left)->bindName = nameTok->lexeme;
+                    pat->e = (FcIsOfExpr*)left; pat->tok = nameTok;
+                    LA(p, p->patterns, pat);
+                }
             } else if (MatchWord(p, "from")) {
                 FcTokenType t1 = PeekAt(p, 1)->type;
                 if (Check(p, TT_Identifier) && (streq(Peek(p)->lexeme, "local") || streq(Peek(p)->lexeme, "global")) && !(t1 == TT_Dot || t1 == TT_LParen || t1 == TT_LBracket)) {
@@ -3663,7 +5446,15 @@ static FcExpr* ParseRelationalOrIs(FcParser* p) {
             } else if (MatchWord(p, "under")) {
                 FcExpr* owner = ParseShift(p);
                 left = (FcExpr*)FC_NEW(C_, FcIsFromExpr, .h = {EK_IsFromExpr, line}, .operand = left, .ownerExpr = owner, .transitive = true);
-            } else Error(p, "Expected 'in', 'of', 'from' or 'under' after 'is'", Peek(p));
+            } else if (MatchWord(p, "alive")) {
+                /* (`x is alive`, SPEC 6: an IsFromExpr with the place "alive" - no owner, the walkers see the operand; bytecode IsFrom 4) */
+                left = (FcExpr*)FC_NEW(C_, FcIsFromExpr, .h = {EK_IsFromExpr, line}, .operand = left, .ownerExpr = mkUndefined(p, line), .place = "alive");
+            } else if (CheckWord(p, "temporary", 0) || CheckWord(p, "local", 0) || CheckWord(p, "global", 0)) {
+                /* (`x is temporary`, `x is local`, `x is global`, SPEC 6: words only after `is`. local and global ask what `is from local`/`is from global` ask;
+                 * temporary is bytecode IsFrom 5. `bare`: the checker refuses a value that has no owner) */
+                const char* place = Advance(p)->lexeme;
+                left = (FcExpr*)FC_NEW(C_, FcIsFromExpr, .h = {EK_IsFromExpr, line}, .operand = left, .ownerExpr = mkUndefined(p, line), .place = place, .bare = true);
+            } else Error(p, "Expected 'in', 'of', 'from', 'under', 'alive', 'temporary', 'local' or 'global' after 'is'", Peek(p));
         } else break;
     }
     return left;
@@ -3728,6 +5519,7 @@ static FcExpr* ParsePower(FcParser* p) {
 }
 
 static FcExpr* ParseUnary(FcParser* p) {
+    if (Check(p, TT_Catch)) return ParseCatchExpr(p);
     if (Check(p, TT_PlusPlus) || Check(p, TT_MinusMinus)) {
         FcToken* opTok = Advance(p);
         bool isIncrement = opTok->type == TT_PlusPlus;
@@ -3737,13 +5529,44 @@ static FcExpr* ParseUnary(FcParser* p) {
     if ((Check(p, TT_Taking) || Check(p, TT_Handover)) && p->captureUses->count > 0 && PeekAt(p, 1)->type == TT_Identifier) {
         FcToken* modeTok = Advance(p);
         FcToken* nameTok = Advance(p);
+        FcExpr* used = mkIdent(p, nameTok->line, nameTok->lexeme);
         NoteCaptureUse(p, nameTok->lexeme, modeTok->type == TT_Handover, modeTok);
-        return mkIdent(p, nameTok->line, nameTok->lexeme);
+        ((FcIdentifierExpr*)used)->captureWord = modeTok->type == TT_Handover ? 2 : 1;
+        return used;
     }
     if (Check(p, TT_Flat) || Check(p, TT_Copy)) {
         FcToken* copyTok = Advance(p);
         FcUnaryOp copyOp = copyTok->type == TT_Flat ? UOP_FlatCopy : UOP_DeepCopy;
-        FcExpr* copied = ParseUnary(p);
+        FcExpr* copied;
+        if ((Check(p, TT_Bang) || Check(p, TT_Dollar)) && !Peek(p)->newlineBefore) {
+            /* the typed copy (docs/spec/TYPING.md 4.9): `copy!List<byte> x`, `copy! x` (the type from the target), `copy$byte[] x` (cutting); `copy !x` is the
+             * copy of the negation, `copy ! x` an error - `!` and `$` are a prefix or a suffix, never alone */
+            FcToken* op = Peek(p);
+            bool before = TokensTouch(copyTok, op), after = TokensTouch(op, PeekAt(p, 1));
+            if (!(op->type == TT_Bang && !before && after)) {
+                FcTypeRef* type = NULL;
+                FcUnaryExpr* u;
+                if (!before) AloneError(p, op, S(p, "%s%s%s x' (a typed copy) or '%s !x", copyTok->lexeme, op->lexeme, IsTypeKeywordAt(p, 1) ? PeekAt(p, 1)->lexeme : "T", copyTok->lexeme));
+                Advance(p);
+                if (after) {
+                    if (!CastTargetAt(p, 0)) Error(p, S(p, "Expected the type of the copy after '%s%s' ('%s%sList<int> x') or a space before the value ('%s%s x')", copyTok->lexeme, op->lexeme,
+                        copyTok->lexeme, op->lexeme, copyTok->lexeme, op->lexeme), Peek(p));
+                    type = ParseTypeRef(p, true);
+                } else if (IsTypeKeywordAt(p, 0) && !IsTypeKeywordAt(p, 1) && CastTargetAt(p, 1) && !Peek(p)->newlineBefore)
+                    AloneError(p, op, S(p, "%s%s%s x", copyTok->lexeme, op->lexeme, Peek(p)->lexeme));
+                if ((Peek(p)->newlineBefore && p->bracketDepth == 0) || Check(p, TT_RParen) || Check(p, TT_Comma) || Check(p, TT_RBracket) || Check(p, TT_Semicolon)
+                    || Check(p, TT_RBrace) || Check(p, TT_Eof))
+                    Error(p, S(p, "Expected the value to copy after '%s%s%s' (a typed copy: '%s%sList<int> x'; the copy of a negation is '%s !x')", copyTok->lexeme, op->lexeme,
+                        type ? type->baseName : "", copyTok->lexeme, op->lexeme, copyTok->lexeme), Peek(p));
+                copied = ParseUnary(p);
+                u = (FcUnaryExpr*)mkUnary(p, copyTok->line, copyOp, copied);
+                u->typedCopy = true;
+                u->copyCut = op->type == TT_Dollar;
+                u->copyType = type;
+                return (FcExpr*)u;
+            }
+        }
+        copied = ParseUnary(p);
         if (copied->kind == EK_WithExpr && ((FcWithExpr*)copied)->copy == UOP__NONE) {
             FcWithExpr* w = (FcWithExpr*)fcNodeDup(p->ctx, copied, sizeof(FcWithExpr));
             w->h.line = copyTok->line;
@@ -3751,6 +5574,10 @@ static FcExpr* ParseUnary(FcParser* p) {
             return (FcExpr*)w;
         }
         return mkUnary(p, copyTok->line, copyOp, copied);
+    }
+    if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "map") && PeekAt(p, 1)->type == TT_Bang && TokensTouch(Peek(p), PeekAt(p, 1))) {
+        FcExpr* mapped = ParseMap(p);
+        if (mapped != NULL) return mapped;
     }
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "trust") && !PeekAt(p, 1)->newlineBefore) {
         FcTokenType t = PeekAt(p, 1)->type;
@@ -3767,6 +5594,13 @@ static FcExpr* ParseUnary(FcParser* p) {
         Advance(p);
         e = ParseUnary(p);
         return mkUnary(p, tryTok->line, UOP_TryTake, e);
+    }
+    if (Check(p, TT_Try) && IsDeleteAt(p, 1)) {   /* (`try delete x`: a bool - SPEC 2.5) */
+        FcToken* tryTok = Advance(p);
+        FcExpr* e;
+        Advance(p);
+        e = ParseUnary(p);
+        return mkUnary(p, tryTok->line, UOP_TryDelete, e);
     }
     if (Check(p, TT_Take)) {
         FcToken* takeTok = Advance(p);
@@ -3806,12 +5640,26 @@ static FcExpr* ParsePostfix(FcParser* p) {
     return expr;
 }
 
+/* The name behind a `.` at the end of a line stands on the next one, not further right than the statement: to the language it is the member, in an editor `p.` is
+ * more likely still being typed. Read strictly the place is noted (FcCtx.openDots); going on behind errors the name belongs to the next line. */
+static void OpenDot(FcParser* p, const char* message) {
+    const FcToken* name = Peek(p);
+    FcCtx* c = p->ctx;
+    if (c->recovered == NULL || p->sourceIndex <= 0 || name->type != TT_Identifier || !name->newlineBefore) return;
+    if (p->recover) { if (name->column <= LineStartColumn(p, p->begun)) Error(p, message, name); return; }
+    if (c->openDots != NULL && name->column <= LineStartColumn(p, p->pos - 1)) {
+        FcOpenDot* d = (FcOpenDot*)fcAlloc(c, sizeof *d);
+        d->source = p->sourceIndex; d->line = Previous(p)->line; d->nameLine = name->line;
+        fcListAdd(c, c->openDots, d);
+    }
+}
 static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
     while (LineContinues(p)) {
         int typeArgsEnd;
         if (Check(p, TT_QuestionDot) || Check(p, TT_QuestionQuestionDot)) {
             FcToken* qTok = Advance(p);
-            const char* member = Expect(p, TT_Identifier, S(p, "Expected a name after '%s'", qTok->lexeme))->lexeme;
+            const char* missing = S(p, "Expected a name after '%s'", qTok->lexeme);
+            const char* member = (OpenDot(p, missing), Expect(p, TT_Identifier, missing)->lexeme);
             FcExpr* placeholder = (FcExpr*)FC_NEW(C_, FcConditionalTargetExpr, .h = {EK_ConditionalTargetExpr, qTok->line});
             FcExpr* inner = ParsePostfixRest(p, mkMember(p, qTok->line, placeholder, member));
             if (inner->kind == EK_IncDecExpr) Error(p, S(p, "'%s' cannot be used with '++'/'--' (write an if)", qTok->lexeme), qTok);
@@ -3820,7 +5668,7 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
         }
         if (Check(p, TT_Dot)) {
             int line = Advance(p)->line;
-            const char* name = Expect(p, TT_Identifier, "Expected a name after '.'")->lexeme;
+            const char* name = (OpenDot(p, "Expected a name after '.'"), Expect(p, TT_Identifier, "Expected a name after '.'")->lexeme);
             expr = mkMember(p, line, expr, name);
         } else if (Check(p, TT_LParen)) {
             int line = Peek(p)->line;
@@ -3853,10 +5701,85 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
             int line = Advance(p)->line;
             FcExpr* target = ParsePostfix(p);
             expr = (FcExpr*)FC_NEW(C_, FcRebindExpr, .h = {EK_RebindExpr, line}, .lambda = expr, .target = target);
+        } else if (Check(p, TT_Dollar)) {
+            /* `x$byte`, `x$int[8]`, `x$word`, `x$char`, `x$int`, `x$float`, `x$` (the type from the target): the cast that cuts (docs/spec/TYPING.md 4.2.1) -
+             * an int to its low bits, a float drops its fraction; only to a number, a width, a word or a char */
+            FcToken* op = Peek(p);
+            int line;
+            if (!TokensTouch(Previous(p), op)) AloneError(p, op, CastTargetAt(p, 1) ? S(p, "x$%s", PeekAt(p, 1)->lexeme) : "x$");
+            line = Advance(p)->line;
+            if (LineContinues(p) && !TokensTouch(op, Peek(p)) && IsTypeKeywordAt(p, 0) && !Peek(p)->newlineBefore) AloneError(p, op, S(p, "x$%s", Peek(p)->lexeme));
+            if (LineContinues(p) && TokensTouch(op, Peek(p)) && CastTargetAt(p, 0)) {
+                FcToken* target = Peek(p);
+                if (IsWordTypeAt(p, 0)) {
+                    Advance(p);
+                    if (Check(p, TT_LBracket) && TokensTouch(Previous(p), Peek(p)))
+                        Error(p, "'$' cuts a single number - a whole array is cut by a typed copy ('copy$word[] x')", Peek(p));
+                    expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = TT_KwWord, .cut = true);
+                    continue;
+                }
+                if (!(target->type == TT_KwInt || target->type == TT_KwFloat || target->type == TT_KwChar || target->type == TT_KwByte))
+                    Error(p, S(p, "'$' cuts a number: its target is int, a bit width (int[8], byte), word, char or float - not '%s' (a class or a text has nothing to cut; 'x!%s' is the cast that checks)",
+                        target->lexeme, target->lexeme), target);
+                Advance(p);
+                if (Check(p, TT_LBracket) && TokensTouch(Previous(p), Peek(p)) && PeekAt(p, 1)->type == TT_RBracket)
+                    Error(p, "'$' cuts a single number - a whole array is cut by a typed copy ('copy$int[8][] x')", Peek(p));
+                if (target->type == TT_KwByte) {
+                    if (Check(p, TT_LBracket) && TokensTouch(Previous(p), Peek(p))) Error(p, "'$' cuts a single number - a whole array is cut by a typed copy ('copy$byte[] x')", Peek(p));
+                    expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = TT_KwInt, .width = 8, .isUnsigned = true, .cut = true);
+                    continue;
+                }
+                if ((target->type == TT_KwInt || target->type == TT_KwFloat) && Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_IntLiteral && PeekAt(p, 2)->type == TT_RBracket) {
+                    FcToken* widthTok;
+                    int64_t w;
+                    Advance(p);
+                    widthTok = Advance(p);
+                    Advance(p);
+                    w = widthTok->intValue;
+                    if (!(w == 8 || w == 16 || w == 32 || w == 64))
+                        Error(p, target->type == TT_KwInt ? "A bit width after '$int' is 8, 16, 32 or 64" : "A bit width after '$float' is 8, 16, 32 or 64", widthTok);
+                    if (Check(p, TT_LBracket) && TokensTouch(Previous(p), Peek(p)) && PeekAt(p, 1)->type == TT_RBracket)
+                        Error(p, "'$' cuts a single number - a whole array is cut by a typed copy ('copy$int[8][] x')", Peek(p));
+                    expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = (int)target->type, .width = (int)w, .cut = true);
+                    continue;
+                }
+                expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = (int)target->type, .cut = true);
+                continue;
+            }
+            expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .cut = true);
         } else if (Check(p, TT_Bang)) {
-            int line = Advance(p)->line;
+            FcToken* op = Peek(p);
+            int line;
             int typeKw = -1;
+            /* (`!` is a suffix - the cast `x!int`, `x!` - or a prefix `!x`, never alone: `x ! int`, `x !int`, `x! int` are errors; TYPING 4.2.1) */
+            if (!TokensTouch(Previous(p), op)) AloneError(p, op, CastTargetAt(p, 1) && PeekAt(p, 1)->line == op->line ? S(p, "x!%s", PeekAt(p, 1)->lexeme) : "x!");
+            line = Advance(p)->line;
+            if (LineContinues(p) && !Peek(p)->newlineBefore && !TokensTouch(op, Peek(p)) && IsTypeKeywordAt(p, 0)) AloneError(p, op, S(p, "x!%s", Peek(p)->lexeme));
+            if (LineContinues(p) && IsWordTypeAt(p, 0)) {
+                Advance(p);
+                if (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
+                    /* `x!word[]` (TYPING 4.2): a buffer of machine words - checked, nothing converted */
+                    FcTypeRef* t = newTypeRef(p, "word", FC_NULL_INT, 0);
+                    t->namespaces = CurrentNamespaces(p);
+                    t->arrayRank = CastArrayRank(p);
+                    expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
+                    continue;
+                }
+                expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = TT_KwWord);
+                continue;
+            }
+            if (LineContinues(p) && TokensTouch(op, Peek(p)) && ParenLambdaTypeAhead(p)) {
+                /* `x!(int lambda<string>)` (DECISIONS Nachtrag 21.12.2026 (6)): a lambda cast with its return type - the whole lambda type in parentheses */
+                expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = ParseParenLambdaType(p));
+                continue;
+            }
+            if (LineContinues(p) && TokensTouch(op, Peek(p)) && FrozenAhead(p, 0)) {   /* (`x!frozen int[]`) */
+                expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = ParseFrozenTypeRef(p, true));
+                continue;
+            }
             if (LineContinues(p) && Check(p, TT_Identifier)) {
+                /* `x!generic List` (DECISIONS Nachtrag 21.12.2026 (7)): the cast to the generic class, whatever its type arguments */
+                bool anyArgs = TokensTouch(op, Peek(p)) && GenericAhead(p, 0) && Advance(p) != NULL;
                 const char* className = Advance(p)->lexeme;
                 FcTypeRef* t;
                 while (Check(p, TT_Dot) && PeekAt(p, 1)->type == TT_Identifier && IsNamespaceName(p, className)) {
@@ -3865,10 +5788,47 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                 }
                 t = newTypeRef(p, className, FC_NULL_INT, 0);
                 t->namespaces = CurrentNamespaces(p);
+                t->anyArgs = anyArgs;
+                if (!anyArgs && Check(p, TT_Lt) && !Peek(p)->newlineBefore) {
+                    /* `x!List<int>` (DECISIONS Nachtrag 19.12.2026 (3)): type arguments on the same line, a closed list, and after it on that line no name,
+                     * literal or '(' - `a!b < c > (d)` stays a comparison */
+                    int end = TypeArgListEnd(p, 0);
+                    FcTokenType after = end > 0 && !PeekAt(p, end)->newlineBefore ? PeekAt(p, end)->type : TT_Eof;
+                    if (end > 0 && after != TT_Identifier && after != TT_LParen && after != TT_IntLiteral && after != TT_FloatLiteral && after != TT_StringLiteral
+                        && after != TT_CharLiteral && after != TT_InterpolatedStringLiteral && after != TT_True && after != TT_False && after != TT_Undefined
+                        && after != TT_This && after != TT_New) {
+                        t->typeArgs = ParseTypeArgRefs(p);
+                        t->typeArgCount = t->typeArgs->count;
+                        if (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket)
+                            Error(p, "A cast to an array names the element's class without type arguments ('x!List[]')", Peek(p));
+                    }
+                }
+                t->arrayRank = CastArrayRank(p);
+                CastLambdaSignature(p, t);
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
                 continue;
             }
             if (LineContinues(p) && IsTypeKeyword(Peek(p)->type)) typeKw = (int)Advance(p)->type;
+            if (typeKw >= 0 && typeKw != TT_KwByte && Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
+                /* `x!int[]`, `x!string[][]` (SPEC 6): an array cast - it checks the element type at run time and converts nothing */
+                FcTypeRef* t;
+                if (!(typeKw == TT_KwInt || typeKw == TT_KwFloat || typeKw == TT_KwBool || typeKw == TT_KwChar || typeKw == TT_KwString))
+                    Error(p, S(p, "There is no cast to an array of '%s': an array cast names int, float, bool, char, string, a class, an interface or an enum ('x!int[]', 'x!Circle[]'), a width ('x!int[8][]') or a buffer ('x!byte[]', 'x!word[]')", Previous(p)->lexeme), Peek(p));
+                t = newTypeRef(p, Previous(p)->lexeme, FC_NULL_INT, 0);
+                t->namespaces = CurrentNamespaces(p);
+                t->arrayRank = CastArrayRank(p);
+                expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
+                continue;
+            }
+            if (typeKw == TT_KwByte && Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
+                /* `x!byte[]` (TYPING 4.2): a byte buffer - checked, nothing converted (`copy!byte[] x` converts) */
+                FcTypeRef* t = newTypeRef(p, "int", 8, 0);
+                t->isUnsigned = true;
+                t->namespaces = CurrentNamespaces(p);
+                t->arrayRank = CastArrayRank(p);
+                expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
+                continue;
+            }
             if (typeKw == TT_KwByte) {
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = TT_KwInt, .width = 8, .isUnsigned = true);
                 continue;
@@ -3884,9 +5844,16 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                 widthTok = Advance(p);
                 Advance(p);
                 w = widthTok->intValue;
-                if (w < INT32_MIN || w > INT32_MAX) fcThrow(p->ctx, FC_ERR_INTERNAL, widthTok->line, widthTok->column, NULL, "OverflowException: Value was either too large or too small for an Int32.");
                 if (!(w == 8 || w == 16 || w == 32 || w == 64))
                     Error(p, typeKw == TT_KwInt ? "A bit width after '!int' is 8, 16, 32 or 64" : "A bit width after '!float' is 8, 16, 32 or 64", widthTok);
+                if (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
+                    /* `x!int[8][]`, `x!float[32][]` (TYPING 4.2): an array of that width - checked, nothing converted */
+                    FcTypeRef* t = newTypeRef(p, typeKw == TT_KwInt ? "int" : "float", (int)w, 0);
+                    t->namespaces = CurrentNamespaces(p);
+                    t->arrayRank = CastArrayRank(p);
+                    expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
+                    continue;
+                }
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = typeKw, .width = (int)w);
                 continue;
             }
@@ -3895,7 +5862,12 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
     }
     if (LineContinues(p) && (Check(p, TT_PlusPlus) || Check(p, TT_MinusMinus))) {
         FcToken* opTok = Advance(p);
-        expr = (FcExpr*)FC_NEW(C_, FcIncDecExpr, .h = {EK_IncDecExpr, opTok->line}, .target = expr, .isIncrement = opTok->type == TT_PlusPlus, .isPrefix = false);
+        bool cut = false;
+        if (expr->kind == EK_TypeCoerceExpr && ((FcTypeCoerceExpr*)expr)->targetClass == NULL && ((FcTypeCoerceExpr*)expr)->targetTypeKeyword < 0) {   /* (`x$++` cuts, `x!++` is `x++`) */
+            cut = ((FcTypeCoerceExpr*)expr)->cut;
+            expr = ((FcTypeCoerceExpr*)expr)->operand;
+        }
+        expr = (FcExpr*)FC_NEW(C_, FcIncDecExpr, .h = {EK_IncDecExpr, opTok->line}, .target = expr, .isIncrement = opTok->type == TT_PlusPlus, .isPrefix = false, .cut = cut);
     }
     return expr;
 }
@@ -3922,7 +5894,7 @@ static FcValue LiteralValue(FcParser* p, FcToken* tok) {
     FcValue v;
     memset(&v, 0, sizeof v);
     switch (tok->type) {
-        case TT_IntLiteral: v.kind = VK_Int; v.i = tok->intValue; v.unit = fcLiteralUnitText(p->ctx, tok->unitSuffix); v.unitv = fcUParse(p->ctx, tok->unitSuffix); break;
+        case TT_IntLiteral: v.kind = VK_Int; v.i = tok->intValue; v.decimal = !(tok->lexeme[0] == '0' && tok->lexeme[1] && strchr("xXbB", tok->lexeme[1])); v.unit = fcLiteralUnitText(p->ctx, tok->unitSuffix); v.unitv = fcUParse(p->ctx, tok->unitSuffix); break;
         case TT_FloatLiteral: v.kind = VK_Float; v.f = tok->floatValue; v.unit = fcLiteralUnitText(p->ctx, tok->unitSuffix); v.unitv = fcUParse(p->ctx, tok->unitSuffix); break;
         case TT_StringLiteral: v.kind = VK_String; v.s = tok->stringValue; break;
         case TT_CharLiteral: v.kind = VK_Char; v.s = tok->stringValue; break;
@@ -3933,12 +5905,20 @@ static FcValue LiteralValue(FcParser* p, FcToken* tok) {
     return v;
 }
 
+/* `x.TakeTo(o)`, `x.TakeLocal()`, ...: the calls that `try` may stand in front of */
+static bool IsTakeCall(const FcExpr* e) {
+    const FcExpr* callee = e->kind == EK_CallExpr ? ((const FcCallExpr*)e)->callee : NULL;
+    const char* name = callee && callee->kind == EK_MemberExpr ? ((const FcMemberExpr*)callee)->name : "";
+    return streq(name, "TakeLocal") || streq(name, "TakeUpwards") || streq(name, "TakeGlobal") || streq(name, "TakeTo");
+}
+
 static FcExpr* ParsePrimary(FcParser* p) {
     bool noShortLambda = p->suppressShortLambda;
     FcToken* tok;
     p->suppressShortLambda = false;
     tok = Peek(p);
-    if (tok->type == TT_KwInt || tok->type == TT_KwFloat || tok->type == TT_KwBool || tok->type == TT_KwChar || tok->type == TT_KwByte || tok->type == TT_KwWord) {
+    if (tok->type == TT_KwInt || tok->type == TT_KwFloat || tok->type == TT_KwBool || tok->type == TT_KwChar || tok->type == TT_KwByte || tok->type == TT_KwWord
+        || (IsWordTypeAt(p, 0) && PeekAt(p, 1)->type == TT_Dot && CheckWord(p, "Bits", 2))) {
         int dot = PeekAt(p, 1)->type == TT_Dot ? 1
             : PeekAt(p, 1)->type == TT_LBracket && PeekAt(p, 2)->type == TT_IntLiteral && PeekAt(p, 3)->type == TT_RBracket && PeekAt(p, 4)->type == TT_Dot ? 4 : 0;
         if (dot > 0 && PeekAt(p, dot + 1)->type == TT_Identifier && streq(PeekAt(p, dot + 1)->lexeme, "Bits")) {
@@ -3947,23 +5927,24 @@ static FcExpr* ParsePrimary(FcParser* p) {
             if (dot == 4) {
                 FcToken* widthToken;
                 const char* q;
-                int64_t w = 0;
                 Advance(p);
                 widthToken = Advance(p);
-                /* int.Parse(lexeme): digits only (a `_`, a prefix or a unit is a FormatException in C#) */
+                /* digits only (0, which is no width: a `_`, a prefix, a unit or a number that is too long) */
+                width = 0;
                 for (q = widthToken->lexeme; *q; q++) {
-                    if (*q < '0' || *q > '9' || w > 100000000) fcThrow(p->ctx, FC_ERR_INTERNAL, widthToken->line, widthToken->column, NULL, "FormatException: int.Parse of the width");
-                    w = w * 10 + (*q - '0');
+                    if (*q < '0' || *q > '9' || width > 1000) { width = 0; break; }
+                    width = width * 10 + (*q - '0');
                 }
-                width = (int)w;
                 if (!(tok->type == TT_KwInt || tok->type == TT_KwFloat) || !(width == 8 || width == 16 || width == 32 || width == 64) || (tok->type == TT_KwFloat && width == 8))
-                    Error(p, S(p, "'%s[%d]' is no type: a width in brackets is 8, 16, 32 or 64 for int and 16, 32 or 64 for float", tok->lexeme, width), widthToken);
+                    Error(p, S(p, "'%s[%s]' is no type: a width in brackets is 8, 16, 32 or 64 for int and 16, 32 or 64 for float", tok->lexeme, widthToken->lexeme), widthToken);
                 Advance(p);
             }
             Advance(p);
             Advance(p);
             return (FcExpr*)FC_NEW(C_, FcTypeBitsExpr, .h = {EK_TypeBitsExpr, tok->line}, .baseName = tok->lexeme, .width = width);
         }
+        /* (`int.Parse(text)`, `float.TryParse(text)`: the static methods of the number types; `word` is a name anyway) */
+        if (dot == 1 && (tok->type == TT_KwInt || tok->type == TT_KwFloat) && PeekAt(p, 2)->type == TT_Identifier) { Advance(p); return mkIdent(p, tok->line, tok->lexeme); }
     }
     switch (tok->type) {
         case TT_Sync: return ParseSyncExpr(p);
@@ -3978,12 +5959,12 @@ static FcExpr* ParsePrimary(FcParser* p) {
             if (PeekAt(p, 1)->type == TT_Sync) return ParseSyncExpr(p);
             Advance(p);
             innerCall = ParsePostfix(p);
-            if (innerCall->kind == EK_ConditionalAccessExpr && ((FcConditionalAccessExpr*)innerCall)->inner->kind == EK_CallExpr) {
+            if (innerCall->kind == EK_ConditionalAccessExpr && IsTakeCall(((FcConditionalAccessExpr*)innerCall)->inner)) {
                 FcConditionalAccessExpr* ca = (FcConditionalAccessExpr*)fcNodeDup(p->ctx, innerCall, sizeof(FcConditionalAccessExpr));
                 ca->inner = (FcExpr*)FC_NEW(C_, FcTryCallExpr, .h = {EK_TryCallExpr, tok->line}, .call = ca->inner);
                 return (FcExpr*)ca;
             }
-            if (innerCall->kind != EK_CallExpr) Error(p, "Expected 'sync', 'process' or a function call after 'try'", tok);
+            if (!IsTakeCall(innerCall)) Error(p, "'try' in an expression stands before 'sync', 'process', 'take', 'delete' or a call of TakeTo, TakeLocal, TakeUpwards or TakeGlobal; an exception is caught with 'catch' ('catch F()' gives undefined when F throws) or 'try { ... } catch (e) { ... }'", tok);
             return (FcExpr*)FC_NEW(C_, FcTryCallExpr, .h = {EK_TryCallExpr, tok->line}, .call = innerCall);
         }
         case TT_Dot: {
@@ -4030,12 +6011,12 @@ static FcExpr* ParsePrimary(FcParser* p) {
             FcTypeRef* classRef;
             int i;
             Advance(p);
-            if (IsTypeKeyword(Peek(p)->type) || (Check(p, TT_Identifier) && PeekAt(p, 1)->type == TT_LBracket)) {
+            if (IsTypeKeywordAt(p, 0) || (Check(p, TT_Identifier) && PeekAt(p, DottedNameLength(p))->type == TT_LBracket)) {
                 const char* elementTypeName;
                 FcTypeRef* elementType;
                 FcList* sizeExprs;
-                if (Check(p, TT_KwByte) || Check(p, TT_KwWord)) {
-                    bool words = Advance(p)->type == TT_KwWord;
+                if (Check(p, TT_KwByte) || IsWordTypeAt(p, 0)) {
+                    bool words = Advance(p)->type != TT_KwByte;
                     FcList* bufSizeExprs = ParseArrayRanks(p);
                     if (bufSizeExprs->count == 0) Error(p, "Expected '[' after 'byte' in 'new'", Peek(p));
                     if (bufSizeExprs->count > 1 || bufSizeExprs->items[0] == NULL)
@@ -4049,6 +6030,9 @@ static FcExpr* ParsePrimary(FcParser* p) {
                 if (sizeExprs->count == 0) Error(p, "Expected '[' after the array element type in 'new'", Peek(p));
                 return (FcExpr*)FC_NEW(C_, FcNewArrayExpr, .h = {EK_NewArrayExpr, tok->line}, .elementType = elementType, .sizeExprs = sizeExprs);
             }
+            if (GenericAhead(p, 0))
+                Error(p, S(p, "'new generic %s': an object is made with its type arguments ('new %s<int>()') - 'generic %s' is the type of a %s whatever its type arguments are",
+                    PeekAt(p, 1)->lexeme, PeekAt(p, 1)->lexeme, PeekAt(p, 1)->lexeme, PeekAt(p, 1)->lexeme), Peek(p));
             className = ParseTypeAnnotationName(p);
             typeArgRefs = Check(p, TT_Lt) ? ParseTypeArgRefs(p) : NULL;
             typeArgs = L(p);
@@ -4071,7 +6055,7 @@ static FcExpr* ParsePrimary(FcParser* p) {
             FcExpr* inner;
             if (!noShortLambda && IsParenLambda(p)) {
                 int lambdaLine = tok->line;
-                FcList* parms = ParseParamList(p, false);
+                FcList* parms = ParseLambdaParams(p);
                 return ParseLambdaTail(p, lambdaLine, parms, NULL);
             }
             Advance(p);
@@ -4085,22 +6069,126 @@ static FcExpr* ParsePrimary(FcParser* p) {
     }
 }
 
+/* ---- `map!T x`, `map! x`, `map!T x with { .f = v }` (mapping.c) ---- */
+/* may the value of a `map!T` start here? (`map!T` alone is the cast of a variable `map`) */
+static bool MapValueAhead(FcParser* p) {
+    const FcToken* k = Peek(p);
+    static const char* const infix[] = { "is", "as", "to", "on", "until", "with", "from", "in", "and", "or", "step", "relabel" };
+    size_t i;
+    if (k->newlineBefore && p->bracketDepth == 0) return false;
+    if (k->type == TT_LParen) return !TokensTouch(PeekAt(p, -1), k);
+    if (k->type == TT_This || k->type == TT_New || k->type == TT_Copy || k->type == TT_Flat) return true;
+    if (k->type != TT_Identifier) return false;
+    for (i = 0; i < sizeof infix / sizeof infix[0]; i++) if (streq(k->lexeme, infix[i])) return false;
+    return true;
+}
+static FcExpr* ParseMap(FcParser* p) {
+    int start = p->pos, line = Peek(p)->line, column = Peek(p)->column, i, k;
+    FcTypeRef* type = NULL;
+    FcExpr* value;
+    FcWithExpr* with = NULL;
+    FcUnaryExpr* u;
+    FcMaps* maps = (FcMaps*)p->ctx->maps;
+    FcMapSite* site;
+    FcList* args;
+    FcExpr* made;
+    Advance(p);
+    if (TokensTouch(Peek(p), PeekAt(p, 1))) {
+        Advance(p);
+        if (!CastTargetAt(p, 0)) { p->pos = start; return NULL; }
+        type = ParseTypeRef(p, true);
+    } else Advance(p);
+    if (!MapValueAhead(p)) { p->pos = start; return NULL; }
+    value = ParseUnary(p);
+    if (value->kind == EK_WithExpr && ((FcWithExpr*)value)->copy == UOP__NONE) {
+        with = (FcWithExpr*)fcNodeDup(p->ctx, value, sizeof(FcWithExpr));
+        with->h.line = line;
+        with->copy = UOP_Map;
+        value = with->source;
+    }
+    u = (FcUnaryExpr*)mkUnary(p, line, UOP_Map, value);
+    u->typedCopy = true;
+    u->copyType = type;
+    u->mapKey = S(p, "%d:%d:%d", p->mapSource, line, column);
+    made = (FcExpr*)u;
+    if (maps != NULL && maps->again && (site = (FcMapSite*)fcDictGet(maps->sites, u->mapKey)) != NULL) {
+        if (site->copies) {
+            if (with == NULL) return mkUnary(p, line, UOP_DeepCopy, value);
+            with->source = value;
+            with->copy = UOP_DeepCopy;
+            return (FcExpr*)with;
+        }
+        args = L(p);
+        LA(p, args, value);
+        if (with != NULL) {
+            FcList* rest = L(p);
+            for (i = 0; i < site->toConstructor->count; i++)
+                for (k = 0; k < with->sets->count; k++) if (streq(((FcWithSet*)with->sets->items[k])->name, (const char*)site->toConstructor->items[i])) { LA(p, args, ((FcWithSet*)with->sets->items[k])->value); break; }
+            for (k = 0; k < with->sets->count; k++) {
+                bool taken = false;
+                for (i = 0; i < site->toConstructor->count; i++) if (streq(((FcWithSet*)with->sets->items[k])->name, (const char*)site->toConstructor->items[i])) taken = true;
+                if (!taken) LA(p, rest, with->sets->items[k]);
+            }
+            with->sets = rest;
+        }
+        made = mkCall(p, line, mkMember(p, line, mkIdent(p, line, site->className), site->method), args, NULL, NULL);
+    }
+    if (with == NULL) return made;
+    with->source = made;
+    return (FcExpr*)with;
+}
+/* the class of the methods the `map!` of a source call (the second run of the front end) */
+static void ParseMapClasses(FcCtx* c, FcList* into, int source, const char* fileName) {
+    FcMaps* maps = (FcMaps*)c->maps;
+    int i, k;
+    if (maps == NULL || !maps->again) return;
+    for (i = 0; i < maps->sources->count; i++) {
+        FcMapSource* s = (FcMapSource*)maps->sources->items[i];
+        FcTokens tokens;
+        FcParser* parser;
+        FcList* made;
+        if (s->source != source) continue;
+        tokens = fcTokenizeFc8(c, s->text);
+        for (k = 0; k < tokens.count; k++) {
+            int line = tokens.items[k].line - 1;
+            if (line >= 0 && line < s->lines->count) tokens.items[k].line = (int)(intptr_t)s->lines->items[line];
+        }
+        parser = fcParserNew(c, tokens);
+        parser->sourceIndex = source;
+        parser->fileName = fileName;
+        made = ParseProgram(parser);
+        for (k = 0; k < made->count; k++) fcListAdd(c, into, made->items[k]);
+    }
+}
+
 /* the expression of a `{...}` of a format string: lexed and parsed on its own; an error becomes one of the format string */
 typedef struct FcInterpolationJob { FcParser* outer; FcToken* tok; FcSegment* seg; FcExpr* result; FcTokens innerTokens; } FcInterpolationJob;
 
+/* the tokens of the expression get their places in the source: the string stands in one line, the expression starts at the column of its segment */
+static void PlaceTokens(FcTokens* ts, int line, int columns) {
+    int i, k;
+    for (i = 0; i < ts->count; i++) {
+        FcToken* t = &ts->items[i];
+        t->line += line - 1; t->column += columns;
+        if (t->type == TT_InterpolatedStringLiteral && t->segments)
+            for (k = 0; k < t->segments->count; k++) ((FcSegment*)t->segments->items[k])->column += columns;
+    }
+}
 static void fcParseInterpolationExpr(FcInterpolationJob* job) {
     FcParser* p = job->outer;
     FcCtx* c = p->ctx;
     const char* volatile message = NULL;
     FC_TRY(c) {
         job->innerTokens = fcTokenizeFc8(c, job->seg->text);
+        PlaceTokens(&job->innerTokens, job->tok->line, job->seg->column - 1);
     } FC_CATCH(c) {
         if (c->err.kind != FC_ERR_LEX) fcRethrow(c);
-        message = fcFmt(c, "Invalid expression in a format string: %s (%d:%d)", c->err.message, c->err.line, c->err.column);
+        message = fcFmt(c, "Invalid expression in a format string: %s (%d:%d)", c->err.message, c->err.line + job->tok->line - 1, c->err.column + job->seg->column - 1);
     } FC_END_TRY;
     if (message) Error(p, message, job->tok);
     FC_TRY(c) {
         FcParser* innerParser = fcParserNew(c, job->innerTokens);
+        innerParser->mapSource = p->mapSource;
         job->result = ParseExpression(innerParser);
         if (!Check(innerParser, TT_Eof))
             Error(innerParser, "Unexpected further tokens after the expression in a format string interpolation (is an operator missing, or is a ':' not enclosed in parentheses by mistake?)",
@@ -4142,7 +6230,7 @@ static FcExpr* ParseLambda(FcParser* p) {
     FcList* parms;
     FcExpr* onTarget = NULL;
     Expect(p, TT_Func, "Expected 'func'");
-    parms = ParseParamList(p, false);
+    parms = ParseLambdaParams(p);
     if (Match(p, TT_On)) {
         p->suppressShortLambda = true;
         onTarget = ParsePostfix(p);
@@ -4199,7 +6287,7 @@ static FcExpr* ParseProbe(FcParser* p) {
         FcBlockStmt* body = ParseBlock(p);
         handler = mkLambda(p, line, ImplicitProbeParams(p), NULL, body, true);
     } else if (Check(p, TT_Arrow)) handler = ParseLambdaTail(p, line, ImplicitProbeParams(p), NULL);
-    else if (IsParenLambda(p)) { FcList* parms = ParseParamList(p, false); handler = ParseLambdaTail(p, line, parms, NULL); }
+    else if (IsParenLambda(p)) { FcList* parms = ParseLambdaParams(p); handler = ParseLambdaTail(p, line, parms, NULL); }
     else handler = ParseExpression(p);
     return (FcExpr*)FC_NEW(C_, FcProbeExpr, .h = {EK_ProbeExpr, line}, .target = target, .member = member, .isChanging = changing, .handler = handler);
 }
@@ -4230,18 +6318,21 @@ static FcExpr* ParseLambdaTail(FcParser* p, int line, FcList* parms, FcExpr* onT
     FcList* uses;
     bool expressionBody;
     FcLambdaExpr* lambda;
+    int savedPatternCond = p->patternCond;
     Expect(p, TT_Arrow, "Expected '=>' in the lambda");
     LA(p, p->captureUses, L(p));
     pPushCleanup(p, CL_CAPTURE_USES, 0, false, NULL);
     expressionBody = !Check(p, TT_LBrace);
+    p->patternCond = 0;   /* (a pattern in the body of a lambda belongs to a statement there) */
     if (Check(p, TT_LBrace)) body = ParseBlock(p);
     else {
         int exprLine = Peek(p)->line;
         FcExpr* value = ParseExpression(p);
         body = mkBlock(p, exprLine, L1(p, mkReturn(p, exprLine, value)));
     }
+    p->patternCond = savedPatternCond;
     pPopCleanup(p);
-    uses = PopCaptureUses(p);
+    uses = PopCaptureUses(p, body, parms);
     lambda = (FcLambdaExpr*)mkLambda(p, line, parms, onTarget, body, true);
     lambda->captureModes = uses->count > 0 ? uses : NULL;
     lambda->expressionBody = expressionBody;

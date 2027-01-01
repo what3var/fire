@@ -1,0 +1,27 @@
+18
+now a string
+3.5
+7 3.5
+1 two 3.5 undefined
+100
+5
+101
+40
+300
+3
+e
+Array index 7 out of range (length 4).
+Array index 7 out of range (length 4).
+Array index -1 out of range (length 3).
+Array index 5 out of range (length 3).
+An element of an array of int must be an int (or undefined), not String.
+An index must be an int, not String.
+An index must be an int, not String.
+An index must be an int, not Float.
+String index 9 out of range (length 4).
+Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
+67
+Array index 3 out of range (length 3).
+1
+Access to a destroyed array.
+Access to a destroyed array.

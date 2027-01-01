@@ -1,0 +1,92 @@
+== 2
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
+== 3
+Add | (string key, Person value)
+Clear | ()
+ContainsKey | (string key) \u2192 bool
+ContainsValue | (Person value) \u2192 bool
+== 4
+Add | (Person value)
+Clear | ()
+Contains | (Person value) \u2192 bool
+Count | Property : defined int
+== 5
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
+== 6
+Friend | Field : Person
+== 7
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
+== 8
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
+== 9
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
+== 10
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
+== 11
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
+== 12
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
+== 13
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
+== 14
+Message | Property : string
+== 15
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
+== 16
+X | Field : int
+Y | Field : int
+== 17
+X | Field : int
+Y | Field : int
+== 18
+Color.Red | Enum Color
+Color.Green | Enum Color
+Color.Blue | Enum Color
+c:  | named argument
+== 19
+Color.Red | Enum Color
+Color.Green | Enum Color
+Color.Blue | Enum Color
+c
+== 20
+Person | Class
+Point | Class
+AccessDeniedException | Class
+ArgumentException | Class
+== 21
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
+== 22
+== 23

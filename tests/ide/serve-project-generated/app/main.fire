@@ -1,0 +1,12 @@
+#import "ui"
+#import "panels"
+namespace App {
+    class Shell : ShellBase {
+        public string Caption() { return this.t.Text + new Person().Name + new Panels.Side().Caption() + this.bar.back.Text }
+    }
+    [Markup]
+    class Bar : BarBase {
+    }
+}
+print(new App.Shell().Caption())
+print(missingHere)

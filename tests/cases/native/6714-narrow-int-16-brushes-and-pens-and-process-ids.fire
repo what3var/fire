@@ -1,0 +1,20 @@
+// The number of a brush or a pen has a slot and how often it was given away (more than 16 bits); the id of a process fits no `int` of 16 bits either.
+#intwidth 16
+#import "graphics"
+#import "process"
+var fb = new Framebuffer(8, 8)
+var r = new Renderer(fb)
+int[64] first = 0
+for (var i = 0; i < 300; i++) {
+    var b = new SolidBrush(255 + 256 * (i % 2))
+    var p = new Pen(i, 1)
+    if (i == 0) { first = b.Id }
+    r.FillRect(0, 0, 8, 8, b)
+    r.DrawLine(0, 0, 7, 7, p)
+    if (i == 299) { print(b.Id != first); print(b.Id > 40000); print(p.Id > 40000) }
+    delete b
+    delete p
+}
+int[64] me = Process.CurrentId
+print(me > 0 && Process.IsAlive(me))
+//# name: #intwidth 16: the numbers of brushes and pens, the id of the process

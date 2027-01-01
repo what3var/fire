@@ -35,6 +35,20 @@ not for answers that must be right.
 The products use AVX2 (x86-64, chosen when the processor has it) or NEON (ARM64); elsewhere plain C. `model.Kernels` says which. The engine was
 checked against llama.cpp (the same tokens and the five most likely next tokens for Qwen 2.5, 3 and 3.5; LFM 3 by its perplexity on English text).
 
+## The model
+
+A `Model` is a loaded file. The sessions use it, so it has to live as long as they do.
+
+| Member | |
+| --- | --- |
+| `new AI.Model(path)` | loads the file; `AI.AIException` when it cannot be read |
+| `Close()` | frees the model and its sessions (the destructor does it too) |
+| `Name`, `Architecture` | what the file says about itself (`qwen35`, `lfm3`, ...) |
+| `ContextLength`, `VocabularySize`, `Layers`, `Parameters` | the tokens it can hold at most, the size of its vocabulary, its layers and its number of parameters |
+| `CountTokens(text)` | the number of tokens of a text (a control token such as `<|im_start|>` written in it counts as one) |
+| `ChatTemplate`, `StartText` | the chat template of the file (Jinja text; `AI.Chat` writes the ChatML itself) and the text of its start token (`""`: none) |
+| `Kernels` | what computes the products here: `AVX2`, `NEON` or `C` |
+
 ## Sessions
 
 A `Session` holds the **cache** of what the model has read (`context` tokens: prompt and answer together, 2048 by default). A prompt that starts like
@@ -51,7 +65,7 @@ that left out its oldest turns) does not compute the instructions again.
 | `Take()` | the text written since the last call (whole characters only) |
 | `State`, `Busy` | `Idle`, `Prompt` (reading the prompt), `Generating`, `Done`, `Failed` (`Error`), `Cancelled` |
 | `Cancel()` | stops the job after the token it is working on |
-| `StartChoice(prompt, options, perToken)`, `Choice`, `Score(i)` | weighs the options as continuations of the prompt: `Choice` is the most likely, `Score` its log-probability |
+| `StartChoice(prompt, options, perToken)`, `Choice`, `Score(index)` | weighs the options as continuations of the prompt: `Choice` is the most likely, `Score` its log-probability |
 | `Complete(prompt, settings)`, `Ask(system, question, settings)`, `Choose(prompt, options)` | the same, waiting for the result |
 | `PromptTokens`, `PromptDone`, `PromptReused`, `Generated`, `PromptMilliseconds`, `GenerateMilliseconds`, `TokensPerSecond` | for a progress bar and statistics - also while the job runs (`PromptDone` grows while the prompt is read; `PromptReused`: the tokens that came from the cache) |
 | `EndReason` | why the text ended: `AI.End.Model` (the model ended it), `MaxTokens`, `Context` (the context was full), `StopText`, `Cancelled`, `Failed` |
@@ -61,7 +75,7 @@ that left out its oldest turns) does not compute the instructions again.
 
 A user interface starts a job and takes the text in its timer or frame loop:
 
-```fire
+```fire fragment
 session.Start(AI.Chat.Question("", question))
 // ... in the timer of the window:
 if (session.Busy || session.State == AI.State.Done) { bubble.Text += session.Take() }

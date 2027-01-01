@@ -1,0 +1,192 @@
+#import "ui"
+#import "i18n"
+#import "filesystem"
+#import "circuits.ui"
+
+namespace SparkSimulation {
+    // A row of the list: a circuit, one of its parts, or a note ("there are none").
+    class PartRow {
+        // "circuit", "part", "note"
+        public string Kind = ""
+        public string Path = ""
+        public string Name = ""
+        public string About = ""
+        public bool Ticked = false
+        // it is on the page already
+        public bool There = false
+        construct(string kind, string path, string name, string about = "") {
+            this.Kind = kind
+            this.Path = path
+            this.Name = name
+            this.About = about
+        }
+    }
+
+    // The list: a click (or Space, Enter) ticks a row; the row of a circuit ticks all of its parts.
+    [Markup]
+    class PartRows : UI.ListBox {
+        public undefined lambda OnTicked
+        construct() : base(0, 0, -1, -1) { }
+
+        public override defined int RowHeight(UI.Root root) { return UI.M.Max(base.RowHeight(root), 28) }
+
+        // The parts below the row of a circuit.
+        List<SparkSimulation.PartRow> PartsAt(defined int index) {
+            var out = new List<SparkSimulation.PartRow>()
+            for (var i = index + 1; i < this.Items.Count; i = i + 1) {
+                SparkSimulation.PartRow r = this.Items[i]!SparkSimulation.PartRow
+                if (r.Kind == "circuit") { break }
+                if (r.Kind == "part" && !r.There) { out.Add(r) }
+            }
+            return out
+        }
+        bool IsTicked(defined int index) {
+            SparkSimulation.PartRow r = this.Items[index]!SparkSimulation.PartRow
+            if (r.Kind != "circuit") { return r.Ticked || r.There }
+            var parts = this.PartsAt(index)
+            foreach (p in parts) { if (!p.Ticked) { return false } }
+            return parts.Count > 0
+        }
+        public undefined Tick(defined int index) {
+            if (index < 0 || index >= this.Items.Count) { return }
+            SparkSimulation.PartRow r = this.Items[index]!SparkSimulation.PartRow
+            if (r.Kind == "part" && !r.There) { r.Ticked = !r.Ticked }
+            if (r.Kind == "circuit") {
+                var ticked = !this.IsTicked(index)
+                foreach (p in this.PartsAt(index)) { p.Ticked = ticked }
+            }
+            this.Invalidate()
+            var f = this.OnTicked
+            if (f != undefined) { f() }
+        }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            base.MouseDown(root, button, px, py)
+            if (button == 1 && !this.OverBar(px, py)) { this.Tick(this.RowAt(root, px, py)) }
+        }
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key == UI.Keys.Space || key == UI.Keys.Enter) { this.Tick(this.SelectedIndex) } else { base.KeyDown(root, key, mod) }
+        }
+
+        public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+            SparkSimulation.PartRow r = item!SparkSimulation.PartRow
+            var ty = y + (h - this.TextHeight(root)) / 2
+            var dim = root.Theme.TextDisabled
+            if (r.Kind == "note") {
+                this.DrawString(root, x + 30, ty, r.Name, dim)
+                return
+            }
+            var left = x + (r.Kind == "circuit" ? 6 : 30)
+            if (r.Kind == "part" || this.PartsAt(index).Count > 0) {
+                var ticked = this.IsTicked(index)
+                root.Box(left, y + (h - 14) / 2, 14, 14, ticked && !r.There ? root.Theme.Accent : root.Theme.Back, root.Theme.Border, 3)
+                if (ticked) {
+                    var pen = new Pen((r.There ?? false) ? UI.Theme.ColorOf(dim, 0) : UI.Theme.ColorOf(root.Theme.AccentText, 0), 2)
+                    root.Renderer.DrawLine(left + 3, y + h / 2, left + 6, y + h / 2 + 3, pen)
+                    root.Renderer.DrawLine(left + 6, y + h / 2 + 3, left + 11, y + h / 2 - 3, pen)
+                }
+            }
+            if (r.Kind == "circuit") { this.DrawBoldString(root, left + 22, ty, r.Name, textColor) } else { this.DrawString(root, left + 22, ty, r.Name, r.There ? dim : textColor) }
+            this.DrawString(root, x + w - this.TextWidth(root, r.About) - 10, ty, r.About, dim)
+        }
+    }
+
+    // The dialog: it floats over the page until Add, Cancel, Escape or a click beside it.
+    [Markup]
+    class AddView : AddViewBase {
+        SparkSimulation.SimEditor editor
+        // every circuit and part, also those the search hides (their check marks stay)
+        List<SparkSimulation.PartRow> all = new List<SparkSimulation.PartRow>(Owns.Values)
+
+        public UI.TextBox Search { get { return this.search } }
+        public SparkSimulation.PartRows Rows { get { return this.rows } }
+
+        public undefined Fill(SparkSimulation.SimEditor editor) {
+            this.editor = editor
+            this.rows.OnTicked = func () on this => { this.Count() }
+            foreach (f in SparkSimulation.Files.Biscuits(editor.Document.Path)) {
+                string path = f
+                this.all.Add(new SparkSimulation.PartRow("circuit", path, IO.Path.GetFileNameWithoutExtension(path), SparkSimulation.Files.Relative(editor.Document.Path, path)))
+                var shown = 0
+                var unnamed = 0
+                try {
+                    var circuit = new Circuits.Circuit("add")
+                    circuit.Schematic.Load(IO.File.ReadAllText(path))
+                    foreach (e in circuit.Schematic.Elements()) {
+                        if (!UI.CircuitFace.Knows(e.Type)) { continue }
+                        if (e.Name == "") {
+                            unnamed = unnamed + 1
+                            continue
+                        }
+                        var row = new SparkSimulation.PartRow("part", path, e.Name, e.Type)
+                        row.There = editor.Shows(path, e.Name)
+                        this.all.Add(take row)
+                        shown = shown + 1
+                    }
+                    if (unnamed > 0) { this.all.Add(new SparkSimulation.PartRow("note", path, I18n.Format("spark.simulation", "add.unnamed", "count", unnamed))) }
+                    else if (shown == 0) { this.all.Add(new SparkSimulation.PartRow("note", path, SparkSimulation.SimEditor.T("add.nothing"))) }
+                } catch (Exception e) { this.all.Add(new SparkSimulation.PartRow("note", path, e.Message)) }
+            }
+            if (this.all.Count == 0) { this.all.Add(new SparkSimulation.PartRow("note", "", SparkSimulation.SimEditor.T("add.noCircuits"))) }
+            var devices = editor.Host == undefined ? undefined : editor.Host.Devices
+            var names = editor.BusDevices()
+            if (devices != undefined) { foreach (n in devices.Names()) { if (!names.Contains(n)) { names.Add(n) } } }
+            if (names.Count > 0) { this.all.Add(new SparkSimulation.PartRow("circuit", "device:", SparkSimulation.SimEditor.T("add.devices"))) }
+            foreach (n in names) {
+                var row = new SparkSimulation.PartRow("part", "device:", n, (devices == undefined || devices.Find(n) == undefined ? "" : devices.Find(n).Title))
+                row.There = editor.Shows("device:", n)
+                this.all.Add(take row)
+            }
+            this.Filter()
+            this.Count()
+        }
+
+        // The rows the search leaves: the parts whose name or kind has the text, and those of a circuit whose name has it.
+        undefined Filter() {
+            var text = this.search.Text.Trim().ToLower()
+            var shown = new List<any>()
+            SparkSimulation.PartRow head = undefined
+            var whole = false
+            foreach (r in this.all) {
+                if (r.Kind == "circuit") {
+                    head = r
+                    whole = text == "" || r.Name.ToLower().IndexOf(text) >= 0
+                    if (whole) { shown.Add(r) }
+                    continue
+                }
+                if (whole || text == "") { shown.Add(r) }
+                else if (r.Kind == "part" && (r.Name.ToLower().IndexOf(text) >= 0 || r.About.ToLower().IndexOf(text) >= 0)) {
+                    if (shown.IndexOf(head) < 0) { shown.Add(head) }
+                    shown.Add(r)
+                }
+            }
+            this.rows.SetItems(take shown)
+        }
+
+        List<string> Ticked() {
+            var out = new List<string>()
+            foreach (r in this.all) { if (r.Kind == "part" && r.Ticked) { out.Add(r.Path + "|" + r.Name) } }
+            return out
+        }
+        undefined Count() {
+            var n = this.Ticked().Count
+            this.count.Text = I18n.Format("spark.simulation", "add.count", "count", n)
+            this.add.Enabled = n > 0
+        }
+
+        public override undefined SearchChanged(any sender) { this.Filter() }
+        public override undefined CancelClicked(any sender) { this.editor.CloseAdd() }
+        public override undefined AddClicked(any sender) {
+            var what = this.Ticked()
+            var e = this.editor
+            e.AddElements(what)
+            e.CloseAdd()
+        }
+
+        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
+            this.Background = root.Theme.Panel
+            this.Pen = root.Theme.Border
+            base.Draw(root, ax, ay)
+        }
+    }
+}

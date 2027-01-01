@@ -1,20 +1,20 @@
-class Exception { string message; construct(string message = "") { this.message = message } }
+class Exception { public string message; construct(string message = "") { this.message = message } }
 class Box {
-    int v
+    public int v
     construct(int v) { this.v = v }
 }
 actor Counter {
-    int n
-    Box box
+    public int n
+    public Box box
     construct() { this.n = 0; this.box = new Box(7) }
-    undefined Add(int k) { this.n += k }
-    int Get() { return this.n }
-    Box Fresh() { return new Box(this.n * 10) }
-    Box Mine() { return this.box }
-    string Text() { return "n=" + this.n }
-    int[] Arr() { return [1, 2, this.n] }
-    int Fail() { throw new Exception("kaputt " + this.n) }
-    int Take(Box b) { return b.v + this.n }
+    public undefined Add(int k) { this.n += k }
+    public int Get() { return this.n }
+    public Box Fresh() { return new Box(this.n * 10) }
+    public Box Mine() { return this.box }
+    public string Text() { return "n=" + this.n }
+    public int[] Arr() { return [1, 2, this.n] }
+    public int Fail() { throw new Exception("kaputt " + this.n) }
+    public int Take(Box b) { return b.v + this.n }
 }
 var c = new Counter()
 fire with c {

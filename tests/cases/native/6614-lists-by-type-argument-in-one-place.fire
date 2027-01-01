@@ -1,0 +1,43 @@
+// `list[i]`, `list[i] = v`, Add of one place with lists of several type arguments, of a subclass and a list that owns its elements
+class Item { public int N; construct(int n) { this.N = n } destruct() { print("- " + this.N) } }
+class Ints : List<int> { construct() : base() { } }
+class F {
+    public static string Try(any lambda f) { try { return "" + f() } catch (e) { return e.Message } }
+    public static undefined Fill(any l, any v) { for (var i = 0; i < 10; i++) { l.Add(v) } }
+    public static any Get(any l, any i) { return l[i] }
+    public static undefined Set(any l, any i, any v) { l[i] = v }
+}
+var ints = new List<int>()
+var floats = new List<float>()
+var bytes = new List<byte>()
+var lengths = new List<int:cm>()
+var texts = new List<string>()
+var anys = new List<any>()
+var sub = new Ints()
+var maybe = new List<defined int>()
+any all[] = [ints, floats, bytes, lengths, texts, anys, sub, maybe]
+any firsts[] = [1, 1.5, 200, 3cm, "t", undefined, 5, 6]
+for (var k = 0; k < all.length; k++) { F.Fill(all[k], firsts[k]) }
+for (var k = 0; k < all.length; k++) {
+    var l = all[k]
+    print("" + k + " " + F.Get(l, 9) + " " + F.Try(() => F.Get(l, 100)) + " " + F.Try(() => { F.Set(l, 0, 9); return F.Get(l, 0) }) + " " + F.Try(() => { F.Set(l, 0, 2.5); return F.Get(l, 0) }))
+    print("  " + F.Try(() => { F.Set(l, 0, 300); return F.Get(l, 0) }) + " " + F.Try(() => { F.Set(l, 0, 1m); return F.Get(l, 0) }) + " " + F.Try(() => { F.Set(l, 0, undefined); return F.Get(l, 0) }) + " " + F.Try(() => { F.Set(l, 0, "x"); return F.Get(l, 0) }))
+}
+{
+    var items = new List<Item>()
+    for (var i = 0; i < 3; i++) { items.Add(new Item(i)) }
+    items[1] = new Item(10)
+    Item kept = items[0]
+    delete kept
+    try { print(F.Get(items, 0)) } catch (e) { print(e.Message) }
+    print("" + items[1].N + items[2].N)
+    print(items.Count)
+}
+print("end")
+var table = new Dictionary<string, int>()
+var byNumber = new Dictionary<int, int>()
+for (var i = 0; i < 40; i++) { table["k" + (i % 7)] = i; byNumber[i % 5] = i }
+table["k1"]++
+byNumber[3] += 100
+print("" + table["k0"] + " " + table["k1"] + " " + byNumber[3] + " " + byNumber[4] + " " + table.Count + " " + byNumber.Count)
+//# name: VM: lists and dictionaries of several type arguments in one place, owned elements

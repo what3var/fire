@@ -1,0 +1,14 @@
+title: foreach with a try in its body and a call on a value behind any - the classes of the prelude are in another module (static, shared)
+# (behind a `try` the loop took itself for one that counts an index and ended at once; `w.Key` read the key as a number, as a class of the program gives numbers)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared
+forge bytecode $CASE/app.fire -o $OUT/app.fbc
+vm $OUT/app.fbc
+expect $CASE/app.expected
+forge build $CASE/app.fire --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $CASE/app.expected
+forge build $CASE/app.fire --engine native --toolchain gcc --linkage shared -o $OUT/shared/app
+run $OUT/shared/app
+expect $CASE/app.expected

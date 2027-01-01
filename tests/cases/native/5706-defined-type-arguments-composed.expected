@@ -1,0 +1,30 @@
+True
+True
+d: Parameter 'value' is of type T (defined int) and never undefined.
+undefined
+undefined
+undefined
+True
+True
+undefined
+0
+Red
+0m
+undefined/
+True
+False
+int 3
+int 3
+generic a
+int 4
+id: Parameter 'x' is of type T (defined int) and never undefined.
+True
+dict: Parameter 'value' is of type V (defined int) and never undefined.
+a1
+1
+1
+copy: Parameter 'value' is of type T (defined int) and never undefined.
+ea: Cannot convert a value of type 'IEnumerable<int>' to 'IEnumerable<defined int>'.
+1
+1
+nn: Cannot convert a value of type 'List<int>' to 'List<defined int>'.

@@ -1,0 +1,131 @@
+- 3 resumed
+  Expected unit 'cm', got: (no unit).
+1cm
+typed 1
+  Expected unit 'cm', got: (no unit).
+1cm
+any 1
+  Expected unit 'cm', got: (no unit).
+1cm
+this 1
+  Expected unit 'cm', got: (no unit).
+1cm
+static 1
+  Expected unit 'cm', got: (no unit).
+1cm
+property 1
+  Expected unit 'cm', got: (no unit).
+1cm
+property of an any 1
+  Expected unit 'm', got: (no unit).
+1m
+float 1
+  Expected unit 'cm', got: (no unit).
+  again: Field access on a value of type Undefined which is not an object.
+with 2
+  Expected unit 'cm', got: (no unit).
+1cm
+variable 1
+  Expected unit 'cm', got: (no unit).
+1cm
+element 1
+  Expected unit 'cm', got: (no unit).
+1cm
+element of an any 1
+  Expected unit 'cm', got: (no unit).
+1cm
+element of 16 bits 1
+  Expected unit 'cm', got: (no unit).
+1cm
+element without a width 1
+- 3s resumed
+  Expected unit 'cm', got: s.
+1cm
+typed 1
+  Expected unit 'cm', got: s.
+1cm
+any 1
+  Expected unit 'cm', got: s.
+1cm
+this 1
+  Expected unit 'cm', got: s.
+1cm
+static 1
+  Expected unit 'cm', got: s.
+1cm
+property 1
+  Expected unit 'cm', got: s.
+1cm
+property of an any 1
+  Expected unit 'm', got: s.
+1m
+float 1
+  Expected unit 'cm', got: s.
+  again: Field access on a value of type Undefined which is not an object.
+with 2
+  Expected unit 'cm', got: s.
+1cm
+variable 1
+  Expected unit 'cm', got: s.
+1cm
+element 1
+  Expected unit 'cm', got: s.
+1cm
+element of an any 1
+  Expected unit 'cm', got: s.
+1cm
+element of 16 bits 1
+  Expected unit 'cm', got: s.
+1cm
+element without a width 1
+- 200cm resumed
+  200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+1cm
+typed 1
+  200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+1cm
+any 1
+  200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+1cm
+this 1
+  200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+1cm
+static 1
+  200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+1cm
+property 1
+  200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+1cm
+property of an any 1
+2m
+float 0
+  200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+  again: Field access on a value of type Undefined which is not an object.
+with 2
+  200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+1cm
+variable 1
+  200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+1cm
+element 1
+  200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+1cm
+element of an any 1
+200cm
+element of 16 bits 0
+200cm
+element without a width 0
+  300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+1
+no unit 1
+  200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+0cm
+parameter 1
+  Expected unit 'cm', got: s.
+0
+parameter 1
+  200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+defined 0cm
+  Expected unit 'cm', got: s.
+defined 0
+1cm

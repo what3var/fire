@@ -1,0 +1,16 @@
+channel 30ms
+completion 30ms
+until 30ms
+cancel after 30ms
+channel 30
+completion 30
+until 30
+cancel after 30
+channel 00:00:00.0300000
+completion 00:00:00.0300000
+until 00:00:00.0300000
+cancel after 00:00:00.0300000
+channel: Receive expects a time value (5s, 200ms) or undefined.
+completion: Wait expects a time value (5s, 200ms) or undefined.
+channel: Receive expects a time value (5s, 200ms) or undefined.
+completion: Wait expects a time value (5s, 200ms) or undefined.

@@ -1,0 +1,237 @@
+// (copied into the project of the template Installer: what its own tests leave out)
+#import "testing"
+#import "time"
+#import "filesystem"
+#import "process"
+#import "i18n"
+#import "platform"
+
+namespace Installer {
+    class SetupTests {
+        static undefined Payloads(OwnHome home) {
+            foreach (version in ["1", "2"]) {
+                home.Write("pub" + version + "/Shop", "program " + version)
+                home.Write("pub" + version + "/Uninstall", "uninstaller")
+                for (int i = 0; i < 20; i++) { home.Write("pub" + version + "/lib/" + i + ".txt", version + " " + i) }
+            }
+        }
+        // Next until the work begins, then slices until `stop` says so. Gives what the counter of the files said meanwhile.
+        static List<string> WorkUntil(SetupWindow window, bool lambda<SetupWindow> stop) {
+            var files = new List<string>()
+            var start = DateTime.Now
+            while (!stop(window) && !(window.Page is of FailedPage) && !(window.Page is of DonePage) && (DateTime.Now - start).TotalSeconds < 60.0) {
+                var page = window.Page
+                window.OnTick()
+                if (window.Page == page && window.next.Visible && window.next.Enabled) { window.NextClicked(window.next) }
+                if (window.Page is of ProgressPage progress) {
+                    if (progress.count.Visible && !files.Contains(progress.count.Text)) { files.Add(progress.count.Text) }
+                    Sleep(1ms)
+                }
+            }
+            return files
+        }
+
+        [Test "cut off in the middle: the next start says so, takes it back and installs"]
+        [Parameters 40]
+        [Parameters 90]
+        [Parameters 130]
+        undefined Interrupted(defined int point) {
+            if (!OwnHome.Works) { return }
+            var home = new OwnHome()
+            Platform.Points.Reset()
+            SetupTests.Payloads(home)
+            RealTests.Walk(RealTests.Open(home.Path("pub1"), "1.0.0"))
+            var app = "home/.local/share/shop/"
+            Platform.Points.Reset(point)
+            var died = false
+            try { RealTests.Walk(RealTests.Open(home.Path("pub2"), "2.0.0")) } catch (Platform.PlatformException e) { died = true }
+            Platform.Points.Reset()
+            Testing.Assert.IsTrue(died)
+            var window = RealTests.Open(home.Path("pub2"), "2.0.0")
+            Testing.Assert.IsTrue(window.State.Installation.Interrupted && (window.Page!WelcomePage).interrupted.Visible)
+            Testing.Assert.AreEqual("welcome.title.Update, progress.title.Update, done.title", RealTests.Walk(window))
+            Testing.Assert.Contains("take it back", window.State.Installation.LogText)
+            Testing.Assert.IsTrue(home.Read(app + "Shop") == "program 2" && home.Read(app + "lib/19.txt") == "2 19")
+            Testing.Assert.IsFalse((RealTests.Open(home.Path("pub2"), "2.0.0").Page!WelcomePage).interrupted.Visible)
+            home.Leave()
+        }
+
+        [Test "a new installation that was cut off: its own files are no files of others"]
+        undefined InterruptedNew() {
+            if (!OwnHome.Works) { return }
+            var home = new OwnHome()
+            Platform.Points.Reset()
+            SetupTests.Payloads(home)
+            Platform.Points.Reset(60)
+            try { RealTests.Walk(RealTests.Open(home.Path("pub1"), "1.0.0")) } catch (Platform.PlatformException e) { }
+            Platform.Points.Reset()
+            var window = RealTests.Open(home.Path("pub1"), "1.0.0")
+            Testing.Assert.IsTrue((window.Page!WelcomePage).interrupted.Visible)
+            window.NextClicked(window.next)
+            Testing.Assert.IsFalse((window.Page!FolderPage).hint.Visible)
+            RealTests.Walk(window)
+            Testing.Assert.IsTrue(window.ExitCode == 0 && home.Read("home/.local/share/shop/Shop") == "program 1")
+            home.Leave()
+        }
+
+        [Test "the way back fails, too: the page does not say that everything is as before"]
+        undefined Halfway() {
+            if (!OwnHome.Works) { return }
+            var home = new OwnHome()
+            Platform.Points.Reset()
+            SetupTests.Payloads(home)
+            var window = RealTests.Open(home.Path("pub1"), "1.0.0")
+            window.State.Installation.OnLog = (string line) => { if (line.EndsWith("- roll back")) { Platform.Points.Reset(-1, 1) } }
+            Platform.Points.Reset(-1, 60)
+            RealTests.Walk(window)
+            Testing.Assert.IsTrue(window.State.Installation.Interrupted)
+            var page = window.Page!FailedPage
+            Testing.Assert.AreEqual(Texts.Text("failed.halfway"), page.after.Text)
+            Platform.Points.Reset()
+            home.Leave()
+        }
+
+        [Test "why it failed, and at which file"]
+        undefined Reasons() {
+            if (!OwnHome.Works) { return }
+            var home = new OwnHome()
+            Platform.Points.Reset()
+            SetupTests.Payloads(home)
+            // a folder stands where the shortcut goes
+            home.Write("home/Desktop/Shop.desktop/x", "")
+            var window = RealTests.Open(home.Path("pub1"), "1.0.0")
+            RealTests.Walk(window)
+            var page = window.Page!FailedPage
+            Testing.Assert.AreEqual(Texts.Text("reason.SystemChange"), page.text.Text)
+            Testing.Assert.AreEqual(home.Path("home/Desktop/Shop.desktop"), page.failedFile.Text)
+            Testing.Assert.IsTrue(page.after.Visible && page.after.Text == Texts.Text("failed.takenBack"))
+            Testing.Assert.IsTrue(page.filePart.Visible && IO.File.Exists(page.file.Text))
+            Testing.Assert.IsFalse(home.Has("home/.local/share/shop/Shop"))
+            home.Leave()
+        }
+
+        [Test "a real program without a window that uses the files"]
+        undefined Programs() {
+            if (!OwnHome.Works) { return }
+            var home = new OwnHome()
+            Platform.Points.Reset()
+            SetupTests.Payloads(home)
+            RealTests.Walk(RealTests.Open(home.Path("pub1"), "1.0.0"))
+            var folder = home.Path("home/.local/share/shop")
+            var user = Process.Start("/bin/sh", ["-c", "exec 3<'" + folder + "/lib/1.txt'; exec /bin/sleep 60"])
+            for (int k = 0; k < 100 && Platform.RunningProgram.Using(folder).Count == 0; k++) { Sleep(20ms) }
+            var window = RealTests.Open(home.Path("pub2"), "2.0.0")
+            window.NextClicked(window.next)
+            var page = window.Page!ProgramsPage
+            Testing.Assert.IsTrue(page.atOnce.Visible && !page.canAsk.Visible && page.close.Enabled && !window.next.Enabled)
+            Testing.Assert.Contains("sleep", page.atOnce.Text)
+            Sleep(1100ms)
+            window.OnTick()                                  // (looks again by itself)
+            Testing.Assert.IsTrue(window.Page == page)
+            page.CloseClicked(page.close)
+            user.WaitForExit()
+            Testing.Assert.AreEqual("programs.title, progress.title.Update, done.title", RealTests.Walk(window))
+            home.Leave()
+        }
+
+        // ---- for everybody: SETUP_ELEVATED is the same installer, built so that it takes itself for one with the rights of an administrator ----
+
+        static SetupWindow ForAll(OwnHome home) {
+            Environment.Set("SETUP_MACHINE", home.Path("machine"))
+            Platform.Elevation.Pretend = false
+            Platform.ElevatedRun.Starter = (string program, any args) => { return Process.Start(Environment.Get("SETUP_ELEVATED"), args) }
+            var window = RealTests.Open(home.Path("pub"), "1.0.0")
+            window.State.Installation.Scope = Platform.Scope.Machine
+            Testing.Assert.IsTrue(window.State.Installation.NeedsElevation)
+            return window
+        }
+        static undefined Leave(OwnHome home) {
+            Platform.ElevatedRun.Starter = undefined
+            Platform.Elevation.Pretend = undefined
+            home.Leave()
+        }
+
+        [Test "for everybody: another process installs, the window shows how far it is"]
+        undefined Machine() {
+            if (!OwnHome.Works) { return }
+            var home = new OwnHome()
+            for (int i = 0; i < 1500; i++) { home.Write("pub/lib/" + i + ".txt", "" + i) }
+            home.Write("pub/Shop", "program")
+            var window = SetupTests.ForAll(home)
+            var files = SetupTests.WorkUntil(window, (SetupWindow w) => { return false })
+            Testing.Assert.AreEqual("done.title", window.Page.Title(), window.State.Installation.LogText)
+            Testing.Assert.IsTrue(files.Count > 1, ", ".Join(files) + window.State.Installation.LogText)
+            Testing.Assert.IsTrue(IO.File.Exists(window.State.Installation.ProgramPath) && window.State.Installation.Folder.StartsWith(home.Path("machine")))
+            Testing.Assert.IsFalse(IO.Directory.Exists(home.Path("home/.local/share/shop")))
+            SetupTests.Leave(home)
+        }
+
+        [Test "for everybody: until the system has given the rights the page stays, with its button out of use and the pointer busy"]
+        undefined Waiting() {
+            if (!OwnHome.Works) { return }
+            var home = new OwnHome()
+            home.Write("pub/Shop", "program")
+            var window = SetupTests.ForAll(home)
+            // (who asks for the password takes half a second)
+            Platform.ElevatedRun.Starter = (string program, any args) => {
+                string all = "'" + Environment.Get("SETUP_ELEVATED") + "'"
+                foreach (a in args!string[]) { all = all + " '" + a + "'" }
+                return Process.Start("/bin/sh", ["-c", "sleep 0.5; exec " + all])
+            }
+            while (!window.State.Installation.Starting) {
+                window.State.LicenseAccepted = true
+                window.NextClicked(window.next)
+            }
+            var page = window.Page
+            var cycles = 0
+            while (window.State.Installation.Starting) {
+                Testing.Assert.IsTrue(window.Page == page && !window.next.Enabled && !window.back.Enabled && window.UIRoot.BusyCount == 1, window.Page.Title())
+                Testing.Assert.IsTrue(window.UIRoot.CursorFor(100, 100) == UI.Cursor.Wait && window.cancel.Enabled)
+                window.OnTick()
+                cycles = cycles + 1
+                Sleep(5ms)
+            }
+            Testing.Assert.IsTrue(cycles > 20 && window.Page is of ProgressPage && window.UIRoot.BusyCount == 0, "" + cycles + " " + window.Page.Title())
+            SetupTests.WorkUntil(window, (SetupWindow w) => { return false })
+            Testing.Assert.AreEqual("done.title", window.Page.Title(), window.State.Installation.LogText)
+            SetupTests.Leave(home)
+        }
+
+        [Test "for everybody: Cancel reaches the other process, and everything is taken back"]
+        undefined MachineCancel() {
+            if (!OwnHome.Works) { return }
+            var home = new OwnHome()
+            for (int i = 0; i < 1500; i++) { home.Write("pub/lib/" + i + ".txt", "" + i) }
+            home.Write("pub/Shop", "program")
+            var window = SetupTests.ForAll(home)
+            SetupTests.WorkUntil(window, (SetupWindow w) => { return w.State.Installation.Progress.Done > 0 })
+            Testing.Assert.IsTrue(window.cancel.Enabled)
+            window.CancelClicked(window.cancel)
+            SetupTests.WorkUntil(window, (SetupWindow w) => { return false })
+            Testing.Assert.AreEqual("failed.title.Cancelled", window.Page.Title(), window.State.Installation.LogText)
+            Testing.Assert.AreEqual(3, window.ExitCode)
+            Testing.Assert.IsFalse(IO.Directory.Exists(window.State.Installation.Folder))
+            SetupTests.Leave(home)
+        }
+
+        [Test "for everybody: the rights are refused, or anybody can write into the folder"]
+        undefined Refused() {
+            if (!OwnHome.Works) { return }
+            var home = new OwnHome()
+            home.Write("pub/Shop", "program")
+            var window = SetupTests.ForAll(home)
+            Platform.ElevatedRun.Starter = (string program, any args) => { return Process.Start("/bin/sh", ["-c", "exit 126"]) }
+            SetupTests.WorkUntil(window, (SetupWindow w) => { return false })
+            var page = window.Page!FailedPage
+            Testing.Assert.IsTrue(page.text.Text == Texts.Text("failed.NoRights") && !page.after.Visible && window.ExitCode == 5)
+            IO.Directory.CreateDirectory(home.Path("open"))
+            Process.Run("/bin/chmod", ["777", home.Path("open")])
+            window = SetupTests.ForAll(home)
+            window.State.Installation.Folder = home.Path("open/shop")
+            window.NextClicked(window.next)
+            Testing.Assert.IsFalse(window.next.Enabled)
+            Testing.Assert.AreEqual(Texts.Text("folder.WeakRights"), (window.Page!FolderPage).problem.Text)
+            SetupTests.Leave(home)
+        }
+    }
+}

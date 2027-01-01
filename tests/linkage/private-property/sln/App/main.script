@@ -1,0 +1,4 @@
+#import "Derived"
+#import "Base"
+print(new Derived.FancyField().Describe())
+print(new Base.Field().Describe())

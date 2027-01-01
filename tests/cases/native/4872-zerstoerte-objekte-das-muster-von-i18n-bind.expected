@@ -1,0 +1,9 @@
+round 0: de:ok de:cancel 9
+round 1: de:ok de:cancel 9
+round 2: de:ok de:cancel 9
+stale bindings equal to a new label: 0
+bindings: 4
+after sweep: 2 swept 10
+after switch: 2 handlers 0 swept 12
+fr:first fresh1 fresh2 fresh3 fresh4 fresh5 fresh6 fresh7 
+fr:keep watched 2

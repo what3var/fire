@@ -1,0 +1,288 @@
+// The screenshots of the repository (README, docs/images/spark-*.png, the block and the CAD editor), taken from spark itself:
+//   FIRE_REPO_SHOTS=<folder> forge test tools/spark/app/spark.fireproj --filter RepoShotsTests      (in the folder of the repository)
+// writes them there; without the variable the class does nothing. docs/images/README.md says which file goes where.
+#import "testing"
+#import "filesystem"
+
+class RepoShots {
+    public static string Folder() {
+        var f = Environment.Get("FIRE_REPO_SHOTS")
+        return f == undefined ? "" : f
+    }
+
+    // The window with a TrueType font, as big as the picture (headless it takes the size of the "screen").
+    public static SparkApp.MainWindow Window(string name, defined int width, defined int height) {
+        Environment.Set("FIRE_DISPLAY_SCREEN", width + "x" + height)
+        var w = SparkShots.Make("repo-" + name)
+        w.UIRoot.Theme.Font = "DejaVu Sans"
+        w.UIRoot.Theme.FontSize = 13
+        SparkShots.BeginFull(w)
+        w.Window.Fullscreen = true
+        w.Window.Cycle()
+        SparkShots.Settle(w)
+        return w
+    }
+
+    // A copy of a file or folder of the repository, so that spark writes nothing next to the original.
+    public static string Copy(string rel, string name) {
+        var root = IO.Path.Combine(IO.Path.GetTempPath(), "spark-repo-shots")
+        IO.Directory.CreateDirectory(root)
+        var to = IO.Path.Combine(root, name)
+        var from = IO.Path.Combine(IO.Directory.GetCurrentDirectory(), rel)
+        if (IO.File.Exists(from)) {
+            IO.File.WriteAllBytes(to, IO.File.ReadAllBytes(from))
+            return to
+        }
+        if (IO.Directory.Exists(to)) { IO.Directory.Delete(to, true) }
+        IO.Directory.CreateDirectory(to)
+        foreach (f in IO.Directory.GetFiles(from)) { IO.File.WriteAllBytes(IO.Path.Combine(to, IO.Path.GetFileName(f)), IO.File.ReadAllBytes(f)) }
+        return to
+    }
+
+    public static undefined OpenProject(SparkApp.MainWindow w, string path) {
+        w.Answer = path
+        w.OpenWorkspace(w)
+        w.Answer = undefined
+        RepoShots.Wait(w, 1500)
+    }
+
+    // The window without the panels the picture does not need: more room for the document.
+    public static undefined OnlyDocument(SparkApp.MainWindow w) {
+        foreach (p in [w.panelOutput, w.panelBuildLog, w.panelErrors, w.panelReferences, w.panelTests, w.panelThreads, w.panelStack, w.panelScope, w.panelRuntime, w.panelDevices]) { p.Hide() }
+        SparkShots.Settle(w)
+    }
+
+    public static undefined Wait(SparkApp.MainWindow w, defined int ms) {
+        w.Services.RunUntil(func () on w => {
+            UIRoot.Update()
+            return false
+        }, ms)
+        SparkShots.Settle(w)
+    }
+
+    public static undefined Save(SparkApp.MainWindow w, string name) {
+        SparkShots.Settle(w)
+        IO.File.WriteAllBytes(IO.Path.Combine(RepoShots.Folder(), name + ".png"), w.UIRoot.Framebuffer.ToPng())
+    }
+
+    // The window with the dialog in its middle: a dialog with a window of its own (the welcome dialog, the samples) is put onto the picture of the main one.
+    public static undefined SaveDialog(SparkApp.MainWindow w, string name) {
+        SparkShots.Settle(w)
+        var d = w.OpenDialog
+        var host = d.WindowHost
+        if (host != undefined) {
+            host.Root.Draw()
+            var fb = w.UIRoot.Framebuffer
+            var top = host.Root.Framebuffer
+            var r = new Renderer(fb)
+            var x = (fb.Width() - top.Width()) / 2
+            var y = (fb.Height() - top.Height()) / 2
+            r.Blit(top, x, y)
+            r.DrawRect(x - 1, y - 1, top.Width() + 2, top.Height() + 2, new Pen(0x7A7284, 1))
+        }
+        IO.File.WriteAllBytes(IO.Path.Combine(RepoShots.Folder(), name + ".png"), w.UIRoot.Framebuffer.ToPng())
+    }
+}
+
+class RepoShotsTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test]
+    undefined Dialogs() {
+        if (RepoShots.Folder() == "") { return }
+        var w = RepoShots.Window("dialogs", 1600, 1000)
+        foreach (s in ["Graphics and UI/Scene3D Models", "Circuits/AudioFuzz", "Graphics and UI/FxmlBinding"]) {
+            var dir = RepoShots.Copy("samples/" + s, IO.Path.GetFileName(s).Replace(" ", ""))
+            foreach (f in IO.Directory.GetFiles(dir)) { if (f.EndsWith(".fireproj")) { w.Settings.AddRecent(f) } }
+        }
+        w.ShowWelcome()
+        RepoShots.SaveDialog(w, "welcome")
+        w.OpenDialog.Press("cancel")
+        Environment.Set("FIRE_SAMPLES", IO.Path.Combine(IO.Directory.GetCurrentDirectory(), "samples"))
+        w.HelpSamples(w)
+        SparkShots.Settle(w)
+        SparkApp.SamplesDialog d = w.OpenDialog!SparkApp.SamplesDialog
+        d.Folder.Text = "/home/me/spark/samples"
+        RepoShots.SaveDialog(w, "samples")
+        d.Press("cancel")
+        Environment.Set("FIRE_SAMPLES", "")
+    }
+
+    [Test]
+    undefined Designer() {
+        if (RepoShots.Folder() == "") { return }
+        // (the design view asks the system for the font: that of the desktop settings of docs/images/README.md)
+        Environment.Set("FIRE_SYSTEM_THEME", "on")
+        foreach (size in [[1600, 1000], [1300, 820]]) {
+            var w = RepoShots.Window("designer", size[0], size[1])
+            var dir = RepoShots.Copy("samples/Graphics and UI/FxmlBinding", "FxmlBinding")
+            RepoShots.OpenProject(w, IO.Path.Combine(dir, "FxmlBinding.fireproj"))
+            RepoShots.OnlyDocument(w)
+            Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "Main.fxml")))
+            SparkMarkup.MarkupEditor m = w.ActiveDocument.Editor!SparkMarkup.MarkupEditor
+            Testing.Assert.IsTrue(F4.Drawn(w, m), "the design view did not draw")
+            RepoShots.Wait(w, 3000)
+            RepoShots.Save(w, "designer-" + size[0])
+        }
+        Environment.Set("FIRE_SYSTEM_THEME", "off")
+    }
+
+    [Test]
+    undefined Debugger() {
+        if (RepoShots.Folder() == "") { return }
+        foreach (size in [[1600, 1000], [1300, 820]]) {
+            var w = RepoShots.Window("debugger", size[0], size[1])
+            var dir = RepoShots.Copy("samples/Language/Ownership", "Ownership")
+            RepoShots.OpenProject(w, IO.Path.Combine(dir, "Ownership.fireproj"))
+            var path = IO.Path.Combine(dir, "main.fire")
+            Testing.Assert.IsTrue(w.OpenPath(path))
+            SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+            var line = 0
+            for (var i = 0; i < t.Code.LineCount; i++) { if (t.Code.GetLine(i).Contains("shelf.Put(")) { line = i } }
+            t.Code.GoTo(line, 0)
+            SparkShots.Key(w.UIRoot, 1073741890)
+            SparkShots.Key(w.UIRoot, 1073741886)
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.Stops >= 1 }, 60000), w.output.Text)
+            w.panelScope.Activate()
+            RepoShots.Wait(w, 1500)
+            RepoShots.Save(w, "debugger-" + size[0])
+            w.Runner.Stop()
+            RepoShots.Wait(w, 300)
+        }
+    }
+
+    [Test]
+    undefined MarkdownAndPixels() {
+        if (RepoShots.Folder() == "") { return }
+        var w = RepoShots.Window("viewers", 1600, 1000)
+        RepoShots.OnlyDocument(w)
+        Testing.Assert.IsTrue(w.OpenPath(RepoShots.Copy("docs/language/05-units.md", "05-units.md")))
+        RepoShots.Wait(w, 500)
+        RepoShots.Save(w, "markdown")
+        Testing.Assert.IsTrue(w.OpenWith(RepoShots.Copy("tools/spark/app/Assets/spark-64.png", "spark-64.png"), "spark.pixel:pixel", false))
+        RepoShots.Wait(w, 500)
+        RepoShots.Save(w, "pixels")
+    }
+
+    [Test]
+    undefined Circuit() {
+        if (RepoShots.Folder() == "") { return }
+        foreach (size in [[1600, 1000], [1300, 820]]) {
+            var w = RepoShots.Window("circuit", size[0], size[1])
+            var m = F4Circuit.Open(w, RepoShots.Copy("docs/images/src/circuit/Blinker.biscuit", "Blinker.biscuit"))
+            RepoShots.OnlyDocument(w)
+            m.Schematic.FitToView()
+            F4Circuit.Simulated(w, 0.05)
+            RepoShots.Save(w, "circuit-" + size[0])
+        }
+    }
+
+    // The simulation of the sample FrontPanel: operated (dark), edited (light).
+    [Test]
+    undefined Simulation() {
+        if (RepoShots.Folder() == "") { return }
+        var w = RepoShots.Window("simulation", 1300, 880)
+        var dir = RepoShots.Copy("samples/Circuits/FrontPanel", "FrontPanel")
+        RepoShots.Copy("samples/Circuits/FrontPanel/automation", "FrontPanel/automation")
+        RepoShots.OpenProject(w, IO.Path.Combine(dir, "FrontPanel.fireproj"))
+        RepoShots.OnlyDocument(w)
+        var e = SimFixture.Open(w, IO.Path.Combine(dir, "automation", "FrontPanel.fsim"))
+        var parts = e.Circuits[0].Circuit.Schematic
+        for (var i = 0; i < 4; i = i + 1) {
+            parts.Operate(parts.Find("Count"), "true")
+            RepoShots.Wait(w, 400)
+            parts.Operate(parts.Find("Count"), "false")
+            RepoShots.Wait(w, 400)
+        }
+        RepoShots.Save(w, "simulation-operate")
+        w.SetTheme("light")
+        e.SetEditing(true)
+        e.Choose(e.Items[10])
+        RepoShots.Save(w, "simulation-edit")
+        w.CloseDocument(w)
+    }
+
+    public static undefined Hand(SparkSimulation.SimEditor e, string part, string value) {
+        var s = e.Circuits[0].Circuit.Schematic
+        s.Operate(s.Find(part), value)
+    }
+
+    // The sample TrafficLight under the debugger: its pins drive the circuit (dark and light), then the program stands at a breakpoint next to it.
+    [Test]
+    undefined SimulationDebugging() {
+        if (RepoShots.Folder() == "") { return }
+        var w = RepoShots.Window("simulation-debug", 1300, 880)
+        var dir = RepoShots.Copy("samples/Circuits/TrafficLight", "TrafficLight")
+        RepoShots.Copy("samples/Circuits/TrafficLight/automation", "TrafficLight/automation")
+        RepoShots.OpenProject(w, IO.Path.Combine(dir, "TrafficLight.fireproj"))
+        RepoShots.OnlyDocument(w)
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "main.fire")))
+        SparkShots.Key(w.UIRoot, 1073741886)   // F5
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Services.Devices.Simulation.Lines[22].Out }, 180000), w.Runner.State + " " + w.output.Text)
+        Testing.Assert.AreEqual("spark.simulation", w.ActiveDocument.Extension)
+        SparkSimulation.SimEditor e = w.ActiveDocument.Editor!SparkSimulation.SimEditor
+        // somebody turns the knob and presses the button; the picture: they cross, and the button is pressed again
+        RepoShots.Wait(w, 500)
+        RepoShotsTests.Hand(e, "TimeKnob", "0.2")
+        RepoShotsTests.Hand(e, "WalkButton", "true")
+        RepoShots.Wait(w, 150)
+        RepoShotsTests.Hand(e, "WalkButton", "false")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => {
+            UIRoot.Update()
+            return this.Services.Devices.Simulation.Lines[17].Out
+        }, 20000), "nobody may cross")
+        RepoShots.Wait(w, 900)
+        RepoShotsTests.Hand(e, "WalkButton", "true")
+        RepoShots.Wait(w, 1100)
+        RepoShots.Save(w, "simulation-debug-dark")
+        RepoShotsTests.Hand(e, "WalkButton", "false")
+        w.SetTheme("light")
+        e.ShowLinks(true)
+        RepoShots.Wait(w, 5000)
+        RepoShots.Save(w, "simulation-debug-light")
+        w.SetTheme("dark")
+        // next to the code, at a breakpoint
+        e.Tools().Find("simulation.beside").Run()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "main.fire")))
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
+        for (var i = 0; i < t.Code.LineCount; i++) { if (t.Code.GetLine(i).Contains("this.green.Write(green)")) { t.Code.GoTo(i, 0) } }
+        SparkShots.Key(w.UIRoot, 1073741890)   // F9
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Debugger.IsPaused }, 60000), "no stop")
+        RepoShots.Wait(w, 500)
+        w.panelProperties.Hide()
+        RepoShots.Wait(w, 300)
+        RepoShots.Save(w, "simulation-breakpoint")
+        w.Runner.Stop()
+        RepoShots.Wait(w, 300)
+    }
+
+    [Test]
+    undefined Models() {
+        if (RepoShots.Folder() == "") { return }
+        var w = RepoShots.Window("models", 1600, 1000)
+        RepoShots.OnlyDocument(w)
+        Testing.Assert.IsTrue(w.OpenPath(RepoShots.Copy("samples/Graphics and UI/Scene3D Models/figure.fblocks", "figure.fblocks")))
+        SparkBlocks.BlockEditor b = w.ActiveDocument.Editor!SparkBlocks.BlockEditor
+        b.SetLayer(2)
+        b.ShowPreview(true)
+        Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
+        RepoShots.Save(w, "blocks")
+        F4Circuit.ClickChoice(w, "blocks.part", 1)
+        F4Circuit.ClickChoice(w, "blocks.animation", 1)
+        // (half a second in: the head is bent in the 3D view too)
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Time (s)"), "0.5")
+        Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
+        RepoShots.Wait(w, 700)
+        RepoShots.Save(w, "blocks-animation")
+        Testing.Assert.IsTrue(w.OpenPath(RepoShots.Copy("samples/Graphics and UI/Scene3D Models/house.fmesh", "house.fmesh")))
+        SparkMesh.MeshEditor m = w.ActiveDocument.Editor!SparkMesh.MeshEditor
+        m.ShowPreview(true)
+        SparkShots.Settle(w)
+        // (the side of the roof that is seen: a third from the top of the view)
+        m.Clicked(m.MeshView.Pick(m.MeshView.ActualWidth * 4 / 10, m.MeshView.ActualHeight * 4 / 10), false)
+        Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
+        RepoShots.Save(w, "mesh")
+    }
+}

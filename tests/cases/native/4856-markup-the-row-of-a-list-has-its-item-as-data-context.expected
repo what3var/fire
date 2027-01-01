@@ -1,0 +1,10 @@
+start: [Ann/1] [Bob/1]
+list context is the model: True, row 0 context is its item: True
+changed: [Anna/5] [Bob/1]
+added: [Anna/5] [Bob/1] [Cyd/1]
+replaced: [Anna/5] [Dee/1] [Cyd/1]
+removed: [Dee/1] [Cyd/1]
+undefined item: [Dee/1] [Cyd/1] [/]
+row of the undefined item has no context: True
+other list: [Eve/1]
+other context: [Eve/1]

@@ -1,0 +1,24 @@
+F1
+1073741882
+4294967295
+False
+True
+Shift
+True
+f1
+1073741887
+F1
+True
+F1
+3000000000 5000000000 4000000000 6000000000
+3000000000
+6000000000
+case
+3000000000
+3000000000
+x True
+a3000000000c
+F1 1073741882
+throws 1073741882 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+throws2 1073741882 does not fit 'int' (-32768 to 32767) - '!' checks the value; 'x$int' cuts it.
+58

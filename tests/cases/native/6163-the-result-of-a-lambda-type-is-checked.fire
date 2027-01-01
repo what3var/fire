@@ -1,0 +1,52 @@
+#lax
+// SPEC 5.4: `List<int> lambda<any>`, `int[] lambda<any>`, a lambda that gives one: what the call gives is checked, as a method checks what it returns
+class Animal { public int n = 1 }
+class Dog : Animal { }
+class U {
+	public static undefined Try(any v, undefined lambda<any> f) {
+		try {
+			f(v)
+			print("ok")
+		} catch (e) { print("! " + e.Message) }
+	}
+	public static undefined Go(any v) {
+		U.Try(v, (any q) => {
+			List<int> lambda<any> m = (any x) => x
+			var l = m(q)
+			print("list " + l[0])
+		})
+		U.Try(v, (any q) => {
+			List<int:cm> lambda<any> m = (any x) => x
+			var l = m(q)
+			print("cm " + l[0])
+		})
+		U.Try(v, (any q) => {
+			List<int[]> lambda<any> m = (any x) => x
+			var l = m(q)
+			print("arrays " + l[0])
+		})
+		U.Try(v, (any q) => {
+			int[] lambda<any> m = (any x) => x
+			var l = m(q)
+			print("array " + l[0])
+		})
+		U.Try(v, (any q) => {
+			Animal lambda<any> m = (any x) => x
+			var l = m(q)
+			print("animal " + l.n)
+		})
+		U.Try(v, (any q) => {
+			int lambda<int> lambda<any> m = (any x) => x
+			var l = m(q)
+			print("lambda " + l(1))
+		})
+	}
+}
+var a = new List<int>()
+a.Add(1)
+var b = new List<int:cm>()
+b.Add(1cm)
+var c = new List<int[]>()
+c.Add([1])
+foreach (x in [a, b, c, [1], [1cm], [1.5], new Dog(), 5, (int x) => x + 1, (int x, int y) => x, "s"]) U.Go(x)
+//# name: Lambdas: the call checks the result against the whole declared type

@@ -1,0 +1,15 @@
+#intwidth 16
+var d = new Dictionary<string, int>()
+for (int i = 0; i < 300; i++) { d.Add("key" + i, i) }
+var sum = 0
+for (int i = 0; i < 300; i++) { sum = sum + d.Get("key" + i) - i }
+print(d.Count + " " + sum)
+Dictionary<int[64], string> w = new Dictionary<int[64], string>()
+w.Add(70000, "a")
+w.Add(4464, "b")
+print(w.Get(70000) + w.Get(4464) + w.Count)
+var n = new List<int[64]>([1, 40000])
+try { List<int> l = copy!List<int> n; print(l[1]) } catch (OverflowException e) { print("overflow") }
+List<int> cut = copy$List<int> n
+print(cut[1])
+//# name: #intwidth 16: dictionaries and typed copies

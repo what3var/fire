@@ -1,0 +1,2 @@
+class D { [RawList] public undefined M() { } }
+//# name: syntax: RawList before a method

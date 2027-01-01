@@ -11,7 +11,7 @@ P(3)|P(3)|P(3)|P(3)|P(3)|P(3)/4|P(3)|P(3)|P(3)|P(3)|True|P(3)
 <object Q>|<object Q>|<object Q>|<object Q>|<object Q>|<object Q>/10|<object Q>|<object Q>|<object Q>|<object Q>|True|<object Q>
 undefined|undefined|undefined|undefined|undefined|undefined/-1|undefined|undefined|undefined|undefined|False|-
 1
-False
+undefined
 True
 P(3)
 N422
@@ -23,5 +23,6 @@ element: no text
 Field 'd' is a string and never undefined.
 7 True
 True
+array: An element of an array of string must be a string (or undefined), not Int - element 0 of the array; 'copy!string[] x' converts the elements to their text.
 1P(3)Red True
 <object Q> 4 Red 3m True z s

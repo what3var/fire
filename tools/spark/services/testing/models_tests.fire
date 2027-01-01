@@ -1,0 +1,100 @@
+// ModelCatalog and MachineInfo (75_models.fire): the catalog of ai.models read from the package's source (the installed one of the store of the forge
+// that runs the test, and a source of the test's own), the choice for a machine (a forced one: memory, threads, SIMD), the folder and the address.
+#import "testing"
+#import "filesystem"
+
+class ModelCatalogTests {
+    static string Entry(string id, string file, string size, string sha, string min, string good) {
+        return "    all.Add(new AI.ModelInfo(\"" + id + "\", \"Name " + id + "\", \"What it is \\\"good\\\" for.\",\n        \"org/" + id + "-GGUF\", \"" + file + "\", " + size + ", \"" + sha + "\",\n        \"Apache 2.0\", \"https://example.com/l\", " + min + ", " + good + "))\n"
+    }
+
+    [Test "the catalog of ai.models: the installed source of the package store has the four models in their order (the default first), with size, SHA-256, license and memory; a source of its own - escapes, an expression instead of a number is left out"]
+    undefined Parse() {
+        var store = Spark.Services.ModelCatalog.Load(Spark.Services.Tools.Forge())
+        Testing.Assert.AreEqual(4, store.Count)
+        Testing.Assert.AreEqual("qwen3.5-0.8b", store[0].Id)
+        Testing.Assert.AreEqual("Qwen3.5 0.8B", store[0].Name)
+        Testing.Assert.AreEqual("Qwen3.5-0.8B-Q4_0.gguf", store[0].File)
+        Testing.Assert.AreEqual(507154688, store[0].Size)
+        Testing.Assert.AreEqual("507 MB", store[0].SizeText())
+        Testing.Assert.AreEqual(64, store[0].Sha256.Length)
+        Testing.Assert.AreEqual(2048, store[0].MinMemoryMB)
+        Testing.Assert.AreEqual("lfm3-1.7b", store[1].Id)
+        Testing.Assert.AreEqual("1.0 GB", store[1].SizeText())
+        Testing.Assert.AreEqual(8192, store[1].GoodMemoryMB)
+        Testing.Assert.AreEqual("qwen2.5-0.5b", store[3].Id)
+        var source = "class X {\n" + ModelCatalogTests.Entry("a", "a.gguf", "300000", "ab", "1024", "2048") + "    all.Add(new AI.ModelInfo(\"b\", \"B\", \"d\", \"r\", \"b.gguf\", 3 * 100, \"s\", \"l\", \"u\", 1, 2))\n" +
+            ModelCatalogTests.Entry("c", "c.gguf", "1500", "cd", "1536", "4096") + "}\n"
+        var own = Spark.Services.ModelCatalog.Parse(source)
+        Testing.Assert.AreEqual(2, own.Count)
+        Testing.Assert.AreEqual("a", own[0].Id)
+        Testing.Assert.AreEqual("What it is \"good\" for.", own[0].Description)
+        Testing.Assert.AreEqual("org/a-GGUF", own[0].Repo)
+        Testing.Assert.AreEqual("c", own[1].Id)
+        Testing.Assert.AreEqual("1.5 GB", own[1].MemoryNeeds())
+        Testing.Assert.AreEqual("4 GB", own[1].MemoryGood())
+        // a source of the test's own instead of the package's
+        var file = IO.Path.Combine(IO.Path.GetTempPath(), "spark-models-catalog.fire")
+        IO.File.WriteAllText(file, source)
+        Spark.Services.ModelCatalog.Source = file
+        Testing.Assert.AreEqual(2, Spark.Services.ModelCatalog.Load(Spark.Services.Tools.Forge()).Count)
+        Spark.Services.ModelCatalog.Source = ""
+        IO.File.Delete(file)
+    }
+
+    [Test "the choice for the machine (as AI.Models): the default, the smallest on a weak machine (less than 3 GB, or no SIMD with less than four threads), the stronger one only with its good memory, four threads and SIMD, what fits (memory not known: everything); a forced machine stands for this one"]
+    undefined Choice() {
+        var catalog = Spark.Services.ModelCatalog.Load(Spark.Services.Tools.Forge())
+        var strong = new Spark.Services.MachineInfo(16384, 8, true)
+        Testing.Assert.AreEqual("qwen3.5-0.8b", Spark.Services.ModelCatalog.Recommended(catalog, strong).Id)
+        Testing.Assert.AreEqual("lfm3-1.7b", Spark.Services.ModelCatalog.Stronger(catalog, strong).Id)
+        foreach (m in catalog) { Testing.Assert.IsTrue(Spark.Services.ModelCatalog.Fits(m, strong)) }
+        var small = new Spark.Services.MachineInfo(3000, 8, true)
+        Testing.Assert.AreEqual("qwen2.5-0.5b", Spark.Services.ModelCatalog.Recommended(catalog, small).Id)
+        Testing.Assert.IsTrue(Spark.Services.ModelCatalog.Stronger(catalog, small) == undefined)
+        Testing.Assert.IsTrue(Spark.Services.ModelCatalog.Fits(Spark.Services.ModelCatalog.Find(catalog, "qwen3.5-0.8b"), small))
+        Testing.Assert.IsFalse(Spark.Services.ModelCatalog.Fits(Spark.Services.ModelCatalog.Find(catalog, "lfm3-1.7b"), small))
+        Testing.Assert.IsFalse(Spark.Services.ModelCatalog.Fits(Spark.Services.ModelCatalog.Find(catalog, "qwen3.5-2b"), small))
+        var slow = new Spark.Services.MachineInfo(8192, 2, false)
+        Testing.Assert.AreEqual("qwen2.5-0.5b", Spark.Services.ModelCatalog.Recommended(catalog, slow).Id)
+        var unknown = new Spark.Services.MachineInfo(-1, 4, true)
+        Testing.Assert.IsTrue(Spark.Services.ModelCatalog.Fits(Spark.Services.ModelCatalog.Find(catalog, "qwen3.5-2b"), unknown))
+        Testing.Assert.AreEqual("lfm3-1.7b", Spark.Services.ModelCatalog.Stronger(catalog, unknown).Id)
+        Testing.Assert.AreEqual("Qwen3.5-0.8B-Q4_0.gguf", Spark.Services.ModelCatalog.Find(catalog, "Qwen3.5-0.8B-Q4_0.gguf").File)
+        // this machine (looked at once): its threads at least; a forced one stands for it
+        var here = Spark.Services.MachineInfo.Current()
+        Testing.Assert.IsTrue(here.Cores >= 1)
+        if (Environment.Platform == "linux") { Testing.Assert.IsTrue(here.MemoryMB > 0, "/proc/meminfo") }
+        Spark.Services.MachineInfo.Forced = small
+        Testing.Assert.AreEqual(3000, Spark.Services.MachineInfo.Current().MemoryMB)
+        Testing.Assert.AreEqual("2.9 GB", Spark.Services.MachineInfo.Current().MemoryText())
+        Spark.Services.MachineInfo.Forced = undefined
+        Testing.Assert.AreEqual(here.MemoryMB, Spark.Services.MachineInfo.Current().MemoryMB)
+    }
+
+    [Test "where a model is and where it comes from: FIRE_MODELS, installed only in full (a .part is what a download left), Hugging Face or the mirror of FIRE_MODELS_MIRROR"]
+    undefined FolderAndAddress() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-models-folder")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        Environment.Set("FIRE_MODELS", dir)
+        var one = Spark.Services.ModelCatalog.Parse("x(new AI.ModelInfo(\"t\", \"T\", \"d\", \"org/T-GGUF\", \"t.gguf\", 10, \"s\", \"l\", \"u\", 1, 2))")
+        var m = one[0]
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "t.gguf"), Spark.Services.ModelCatalog.PathOf(m))
+        Testing.Assert.IsFalse(Spark.Services.ModelCatalog.Installed(m))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "t.gguf.part"), "12345")
+        Testing.Assert.AreEqual(5, Spark.Services.ModelCatalog.PartBytes(m))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "t.gguf"), "12345")
+        Testing.Assert.IsFalse(Spark.Services.ModelCatalog.Installed(m))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "t.gguf"), "1234567890")
+        Testing.Assert.IsTrue(Spark.Services.ModelCatalog.Installed(m))
+        Environment.Set("FIRE_MODELS_MIRROR", "")
+        Testing.Assert.AreEqual("https://huggingface.co/org/T-GGUF/resolve/main/t.gguf", Spark.Services.ModelCatalog.UrlOf(m))
+        Environment.Set("FIRE_MODELS_MIRROR", "http://127.0.0.1:8080/m")
+        Testing.Assert.AreEqual("http://127.0.0.1:8080/m/org/T-GGUF/resolve/main/t.gguf", Spark.Services.ModelCatalog.UrlOf(m))
+        Environment.Set("FIRE_MODELS_MIRROR", "")
+        Environment.Set("FIRE_MODELS", "")
+        Testing.Assert.IsTrue(Spark.Services.ModelCatalog.Folder().EndsWith("models"))
+        IO.Directory.Delete(dir, true)
+    }
+}

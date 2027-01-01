@@ -1,0 +1,52 @@
+1 setter fresh: alive, from holder=True
+2 setter variable (field): alive, from holder=False
+2 setter variable (var): alive, from holder=False
+3 setter take: alive, from holder=True
+4 after undefined: True
+5 other's: in b: alive, from holder=False
+5 other's: in a: alive, from holder=True
+6 write-only fresh: alive, from holder=True
+6 write-only variable: alive, from holder=False
+6 write-only take: alive, from holder=True
+7 method fresh: alive, from holder=True
+7 method variable: alive, from holder=False
+7 method take: alive, from holder=True
+7 method undefined
+8 ctor fresh: alive, from holder=True
+8 ctor variable: alive, from holder=False
+8 ctor take: alive, from holder=True
+9 local: False
+10 interface fresh: alive, from holder=True
+10 interface variable: alive, from holder=False
+10 interface take: alive, from holder=True
+11 any fresh: alive, from holder=True
+11 any variable: alive, from holder=False
+11 any take: alive, from holder=True
+12 lambda fresh: alive, from holder=True
+12 lambda variable: alive, from holder=False
+13 call result: alive, from holder=True
+done
+  destroy fresh
+  destroy mine
+  destroy taken
+  destroy old
+  destroy first
+  destroy w-fresh
+  destroy w-take
+  destroy w-mine
+  destroy m-fresh
+  destroy m-take
+  destroy m-mine
+  destroy c-fresh
+  destroy c-mine
+  destroy c-take
+  destroy l-mine
+  destroy i-fresh
+  destroy i-take
+  destroy i-mine
+  destroy a-fresh
+  destroy a-take
+  destroy a-mine
+  destroy l-fresh
+  destroy l-mine
+  destroy f-result

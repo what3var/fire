@@ -1,0 +1,18 @@
+namespace Base {
+    // A class of a library with a private method (as Devices.Device.Append) that only its own code calls - a program that never runs that code does not keep
+    // it (linkage static strips the libraries for the program), a package built by itself does not export it.
+    class Device {
+        defined string log = ""
+        defined int Level { get { return 7 } set { this.log = "L" + value } }
+        undefined Append(any more) { this.log = this.log + "+" + more }
+        public string Feed(any x) {
+            this.Append(x)
+            return this.log
+        }
+    }
+    // (the same for a private property - Level - and a private method of an extension of a base type)
+    class extends string {
+        string Secret(any x) { return this + "?" + x }
+        public string Open(any x) { return this.Secret(x) }
+    }
+}

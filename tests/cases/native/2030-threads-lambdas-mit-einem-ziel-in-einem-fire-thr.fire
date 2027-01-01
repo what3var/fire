@@ -1,8 +1,8 @@
 #import "time"
-class Counter { int n = 0 }
-actor Log { int total; construct() { this.total = 0 } }
+class Counter { public int n = 0 }
+actor Log { public int total; construct() { this.total = 0 } }
 class Demo {
-    static undefined Run() {
+    public static undefined Run() {
         var done = await {
             var o = new Counter()
             var add = func (int k) on o => { n = n + k; return n }

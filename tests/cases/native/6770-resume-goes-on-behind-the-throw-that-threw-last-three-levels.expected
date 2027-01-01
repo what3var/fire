@@ -1,0 +1,45 @@
+same
+1 True
+0 the last handler 123
+  ~catch 3
+2 behind throw e, level 2 123
+  ~catch 2
+3 behind throw e, level 1 123
+  ~catch 1
+  ~exc one (123)
+4 behind the first throw
+  ~try 1
+end
+another
+handler of three
+  ~catch 3
+  ~exc three ()
+behind three two
+  ~catch 2
+  ~exc two ()
+behind two
+  ~catch 1
+  ~exc one ()
+behind one
+  ~try 1
+end
+across
+handler of mine
+goes on in Third x
+  ~catch of Third
+  ~exc mine (x)
+goes on in Second
+  ~catch of Second
+behind the throw of First: acb
+  ~First
+  ~exc across (acb)
+First is over
+  ~Second
+Second is over
+  ~Third
+Third is over
+  ~Across
+stops
+the catch goes on
+  ~exc deep ()
+and what is behind it

@@ -1,0 +1,14 @@
+{"$type":"List<int>","$values":[3]}
+{"$type":"List<int[]>","$values":[[3]]}
+{"$type":"List<int:any[]>","$values":[[3]]}
+{"$type":"List<int[]>","$values":[[3]]}
+[3]
+{"$type":"List<int:any>","$values":[3]}
+{"$type":"List<int:cm[]>","$values":[[{"$value":5,"$unit":"cm"}]]}
+{"$type":"List<int:cm>","$values":[{"$value":5,"$unit":"cm"}]}
+{"$type":"List<int:cm[]>","$values":[[{"$value":5,"$unit":"cm"}]]}
+{"$type":"List<int:any[]>","$values":[[{"$value":5,"$unit":"cm"}]]}
+{"$type":"List<int:cm[]>","$values":[[{"$value":5,"$unit":"cm"}]]}
+[{"$value":5,"$unit":"cm"}]
+{"$type":"List<int:any>","$values":[{"$value":5,"$unit":"cm"}]}
+{"$type":"List<int:cm[]>","$values":[[{"$value":5,"$unit":"cm"}]]}

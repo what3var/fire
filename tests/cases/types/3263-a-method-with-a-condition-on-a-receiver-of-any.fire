@@ -1,0 +1,13 @@
+// SPEC 5.5.2, 5.8: a method with a condition on a receiver whose type argument is `any` (TC002, an error with #strict)
+#strict
+class Bag<T> { public T v[]; public float Total() where T is of float { return this.Again() } private float Again() where T is of float { return 0.0 }
+  public float Open() { return this.Total() } }
+class extends T[] { public string Name() where T is of string { return "s" } }
+var a = new Bag<any>()
+a.Total()
+any xs[] = ["a"]
+xs.Name()
+xs.Name()!string
+generic Bag g = a
+g.Total()
+//# name: types: a method with a condition on a receiver of any

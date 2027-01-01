@@ -1,0 +1,34 @@
+namespace Circuits {
+    /// <summary>An NTC thermistor: `resistance25` at 25 °C, R = R25 exp(B (1/T - 1/298.15 K)) at `Temperature` (°C).</summary>
+    class Thermistor : TwoTerminal {
+        defined float temperature
+        defined float r25
+        defined float beta
+
+        construct(defined float temperature = 25.0, defined float resistance25 : any = 10000, defined float beta = 3950.0) : base("TH") {
+            this.temperature = temperature
+            this.r25 = Circuits.Units.Ohms(resistance25)
+            this.beta = beta
+        }
+
+        /// <summary>Its temperature in °C.</summary>
+        public defined float Temperature {
+            get { return this.temperature }
+            set {
+                if (value == this.temperature) { return }
+                this.temperature = value
+                this.Invalidate()
+            }
+        }
+
+        defined float ResistanceRaw() { return this.r25 * Math.Exp(this.beta * (1.0 / (this.temperature + 273.15) - 1.0 / 298.15)) }
+        public defined float:any Resistance { get { return this.ResistanceRaw() * 1Ohm } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            solver.Conductance(this.A, this.B, 1.0 / this.ResistanceRaw())
+            return true
+        }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.B), 1.0 / this.ResistanceRaw()) }
+        public override defined float CurrentRaw() { return this.VoltageRaw() / this.ResistanceRaw() }
+    }
+}

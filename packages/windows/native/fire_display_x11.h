@@ -12,7 +12,11 @@
  * Behind the window: with a compositor (_NET_WM_CM_S0) the window can be transparent (a 32-bit visual: the window is made anew with it when it is asked for), and KWin
  * blurs behind it (_KDE_NET_WM_BLUR_BEHIND_REGION).
  * Full screen (Window.Fullscreen): _NET_WM_STATE_FULLSCREEN when the window manager has it, else (no window manager: Xvfb, a kiosk) an override-redirect window over
- * the whole X screen. */
+ * the whole X screen.
+ * Maximize: a window with its frame asks the window manager for _NET_WM_STATE_MAXIMIZED_VERT/HORZ (the work area, without the panels); a frameless one covers its
+ * whole monitor, the panels too (as Windows does for a window without a caption - a video, an editor with its own title bar): _NET_WM_STATE_FULLSCREEN when the
+ * window manager has it (it picks the window's monitor and restores the geometry afterwards: GNOME/Mutter, KWin, Xfwm, Openbox, i3 ...), else the window is moved
+ * over the monitor it is on (XRandR's monitors, else the X screen) and back. IsMaximized says 1 for both, IsFullscreen stays false. */
 #ifndef FIRE_DISPLAY_X11_H
 #define FIRE_DISPLAY_X11_H
 
@@ -31,6 +35,14 @@
 #include "fire_dragout.h"
 
 /* ---- the parts of Xlib this needs, laid out as in <X11/Xlib.h>, <X11/extensions/XShm.h> and <X11/extensions/XInput2.h> ---- */
+/* the states of FireDx11Window.maxFull */
+#define FIRE_DX11_MAX_ASKED 1      /* _NET_WM_STATE_FULLSCREEN asked for */
+#define FIRE_DX11_MAX_ON 2         /* the window manager gave it */
+#define FIRE_DX11_MAX_GEOMETRY 3   /* moved over the monitor by the window itself */
+#define FIRE_DX11_MAX_LEAVING 4    /* asked to leave it */
+#define FIRE_DX11_MAX_WM(w) ((w)->maxFull == FIRE_DX11_MAX_ASKED || (w)->maxFull == FIRE_DX11_MAX_ON || (w)->maxFull == FIRE_DX11_MAX_LEAVING)
+
+typedef struct FireXRRMonitor { FireXId name; int primary, automatic, noutput; int x, y, width, height, mwidth, mheight; void* outputs; } FireXRRMonitor;   /* XRRMonitorInfo */
 typedef struct FireXAny { int type; unsigned long serial; int send_event; void* display; FireXId window; } FireXAny;
 typedef struct FireXKey { int type; unsigned long serial; int send_event; void* display; FireXId window, root, subwindow, time; int x, y, x_root, y_root; unsigned int state, keycode; int same_screen; } FireXKey;
 typedef struct FireXButton { int type; unsigned long serial; int send_event; void* display; FireXId window, root, subwindow, time; int x, y, x_root, y_root; unsigned int state, button; int same_screen; } FireXButton;
@@ -180,6 +192,7 @@ typedef struct FireXlib {
     FireXId (*CursorLibraryLoadCursor)(void*, const char*);
     /* placing the window (optional) */
     int (*MoveWindow)(void*, FireXId, int, int);
+    int (*QueryPointer)(void*, FireXId, FireXId*, FireXId*, int*, int*, int*, int*, unsigned*);
     int (*UngrabPointer)(void*, FireXId);
     int (*DisplayWidth)(void*, int);
     int (*DisplayHeight)(void*, int);
@@ -189,6 +202,10 @@ typedef struct FireXlib {
     int (*MoveResizeWindow)(void*, FireXId, int, int, unsigned, unsigned);
     int (*RaiseWindow)(void*, FireXId);
     int (*SetInputFocus)(void*, FireXId, int, unsigned long);
+    /* the monitors (libXrandr 1.5, optional): where a frameless window is maximized without a window manager that does it */
+    void* xrandr;
+    FireXRRMonitor* (*RRGetMonitors)(void*, FireXId, int, int*);
+    void (*RRFreeMonitors)(FireXRRMonitor*);
 } FireXlib;
 
 static int fire_dx11_sym(void* lib, const char* name, void* fn) {
@@ -248,7 +265,10 @@ static FireXlib* fire_dx11_lib(void) {
             if (!(fire_dx11_sym(x.xi, "XIQueryVersion", &x.XIQueryVersion) && fire_dx11_sym(x.xi, "XISelectEvents", &x.XISelectEvents))) x.XISelectEvents = NULL;
             x.xcursor = fire_dx11_open2("libXcursor.so.1", "libXcursor.so");
             fire_dx11_sym(x.xcursor, "XcursorLibraryLoadCursor", &x.CursorLibraryLoadCursor);
+            x.xrandr = fire_dx11_open2("libXrandr.so.2", "libXrandr.so");
+            if (!(fire_dx11_sym(x.xrandr, "XRRGetMonitors", &x.RRGetMonitors) && fire_dx11_sym(x.xrandr, "XRRFreeMonitors", &x.RRFreeMonitors))) x.RRGetMonitors = NULL;
             fire_dx11_sym(l, "XMoveWindow", &x.MoveWindow);
+            fire_dx11_sym(l, "XQueryPointer", &x.QueryPointer);
             fire_dx11_sym(l, "XUngrabPointer", &x.UngrabPointer);
             fire_dx11_sym(l, "XDisplayWidth", &x.DisplayWidth);
             fire_dx11_sym(l, "XDisplayHeight", &x.DisplayHeight);
@@ -317,7 +337,8 @@ typedef struct FireDx11Atoms {
     FireXId wmProtocols, wmDelete, netWmName, netWmPid, utf8, clipboard, targets, incr, textPlainUtf8, textPlain, string, text, png, bmp, uriList, gnomeFiles, property,
         xdndAware, xdndEnter, xdndPosition, xdndStatus, xdndLeave, xdndDrop, xdndFinished, xdndSelection, xdndTypeList, xdndActionCopy, cm, kdeBlur, netSupported, atom, cardinal,
         motifHints, netWmState, netWmStateAbove, netWmMoveResize, netWorkArea, netCurrentDesktop,
-        netWmStateSkipTaskbar, netWmStateSkipPager, netWmIcon, netWmStateFullscreen;
+        netWmStateSkipTaskbar, netWmStateSkipPager, netWmIcon, netWmStateFullscreen, netWmStateMaxVert, netWmStateMaxHorz, netWmStateHidden, wmChangeState,
+        netWmStateModal, netWmWindowType, netWmWindowTypeDialog, netWmWindowTypeNormal, netActiveWindow;
 } FireDx11Atoms;
 static void fire_dx11_atoms(FireXlib* x, void* d, FireDx11Atoms* a) {
     a->wmProtocols = x->InternAtom(d, "WM_PROTOCOLS", 0);
@@ -360,6 +381,15 @@ static void fire_dx11_atoms(FireXlib* x, void* d, FireDx11Atoms* a) {
     a->netWmStateSkipPager = x->InternAtom(d, "_NET_WM_STATE_SKIP_PAGER", 0);
     a->netWmIcon = x->InternAtom(d, "_NET_WM_ICON", 0);
     a->netWmStateFullscreen = x->InternAtom(d, "_NET_WM_STATE_FULLSCREEN", 0);
+    a->netWmStateMaxVert = x->InternAtom(d, "_NET_WM_STATE_MAXIMIZED_VERT", 0);
+    a->netWmStateMaxHorz = x->InternAtom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", 0);
+    a->netWmStateHidden = x->InternAtom(d, "_NET_WM_STATE_HIDDEN", 0);
+    a->netWmStateModal = x->InternAtom(d, "_NET_WM_STATE_MODAL", 0);
+    a->netWmWindowType = x->InternAtom(d, "_NET_WM_WINDOW_TYPE", 0);
+    a->netWmWindowTypeDialog = x->InternAtom(d, "_NET_WM_WINDOW_TYPE_DIALOG", 0);
+    a->netWmWindowTypeNormal = x->InternAtom(d, "_NET_WM_WINDOW_TYPE_NORMAL", 0);
+    a->wmChangeState = x->InternAtom(d, "WM_CHANGE_STATE", 0);
+    a->netActiveWindow = x->InternAtom(d, "_NET_ACTIVE_WINDOW", 0);
     a->atom = 4;       /* XA_ATOM */
     a->cardinal = 6;   /* XA_CARDINAL */
 }
@@ -804,14 +834,23 @@ typedef struct FireDx11Window {
     int imgW, imgH;
     uint32_t* pixels;   /* (without MIT-SHM: the memory of the image) */
     int backdrop;
+    int dark;                     /* Window.Dark: 0 as the system, 1 light, 2 dark */
     /* Window.Frameless / TopMost (FIRE_STYLE_*), the position asked for (posSet), the last press of a button (for BeginMove) */
     int style, posSet, posX, posY;
+    int startState;               /* before it opens (Window.StartupPosition): FIRE_WINOP_MAXIMIZE / MINIMIZE - how it is mapped (0: as usual) */
     unsigned long* icon; int iconLongs;
     short* inputShape; int inputCount;   /* Window.ClickThrough: the rectangles that take clicks (XRectangle: x, y, w, h as shorts; inputCount -1: the whole window) */   /* Window.SetIcon: _NET_WM_ICON as it goes to the window (width, height, ARGB) - set again on a window made anew */
     int pressRootX, pressRootY, pressButton;
     /* Window.Fullscreen: the state (with a window manager: as its _NET_WM_STATE says), done without one (fsNoWm: an override-redirect window over the screen),
      * where the window was and its size before (without a window manager), a size the program asked for meanwhile (0: none) */
     int fullscreen, fsNoWm, fsX, fsY, fsW, fsH, fsSizeW, fsSizeH;
+    int winState;                 /* from _NET_WM_STATE: 1 maximized (both ways), 2 hidden (minimized) - Window.IsMaximized */
+    FireXId owner;                /* Window.Owner: WM_TRANSIENT_FOR (0: none); ownerModal: _NET_WM_STATE_MODAL (Show(true)) */
+    int ownerModal;
+    int hasFocus;                 /* the window has the keyboard (FocusIn / FocusOut): Window.IsActive */
+    /* Maximize of a frameless window, over the whole monitor (FIRE_DX11_MAX_*): through the window manager's full screen (asked, given, being left) or moved
+     * there by the window itself (GEOMETRY: maxX, maxY, maxW, maxH is where it was) */
+    int maxFull, maxX, maxY, maxW, maxH;
     /* the input method */
     void* im;
     void* ic;
@@ -829,6 +868,8 @@ typedef struct FireDx11Window {
     int dndVersion;
     float dndX, dndY;
     FireDisplayQueue queue;
+    char cls[256];          /* Window.WindowClass: WM_CLASS (res_name and res_class; "": the program's name, fire_display_appId) */
+    int fixedSize, limMinW, limMinH, limMaxW, limMaxH;   /* Window.Resizable = false, and Window.MinWidth ... MaxHeight (0: no limit): WM_NORMAL_HINTS and the functions of _MOTIF_WM_HINTS */
 } FireDx11Window;
 
 static void fire_dx11_threadDone(void) {}
@@ -1038,19 +1079,49 @@ static int fire_dx11_makeImage(FireDx11Window* w, int width, int height) {
     return 1;
 }
 
+/* A size kept inside Window.MinWidth ... MaxHeight (the largest first: the smallest wins). */
+static void fire_dx11_clamp(const FireDx11Window* w, int* width, int* height) {
+    if (w->limMaxW > 0 && *width > w->limMaxW) *width = w->limMaxW;
+    if (w->limMaxH > 0 && *height > w->limMaxH) *height = w->limMaxH;
+    if (w->limMinW > 0 && *width < w->limMinW) *width = w->limMinW;
+    if (w->limMinH > 0 && *height < w->limMinH) *height = w->limMinH;
+}
+/* WM_NORMAL_HINTS (ICCCM XSizeHints: flags, 4 obsolete, min, max, increments, aspects, base, gravity - 18 longs): the smallest and the largest size the window
+ * manager lets the user give the window - Window.MinWidth ... MaxHeight; a window that is not Resizable has its present size as both. Without a limit: no
+ * PMinSize/PMaxSize (an axis without one: 1 and 32767). */
+static void fire_dx11_applyHints(FireDx11Window* w) {
+    long h[18];
+    int minW = w->limMinW, minH = w->limMinH, maxW = w->limMaxW, maxH = w->limMaxH;
+    if (w->d == NULL || w->win == 0) return;
+    memset(h, 0, sizeof h);
+    if (w->fixedSize) { minW = maxW = w->winW; minH = maxH = w->winH; fire_dx11_clamp(w, &minW, &minH); maxW = minW; maxH = minH; }
+    if (minW > 0 || minH > 0) { h[0] |= 16 /* PMinSize */; h[5] = minW > 0 ? minW : 1; h[6] = minH > 0 ? minH : 1; }
+    if (maxW > 0 || maxH > 0) { h[0] |= 32 /* PMaxSize */; h[7] = maxW > 0 ? maxW : 32767; h[8] = maxH > 0 ? maxH : 32767; }
+    w->x->ChangeProperty(w->d, w->win, 40 /* XA_WM_NORMAL_HINTS */, 41 /* XA_WM_SIZE_HINTS */, 32, 0 /* PropModeReplace */, (const unsigned char*)h, 18);
+}
+
 /* Makes the X window (again, with a 32-bit visual when `argb`). */
 /* The style of the window (w->style): without the frame of the window manager (_MOTIF_WM_HINTS, understood by all the usual ones) and above the other windows
  * (_NET_WM_STATE_ABOVE - before the window is mapped as a property, afterwards as a request to the window manager). */
 static void fire_dx11_applyStyle(FireDx11Window* w, int mapped) {
     FireXlib* x = w->x;
     long hints[5] = { 2 /* MWM_HINTS_DECORATIONS */, 0, (w->style & FIRE_STYLE_FRAMELESS) ? 0 : 1, 0, 0 };
+    /* the buttons the window does not offer (Window.CanMinimize/CanMaximize/CanClose): the functions the window manager leaves out - its frame shows no
+     * button for them (MWM_HINTS_FUNCTIONS; MWM_FUNC_ALL with MINIMIZE 8, MAXIMIZE 16, CLOSE 32 taken away); Window.Resizable = false takes RESIZE 2 and MAXIMIZE 16
+     * away, and with the frame the decorations RESIZEH 4 and MAXIMIZE 0x40 */
+    if (w->style & (FIRE_STYLE_NOMINIMIZE | FIRE_STYLE_NOMAXIMIZE | FIRE_STYLE_NOCLOSE) || w->fixedSize) {
+        hints[0] |= 1;
+        hints[1] = 1 | ((w->style & FIRE_STYLE_NOMINIMIZE) ? 8 : 0) | ((w->style & (FIRE_STYLE_NOMAXIMIZE) || w->fixedSize) ? 16 : 0) | ((w->style & FIRE_STYLE_NOCLOSE) ? 32 : 0) | (w->fixedSize ? 2 : 0);
+        if (w->fixedSize && !(w->style & FIRE_STYLE_FRAMELESS)) hints[2] = 1 | 4 | 0x40;
+    }
     x->ChangeProperty(w->d, w->win, w->a.motifHints, w->a.motifHints, 32, 0 /* PropModeReplace */, (const unsigned char*)hints, 5);
     if (!mapped) {
-        long states[4];
+        long states[5];
         int n = 0;
         if (w->style & FIRE_STYLE_TOPMOST) states[n++] = (long)w->a.netWmStateAbove;
         if (w->style & FIRE_STYLE_NOTASKBAR) { states[n++] = (long)w->a.netWmStateSkipTaskbar; states[n++] = (long)w->a.netWmStateSkipPager; }
         if (w->fullscreen && !w->fsNoWm) states[n++] = (long)w->a.netWmStateFullscreen;   /* (a window made anew in full screen) */
+        if (w->ownerModal && w->owner != 0) states[n++] = (long)w->a.netWmStateModal;
         if (n > 0) x->ChangeProperty(w->d, w->win, w->a.netWmState, w->a.atom, 32, 0, (const unsigned char*)states, n);
         else x->DeleteProperty(w->d, w->win, w->a.netWmState);
     } else {
@@ -1070,6 +1141,29 @@ static void fire_dx11_applyStyle(FireDx11Window* w, int mapped) {
         e.xclient.data.l[1] = (long)w->a.netWmStateSkipTaskbar;
         e.xclient.data.l[2] = (long)w->a.netWmStateSkipPager;
         x->SendEvent(w->d, w->root, 0, 0x80000 | 0x100000, &e);
+    }
+}
+
+/* Window.Dark on the window (0: the property goes, the frame is as the system's). */
+static void fire_dx11_applyDark(FireDx11Window* w) {
+    FireXId name = w->x->InternAtom(w->d, "_GTK_THEME_VARIANT", 0);
+    if (w->dark == 0) w->x->DeleteProperty(w->d, w->win, name);
+    else w->x->ChangeProperty(w->d, w->win, name, w->a.utf8, 8, 0, (const unsigned char*)(w->dark == 2 ? "dark" : "light"), w->dark == 2 ? 4 : 5);
+}
+/* Window.Owner on the X window: WM_TRANSIENT_FOR (ICCCM - the window manager keeps it above its owner, in its group, without an entry of its own in the task bar)
+ * and the type of a dialog (EWMH); without an owner both go. The modal state is part of _NET_WM_STATE (fire_dx11_applyStyle, fire_dx11_setOwner). */
+static void fire_dx11_applyOwner(FireDx11Window* w) {
+    FireXlib* x = w->x;
+    if (w->d == NULL || w->win == 0) return;
+    if (w->owner != 0) {
+        long owner = (long)w->owner;
+        long type[2];
+        type[0] = (long)w->a.netWmWindowTypeDialog; type[1] = (long)w->a.netWmWindowTypeNormal;
+        x->ChangeProperty(w->d, w->win, 68 /* XA_WM_TRANSIENT_FOR */, 33 /* XA_WINDOW */, 32, 0, (const unsigned char*)&owner, 1);
+        x->ChangeProperty(w->d, w->win, w->a.netWmWindowType, w->a.atom, 32, 0, (const unsigned char*)type, 2);
+    } else {
+        x->DeleteProperty(w->d, w->win, 68 /* XA_WM_TRANSIENT_FOR */);
+        x->DeleteProperty(w->d, w->win, w->a.netWmWindowType);
     }
 }
 
@@ -1151,7 +1245,8 @@ static int fire_dx11_makeWindow(FireDx11Window* w, int argb) {
     if (w->title) x->ChangeProperty(w->d, w->win, w->a.netWmName, w->a.utf8, 8, 0, (const unsigned char*)w->title, (int)strlen(w->title));
     {
         FireXClassHint hint;
-        hint.res_name = (char*)"fire"; hint.res_class = (char*)"fire";
+        /* (Window.WindowClass - by default the program's name: StartupWMClass of its desktop entry) */
+        hint.res_name = (char*)(w->cls[0] ? w->cls : fire_display_appId()); hint.res_class = hint.res_name;
         x->SetClassHint(w->d, w->win, &hint);
     }
     protocols[0] = w->a.wmDelete;
@@ -1174,10 +1269,29 @@ static int fire_dx11_makeWindow(FireDx11Window* w, int argb) {
             w->touch = x->XISelectEvents(w->d, w->win, &m, 1) == 0;
         }
     }
+    fire_dx11_applyOwner(w);
+    if (w->dark != 0) fire_dx11_applyDark(w);
     fire_dx11_applyStyle(w, 0);
+    fire_dx11_applyHints(w);
     fire_dx11_applyIcon(w);
     if (w->inputShape != NULL) fire_dx11_applyInputShape(w);
     if (w->posSet && x->MoveWindow != NULL && !(w->fullscreen && w->fsNoWm)) x->MoveWindow(w->d, w->win, w->posX, w->posY);
+    if (w->startState == FIRE_WINOP_MAXIMIZE) {
+        /* (opened maximized, Window.StartupPosition: _NET_WM_STATE on the window before it is mapped - EWMH - the window manager maximizes it as it takes it) */
+        long states[2];
+        states[0] = (long)w->a.netWmStateMaxVert; states[1] = (long)w->a.netWmStateMaxHorz;
+        x->ChangeProperty(w->d, w->win, w->a.netWmState, w->a.atom, 32, 0, (const unsigned char*)states, 2);
+    } else if (w->startState == FIRE_WINOP_MINIMIZE) {
+        /* (opened minimized: WM_HINTS with initial_state IconicState - ICCCM; InputHint and StateHint, input True) */
+        long hints[9] = { 1 | 2, 1, 3, 0, 0, 0, 0, 0, 0 };
+        x->ChangeProperty(w->d, w->win, 35 /* XA_WM_HINTS */, 35 /* XA_WM_HINTS */, 32, 0, (const unsigned char*)hints, 9);
+    }
+    w->startState = 0;
+    if (w->style & FIRE_STYLE_NOACTIVATE) {
+        /* (Window.ActivateOnShow false: _NET_WM_USER_TIME 0 - EWMH: the window does not want the focus when it is mapped) */
+        long never = 0;
+        x->ChangeProperty(w->d, w->win, x->InternAtom(w->d, "_NET_WM_USER_TIME", 0), 6 /* XA_CARDINAL */, 32, 0, (const unsigned char*)&never, 1);
+    }
     x->MapWindow(w->d, w->win);
     if (w->posSet && x->MoveWindow != NULL && !(w->fullscreen && w->fsNoWm)) x->MoveWindow(w->d, w->win, w->posX, w->posY);
     fire_dx11_openIM(w);
@@ -1203,6 +1317,7 @@ static int fire_dx11_open(FireDx11Window* w, const char* title, int width, int h
     w->d = fire_dx11_connect(x);
     if (w->d == NULL) return 0;
     w->vsync = vsync;
+    fire_dx11_clamp(w, &width, &height);   /* (Window.MinWidth ...: it opens inside them) */
     w->winW = width; w->winH = height;
     w->title = (char*)fire_display_copyBytes(title ? title : "", strlen(title ? title : ""));
     w->screen = x->DefaultScreen(w->d);
@@ -1231,18 +1346,114 @@ static void fire_dx11_close(FireDx11Window* w) {
     fire_display_queueFree(&w->queue);
 }
 
+/* Window.Title: WM_NAME and _NET_WM_NAME (UTF-8: what the window managers show), kept for a window made anew. */
+/* Window.WindowClass: WM_CLASS anew (the window manager reads it again - the group of the task bar may change while the window is open). Before the window
+ * is mapped it is only kept: the window is made with it. */
+static void fire_dx11_setClass(FireDx11Window* w, const char* cls) {
+    FireXClassHint hint;
+    snprintf(w->cls, sizeof w->cls, "%s", cls ? cls : "");
+    if (w->d == NULL || w->win == 0) return;
+    hint.res_name = (char*)(w->cls[0] ? w->cls : fire_display_appId()); hint.res_class = hint.res_name;
+    w->x->SetClassHint(w->d, w->win, &hint);
+    w->x->Flush(w->d);
+}
+/* Window.Dark: _GTK_THEME_VARIANT, what GNOME, KDE and others take the colours of their frame from. */
+static void fire_dx11_setDark(FireDx11Window* w, int dark) {
+    if (w->dark == dark) return;
+    w->dark = dark;
+    if (w->d == NULL || w->win == 0) return;
+    fire_dx11_applyDark(w);
+    w->x->Flush(w->d);
+}
+/* Window.WindowHandle: the Window (XID) of the X server; 0 before it is made. */
+static long long fire_dx11_handle(FireDx11Window* w) { return w->win != 0 ? (long long)w->win : 0; }
+
+/* Window.Owner: the XID of the owner (0: none) and whether the window is modal to it. Before the window is made: kept (it is made with them); afterwards the
+ * properties change and the modal state is asked of the window manager (_NET_WM_STATE add/remove). */
+static void fire_dx11_setOwner(FireDx11Window* w, long long owner, int modal) {
+    FireXlib* x = w->x;
+    int wasModal = w->ownerModal && w->owner != 0;
+    w->owner = (FireXId)owner;
+    w->ownerModal = owner != 0 && modal;
+    if (x == NULL || w->d == NULL || w->win == 0) return;
+    fire_dx11_applyOwner(w);
+    if (wasModal != w->ownerModal) {
+        FireXEv e;
+        memset(&e, 0, sizeof e);
+        e.xclient.type = FIRE_X_CLIENT_MESSAGE;
+        e.xclient.display = w->d;
+        e.xclient.window = w->win;
+        e.xclient.message_type = w->a.netWmState;
+        e.xclient.format = 32;
+        e.xclient.data.l[0] = w->ownerModal ? 1 : 0;   /* _NET_WM_STATE_ADD / REMOVE */
+        e.xclient.data.l[1] = (long)w->a.netWmStateModal;
+        e.xclient.data.l[3] = 1;
+        x->SendEvent(w->d, w->root, 0, 0x80000 | 0x100000, &e);
+    }
+    x->Flush(w->d);
+}
+/* Window.Activate: the window manager is asked to bring the window forward and give it the keyboard (_NET_ACTIVE_WINDOW, as a program does it); a window that
+ * is not mapped yet gets the focus when it shows. Window.IsActive: the window has the keyboard. */
+static void fire_dx11_activate(FireDx11Window* w) {
+    FireXlib* x = w->x;
+    FireXEv e;
+    if (x == NULL || w->d == NULL || w->win == 0) return;
+    memset(&e, 0, sizeof e);
+    e.xclient.type = FIRE_X_CLIENT_MESSAGE;
+    e.xclient.display = w->d;
+    e.xclient.window = w->win;
+    e.xclient.message_type = w->a.netActiveWindow;
+    e.xclient.format = 32;
+    e.xclient.data.l[0] = 1;   /* the source: a program */
+    x->SendEvent(w->d, w->root, 0, 0x80000 | 0x100000, &e);
+    x->Flush(w->d);
+}
+static int fire_dx11_isActive(FireDx11Window* w) { return w->win != 0 && w->hasFocus; }
+static void fire_dx11_setTitle(FireDx11Window* w, const char* title) {
+    size_t n = strlen(title ? title : "");
+    char* copy = (char*)malloc(n + 1);
+    if (copy == NULL) return;
+    memcpy(copy, title ? title : "", n + 1);
+    free(w->title);
+    w->title = copy;
+    if (w->d == NULL || w->win == 0) return;
+    w->x->StoreName(w->d, w->win, w->title);
+    w->x->ChangeProperty(w->d, w->win, w->a.netWmName, w->a.utf8, 8, 0, (const unsigned char*)w->title, (int)n);
+    w->x->Flush(w->d);
+}
 static void fire_dx11_setVSync(FireDx11Window* w, int v) { w->vsync = v; }
 static void fire_dx11_setTouchMouse(FireDx11Window* w, int v) { w->touchMouse = v; }
 
 static void fire_dx11_setSize(FireDx11Window* w, int width, int height) {
     if (w->d == NULL) return;
-    if (w->fullscreen) {
+    fire_dx11_clamp(w, &width, &height);
+    if (w->fullscreen || FIRE_DX11_MAX_WM(w)) {
         /* (in full screen: the size after it) */
         if (w->fsNoWm) { w->fsW = width; w->fsH = height; } else { w->fsSizeW = width; w->fsSizeH = height; }
         return;
     }
+    if (w->maxFull == FIRE_DX11_MAX_GEOMETRY) { w->maxW = width; w->maxH = height; return; }   /* (maximized over the monitor: the size after it) */
     w->winW = width; w->winH = height;
+    if (w->fixedSize) fire_dx11_applyHints(w);   /* (a window of fixed size: the new size is the minimum and the maximum, before the window manager sees the request) */
     w->x->ResizeWindow(w->d, w->win, (unsigned)width, (unsigned)height);
+    w->x->Flush(w->d);
+}
+
+/* Window.Resizable and the limits of the size: the hints and the functions of the window manager; a window that is open and outside them is brought inside (the
+ * ConfigureNotify that follows is its resize event). Before the window is made they are only kept. */
+static void fire_dx11_setLimits(FireDx11Window* w, int resizable, int minW, int minH, int maxW, int maxH) {
+    int fixed = !resizable;
+    int framed = fixed != w->fixedSize;
+    w->fixedSize = fixed;
+    w->limMinW = minW; w->limMinH = minH; w->limMaxW = maxW; w->limMaxH = maxH;
+    if (w->d == NULL || w->win == 0) return;
+    fire_dx11_applyHints(w);
+    if (framed) fire_dx11_applyStyle(w, 1);
+    if (!w->fullscreen && !FIRE_DX11_MAX_WM(w) && w->maxFull != FIRE_DX11_MAX_GEOMETRY && w->winState != 1) {
+        int cw = w->winW, ch = w->winH;
+        fire_dx11_clamp(w, &cw, &ch);
+        if (cw != w->winW || ch != w->winH) w->x->ResizeWindow(w->d, w->win, (unsigned)cw, (unsigned)ch);
+    }
     w->x->Flush(w->d);
 }
 
@@ -1324,6 +1535,144 @@ static int fire_dx11_stateFullscreen(FireDx11Window* w) {
     free(states);
     return yes;
 }
+/* _NET_WM_STATE as Window.IsMaximized/IsMinimized: 1 maximized both ways, 2 hidden, 0 neither. */
+static int fire_dx11_stateMax(FireDx11Window* w) {
+    FireXId type = 0;
+    size_t n = 0, i;
+    int vert = 0, horz = 0, hidden = 0;
+    unsigned char* states = fire_dx11_readProperty(w->x, w->d, w->win, w->a.netWmState, 0, &type, &n);
+    for (i = 0; states != NULL && i + sizeof(long) <= n; i += sizeof(long)) {
+        FireXId a = (FireXId)((long*)(void*)(states + i))[0];
+        if (a == w->a.netWmStateMaxVert) vert = 1;
+        if (a == w->a.netWmStateMaxHorz) horz = 1;
+        if (a == w->a.netWmStateHidden) hidden = 1;
+    }
+    free(states);
+    return hidden ? 2 : (vert && horz) ? 1 : 0;
+}
+/* The monitor at (px, py) (else the primary, the first), in screen pixels: XRandR 1.5's monitors, else the whole X screen. */
+static int fire_dx11_monitorAt(FireXlib* x, void* d, FireXId root, int screen, int px, int py, int* r) {
+    int n = 0, i, best = -1;
+    FireXRRMonitor* m = x->RRGetMonitors != NULL ? x->RRGetMonitors(d, root, 1, &n) : NULL;
+    for (i = 0; m != NULL && i < n; i++) {
+        if (px >= m[i].x && py >= m[i].y && px < m[i].x + m[i].width && py < m[i].y + m[i].height) { best = i; break; }
+        if (best < 0 || m[i].primary) best = i;
+    }
+    if (m != NULL && best >= 0 && m[best].width > 0 && m[best].height > 0) {
+        r[0] = m[best].x; r[1] = m[best].y; r[2] = m[best].width; r[3] = m[best].height;
+        x->RRFreeMonitors(m);
+        return 1;
+    }
+    if (m != NULL) x->RRFreeMonitors(m);
+    if (x->DisplayWidth == NULL || x->DisplayHeight == NULL) return 0;
+    r[0] = 0; r[1] = 0; r[2] = x->DisplayWidth(d, screen); r[3] = x->DisplayHeight(d, screen);
+    return r[2] > 0 && r[3] > 0;
+}
+/* The monitor the window is on (the one under its centre; else the primary, the first), in screen pixels. */
+static int fire_dx11_monitor(FireDx11Window* w, int* r) {
+    int at[2] = { 0, 0 };
+    fire_dx11_position(w, at);
+    return fire_dx11_monitorAt(w->x, w->d, w->root, w->screen, at[0] + w->winW / 2, at[1] + w->winH / 2, r);
+}
+/* The work area of the monitor at (px, py): _NET_WORKAREA of the current desktop (the screen without the panels - over all the monitors) cut to that monitor;
+ * without _NET_WORKAREA the monitor itself. */
+static int fire_dx11_workAt(FireXlib* x, void* d, FireXId root, int screen, FireXId atomWork, FireXId atomDesktop, int px, int py, int* r) {
+    FireXId type = 0;
+    size_t n = 0;
+    unsigned char* area;
+    long desktop = 0;
+    int mon[4], have = fire_dx11_monitorAt(x, d, root, screen, px, py, mon), work = 0;
+    {
+        unsigned char* cur = fire_dx11_readProperty(x, d, root, atomDesktop, 0, &type, &n);
+        if (cur != NULL && n >= sizeof(long)) desktop = ((long*)(void*)cur)[0];
+        free(cur);
+    }
+    area = fire_dx11_readProperty(x, d, root, atomWork, 0, &type, &n);
+    if (area != NULL && desktop >= 0 && n >= (size_t)(desktop + 1) * 4 * sizeof(long)) {
+        long* v = (long*)(void*)area + desktop * 4;
+        r[0] = (int)v[0]; r[1] = (int)v[1]; r[2] = (int)v[2]; r[3] = (int)v[3];
+        work = r[2] > 0 && r[3] > 0;
+    }
+    free(area);
+    if (work && have) {
+        /* (the part of the work area on that monitor; none - a work area of another layout: the monitor) */
+        int x0 = r[0] > mon[0] ? r[0] : mon[0], y0 = r[1] > mon[1] ? r[1] : mon[1];
+        int x1 = r[0] + r[2] < mon[0] + mon[2] ? r[0] + r[2] : mon[0] + mon[2], y1 = r[1] + r[3] < mon[1] + mon[3] ? r[1] + r[3] : mon[1] + mon[3];
+        if (x1 > x0 && y1 > y0) { r[0] = x0; r[1] = y0; r[2] = x1 - x0; r[3] = y1 - y0; }
+        else memcpy(r, mon, sizeof mon);
+        return 1;
+    }
+    if (work) return 1;
+    if (have) { memcpy(r, mon, sizeof mon); return 1; }
+    return 0;
+}
+/* A client message to the root for the window manager (EWMH). */
+static void fire_dx11_wmMessage(FireDx11Window* w, FireXId type, long l0, long l1, long l2, long l3, long l4) {
+    FireXEv e;
+    memset(&e, 0, sizeof e);
+    e.xclient.type = FIRE_X_CLIENT_MESSAGE;
+    e.xclient.display = w->d;
+    e.xclient.window = w->win;
+    e.xclient.message_type = type;
+    e.xclient.format = 32;
+    e.xclient.data.l[0] = l0; e.xclient.data.l[1] = l1; e.xclient.data.l[2] = l2; e.xclient.data.l[3] = l3; e.xclient.data.l[4] = l4;
+    w->x->SendEvent(w->d, w->root, 0, 0x80000 | 0x100000 /* SubstructureRedirect | SubstructureNotify */, &e);
+    w->x->Flush(w->d);
+}
+/* Window.IsMaximized/IsMinimized from _NET_WM_STATE and a frameless window's maximize over the monitor (FIRE_DX11_MAX_*). */
+static void fire_dx11_noteState(FireDx11Window* w) {
+    w->winState = fire_dx11_stateMax(w);
+    if (w->winState != 2 && w->maxFull != 0 && w->maxFull != FIRE_DX11_MAX_LEAVING) w->winState = 1;
+}
+/* A frameless window over its whole monitor (Maximize): the window manager's full screen, else moved there by the window itself. */
+static void fire_dx11_maximizeFull(FireDx11Window* w) {
+    FireXlib* x = w->x;
+    int at[2] = { 0, 0 }, r[4];
+    if (w->maxFull == FIRE_DX11_MAX_ASKED || w->maxFull == FIRE_DX11_MAX_ON || w->maxFull == FIRE_DX11_MAX_GEOMETRY) return;
+    if (w->winState == 1 && w->maxFull == 0)   /* (maximized by the window manager to the work area: that ends first) */
+        fire_dx11_wmMessage(w, w->a.netWmState, 0, (long)w->a.netWmStateMaxVert, (long)w->a.netWmStateMaxHorz, 1, 0);
+    if (fire_dx11_wmFullscreen(w)) {
+        w->maxFull = FIRE_DX11_MAX_ASKED;
+        fire_dx11_wmMessage(w, w->a.netWmState, 1, (long)w->a.netWmStateFullscreen, 0, 1, 0);
+    } else if (x->ChangeWindowAttributes != NULL && fire_dx11_monitor(w, r)) {
+        fire_dx11_position(w, at);
+        w->maxX = at[0]; w->maxY = at[1]; w->maxW = w->winW; w->maxH = w->winH;
+        w->maxFull = FIRE_DX11_MAX_GEOMETRY;
+        x->MoveResizeWindow(w->d, w->win, r[0], r[1], (unsigned)r[2], (unsigned)r[3]);
+        x->RaiseWindow(w->d, w->win);
+        x->Flush(w->d);
+    }
+}
+/* ... and back to the geometry from before (the window manager keeps it for its full screen). */
+static void fire_dx11_restoreFull(FireDx11Window* w) {
+    if (w->maxFull == FIRE_DX11_MAX_ASKED || w->maxFull == FIRE_DX11_MAX_ON) {
+        w->maxFull = FIRE_DX11_MAX_LEAVING;
+        fire_dx11_wmMessage(w, w->a.netWmState, 0, (long)w->a.netWmStateFullscreen, 0, 1, 0);
+    } else if (w->maxFull == FIRE_DX11_MAX_GEOMETRY) {
+        w->maxFull = 0;
+        w->x->MoveResizeWindow(w->d, w->win, w->maxX, w->maxY, (unsigned)(w->maxW > 0 ? w->maxW : 1), (unsigned)(w->maxH > 0 ? w->maxH : 1));
+        w->x->Flush(w->d);
+    }
+}
+/* Window.Minimize (WM_CHANGE_STATE IconicState, what XIconifyWindow sends), Maximize/Restore (_NET_WM_STATE_MAXIMIZED_VERT/HORZ added or removed; a frameless
+ * window: over its whole monitor, fire_dx11_maximizeFull), Restore of a minimized window maps it again (as it was: maximized stays maximized, as on Windows),
+ * BeginResize (_NET_WM_MOVERESIZE with the edge, from the press like beginMove). The state comes back with _NET_WM_STATE (fire_dx11_pump). */
+static int fire_dx11_windowOp(FireDx11Window* w, int op) {
+    if (w->d == NULL || w->win == 0) return 0;
+    if (op == FIRE_WINOP_MINIMIZE) fire_dx11_wmMessage(w, w->a.wmChangeState, 3 /* IconicState */, 0, 0, 0, 0);
+    else if (op == FIRE_WINOP_RESTORE && w->winState == 2) { w->x->MapWindow(w->d, w->win); w->x->Flush(w->d); }
+    else if (op == FIRE_WINOP_MAXIMIZE && w->fullscreen) {}   /* (in full screen already) */
+    else if (op == FIRE_WINOP_MAXIMIZE && FIRE_STYLE_MAXFULL(w->style)) fire_dx11_maximizeFull(w);
+    else if (op == FIRE_WINOP_RESTORE && w->maxFull != 0) fire_dx11_restoreFull(w);
+    else if (op == FIRE_WINOP_MAXIMIZE || op == FIRE_WINOP_RESTORE)
+        fire_dx11_wmMessage(w, w->a.netWmState, op == FIRE_WINOP_MAXIMIZE ? 1 : 0, (long)w->a.netWmStateMaxVert, (long)w->a.netWmStateMaxHorz, 1, 0);
+    else if (op >= FIRE_WINOP_RESIZE && op < FIRE_WINOP_RESIZE + 8 && w->pressButton != 0) {
+        if (w->x->UngrabPointer != NULL) w->x->UngrabPointer(w->d, 0 /* CurrentTime */);
+        fire_dx11_wmMessage(w, w->a.netWmMoveResize, w->pressRootX, w->pressRootY, op - FIRE_WINOP_RESIZE, w->pressButton, 1);
+    }
+    if (op != FIRE_WINOP_STATE) fire_dx11_noteState(w);
+    return w->winState;
+}
 /* Window.Fullscreen. With a window manager (EWMH): _NET_WM_STATE_FULLSCREEN as a request to it - it puts the window over the monitor the window is on, without a
  * frame, and back again; the state comes with its _NET_WM_STATE (fire_dx11_pump). Without one: an override-redirect window over the whole X screen (all its
  * monitors - the server has no window manager to say which), back to where it was afterwards. The sizes come as ConfigureNotify: resize events. */
@@ -1331,6 +1680,12 @@ static int fire_dx11_setFullscreen(FireDx11Window* w, int on) {
     FireXlib* x = w->x;
     on = on != 0;
     if (w->d == NULL || w->win == 0) return 0;
+    if (FIRE_DX11_MAX_WM(w)) {
+        /* (a frameless window maximized through the window manager's full screen: that becomes the program's full screen, or ends) */
+        w->maxFull = 0;
+        w->fullscreen = fire_dx11_stateFullscreen(w);
+        fire_dx11_noteState(w);
+    } else if (w->maxFull == FIRE_DX11_MAX_GEOMETRY && on) fire_dx11_restoreFull(w);
     if (w->fullscreen && w->fsNoWm) {
         if (on) return 1;
     } else if (fire_dx11_wmFullscreen(w)) {
@@ -1383,9 +1738,19 @@ static int fire_dx11_setFullscreen(FireDx11Window* w, int on) {
 static int fire_dx11_fullscreen(FireDx11Window* w) { return w->fullscreen; }
 
 static int fire_dx11_setStyle(FireDx11Window* w, int flags) {
+    int was;
     if (w->d == NULL) return 0;
+    was = w->style;
     w->style = flags;
     fire_dx11_applyStyle(w, 1);
+    /* a maximized window that gets or loses its frame: maximized the other way (the work area / the whole monitor; a title bar of its own: the work area) */
+    if (FIRE_STYLE_MAXFULL(was) != FIRE_STYLE_MAXFULL(flags)) {
+        if (!FIRE_STYLE_MAXFULL(flags) && w->maxFull != 0 && w->maxFull != FIRE_DX11_MAX_LEAVING) {
+            fire_dx11_restoreFull(w);
+            fire_dx11_wmMessage(w, w->a.netWmState, 1, (long)w->a.netWmStateMaxVert, (long)w->a.netWmStateMaxHorz, 1, 0);
+        } else if (FIRE_STYLE_MAXFULL(flags) && w->winState == 1 && w->maxFull == 0 && !w->fullscreen) fire_dx11_maximizeFull(w);
+        fire_dx11_noteState(w);
+    }
     w->x->Flush(w->d);
     return flags;
 }
@@ -1428,30 +1793,47 @@ static int fire_dx11_position(FireDx11Window* w, int* r) {
     return 1;
 }
 
-/* _NET_WORKAREA of the current desktop (the screen without the panels); else the whole screen. */
+/* The work area of the monitor of the window (the one under its centre): _NET_WORKAREA of the current desktop cut to it (fire_dx11_workAt). */
 static int fire_dx11_workArea(FireDx11Window* w, int* r) {
-    FireXlib* x = w->x;
-    FireXId type = 0;
-    size_t n = 0;
-    unsigned char* area;
-    long desktop = 0;
+    int at[2] = { 0, 0 };
     if (w->d == NULL) return 0;
-    {
-        unsigned char* cur = fire_dx11_readProperty(x, w->d, w->root, w->a.netCurrentDesktop, 0, &type, &n);
-        if (cur != NULL && n >= sizeof(long)) desktop = ((long*)(void*)cur)[0];
-        free(cur);
-    }
-    area = fire_dx11_readProperty(x, w->d, w->root, w->a.netWorkArea, 0, &type, &n);
-    if (area != NULL && n >= (size_t)(desktop + 1) * 4 * sizeof(long)) {
-        long* v = (long*)(void*)area + desktop * 4;
-        r[0] = (int)v[0]; r[1] = (int)v[1]; r[2] = (int)v[2]; r[3] = (int)v[3];
-        free(area);
-        return r[2] > 0 && r[3] > 0;
-    }
-    free(area);
-    if (x->DisplayWidth == NULL || x->DisplayHeight == NULL) return 0;
-    r[0] = 0; r[1] = 0; r[2] = x->DisplayWidth(w->d, w->screen); r[3] = x->DisplayHeight(w->d, w->screen);
+    fire_dx11_position(w, at);
+    return fire_dx11_workAt(w->x, w->d, w->root, w->screen, w->a.netWorkArea, w->a.netCurrentDesktop, at[0] + w->winW / 2, at[1] + w->winH / 2, r);
+}
+
+/* The size of the window on the screen (its content: the frame is the window manager's). */
+static int fire_dx11_frameSize(FireDx11Window* w, int* r) {
+    if (w->d == NULL || w->win == 0) return 0;
+    r[0] = w->winW; r[1] = w->winH;
     return 1;
+}
+
+/* Before the window is made: where it goes (as fire_dx11_move: moved before and after it is mapped) and how it is mapped (_NET_WM_STATE maximized, WM_HINTS
+ * iconic) - both taken. */
+static int fire_dx11_prepare(FireDx11Window* w, int hasPos, int x0, int y0, int state) {
+    int took = 0;
+    if (hasPos) { w->posSet = 1; w->posX = x0; w->posY = y0; took |= 1; }
+    if (state == FIRE_WINOP_MAXIMIZE || state == FIRE_WINOP_MINIMIZE) { w->startState = state; took |= 2; }
+    return took;
+}
+
+/* The work area of the monitor the mouse is on, on a connection of its own (no window needed - it may not be open yet). */
+static int fire_dx11_pointerWorkArea(int* r) {
+    FireXlib* x = fire_dx11_lib();
+    void* d;
+    FireXId root, rootRet = 0, child = 0;
+    int screen, px = 0, py = 0, wx, wy, ok;
+    unsigned mask;
+    const char* name = getenv("DISPLAY");
+    if (x == NULL || name == NULL || name[0] == 0 || x->QueryPointer == NULL) return 0;
+    d = x->OpenDisplay(NULL);
+    if (d == NULL) return 0;
+    screen = x->DefaultScreen(d);
+    root = x->RootWindow(d, screen);
+    if (!x->QueryPointer(d, root, &rootRet, &child, &px, &py, &wx, &wy, &mask)) { px = 0; py = 0; }
+    ok = fire_dx11_workAt(x, d, root, screen, x->InternAtom(d, "_NET_WORKAREA", 0), x->InternAtom(d, "_NET_CURRENT_DESKTOP", 0), px, py, r);
+    x->CloseDisplay(d);
+    return ok;
 }
 
 static double fire_dx11_scale(FireDx11Window* w) { return w->scale; }
@@ -1663,6 +2045,7 @@ static int fire_dx11_pump(FireDx11Window* w, FireDisplayEvents* out, int fbWidth
             case FIRE_X_FOCUS_IN:
                 if (e.xfocus.mode == 0 /* NotifyNormal */ || e.xfocus.mode == 3 /* NotifyWhileGrabbed */) {
                     if (w->ic) x->SetICFocus(w->ic);
+                    w->hasFocus = 1;
                     fire_display_queueSimple(&w->queue, FIRE_EV_FOCUS_GAINED);
                 }
                 break;
@@ -1670,6 +2053,7 @@ static int fire_dx11_pump(FireDx11Window* w, FireDisplayEvents* out, int fbWidth
                 if (e.xfocus.mode == 0 || e.xfocus.mode == 3) {
                     if (w->ic) x->UnsetICFocus(w->ic);
                     w->mods = 0;
+                    w->hasFocus = 0;
                     fire_display_queueSimple(&w->queue, FIRE_EV_FOCUS_LOST);
                 }
                 break;
@@ -1689,9 +2073,14 @@ static int fire_dx11_pump(FireDx11Window* w, FireDisplayEvents* out, int fbWidth
             case FIRE_X_PROPERTY_NOTIFY:
                 /* the window manager's answer to Window.Fullscreen (or its own change: a key of the window manager) */
                 if (e.xproperty.window == w->win && e.xproperty.atom == w->a.netWmState && !w->fsNoWm) {
-                    int was = w->fullscreen;
-                    w->fullscreen = fire_dx11_stateFullscreen(w);
-                    if (was && !w->fullscreen && w->fsSizeW > 0) {
+                    int was = w->fullscreen || w->maxFull == FIRE_DX11_MAX_ON || w->maxFull == FIRE_DX11_MAX_LEAVING, now = fire_dx11_stateFullscreen(w);
+                    if (FIRE_DX11_MAX_WM(w)) {
+                        /* (a frameless window maximized through full screen: given; left - by Restore or the window manager; not the program's full screen) */
+                        if (now && w->maxFull == FIRE_DX11_MAX_ASKED) w->maxFull = FIRE_DX11_MAX_ON;
+                        else if (!now && w->maxFull != FIRE_DX11_MAX_ASKED) w->maxFull = 0;
+                    } else w->fullscreen = now;
+                    fire_dx11_noteState(w);
+                    if (was && !now && w->fsSizeW > 0) {
                         x->ResizeWindow(w->d, w->win, (unsigned)w->fsSizeW, (unsigned)w->fsSizeH);
                         w->fsSizeW = w->fsSizeH = 0;
                     }
@@ -1715,6 +2104,14 @@ static int fire_dx11_pump(FireDx11Window* w, FireDisplayEvents* out, int fbWidth
 
 /* Shows the pixels (R,G,B,A per 32-bit word), stretched to the window: converted to the pixels of X (B,G,R,X in memory; premultiplied with a 32-bit visual). */
 static int fire_gfx_dx11_clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* A frame of width x height in which nothing changed since the last one: 1 when the window holds that one (the next frame waits its time, the caller needs no pixels),
+ * 0 when it has to be shown (another size). */
+static int fire_dx11_presentSame(FireDx11Window* w, int width, int height) {
+    if (w->d == NULL || w->direct || width <= 0 || height <= 0 || w->winW != width || w->winH != height || w->imgW != width || w->imgH != height) return 0;
+    if (w->vsync) fire_dx11_pace(&w->lastFrame);
+    return 1;
+}
 
 /* Shows the frame; only the area (ax, ay, aw, ah) changed since the last one - when the frame is not stretched and the image is the same, only that is converted and
  * handed to the X server (the rest of the image still holds the last frame; an Expose puts the whole image). */

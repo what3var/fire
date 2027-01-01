@@ -1,0 +1,19 @@
+#strict
+class M {
+    public static float:cm Half(int x) { return x * 0.5cm }
+    public static float Plain(int x) { return x * 0.5 }
+}
+float:m lambda<int> h = M.Half
+print(h(4))
+any a = h
+// the same dimension fits (a call converts), another one or none does not
+print(a is of (float:m lambda<int>)); print(a is of (float:km lambda<int>)); print(a is of (float:s lambda<int>)); print(a is of (float lambda<int>))
+print(a is of (float:any lambda<int>)); print(a is of (float:any m lambda<int>)); print(a is of (float:any s lambda<int>))
+var c = a!(float:km lambda<int>)
+print(c(4))
+try { float:s lambda<int> w = a!(float:s lambda<int>) } catch (Exception e) { print(e.Message) }
+float lambda<int> pl0 = M.Plain
+any pl = pl0
+print(pl is of (float:m lambda<int>)); print(pl is of (float lambda<int>)); print(pl is of (float:any lambda<int>))
+try { float:s lambda<int> w = pl!lambda } catch (Exception e) { print(e.Message) }
+//# name: is of and casts see the unit of a lambda's result

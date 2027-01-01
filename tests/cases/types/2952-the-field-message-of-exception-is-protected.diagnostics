@@ -1,0 +1,2 @@
+error TC012: Field 'message' of 'Exception' is protected and cannot be accessed from here. (line 10)
+error TC012: Field 'message' of 'Exception' is protected and cannot be accessed from here. (line 11)

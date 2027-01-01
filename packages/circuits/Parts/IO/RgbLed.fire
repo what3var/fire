@@ -1,0 +1,23 @@
+namespace Circuits {
+    /// <summary>An LED with three colours in one housing: the pins R, G, B and their common cathode, or with `anode` their common anode.</summary>
+    class RgbLed : Circuit {
+        List<Circuits.Led> leds
+
+        construct(bool anode = false, defined float ratedCurrent : any = 0.02) : base("rgb") {
+            this.leds = new List<Circuits.Led>()
+            foreach (n in ["R", "G", "B", "COM"]) { this.AddPort(n) }
+            var colors = ["red", "green", "blue"]
+            for (int i = 0; i < 3; i++) {
+                var led = this.Add(new Circuits.Led(colors[i], ratedCurrent))!Circuits.Led
+                ((anode ?? false) ? led.B : led.A).Connect(this.ports[i])
+                ((anode ?? false) ? led.A : led.B).Connect(this.ports[3])
+                this.leds.Add(led)
+            }
+        }
+
+        public Port Common { get { return this.ports[3] } }
+        /// <summary>One of its three LEDs: 0 red, 1 green, 2 blue.</summary>
+        public Circuits.Led Part(defined int i) { return this.leds[i] }
+        public override defined float CurrentRaw() { return this.leds[0].CurrentRaw() + this.leds[1].CurrentRaw() + this.leds[2].CurrentRaw() }
+    }
+}

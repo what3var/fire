@@ -1,0 +1,28 @@
+title: Speichervorrat für die OutOfMemoryException (docs/spec/STACKTRACE.md Abschnitt 14): Projekteinstellung "memoryReserve" im Plan, --memory-reserve davor, die Vorgaben der Ziele, 0 und ein Programm ohne catch wie ohne den Vorrat; ein falscher Wert ist ein Fehler
+# (kein Bau: nur die Dateien der Ziele esp32, esp8266 und freertos, ohne SDK und Compiler)
+cd $CASE/board
+forge projectplan board.fireproj
+contains "setting memoryReserve=2 KB"
+forge plan board.fireproj --json
+contains "\"memoryReserve\": \"2 KB\""
+# das Projekt, darüber die Kommandozeile, sonst die Vorgabe des Ziels
+forge build board.fireproj -t esp32 -o $OUT/project
+sh grep -q '^#define FIRE_OOM_SMALL 2048u$' $OUT/project/fire_program.c
+forge build board.fireproj -t esp32 --memory-reserve 3000 -o $OUT/line
+sh grep -q '^#define FIRE_OOM_SMALL 3000u$' $OUT/line/fire_program.c
+forge build board.fireproj -t esp32 --memory-reserve auto -o $OUT/auto
+sh grep -q '^#define FIRE_OOM_SMALL 4096u$' $OUT/auto/fire_program.c
+forge build main.fire -t esp8266 -o $OUT/esp8266
+sh grep -rq '^#define FIRE_OOM_SMALL 1024u$' $OUT/esp8266
+# keiner: ausgeschaltet, ein Ziel ohne Vorgabe, ein Programm, das die Ausnahme nicht fängt
+forge build board.fireproj -t esp32 --memory-reserve 0 -o $OUT/none
+sh ! grep -q 'define FIRE_OOM_SMALL\|fire_oomPoll' $OUT/none/fire_program.c
+forge build main.fire -t freertos -o $OUT/freertos
+sh ! grep -q 'define FIRE_OOM_SMALL\|fire_oomPoll' $OUT/freertos/fire_program.c
+forge build $CASE/hello.fire -t esp32 -o $OUT/hello
+sh ! grep -q 'define FIRE_OOM_SMALL\|fire_oomPoll' $OUT/hello/fire_program.c
+# ein falscher Wert
+sh mkdir -p $OUT/bad && cp main.fire $OUT/bad/main.fire && sed 's/"2 KB"/"much"/' board.fireproj > $OUT/bad/bad.fireproj
+cd $OUT/bad
+forge! bytecode bad.fireproj -o $OUT/bad.fbc
+contains "settings.memoryReserve 'much' is not a size"

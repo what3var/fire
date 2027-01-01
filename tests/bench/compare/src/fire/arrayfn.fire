@@ -1,0 +1,16 @@
+#import "time"
+class B {
+    public static int Run(int n, int passes) {
+        int a[] = new int[n]
+        int total = 0
+        for (int pass = 0; pass < passes; pass = pass + 1) {
+            for (int i = 0; i < n; i = i + 1) { a[i] = i + pass }
+            for (int i = 0; i < n; i = i + 1) { total = total + a[i] }
+        }
+        return total
+    }
+}
+var t0 = DateTime.UtcNow.Ticks
+print(B.Run(@N@, @M@))
+var us = (DateTime.UtcNow.Ticks - t0) / 10
+print("kernel_us=" + us)

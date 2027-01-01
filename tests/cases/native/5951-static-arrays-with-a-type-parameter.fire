@@ -1,0 +1,23 @@
+class Dog { }
+class G<T> {
+	public static List<T> S[]
+	public static T A[][]
+	public static undefined lambda<T> H[]
+	public static undefined Set(any a) { S = a }
+	public static undefined SetA(any a) { A = a }
+	public static undefined SetH(any a) { H = a }
+	public static int N() { return S.length + A.length + H.length }
+	public static string P(List<T> l[]) { return "p" }
+	public static string Q(List<List<T>> l[], List<List<T>> m) { return "q" }
+	public static any K() { undefined lambda<T> h[1]; return h }
+}
+List<int> li[] = [new List<int>()]
+int ii[][] = [[1]]
+undefined lambda<int> hi[] = [(int i) => { }]
+List<List<int>> lli[] = [new List<List<int>>()]
+G.Set(li); G.SetA(ii); G.SetH(hi)
+print(G.N())
+any x = li; print(G.P(x))
+any y = lli; any z = lli[0]; print(G.Q(y, z))
+print(G.K().length)
+//# name: Static arrays of a generic class with a type parameter in their elements

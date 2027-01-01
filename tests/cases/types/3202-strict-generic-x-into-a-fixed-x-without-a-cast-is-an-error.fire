@@ -1,0 +1,14 @@
+// strict: out of `generic X` into an X<int> without a cast is an error
+List<int> ints = new List<int>()
+generic List g = ints
+class U {
+    public static undefined TakeInts(List<int> l) { print(l.Count) }
+}
+List<int> back = g
+List<int> cast = g!List<int>
+U.TakeInts(g)
+U.TakeInts(g!List<int>)
+if (g is of List<int> l) { U.TakeInts(l) }
+//# types: strict
+//# modes: Release
+//# name: types: strict - generic X into X<int> without a cast is an error

@@ -1,0 +1,39 @@
+#import "reflection"
+#import "Lib"
+any vals[] = [undefined, "text", 5, 1.5, true, 'c', new byte[3], 7!word]
+class T { public static undefined Try(any vals[], string name, any lambda<any> f) {
+  for (int i = 0; i < vals.length; i++) {
+    try { any r = f(vals[i]); print(name + " " + i + ": ok " + (r is of class ? "object" : r is of lambda ? "lambda" : r)) }
+    catch (Exception e) { print(name + " " + i + ": " + e.Message) }
+  }
+}
+}
+T.Try(vals, "string", (any v) => Give.Text(v))
+T.Try(vals, "defined string", (any v) => Give.TextDefined(v))
+T.Try(vals, "int", (any v) => Give.Num(v))
+T.Try(vals, "float", (any v) => Give.Real(v))
+T.Try(vals, "bool", (any v) => Give.Flag(v))
+T.Try(vals, "Dog", (any v) => Give.Hund(v))
+T.Try(vals, "ISpeaks", (any v) => Give.Speaks(v))
+T.Try(vals, "Color", (any v) => Give.Farbe(v))
+T.Try(vals, "int[]", (any v) => Give.Ints(v))
+T.Try(vals, "any[]", (any v) => Give.Anys(v))
+T.Try(vals, "byte[]", (any v) => Give.Bytes(v))
+T.Try(vals, "lambda", (any v) => Give.Lam(v))
+T.Try(vals, "List<int>", (any v) => Give.Liste(v))
+T.Try(vals, "char", (any v) => Give.Zeichen(v))
+T.Try(vals, "word", (any v) => Give.Wort(v))
+T.Try(vals, "float:m", (any v) => Give.Laenge(v))
+T.Try(vals, "undefined", (any v) => Give.Nichts(v))
+// (what is declared comes through)
+print(Give.Ints([1, 2]).length + " " + Give.Anys([1, "a"]).length + " " + Give.Bytes(new byte[4]).length)
+print(Give.Yes(1))
+print(Give.Any(5))
+var plug = Environment.Get("FIRE_TEST_PLUGIN")
+if (plug != undefined && plug != "") {
+  Library.Load(plug)
+  var p = Reflect.New("Plug.P", [])
+  print("plugin: " + Reflect.Call(p, "Text", ["ok"]))
+  try { print(Reflect.Call(p, "Text", [5])) } catch (Exception e) { print("plugin: " + e.Message) }
+  try { print(Reflect.Call(p, "Ints", [5])) } catch (Exception e) { print("plugin: " + e.Message) }
+}

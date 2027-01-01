@@ -1,0 +1,22 @@
+// The same seed gives the same sequence as in a program whose int has 64 bits (4164816853 is the first number of the seed 12345)
+#intwidth 16
+#import "random"
+var r = new PseudoRandom(12345)
+print("" + r.NextUInt32() + " " + r.Next() + " " + r.NextInt())
+print("" + r.Next(6) + " " + r.Next(1000) + " " + r.Next(-30000, 30000))
+print("" + r.NextBool() + " " + (r.NextFloat() * 1000)!int)
+print(Guid.NewGuid(r))
+string order = ""
+var list = [1, 2, 3, 4, 5, 6, 7, 8]
+r.Shuffle(list)
+foreach (x in list) { order += x + " " }
+print(order)
+int[64] seed = 1234567890123
+var q = new PseudoRandom(seed)
+int sum = 0
+for (int i = 0; i < 1000; i++) { sum = (sum + q.Next(1000)) % 9973 }
+print(sum)
+print("" + q.Next() + " " + q.NextInt())
+print(new PseudoRandom(-5).Next(32767))
+print(Guid.NewGuid().Version)
+//# name: #intwidth 16: PseudoRandom gives the sequence of 64 bits

@@ -14,6 +14,10 @@
 #define FIRE_WINDOW_NO_THREADS 1
 #endif
 #define FIRE_PLAT_NAME "bios16"
+/* (the C library of the "2.0beta1" of the old Perforce line pulls in the start code of DOS and its init routines never come back without DOS: a disk that hangs) */
+#if defined(FIRE_CC_WATCOM_OLD_LIBC) && __WATCOMC__ == 2000
+#error "bios16 needs the Open Watcom v2 of GitHub (github.com/open-watcom/open-watcom-v2, release Current-build): the C library of the portable archive of openwatcom.org does not start without DOS. Unpack it and set WATCOM to its folder."
+#endif
 #ifdef FIRE_RT_IMPLEMENTATION
 #include "fire_bios16_libc.h"   /* (the program's translation unit only) */
 #endif

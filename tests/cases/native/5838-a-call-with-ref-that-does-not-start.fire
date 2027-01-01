@@ -1,0 +1,22 @@
+class D { public undefined M(ref int x) { x++ } private undefined P(ref int x) { x++ } }
+int i = 1
+D d = new D()
+any u = undefined
+any ad = d
+try { u.M(i) } catch (e) { print(e.Message) }
+try { ad.P(i) } catch (e) { print(e.Message) }
+delete d
+try { ad.M(i) } catch (e) { print(e.Message) }
+try { u = 3; u.M(i) } catch (e) { print(e.Message) }
+try { u(i) } catch (e) { print(e.Message) }
+class B {
+    public string Value = "a"
+    private List<undefined lambda<ref string>> fs = new List<undefined lambda<ref string>>()
+    public undefined Add(undefined lambda<ref string> f) { this.fs.Add(f) }
+    public undefined Run() { foreach (f in this.fs) { try { f(this.Value) } catch (e) { print(e.Message) } } }
+}
+var b = new B()
+b.Add((ref string v) => { v = v + "b" })
+b.Run()
+print(b.Value)
+//# name: a call with a ref argument that does not start leaves nothing for the next call

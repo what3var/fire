@@ -1,0 +1,11 @@
+namespace Reader {
+    class Shelf<T> { public T v }
+    class Read { public static T First<T>(Shelf<T> s) { return s.v } }
+}
+class Dog { }
+class Cat { }
+Reader.Shelf<Dog> s = new Reader.Shelf<Dog>()
+Dog d = Reader.Read.First(s)
+Cat c = Reader.Read.First(s)
+print(Reader.Read.First<Cat>(s))
+//# name: T of a parameter Shelf<T> is found for a class of a namespace as well, and a wrong type is refused

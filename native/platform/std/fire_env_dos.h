@@ -65,5 +65,6 @@ static inline void fire_plat_envEach(void (*fn)(const char* name, size_t nameLen
 static inline void* fire_plat_dlopen(const char* path) { (void)path; return NULL; }
 static inline void* fire_plat_dlsym(void* library, const char* name) { (void)library; (void)name; return NULL; }
 static inline const char* fire_plat_dlerror(void) { return "DOS loads no libraries at run time."; }
+static inline void fire_plat_dlclose(void* library) { (void)library; }
 
 #endif

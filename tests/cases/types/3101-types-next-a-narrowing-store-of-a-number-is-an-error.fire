@@ -1,0 +1,25 @@
+// TYPING 4.2, 4.3: a number stored where it may not fit wants '!' (checks) or '$' (cuts): a wider int into a narrower one, word <-> int, float into
+// float[32] - each without a cast is the error TC001. A literal that fits and a mask need none.
+int n = 300
+byte b1 = 200
+byte b2 = n
+byte b3 = n & 0xFF
+int[8] s1 = 100
+int[8] s2 = n
+int[16] s3 = 1000
+int[8] s4 = s3
+word w1 = 5
+word w2 = n
+float fw = w1
+byte bw = w1
+float f = 1.5
+float[32] g = f
+int[8] small[2]
+small[0] = n
+small[1] = 7
+byte buf[] = new byte[2]
+buf[0] = n
+buf[1] = 255
+print(b1 + " " + b2 + " " + b3 + " " + s1 + " " + s2 + " " + s4 + " " + buf[0] + " " + small[0])
+//# modes: Release
+//# name: types: a narrowing store of a number without a cast is an error, not a literal that fits

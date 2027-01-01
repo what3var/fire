@@ -1,0 +1,2 @@
+error TC001: Cannot assign a value of type 'List<int[16]>' to 'wrong' of type 'List<int>': its type argument 'int[16]' is no 'int' - the type arguments of 'List' are invariant (line 5)
+error TC001: Cannot assign a value of type 'List<int>' to 'plain' of type 'List<int[16]>': its type argument 'int' is no 'int[16]' - the type arguments of 'List' are invariant (line 6)

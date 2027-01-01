@@ -1,0 +1,10 @@
+<Window Class="Shell" namespace="App" Width="300" Height="200">
+  <Stack>
+    <Canvas Width="50" Height="20"/>
+    <local:Boxy Size="9"/>
+    <local:Leaky/>
+    <local:Later/>
+    <Label Text="a"/>
+    <Label Text="b"/>
+  </Stack>
+</Window>

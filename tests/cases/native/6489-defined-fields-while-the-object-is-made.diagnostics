@@ -1,0 +1,1 @@
+warning TC022: The value may be undefined, but field 'a' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 32)

@@ -1,35 +1,35 @@
 #import "json"
 
 class Box<T> {
-    T value
+    public T value
     construct() { }
 }
 
 class Shape {
-    string name
+    public string name
     construct() { }
 }
 
 class Circle : Shape {
-    float : cm radius
+    public float : cm radius
     construct() { }
 }
 
 class Node {
-    string label
-    Node next
-    int shared[]
-    int other[]
-    byte data[]
-    char mark
-    float ratio
+    public string label
+    public Node next
+    public int shared[]
+    public int other[]
+    public byte data[]
+    public char mark
+    public float ratio
     construct() { }
-    undefined OnDeserialized() { print("hook " + this.label) }
+    public undefined OnDeserialized() { print("hook " + this.label) }
 }
 
 class Pair {
-    any left
-    any right
+    public any left
+    public any right
     construct() { }
 }
 
@@ -76,7 +76,7 @@ print(m.label + " " + m.next.label + " " + m.shared[2] + " " + (m.shared == m.ot
 
 // without type names: plain JSON for other programs
 var plain = new JsonOptions()
-plain.typeNames = false
+plain.TypeNames = false
 print(Json.Serialize(n2, plain))
 Node fromPlain = Json.Deserialize<Node>("{\"label\":\"p\",\"Next\":{\"label\":\"q\"},\"shared\":[5,6],\"data\":\"AQID\",\"unknown\":1}")
 print(fromPlain.label + " " + fromPlain.next.label + " " + fromPlain.shared[1] + " " + fromPlain.data[2])
@@ -95,11 +95,11 @@ any tree = Json.Parse("[1, 2.5, -3e2, \"a\\u0041\\n\", true, false, null, {}]")
 print(Json.Serialize(tree))
 
 // errors
-try { Json.Deserialize<Box<int>>("{\"$type\":\"Nope\"}") } catch (JsonException e) { print(e.message) }
-try { Json.Deserialize<Node>("{\"ratio\": \"x\"}") } catch (JsonException e) { print(e.message) }
-try { Json.Deserialize("{\"value\": 1.5}", "Box<int>") } catch (JsonException e) { print(e.message) }
-try { Json.Parse("[1, 2") } catch (JsonException e) { print(e.message) }
-try { Json.Parse("\"abc") } catch (JsonException e) { print(e.message) }
-try { Json.Parse("{\"a\":1} x") } catch (JsonException e) { print(e.message) }
-try { Json.Deserialize<Node>("{\"next\":{\"$ref\":9}}") } catch (JsonException e) { print(e.message) }
+try { Json.Deserialize<Box<int>>("{\"$type\":\"Nope\"}") } catch (JsonException e) { print(e.Message) }
+try { Json.Deserialize<Node>("{\"ratio\": \"x\"}") } catch (JsonException e) { print(e.Message) }
+try { Json.Deserialize("{\"value\": 1.5}", "Box<int>") } catch (JsonException e) { print(e.Message) }
+try { Json.Parse("[1, 2") } catch (JsonException e) { print(e.Message) }
+try { Json.Parse("\"abc") } catch (JsonException e) { print(e.Message) }
+try { Json.Parse("{\"a\":1} x") } catch (JsonException e) { print(e.Message) }
+try { Json.Deserialize<Node>("{\"next\":{\"$ref\":9}}") } catch (JsonException e) { print(e.Message) }
 //# name: Json: generische Klasse, abgeleitete Klasse, geteilte Arrays, Puffer, char, NaN, OnDeserialized, ohne Typnamen, Fehlertexte

@@ -1,0 +1,11 @@
+<Window Class="MarkupTexts" Title="Texts" Width="240" Height="120">
+  <StackPanel Width="240" Height="120">
+    <Button Name="ok" Text="{I18n ui:button.ok}" ToolTip="{I18n ui:button.apply}">
+      <ContextMenu>
+        <MenuItem Header="{I18n ui:menu.copy}"/>
+      </ContextMenu>
+    </Button>
+    <Button Name="cancel" Text="{I18n ui:button.cancel}"/>
+    <Label Name="own" Text="{I18n greeting}"/>
+  </StackPanel>
+</Window>

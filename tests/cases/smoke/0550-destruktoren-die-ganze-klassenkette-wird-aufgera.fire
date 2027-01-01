@@ -10,5 +10,5 @@ class Leaf : Middle {
     var b = new Middle()
 }
 print("danach")
-//# note: what the test program said to expect (for a reader, it was not checked): Leaf.destruct / Base.destruct / Base.destruct - je Objekt, Reihenfolge der Objekte egal - dann danach
+//# note: what to expect, for a reader (not checked): Leaf.destruct / Base.destruct / Base.destruct - je Objekt, Reihenfolge der Objekte egal - dann danach
 //# name: Destruktoren: die ganze Klassenkette wird aufgeraeumt (abgeleitet zuerst)

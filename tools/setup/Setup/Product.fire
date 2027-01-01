@@ -1,0 +1,91 @@
+// What is installed: fire and spark, as `make` and build.bat put them together in out/spark (docs/BUILDING.md).
+#import "platform"
+
+namespace Installer {
+    class Product {
+        public static Platform.Product Describe() {
+            // The id is how a new version finds the old one: it stays the same for ever.
+            var p = new Platform.Product("what3var.spark", "spark", Product.Version())
+            p.Publisher = "what3var"
+            p.Url = "https://github.com/what3var/fire/"
+            p.Program = "spark"
+            p.Uninstaller = "Uninstall"
+
+            // The packages forge installs and the compilers spark downloads. No update touches them, and all users of the machine share them when spark is installed for everybody.
+            p.OpenFolders.Add("Packages")
+            p.OpenFolders.Add("Toolchains")
+
+            // Up to alpha-2611 InnoSetup installed spark (setup-fire.iss, its AppId). These are the names at the top of its folder, everything else in there belongs to the user - or is the
+            // "Toolchain" of even older versions, which forge still reads. (tests/ide/setup-fire compares the list with what build.bat makes.)
+            p.Predecessor = new Platform.Predecessor("{6D4B3DC7-04D7-47A4-B766-EE0DD166DBAE}_is1")
+            foreach (name in ["Assistant", "Prebuilt", "Samples", "Source", "Templates", "api", "docs", "ext", "native", "spark", "forge", "ember"]) { p.Predecessor.Brought.Add(name) }
+            foreach (vm in ["fire", "fire-f32", "fire-i16", "fire-i16-f32", "fire-i32", "fire-i32-f32"]) {
+                p.Predecessor.Brought.Add(vm)
+                p.Predecessor.Brought.Add(vm + ".exe.key")
+            }
+            foreach (library in ["fireforge.dll", "firevm.dll"]) {
+                p.Predecessor.Brought.Add(library)
+                p.Predecessor.Brought.Add(library + ".key")
+            }
+
+            Product.BroughtBySharp(p.Predecessor)
+
+            p.Offer("desktop", false)
+            p.Offer("path", false)
+            p.Command = "forge"
+
+            // The file types are not set up here: spark asks for them at its first start and in Tools > Options, for each user.
+            p.Register = (Platform.Installation i) => {
+                var shortcut = new Platform.Shortcut(i.Product.Name, i.ProgramPath)
+                shortcut.Create(Platform.Place.Menu, i.Scope)
+                if (i.Has("desktop")) { shortcut.Create(Platform.Place.Desktop, i.Scope) }
+                // (Windows: the folder of spark goes into PATH; Linux: a link to forge)
+                if (i.Has("path")) { Platform.SearchPath.Add(IO.Path.Combine(i.Folder, "forge"), i.Scope) }
+                if (Environment.Platform == "windows") { Product.CommandPrompt(i) }
+            }
+            return p
+        }
+
+        // Windows: a prompt that knows forge, like the Developer Command Prompt of Visual Studio, in the start menu and in Windows Terminal. The script (tools/setup/forge-prompt.cmd) sets the folder, too: it
+        // is one of the user who opens it, and may have to be made first.
+        static undefined CommandPrompt(Platform.Installation i) {
+            var name = "forge Command Prompt"
+            // (cmd takes the outer quotes away and leaves the rest as it is, whatever characters the path has)
+            var arguments = "/k \"\"" + IO.Path.Combine(i.Folder, "forge-prompt.cmd") + "\"\""
+            var cmd = IO.Path.Combine(Platform.Folders.SystemFolder(), "cmd.exe")
+            var shortcut = new Platform.Shortcut(name, cmd)
+            shortcut.RawArguments = arguments
+            shortcut.WorkingDirectory = "%USERPROFILE%"
+            shortcut.Icon = i.ProgramPath
+            shortcut.Create(Platform.Place.Menu, i.Scope)
+            var profile = new Platform.TerminalProfile("spark", name, "\"" + cmd + "\" " + arguments)
+            profile.Icon = i.ProgramPath
+            profile.Create(i.Scope)
+        }
+
+        // Until alpha-2611 spark was a .NET program, with the same AppId and the same folder; the InnoSetup installer of this spark left its files there. (forge, ember and the VM were .NET programs, too.)
+        static undefined BroughtBySharp(Platform.Predecessor before) {
+            foreach (name in Product.SharpFolders()) { before.Brought.Add(name) }
+            foreach (program in ["spark", "forge", "ember", "runtime"]) { before.DotNet.Add(program) }
+            before.Discard.Add("runtime.exe")
+            // Its file types have the names spark gives them still (spark.fireproj, `progId` and `iconId`), but not the mark by which spark knows its own.
+            var types = before.FileTypes
+            types["sparkproject.fireproj"] = 103
+            types["firescript.fire"] = 104
+            types["sparksolution.firesln"] = 105
+            types["firexml.fxml"] = 106
+            types["firecircuit.biscuit"] = 107
+            types["firemarkdown.md"] = 108
+            types["firecanvas.xmd"] = 109
+            types["fireblockmodel.fblocks"] = 110
+            types["firemeshmodel.fmesh"] = 111
+        }
+        public static List<string> SharpFolders() { return new List<string>(["Help", "PackageSource", "PackageTemplates"]) }
+
+        // The version stands in one place, the solution (setup.firesln): automation/build.fire hands it over.
+        static string Version() {
+            var version = Resource.Find("version")
+            return version == undefined ? "alpha-0" : version.Text()
+        }
+    }
+}

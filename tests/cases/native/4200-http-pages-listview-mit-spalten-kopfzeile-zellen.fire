@@ -1,15 +1,15 @@
 #import "http.pages"
-class Person { string name
-    int age
+class Person { public string name
+    public int age
     construct(string n, int a) { this.name = n; this.age = a } }
 [Page "/cols"]
 class ColsPage {
-    UI.Panel view
+    public UI.Panel View
     UI.ListView table
     UI.ListBox cards
     UI.Label chosen
     construct() {
-        this.view = new UI.Panel(0, 0, 400, 400)
+        this.View = new UI.Panel(0, 0, 400, 400)
         var stack = new UI.StackPanel(0, 0, -1, -1)
         var lv = new UI.ListView(0, 0, 240, 100)
         lv.AddColumn("Name", "name", 120)
@@ -35,11 +35,11 @@ class ColsPage {
         var l = new UI.Label("none")
         this.chosen = l
         stack.Add(take l)
-        this.view.Add(take stack)
+        this.View.Add(take stack)
     }
 }
 var server = new Http.AppServer("127.0.0.1", 0)
-server.Settings.showErrors = true
+server.Settings.ShowErrors = true
 server.PushTo(new Http.Sessions()).PushTo(new Http.Pages("Cols"))
 int port = server.Port
 int done = 0
@@ -52,7 +52,7 @@ fire taking port {
     int at = html.IndexOf("data-circuit=\"") + 14
     string circuit = html.Substring(at, 32)
     int list = html.IndexOf("class=\"f-list f-cols\"")
-    var out = "page " + r.status + " cols " + (list > 0) + "\n"
+    var out = "page " + r.Status + " cols " + (list > 0) + "\n"
     out = out + "head " + (html.IndexOf("<div class=\"f-head\"><span class=\"f-cell\" data-c=\"0\" style=\"width:120px\">Name</span><span class=\"f-cell\" data-c=\"1\" style=\"flex:1\">Age</span></div>") > 0) + "\n"
     out = out + "cells " + (html.IndexOf("data-i=\"0\"><span class=\"f-cell\" style=\"width:120px\">Ben</span><span class=\"f-cell\" style=\"flex:1\">40</span></div>") > 0) + "\n"
     int card = html.IndexOf(">Carl<")

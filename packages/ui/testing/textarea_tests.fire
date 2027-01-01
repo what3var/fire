@@ -1,0 +1,198 @@
+// The TextArea in a root without a window: `forge test packages/ui/ui.fireproj`. What it repaints after a key (only the rows that changed) is the same
+// picture as one painted anew - without and with WordWrap.
+#import "testing"
+#import "filesystem"
+
+class TextAreaRepaintTests {
+    static UI.Root Root(defined int w, defined int h) {
+        var root = new UI.Root(new Framebuffer(w, h), systemScale: false)
+        root.Theme.Font = ""
+        root.Transparency = false
+        root.Glass = false
+        root.Dark = false
+        return root
+    }
+    static undefined Key(UI.Root ui, UI.Keys key, UI.KeyMods mod = UI.KeyMods.None) {
+        ui.Dispatch([24, key, 0, mod, false])
+        ui.Dispatch([25, key, 0, 0])
+        ui.Update()
+    }
+    static undefined Type(UI.Root ui, string text) {
+        for (var i = 0; i < text.Length; i++) {
+            ui.Dispatch([3, text.Substring(i, 1)])
+            ui.Update()
+        }
+    }
+    static undefined Same(UI.Root ui, string what) {
+        byte partial[] = ui.Framebuffer.ReadBytes()
+        ui.Draw()
+        byte whole[] = ui.Framebuffer.ReadBytes()
+        Testing.Assert.IsTrue(partial.Compare(whole) == 0, what + ": what was repainted differs from a whole picture")
+    }
+
+    // Typing repaints the row of the caret only (the other rows are not painted): a mark painted over another row survives the key.
+    [Test]
+    undefined TypingRepaintsItsRow() {
+        var ui = TextAreaRepaintTests.Root(320, 160)
+        var t = new UI.TextArea("one\ntwo\nthree\nfour", 0, 0, 320, 160)
+        ui.Add(t)
+        ui.SetFocus(t)
+        ui.Draw()
+        t.Select(4, 0)
+        ui.Update()
+        // a mark on the row of "four": a repaint of the whole area would paint over it
+        var y4 = t.Ay + 1 + t.Padding + 3 * t.LineH + 2
+        ui.Renderer.FillRect(200, y4, 4, 4, new SolidBrush(UI.Color.Rgb(255, 0, 0)))
+        byte marked[] = ui.Framebuffer.ReadBytes()
+        TextAreaRepaintTests.Type(ui, "x")
+        Testing.Assert.AreEqual("one\nxtwo\nthree\nfour", t.Text)
+        byte now[] = ui.Framebuffer.ReadBytes()
+        var at = ((y4 + 1) * 320 + 201) * 4
+        for (var k = 0; k < 4; k++) { Testing.Assert.AreEqual(marked[at + k], now[at + k], "the row of 'four' was painted again") }
+    }
+
+    [Test]
+    undefined PartialIsWhole() {
+        var ui = TextAreaRepaintTests.Root(320, 160)
+        var t = new UI.TextArea("alpha beta\ngamma\ndelta epsilon zeta\n1\n2\n3\n4\n5\n6\n7\n8 a line that is wider than the area, so that it scrolls\n9\n", 0, 0, 320, 160)
+        ui.Add(t)
+        ui.SetFocus(t)
+        ui.Draw()
+        t.Select(6, 0)
+        ui.Update()
+        TextAreaRepaintTests.Type(ui, "xy")
+        TextAreaRepaintTests.Key(ui, UI.Keys.Down)
+        TextAreaRepaintTests.Key(ui, UI.Keys.End, UI.KeyMods.LeftShift)
+        TextAreaRepaintTests.Same(ui, "selection")
+        TextAreaRepaintTests.Key(ui, UI.Keys.Enter)
+        TextAreaRepaintTests.Type(ui, "new")
+        TextAreaRepaintTests.Key(ui, UI.Keys.Backspace)
+        TextAreaRepaintTests.Key(ui, UI.Keys.Up)
+        TextAreaRepaintTests.Same(ui, "lines")
+        // the widest line grows (the thumb of the horizontal bar changes), a line more (the vertical one)
+        var wide = t.Text.IndexOf("scrolls") + 7
+        t.Select(wide, 0)
+        ui.Update()
+        TextAreaRepaintTests.Type(ui, " on")
+        TextAreaRepaintTests.Key(ui, UI.Keys.Enter)
+        TextAreaRepaintTests.Same(ui, "bars")
+        // with WordWrap: typing that makes a row more
+        t.WordWrap = true
+        ui.Update()
+        t.Select(t.Text.Length - 1, 0)
+        ui.Update()
+        TextAreaRepaintTests.Type(ui, " and a few more words that break into a row of their own")
+        TextAreaRepaintTests.Key(ui, UI.Keys.Backspace)
+        TextAreaRepaintTests.Key(ui, UI.Keys.Home, UI.KeyMods.LeftShift)
+        TextAreaRepaintTests.Same(ui, "rows")
+    }
+
+    // OnKey: a key the program takes (Ctrl+Enter) never reaches the area; the keys it lets go (a plain Enter, letters, arrows) work as before.
+    [Test "TextArea.OnKey takes a key before the area does, or lets it go"]
+    undefined OnKeyHook() {
+        var ui = TextAreaRepaintTests.Root(320, 160)
+        var t = new UI.TextArea("ab", 0, 0, 320, 160)
+        ui.Add(t)
+        ui.SetFocus(t)
+        ui.Draw()
+        var seen = new List<string>()
+        t.OnKey = func (UI.Keys key, UI.KeyMods mod) on seen => {
+            if (key == UI.Keys.Enter && UI.Keyboard.Shortcut(mod)) {
+                this.Add("commit")
+                return true
+            }
+            if (key == UI.Keys.Escape) { this.Add("escape") }
+            return false
+        }
+        t.Select(2, 0)
+        ui.Update()
+        // a plain Enter is the area's: a line break
+        TextAreaRepaintTests.Key(ui, UI.Keys.Enter)
+        Testing.Assert.AreEqual("ab\n", t.Text)
+        Testing.Assert.AreEqual(0, seen.Count)
+        // Ctrl+Enter is the program's: no line break
+        TextAreaRepaintTests.Key(ui, UI.Keys.Enter, UI.KeyMods.LeftCtrl)
+        Testing.Assert.AreEqual("ab\n", t.Text)
+        Testing.Assert.AreEqual("commit", ", ".Join(seen))
+        // a key that the hook sees and lets go still works
+        TextAreaRepaintTests.Key(ui, UI.Keys.Escape)
+        TextAreaRepaintTests.Key(ui, UI.Keys.Backspace)
+        Testing.Assert.AreEqual("ab", t.Text)
+        Testing.Assert.AreEqual("commit, escape", ", ".Join(seen))
+        // typed text does not come to the hook
+        TextAreaRepaintTests.Type(ui, "x")
+        Testing.Assert.AreEqual("abx", t.Text)
+        Testing.Assert.AreEqual(2, seen.Count)
+        // without the hook nothing changes
+        t.OnKey = undefined
+        TextAreaRepaintTests.Key(ui, UI.Keys.Enter, UI.KeyMods.LeftCtrl)
+        Testing.Assert.AreEqual("abx\n", t.Text)
+    }
+}
+
+// A text area that is not shown (an Output panel on a tab that is not in front, a hidden panel) and gets text: the caret is to be scrolled into view when it is
+// laid out next - until then it must cost nothing. (A pending scroll that kept asking for a new layout in every cycle made the whole window repaint, in spark,
+// for as long as the panel stayed hidden.)
+class TextAreaHiddenTests {
+    static UI.Root Root() {
+        var root = new UI.Root(new Framebuffer(320, 160), systemScale: false)
+        root.Theme.Font = ""
+        root.Transparency = false
+        root.Glass = false
+        root.Dark = false
+        return root
+    }
+
+    [Test]
+    undefined AppendToAHiddenAreaDoesNotKeepTheInterfaceBusy() {
+        var ui = TextAreaHiddenTests.Root()
+        var panel = new UI.Panel(0, 0, 320, 160)
+        var t = new UI.TextArea("", 0, 0, 320, 160)
+        panel.Add(t)
+        ui.Add(panel)
+        ui.Draw()
+        panel.Visible = false
+        ui.Update()
+        for (var i = 0; i < 20; i++) { t.AppendText("line " + i + "\n") }
+        var busy = 0
+        for (var k = 0; k < 10; k++) {
+            if (ui.Update()) { busy++ }
+        }
+        Testing.Assert.IsTrue(busy <= 2, "the hidden area made " + busy + " of 10 updates paint")
+        Testing.Assert.IsTrue(!ui.Dirty, "the interface is still waiting for a repaint")
+    }
+
+    [Test]
+    undefined TheAreaScrollsToItsCaretWhenItIsShownAgain() {
+        var ui = TextAreaHiddenTests.Root()
+        var panel = new UI.Panel(0, 0, 320, 160)
+        var t = new UI.TextArea("", 0, 0, 320, 160)
+        panel.Add(t)
+        ui.Add(panel)
+        ui.Draw()
+        panel.Visible = false
+        ui.Update()
+        for (var i = 0; i < 40; i++) { t.AppendText("line " + i + "\n") }
+        ui.Update()
+        ui.Update()
+        panel.Visible = true
+        ui.Update()
+        ui.Update()
+        Testing.Assert.IsTrue(t.Vbar.Offset > 0, "the area was not scrolled to its caret: " + t.Vbar.Offset)
+    }
+
+    // The text area that is shown: appending scrolls to the end and the interface rests afterwards.
+    [Test]
+    undefined AppendToAShownAreaScrollsAndRests() {
+        var ui = TextAreaHiddenTests.Root()
+        var t = new UI.TextArea("", 0, 0, 320, 160)
+        ui.Add(t)
+        ui.Draw()
+        for (var i = 0; i < 40; i++) { t.AppendText("line " + i + "\n") }
+        ui.Update()
+        ui.Update()
+        Testing.Assert.IsTrue(t.Vbar.Offset > 0, "the area was not scrolled to its caret")
+        Testing.Assert.IsTrue(!ui.Update(), "an update painted although nothing changed")
+        Testing.Assert.IsTrue(!ui.Dirty, "the interface is waiting for a repaint")
+    }
+}

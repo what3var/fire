@@ -1,0 +1,36 @@
+#import "time"
+// `foreach` over a list known by its class where the program has threads: the list of the main program is read through its enumerator by a thread, the thread's own
+// copy by an index; a thread that destroys the list or changes it while the main program reads it (docs/spec/TYPED_CODEGEN.md, package G)
+class Box { public int v; construct(int v) { this.v = v } }
+class Store {
+    public List<Box> items = new List<Box>(Owns.Values)
+    public List<int> nums = new List<int>()
+    public undefined Fill(int n) { for (var i = 0; i < n; i = i + 1) { this.items.Add(new Box(i)); this.nums.Add(i) } }
+    public int Sum() { int s = 0; foreach (b in this.items) { s = s + b.v } foreach (n in this.nums) { s = s + n } return s }
+}
+class Use {
+    public static int step = 0
+    public static int Sum(List<int> l) { int s = 0; foreach (n in l) { s = s + n } return s }
+    public static int Boxes(List<Box> l) { int s = 0; foreach (b in l) { s = s + b.v } return s }
+    public static string UntilGone(List<int> l) { int s = 0; foreach (n in l) { s = s + 1; Use.step = 1; while (Use.step == 1) { Sleep(1ms) } } return "read all " + s }
+}
+var store = new Store()
+store.Fill(10)
+var done = 0
+fire {
+    print("thread " + Use.Sum(store.nums) + " " + Use.Boxes(store.items) + " " + store.Sum())
+    var mine = new List<int>()
+    for (var i = 0; i < 5; i = i + 1) { mine.Add(i) }
+    print("own " + Use.Sum(mine))
+    sync global { print("section " + Use.Sum(store.nums) + " " + Use.Boxes(store.items)) }
+    done = 1
+}
+while (done < 1) { Sleep(1ms) }
+fire taking store { print("copy " + store.Sum() + " " + Use.Sum(store.nums)); done = 2 }
+while (done < 2) { Sleep(1ms) }
+var gone = new List<int>()
+for (var i = 0; i < 3; i = i + 1) { gone.Add(i) }
+fire { while (Use.step < 1) { Sleep(1ms) } sync global { delete gone } Use.step = 2 }
+try { print(Use.UntilGone(gone)) } catch (e) { print(e.Message); print(e.StackTrace) }
+print("main " + store.Sum())
+//# name: `foreach` over a list of the main program in threads: read by a thread, in a section, as a copy, destroyed by a thread in the middle of the loop

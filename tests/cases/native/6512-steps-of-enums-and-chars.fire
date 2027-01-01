@@ -1,0 +1,86 @@
+enum Color { Red = 5, Green = 1, Blue = 9, Alias = 5 }
+enum Bitz { None = 0, A = 1, B = 2, C = 4, All = 7 }
+class Box { public Color c = Color.Red; public static Color s = Color.Green; public Color P { get; set; } = Color.Green }
+class G<T> { public T v; construct(T v) { this.v = v } public T Next() { v++; return v } }
+class H { public static undefined T(string name, undefined lambda<> f) {
+        try { f(); print(name + ": ok") }
+        catch (OverflowException e) { print(name + ": OVF " + e.Message) }
+        catch (Exception e) { print(name + ": " + e.Message) }
+    }
+    public static undefined L() {
+        Color c = Color.Green
+        print(c++)
+        print(c)
+        print(++c)
+        try { c++ } catch (OverflowException e) { print(e.Message + " " + c) }
+        print(--c)
+        c--
+        try { --c } catch (OverflowException e) { print(e.Message + " " + c) }
+        print(c is of Color)
+        for (Color k = Color.Green; k < Color.Blue; k++) { print(k) }
+        char h = 'a'
+        print(h++)
+        print(++h)
+        print(h is of char)
+        h = 0!char
+        try { h-- } catch (OverflowException e) { print(e.Message) }
+        Bitz b = 3!Bitz
+        b++
+        print(b)
+        b = 3!Bitz
+        b--
+        print(b)
+        b = 9!Bitz
+        try { b++ } catch (OverflowException e) { print(e.Message + " " + b) }
+        b--
+        print(b)
+        any z = Color.Green
+        z++
+        print(z)
+        print(z is of Color)
+        var v = Color.Red
+        v--
+        print(v)
+    }
+}
+H.L()
+Color g = Color.Red
+g++
+print(g)
+g--
+print(g)
+Box x = new Box()
+x.c++
+print(x.c)
+H.T("field", () => { x.c++ })
+Box.s++
+print(Box.s)
+x.P++
+print(x.P)
+print(--x.P)
+H.T("prop", () => { x.P-- })
+Color a[] = [Color.Green, Color.Blue]
+a[0]++
+print(a[0])
+H.T("elem", () => { a[1]++ })
+var l = new List<Color>()
+l.Add(Color.Green)
+l[0]++
+print(l[0])
+any za = a
+za[0]++
+print(za[0])
+var d = new Dictionary<string, Color>()
+d["x"] = Color.Red
+d["x"]--
+print(d["x"])
+var q = new G<Color>(Color.Red)
+print(q.Next())
+var cap = Color.Green
+var f = () => { cap++; return cap }
+print(f())
+any m = new Box()
+m.c++
+print(m.c)
+//# modes: Release
+//# name: `c++` on an enum goes to the entry with the next higher number, on a char to the next character

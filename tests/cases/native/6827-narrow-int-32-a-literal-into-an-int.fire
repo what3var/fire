@@ -1,0 +1,4 @@
+#intwidth 32
+int x = 3000000000
+print(x)
+//# name: #intwidth 32: a literal that does not fit an int variable

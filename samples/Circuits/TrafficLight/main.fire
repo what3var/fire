@@ -1,0 +1,82 @@
+#import "gpio"
+#import "i2c"
+// A traffic light with a button for the people who want to cross, a lamp that tells them to wait, a digit that counts the seconds and a knob for how long they get,
+// on the pins of a board. On a computer without pins they belong to the simulated chip "sim": start the program with F5 in spark, and the circuit
+// automation/Street.biscuit shows what it does and is where the button and the knob are (automation/TrafficLight.fsim).
+class TrafficLight {
+    Gpio.Pin red
+    Gpio.Pin yellow
+    Gpio.Pin green
+    Gpio.Pin wait
+    Gpio.Pin button
+    I2c.Bus bus
+    List<Gpio.Pin> digit
+    // the button was pressed, and nobody has crossed since
+    bool asked = false
+
+    construct(string chip) {
+        this.red = new Gpio.Pin(chip, 17).Output()
+        this.yellow = new Gpio.Pin(chip, 27).Output()
+        this.green = new Gpio.Pin(chip, 22).Output()
+        this.wait = new Gpio.Pin(chip, 18).Pwm(500Hz)
+        // (the button leads to ground: pressed is low, and the pull-up holds the pin when it is let go)
+        this.button = new Gpio.Pin(chip, 23).Input(Gpio.Pull.Up, Gpio.Edge.Falling)
+        this.bus = new I2c.Bus(chip)
+        this.digit = new List<Gpio.Pin>()
+        foreach (line in [5, 6, 13, 19]) { this.digit.Add(new Gpio.Pin(chip, line).Output()) }
+    }
+
+    /// The knob: 2 to 9 seconds. It hangs on the first input of a converter at 0x48 (8 bits); without one it is 5.
+    public int Seconds() {
+        if (!this.bus.Probe(0x48)) { return 5 }
+        return 2 + Math.Round(this.bus.ReadRegister(0x48, 0) * 7 / 255.0)!int
+    }
+
+    /// Shows a phase for some seconds, which the digit counts down. The lamp for those who wait gets brighter and darker while somebody does.
+    public undefined Show(bool red, bool yellow, bool green, int seconds) {
+        this.red.Write(red)
+        this.yellow.Write(yellow)
+        this.green.Write(green)
+        for (var left = seconds; left > 0; left = left - 1) {
+            this.Count(left)
+            for (var step = 0; step < 50; step = step + 1) { this.Tick(step) }
+        }
+        this.Count(0)
+    }
+    /// Shows green until somebody presses the button.
+    public undefined Go() {
+        this.red.Write(false)
+        this.yellow.Write(false)
+        this.green.Write(true)
+        while (!this.asked) { this.Tick(0) }
+    }
+    /// Those who asked may cross: a press from now on is a new one.
+    public undefined Cross() {
+        this.asked = false
+        this.Show(true, false, false, this.Seconds())
+    }
+
+    undefined Count(int number) {
+        for (var bit = 0; bit < 4; bit = bit + 1) { this.digit[bit].Write((number >> bit) % 2 == 1) }
+    }
+    // A fiftieth of a second.
+    undefined Tick(int step) {
+        // (an edge waits until it is taken: a short press is not lost)
+        if (this.button.TakeEdge() == Gpio.Edge.Falling) { this.asked = true }
+        this.wait.Value = this.asked ? 0.5 + 0.5 * Math.Cos(step / 50.0 * 2 * Math.PI) : 0.0
+        Sleep(20ms)
+    }
+}
+
+var light = new TrafficLight("sim")
+print("The traffic light runs. Stop it with Shift+F5 (Ctrl+C in a terminal).")
+print("Press the button to cross; the knob says for how long.")
+while (true) {
+    light.Go()
+    light.Show(false, false, true, 2)
+    light.Show(false, true, false, 1)
+    light.Cross()
+    light.Show(true, true, false, 1)
+    // (the cars get some time too)
+    light.Show(false, false, true, 3)
+}

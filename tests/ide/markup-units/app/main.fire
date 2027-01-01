@@ -1,0 +1,15 @@
+namespace App { class Main : MainBase { } }
+var w = new App.Main()
+w.SetDataContext(new App.Model())
+w.UIRoot.Update()
+print(w.a.Size + " " + w.a.Span + " " + w.a.Load + " " + w.a.Area + " " + w.a.Count + " " + w.a.Free + " " + w.a.Delay + " " + w.a.Caption)
+print(w.b.Size + " " + w.b.Span + " " + w.b.Reach + " " + w.b.Load + " " + (w.b.Free is of string) + " " + w.b.Delay)
+print((w.c.Free is of string) + " " + w.c.Free + " " + w.c.Delay + " " + (w.d.Free == true) + " " + w.d.Size + " " + w.d.Reach)
+print(w.e.Free.X + " " + w.e.Free.Y)
+print(w.f.Size + " " + w.f.Reach)
+w.f.Size = 5cm
+w.UIRoot.Update()
+print(w.f.Size + " " + w.f.Reach)
+namespace App { class Page : PageBase { } }
+var page = new App.Page()
+print(page.g.Size + " " + page.g.Delay)

@@ -1,0 +1,28 @@
+// SPEC 8.4.2: an array without an element type is converted where an array of numbers is declared - a number that does not fit is the exception, not a cut
+class M { public static undefined F(int[8] a[]) { print(a[0]) } public static undefined H(byte a[]) { print(a[0]) } public static undefined K(defined int[8] a[]) { print(a[0]) } public static undefined F32(float[32] a[]) { print(a[0]) }
+ public static undefined Un(word a[]) { print(a[0]) }  public static undefined W(float:m a[]) { print(a[0]) } public static undefined R(ref int[8] a[]) { print(a[0]) } }
+any u[] = [400, 2]
+any x = u
+try { M.F(x) } catch (e) { print(e.Message) }
+try { M.H(x) } catch (e) { print(e.Message) }
+try { M.R(x) } catch (e) { print(e.Message) }
+try { any neg = [-1]; M.Un(neg) } catch (e) { print(e.Message) }
+try { any nu = [4]; M.W(nu) } catch (e) { print(e.Message) }
+any ok = [100, 2]
+M.F(ok); any one = [1]; M.Un(one)
+var q = [400, 2]
+any y = q
+try { M.F(y) } catch (e) { print(e.Message) }
+any un = [400, undefined]
+try { M.K(un) } catch (e) { print(e.Message) }
+try { M.F(un) } catch (e) { print(e.Message) }
+try { int[8] w[] = x; print(w[0]) } catch (e) { print(e.Message) }
+try { int[8] w[] = x!int[8][]; print(w[0]) } catch (e) { print(e.Message) }
+class C { public int[8] f[]; public undefined Set(any v) { this.f = v } }
+try { var c = new C(); c.Set(x); print(c.f[0]) } catch (e) { print(e.Message) }
+any f = new M()
+try { f.F([400]) } catch (e) { print(e.Message) }
+try { f.F([1.5]) } catch (e) { print(e.Message) }
+int[8] l[] = [1]; any la = l
+try { la[0] = 400; print(la[0]) } catch (e) { print(e.Message) }
+//# name: an untyped array where a narrower element type is declared

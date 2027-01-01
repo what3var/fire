@@ -1,6 +1,6 @@
 #import "json"
-class Item { int n }
-class Box { List<Item> items = new List<Item>() }
+class Item { public int n }
+class Box { public List<Item> items = new List<Item>() }
 var b = Json.Deserialize<Box>("{\"items\":[{\"n\":1},{\"n\":2}]}")
 print(b.items.Count)
 var it = new Item()

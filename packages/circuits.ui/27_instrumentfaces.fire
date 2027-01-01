@@ -1,0 +1,924 @@
+namespace UI {
+    // The base of the faces with a value that a hand sets: what is turned goes to the circuit with the next picture (at most thirty times a second), and a value can be typed.
+    class DialFace : FacePart {
+        // what waits to go to the circuit ("voltage=3.3", as Schematic.Operate takes it)
+        protected string waiting = ""
+        construct(UI.CircuitFace face, defined int width, defined int height) : base(face, width, height) { }
+
+        // Hands over what waits; true: there was something.
+        protected bool Send() {
+            if (this.waiting == "") { return false }
+            var value = this.waiting
+            this.waiting = ""
+            this.Face.Operate(value)
+            return true
+        }
+        /// A value somebody typed; false: it is none (the field stays).
+        public bool Typed(string text) { return false }
+        // a typed number: a comma is a point, the unit may stand behind it
+        protected static float Parsed(string text, string unit) {
+            var t = text.Trim().Replace(",", ".").Replace("Ω", "Ohm").Replace("−", "-").Replace(" ", "")
+            if (unit != "" && t.EndsWith(unit)) { t = t.Substring(0, t.Length - unit.Length) }
+            return Circuits.Symbols.Number(t)
+        }
+        // a number as a property has it
+        protected static string Text(defined float v) { return Circuits.Schematic.Trim(v) }
+        // a knob from the side of the panel: the pointer at `turn` degrees
+        protected static undefined Knob(UI.FaceInk ink, defined float x, defined float y, defined float radius, defined float turn, defined int[32] mark) {
+            ink.Circle(x + 1, y + 2, radius, 0x000000, 60)
+            ink.Dome(x, y, radius, 0x26232A, 0x6A6572)
+            ink.Ray(x, y, turn, radius * 0.3, radius - 2, mark, 3)
+        }
+        // a push button with a light in it
+        protected static undefined Button(UI.FaceInk ink, defined float x, defined float y, defined float w, defined float h, string text, defined bool lit, defined int[32] tone) {
+            ink.Body(x, y, w, h, 4, 0x4C4754, 0x34303A, 0x6A6572)
+            ink.Circle(x + 9, y + h / 2, 3, lit ? tone : 0x1D1A20)
+            ink.Text(x + 9 + (w - 9) / 2, y + h / 2, text, 0xFFFFFF, 9, 2)
+        }
+    }
+
+    // A multimeter to hold in the hand: display, dial, jacks. A click on a range (or the wheel, the arrows) turns the dial.
+    class MultimeterFace : FacePart {
+        string mode = ""
+        string text = ""
+        construct(UI.CircuitFace face) : base(face, 140, 226) { }
+
+        static string[] Modes() { return ["dc", "ac", "ohm", "amps"] }
+        static defined float Angle(defined int i) { return -108.0 + 72.0 * i }
+
+        public override bool Sample(bool slow) {
+            var e = this.Element
+            var mode = e.Get("mode")
+            if (!slow && mode == this.mode) { return false }
+            var text = "- - -"
+            if (e.Part != undefined) {
+                Circuits.Multimeter meter = e.Part!Circuits.Multimeter
+                var v = meter.Reading(e.Scope)
+                text = v == undefined ? (meter.Live ? "Err" : "OL") : UI.CircuitView.Show(v, meter.Unit == "Ohm" ? "Ω" : meter.Unit)
+            }
+            if (mode == this.mode && text == this.text) { return false }
+            this.mode = mode
+            this.text = text
+            return true
+        }
+        public override string State() {
+            var said = this.text == "OL" ? this.Word("overflow") : this.text == "Err" ? this.Word("live") : this.text
+            return this.Word("dial_" + this.mode) + ", " + said
+        }
+
+        undefined Turn(defined int steps) {
+            var at = UI.FacePart.IndexOf(UI.MultimeterFace.Modes(), this.Element.Get("mode"))
+            this.Face.Operate(UI.MultimeterFace.Modes()[UI.M.Clamp(at + steps, 0, 3)])
+        }
+        public override undefined Down(Root root, defined int who, defined float x, defined float y) {
+            if (y < 72 || y > 186) { return }
+            var dx = x - this.Width / 2.0
+            var dy = y - 134.0
+            if (Math.Sqrt(dx * dx + dy * dy) < 22.0) {
+                // the knob itself: the next range
+                var at = UI.FacePart.IndexOf(UI.MultimeterFace.Modes(), this.Element.Get("mode"))
+                this.Face.Operate(UI.MultimeterFace.Modes()[(at + 1) % 4])
+                return
+            }
+            // the range nearest to the click
+            var angle = Math.Atan2(dx, -dy) * 180.0 / Math.PI
+            var best = 0
+            for (var i = 1; i < 4; i = i + 1) { if (Math.Abs(UI.MultimeterFace.Angle(i) - angle) < Math.Abs(UI.MultimeterFace.Angle(best) - angle)) { best = i } }
+            this.Face.Operate(UI.MultimeterFace.Modes()[best])
+        }
+        public override bool Wheel(Root root, defined int steps, defined float x, defined float y) {
+            this.Turn(steps > 0 ? 1 : -1)
+            return true
+        }
+        public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
+            var step = UI.FacePart.Step(key)
+            if (step != 0) { this.Turn(step) }
+            else if (key == UI.Keys.Home) { this.Turn(-3) }
+            else if (key == UI.Keys.End) { this.Turn(3) }
+            else { return false }
+            return true
+        }
+        public override undefined OwnKey(Root root, bool down) {
+            if (!down) { return }
+            var at = UI.FacePart.IndexOf(UI.MultimeterFace.Modes(), this.Element.Get("mode"))
+            this.Face.Operate(UI.MultimeterFace.Modes()[(at + 1) % 4])
+        }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            defined int[32] tone = this.Face.ToneOf(0xE3A21A)
+            var cx = w / 2
+            // the holster, the housing
+            ink.Body(1, 1, w - 2, h - 2, 14, tone, UI.FaceInk.Mix(tone, 0x000000, 0.25), UI.FaceInk.Mix(tone, 0x000000, 0.5))
+            ink.Body(8, 8, w - 16, h - 16, 9, 0x3C3842, 0x26232A, 0x141216)
+            ink.Body(16, 16, w - 32, 48, 4, 0xC5CDB4, 0xA9B398, 0x141216)
+            var labels = ["V=", "V~", "Ω", "A="]
+            var at = UI.FacePart.IndexOf(UI.MultimeterFace.Modes(), this.mode)
+            if (at >= 0) { ink.Text(21, 25, labels[at], 0x3E4635, 10) }
+            var size = 22.0
+            while (size > 10.0 && ink.TextWidth(this.text, size) > w - 44) { size = size - 1.0 }
+            ink.Text(w - 21, 46, this.text, 0x1F241A, size, 1)
+            // the dial with its ranges
+            var cy = 134.0
+            for (var i = 0; i < 4; i = i + 1) {
+                var a = UI.MultimeterFace.Angle(i)
+                ink.Ray(cx, cy, a, 30, 35, i == at ? 0xFFFFFF : 0x85808C, 2)
+                ink.Text(UI.FaceInk.Px(cx, a, 46), UI.FaceInk.Py(cy, a, 44), labels[i], i == at ? 0xFFFFFF : 0xA59EAC, 11, 2)
+            }
+            ink.Circle(cx + 1, cy + 3, 27, 0x000000, 70)
+            ink.Dome(cx, cy, 27, 0x17151A, 0x4B4552)
+            if (at >= 0) {
+                var a = UI.MultimeterFace.Angle(at)
+                ink.Ray(cx, cy, a + 180, 0, 22, 0x26232A, 10)
+                ink.Ray(cx, cy, a, 0, 22, 0x26232A, 10)
+                ink.Ray(cx, cy, a, 8, 24, 0xFFFFFF, 3)
+            }
+            // the jacks
+            foreach (jack in [-1, 1]) {
+                defined float jx = cx + 28.0 * jack
+                ink.Dome(jx, 194, 11, jack > 0 ? 0x8E2028 : 0x0C0B0D, jack > 0 ? 0xD9434C : 0x4B4552)
+                ink.Circle(jx, 194, 5, 0x0C0B0D)
+            }
+            ink.Text(cx - 28, 177, "COM", 0xC9C4CF, 9, 2)
+            ink.Text(cx + 28, 177, "+", 0xC9C4CF, 11, 2)
+        }
+    }
+
+    // A sensor with a slider beside it that sets what it feels. `At`: where the slider stands, 0 (below) to 1.
+    class SensorFace : DialFace {
+        public defined float At = 0.0
+        defined float ohms = 0.0
+        construct(UI.CircuitFace face, defined int width) : base(face, width, 148) { }
+
+        // of the kinds below: the value at a position and back, the key of the arrows, the resistance now
+        public defined float ValueAt(defined float at) { return at }
+        public defined float PlaceOf(defined float value) { return value }
+        public string Unit() { return "" }
+        public string Property() { return "" }
+        public defined float Stepped(defined float at, defined float steps) { return at }
+        defined float Ohms() {
+            var e = this.Element
+            if (e.Part == undefined) { return 0.0 }
+            var v = e.Part!Circuits.TwoTerminal
+            if (v is of Circuits.Thermistor) { return ((v!Circuits.Thermistor).Resistance / 1Ohm)!float }
+            return ((v!Circuits.LightResistor).Resistance / 1Ohm)!float
+        }
+
+        public override bool Sample(bool slow) {
+            if (this.Send()) { return true }
+            var at = this.PlaceOf(Circuits.Symbols.Number(this.Element.Get(this.Property())) ?? 0.0)
+            var ohms = this.Ohms()
+            if (at == this.At && ohms == this.ohms) { return false }
+            this.At = at
+            this.ohms = ohms
+            return true
+        }
+        string Value() { return UI.DialFace.Text(this.ValueAt(this.At)) + " " + this.Unit() }
+        public override string State() { return this.Value() + ", " + UI.CircuitView.Show(this.Ohms(), "Ω") }
+
+        undefined Slide(defined float to) {
+            // (to the values that can be read)
+            var value = this.ValueAt(Math.Min(1.0, Math.Max(0.0, to))!float)
+            var at = this.PlaceOf(value)
+            if (at == this.At) { return }
+            this.At = at
+            this.waiting = UI.DialFace.Text(value)
+            this.Face.Invalidate()
+        }
+        // the slider runs from y = 116 (below) to y = 16
+        undefined Follow(defined float y) { this.Slide((116.0 - y) / 100.0) }
+        public override undefined Down(Root root, defined int who, defined float x, defined float y) {
+            if (this.Holder != 0) { return }
+            if (who == -1 && root.ClickCount == 2) {
+                this.Face.AskValue(this.Value())
+                return
+            }
+            this.Holder = who
+            this.Follow(y)
+        }
+        public override undefined Move(Root root, defined int who, defined float x, defined float y) {
+            if (who == this.Holder) { this.Follow(y) }
+        }
+        public override undefined Up(Root root, defined int who) {
+            if (who == this.Holder) { this.Holder = 0 }
+        }
+        public override bool Wheel(Root root, defined int steps, defined float x, defined float y) {
+            this.Slide(this.Stepped(this.At, steps))
+            return true
+        }
+        public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
+            var step = UI.FacePart.Step(key)
+            if (step != 0) { this.Slide(this.Stepped(this.At, step)) }
+            else if (key == UI.Keys.PageUp) { this.Slide(this.Stepped(this.At, 10)) }
+            else if (key == UI.Keys.PageDown) { this.Slide(this.Stepped(this.At, -10)) }
+            else if (key == UI.Keys.Home) { this.Slide(0.0) }
+            else if (key == UI.Keys.End) { this.Slide(1.0) }
+            else if (key == UI.Keys.Enter) { this.Face.AskValue(this.Value()) }
+            else { return false }
+            return true
+        }
+        public override bool Typed(string text) {
+            var v = UI.DialFace.Parsed(text, this.Unit())
+            if (v == undefined) { return false }
+            this.Slide(this.PlaceOf(v))
+            return true
+        }
+        protected undefined Handle(UI.FaceInk ink, defined float x) {
+            var y = 116.0 - 100.0 * this.At
+            ink.Body(x - 10, y - 6, 20, 12, 3, 0xF2EFF5, 0xA8A3AE, 0x4A4652)
+            ink.Rect(x - 7, y - 0.5, 14, 1.4, 0xB70052)
+        }
+        protected undefined Below(UI.FaceInk ink, defined float w) { ink.Text(w / 2, 138, this.Value(), ink.TextColor, 11, 2) }
+    }
+
+    // A thermistor: a thermometer from -20 to 120 °C, whose column is drawn up and down.
+    class ThermistorFace : SensorFace {
+        construct(UI.CircuitFace face) : base(face, 88) { }
+        public override defined float ValueAt(defined float at) { return Math.Round(-20.0 + 140.0 * at)!float }
+        public override defined float PlaceOf(defined float value) { return ((Math.Min(120.0, Math.Max(-20.0, value)) + 20.0) / 140.0)!float }
+        public override string Unit() { return "°C" }
+        public override string Property() { return "temperature" }
+        public override defined float Stepped(defined float at, defined float steps) { return this.PlaceOf(this.ValueAt(at) + steps) }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            var x = 32.0
+            defined int[32] line = ink.Dark ? 0xC9BED0 : 0x4C4453
+            defined int[32] red = this.Face.ToneOf(0xE5383B)
+            ink.Round(x - 8, 6, 16, 114, 8, ink.Dark ? 0x4A4652 : 0xC9C4CF)
+            ink.Circle(x, 118, 11, ink.Dark ? 0x4A4652 : 0xC9C4CF)
+            ink.Round(x - 6, 8, 12, 112, 6, 0xF7F5F9)
+            ink.Circle(x, 118, 8.5, red)
+            var y = 116.0 - 100.0 * this.At
+            ink.Rect(x - 2.5, y, 5, 118 - y, red)
+            ink.Round(x - 5, 12, 2, 98, 1, 0xFFFFFF, 160)
+            for (var i = 0; i <= 14; i = i + 1) {
+                var ty = 116.0 - 100.0 * i / 14
+                ink.Rect(x + 11, ty, i % 2 == 0 ? 7 : 4, 1, line)
+                if (i % 4 == 2) { ink.Text(x + 21, ty, "" + (i * 10 - 20), line, 9) }
+            }
+            this.Handle(ink, x)
+            this.Below(ink, w)
+        }
+    }
+
+    // A light dependent resistor and the light on it, from 0.1 to 100 000 lux (each division ten times as much).
+    class LightFace : SensorFace {
+        construct(UI.CircuitFace face) : base(face, 118) { }
+        // two digits: 0.1, 0.11, ... 100 000
+        public override defined float ValueAt(defined float at) {
+            var v = 10.0 ^ (at * 6.0 - 1.0)
+            var unit = 10.0 ^ (Math.Floor(Math.Log10(v) + 0.000001) - 1)
+            return (Math.Round(v / unit) * unit)!float
+        }
+        public override defined float PlaceOf(defined float value) { return ((Math.Log10(Math.Min(100000.0, Math.Max(0.1, value))) + 1.0) / 6.0)!float }
+        public override string Unit() { return "lx" }
+        public override string Property() { return "lux" }
+        // twenty steps for ten times the light
+        public override defined float Stepped(defined float at, defined float steps) { return at + steps / 120.0 }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            defined int[32] line = ink.Dark ? 0xC9BED0 : 0x4C4453
+            var cx = 34.0
+            var cy = 66.0
+            // the disc with its meander, as bright as the light on it
+            if (this.At > 0.05) { ink.Glow(cx, cy, 20, 33, 0xFFE9A0, this.At) }
+            ink.Rect(cx - 9, cy + 18, 2, 34, ink.MetalColor)
+            ink.Rect(cx + 7, cy + 18, 2, 34, ink.MetalColor)
+            ink.Dome(cx, cy, 23, 0x8A6A52, UI.FaceInk.Mix(0xB99A80, 0xFFF3D0, this.At))
+            defined float path[] = new float[24]
+            for (var i = 0; i < 6; i = i + 1) {
+                var x = cx - 12.5 + 5.0 * i
+                var up = i % 2 == 0
+                path[4 * i] = x
+                path[4 * i + 1] = up ? cy + 10 : cy - 10
+                path[4 * i + 2] = x
+                path[4 * i + 3] = up ? cy - 10 : cy + 10
+            }
+            ink.Path(path, 0xB3402A, 2)
+            ink.CircleLine(cx, cy, 23, 0x5A4536)
+            // the slider: dark below, bright above
+            var sx = 78.0
+            ink.Body(sx - 4, 12, 8, 108, 4, 0xFFF3B0, 0x2A2630, 0x57505F)
+            for (var i = 0; i <= 6; i = i + 1) {
+                var ty = 116.0 - 100.0 * i / 6
+                ink.Rect(sx + 7, ty, 5, 1, line)
+                if (i % 2 == 0) { ink.Text(sx + 14, ty, ["0.1", "10", "1k", "100k"][i / 2], line, 9) }
+            }
+            this.Handle(ink, sx)
+            this.Below(ink, w)
+        }
+    }
+
+    // A relay in its clear housing: the coil, the armature that it pulls, the contact that moves with it. (The coil of a relay drawn apart: without the names of the contacts.)
+    class RelayFace : FacePart {
+        defined bool isOn = false
+        construct(UI.CircuitFace face) : base(face, 132, 92) { }
+        public override bool Operable() { return false }
+
+        defined bool Pulled() {
+            var part = this.Element.Part
+            if (part == undefined) { return false }
+            if (part is of Circuits.RelayCoil) { return (part!Circuits.RelayCoil).Energized ?? false }
+            return (part!Circuits.Relay).Energized ?? false
+        }
+        public override bool Sample(bool slow) {
+            var now = this.Pulled()
+            if (now == this.isOn) { return false }
+            this.isOn = now
+            return true
+        }
+        public override string State() { return this.Word(this.isOn ? "energized" : "released2") + ", " + this.CurrentText() }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            ink.Body(1, 2, w - 2, h - 4, 6, ink.Dark ? 0x3A4450 : 0xDCE8F2, ink.Dark ? 0x28303A : 0xB9CBDA, ink.Dark ? 0x7C8FA2 : 0x7C8FA2)
+            // the coil with its windings on the core
+            ink.Rect(16, 26, 44, 5, ink.MetalColor)
+            ink.Rect(35, 26, 6, 50, ink.MetalColor)
+            ink.Body(20, 36, 36, 34, 3, 0xD98A3D, 0x8F4F16, 0x6B3A0E)
+            for (var i = 0; i < 8; i = i + 1) { ink.Rect(21, 39 + 4 * i, 34, 1, 0x6B3A0E) }
+            ink.Rect(16, 74, 44, 4, ink.MetalColor)
+            if (this.isOn) { ink.Glow(38, 53, 16, 30, 0xFFC04A, 0.35) }
+            // the armature turns at its left end; pulled in it lies on the core
+            var down = this.isOn ? 23.5 : 15.0
+            ink.Path([10, 23, 66, down], 0x8A8590, 5)
+            ink.Path([10, 23, 66, down], 0xD9D5DE, 2)
+            ink.Dome(10, 23, 4, 0x6A6572, 0xE4E2EA)
+            // the blade: up on NC, pulled down on NO
+            var blade = this.isOn ? 41.0 : 27.0
+            ink.Path([66, down, 74, down, 74, 34, 112, blade], 0xC98B2B, 2.5)
+            ink.Rect(100, 19, 24, 3, ink.MetalColor)
+            ink.Rect(100, 47, 24, 3, ink.MetalColor)
+            ink.Circle(112, 24, 4, this.isOn ? 0x8A8590 : 0xE8C15A)
+            ink.Circle(112, 44, 4, this.isOn ? 0xE8C15A : 0x8A8590)
+            var names = this.Element.Type == "Relay" ? ["NC", "NO"] : ["", ""]
+            ink.Text(112, 11, names[0], ink.Dark ? 0xDCE8F2 : 0x2E3A46, 9, 2)
+            ink.Text(112, 58, names[1], ink.Dark ? 0xDCE8F2 : 0x2E3A46, 9, 2)
+            ink.Circle(112, 76, 5, this.isOn ? 0x3BE06A : 0x3A4A3E)
+        }
+    }
+
+    // A glass fuse. A click on a blown one puts in a new one.
+    class FuseFace : FacePart {
+        defined bool blown = false
+        // how warm its wire is, in 8 steps
+        defined int heat = 0
+        construct(UI.CircuitFace face) : base(face, 108, 44) { }
+
+        public override bool Sample(bool slow) {
+            var part = this.Element.Part
+            if (part == undefined) { return false }
+            Circuits.Fuse fuse = part!Circuits.Fuse
+            var blown = fuse.Blown ?? false
+            var heat = blown ? 0 : Math.Floor(Math.Min(1.0, Math.Max(0.0, fuse.Heat)) * 8.0)!int
+            if (blown == this.blown && heat == this.heat) { return false }
+            this.blown = blown
+            this.heat = heat
+            return true
+        }
+        public override string State() { return this.blown ? this.Word("fuseBlown") : this.Word("whole") + ", " + this.CurrentText() }
+
+        public override undefined Down(Root root, defined int who, defined float x, defined float y) { this.Face.Operate("") }
+        public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key != UI.Keys.Space && key != UI.Keys.Enter) { return false }
+            if (!root.KeyRepeated) { this.Face.Operate("") }
+            return true
+        }
+        public override undefined OwnKey(Root root, bool down) {
+            if (down) { this.Face.Operate("") }
+        }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            var cy = h / 2
+            ink.Body(18, cy - 11, w - 36, 22, 3, ink.Dark ? 0x59636E : 0xEDF3F8, ink.Dark ? 0x39424B : 0xC3D0DB, 0x8595A3)
+            if (this.blown) {
+                // soot and the two ends of the wire
+                ink.Ellipse(w / 2, cy, 18, 8, 0x17130F, 150)
+                ink.Path([26, cy, 40, cy + 1, 44, cy + 4], 0x6A6572, 1.5)
+                ink.Path([w - 26, cy, w - 40, cy - 1, w - 43, cy + 3], 0x6A6572, 1.5)
+            } else {
+                var tone = UI.FaceInk.Mix(ink.Dark ? 0xD9D5DE : 0x6A6572, 0xFF5A1F, this.heat / 8.0)
+                if (this.heat > 2) { ink.Ellipse(w / 2, cy, 20, 6, 0xFF7A2F, 14 * this.heat) }
+                ink.Path([26, cy, w / 2, cy + 2, w - 26, cy], tone, 1.5)
+            }
+            ink.Round(24, cy - 8, w - 48, 3, 1, 0xFFFFFF, 90)
+            ink.Body(8, cy - 13, 18, 26, 3, 0xF2EFF5, 0x85808C, 0x5F5A66)
+            ink.Body(w - 26, cy - 13, 18, 26, 3, 0xF2EFF5, 0x85808C, 0x5F5A66)
+            if (this.blown) { UI.LedFace.Warning(ink, w / 2, cy - 2) }
+        }
+    }
+
+    // A power supply for the bench: its voltage and its current in digits, a button for the output, and a knob for the voltage or - the switch V/A - for the most current it gives. The
+    // lights CV and CC say which of the two holds: the voltage, or at its limit the current; neither when a higher voltage outside leaves it without a current. The right end of the knob is no limit, as is a drawing that says none.
+    class SupplyFace : DialFace {
+        public defined float Volts = 5.0
+        defined bool isOn = true
+        // the limit of the current (0: none), and whether the knob turns it; it holds now
+        public defined float Limit = 0.0
+        public defined bool TurnsAmps = false
+        defined bool limiting = false
+        // neither: the voltage outside is higher
+        defined bool blocked = false
+        string volts = ""
+        string amps = ""
+        // the drag: around the knob or up and down
+        defined bool around = false
+        defined float lastX = 0.0
+        defined float lastY = 0.0
+        // what was dragged and is not a step yet
+        defined float rest = 0.0
+        construct(UI.CircuitFace face) : base(face, 208, 122) { }
+
+        // the end of the scale: 30 V, or more when the element has more
+        defined float Most() { return this.TurnsAmps ? Math.Max(3.0, this.Limit)!float : Math.Max(30.0, Math.Abs(this.Volts))!float }
+        public override bool Sample(bool slow) {
+            if (this.Send()) { return true }
+            var e = this.Element
+            var to = Circuits.Symbols.Number(e.Get("voltage")) ?? 0.0
+            var isOn = e.Flag("output") ?? true
+            var limit = Math.Max(0.0, Circuits.Symbols.Number(e.Get("limit")) ?? 0.0)!float
+            var changed = to != this.Volts || isOn != this.isOn || limit != this.Limit
+            this.Volts = to
+            this.Limit = limit
+            this.isOn = isOn
+            if (!slow && !changed && this.volts != "") { return false }
+            defined float v = 0.0
+            defined float i = 0.0
+            var limiting = false
+            var blocked = false
+            if (e.Part != undefined) {
+                Circuits.VoltageSource source = e.Part!Circuits.VoltageSource
+                v = source.VoltageRaw()
+                i = isOn ? source.CurrentRaw() : 0.0
+                limiting = source.IsLimiting ?? false
+                blocked = source.IsBlocked ?? false
+            }
+            var volts = UI.SupplyFace.Digits(v)
+            var amps = UI.SupplyFace.Digits(i)
+            if (!changed && volts == this.volts && amps == this.amps && limiting == this.limiting && blocked == this.blocked) { return false }
+            this.volts = volts
+            this.amps = amps
+            this.limiting = limiting
+            this.blocked = blocked
+            return true
+        }
+        // four digits: "12.00", "0.250", "-5.00" ("OL" from 1000 on)
+        static string Digits(defined float v) {
+            var a = Math.Abs(v)
+            if (a >= 999.5) { return "OL" }
+            var places = a < 9.9995 ? 3 : a < 99.995 ? 2 : 1
+            var unit = 10.0 ^ places
+            var whole = Math.Round(a * unit)!int
+            var text = "" + whole
+            while (text.Length <= places) { text = "0" + text }
+            return (v < 0.0 && whole > 0 ? "-" : "") + text.Substring(0, text.Length - places) + "." + text.Substring(text.Length - places)
+        }
+        public override string State() { return this.volts + " V, " + this.amps + " A, " + this.Word("output") + " " + this.Word(this.isOn ? "on" : "off") + (!this.isOn ? "" : this.limiting ? ", " + this.Word("constantCurrent") : this.blocked ? ", " + this.Word("blocked") : "") }
+
+        // what the knob is set to, in words
+        string Setting() { return !this.TurnsAmps ? UI.DialFace.Text(this.Volts) + " V" : this.Limit == 0.0 ? "" : UI.CircuitView.Show(this.Limit, "A") }
+        undefined TurnBy(defined int steps, bool fine) {
+            if (this.TurnsAmps) {
+                // steps of 10 mA, with Shift 1 mA; behind the end of the scale there is no limit
+                var step = fine ? 0.001 : 0.01
+                var most = this.Most()
+                this.SetLimit(Math.Max(0.001, Math.Round((this.Limit == 0.0 ? most + step : this.Limit) / step + steps) * step)!float, most)
+            } else { this.Turn(this.Volts + steps * (fine ? 0.01 : 0.1)) }
+        }
+        undefined SetLimit(defined float to, defined float most) {
+            var limit = to > most + 0.0001 ? 0.0 : Math.Round(to * 1000000.0) / 1000000.0
+            if (limit == this.Limit) { return }
+            this.Limit = limit!float
+            this.waiting = "limit=" + UI.DialFace.Text(this.Limit)
+            this.Face.Invalidate()
+        }
+        undefined Select(bool amps) {
+            if (this.TurnsAmps == amps) { return }
+            this.TurnsAmps = amps ?? false
+            this.Face.Invalidate()
+        }
+        undefined Turn(defined float to) {
+            var v = Math.Round(Math.Min(this.Most(), Math.Max(to, this.Volts < 0.0 ? -this.Most() : 0.0)) * 100.0)!float / 100.0
+            if (v == this.Volts) { return }
+            this.Volts = v
+            this.waiting = "voltage=" + UI.DialFace.Text(v)
+            this.Face.Invalidate()
+        }
+        undefined Switch() { this.Face.Operate("output=" + (this.isOn ? "false" : "true")) }
+
+        public override undefined Down(Root root, defined int who, defined float x, defined float y) {
+            if (this.Holder != 0) { return }
+            if (y > 82) {
+                if (x > 14 && x < 86) { this.Switch() }
+                if (x >= 88 && x <= 126) { this.Select(x > 107) }
+                if (x <= 130) { return }
+            }
+            if (x < 130) { return }
+            if (who == -1 && root.ClickCount == 2) {
+                this.Face.AskValue(this.Setting())
+                return
+            }
+            this.Holder = who
+            var dx = x - 168.0
+            var dy = y - 58.0
+            this.around = Math.Sqrt(dx * dx + dy * dy) > 12.0
+            this.lastX = x
+            this.lastY = y
+            this.rest = 0.0
+        }
+        public override undefined Move(Root root, defined int who, defined float x, defined float y) {
+            if (who != this.Holder) { return }
+            var share = (this.lastY - y) / 150.0
+            if (this.around) {
+                var turned = (Math.Atan2(x - 168.0, 58.0 - y) - Math.Atan2(this.lastX - 168.0, 58.0 - this.lastY)) * 180.0 / Math.PI
+                if (turned > 180.0) { turned = turned - 360.0 }
+                if (turned < -180.0) { turned = turned + 360.0 }
+                share = (turned / 270.0)!float
+            }
+            this.lastX = x
+            this.lastY = y
+            // steps of 0.1 V or 10 mA, with Shift a tenth of it
+            var fine = UI.Keyboard.Shift(root.Modifiers)
+            var step = (this.TurnsAmps ? 0.01 : 0.1) * (fine ? 0.1 : 1.0)
+            this.rest = this.rest + share * this.Most() * (fine ? 0.1 : 1.0)
+            var steps = Math.Round(this.rest / step)!int
+            if (steps == 0) { return }
+            this.rest = this.rest - steps * step
+            this.TurnBy(steps, fine)
+        }
+        public override undefined Up(Root root, defined int who) {
+            if (who == this.Holder) { this.Holder = 0 }
+        }
+        public override bool Wheel(Root root, defined int steps, defined float x, defined float y) {
+            this.TurnBy(steps, UI.Keyboard.Shift(root.Modifiers))
+            return true
+        }
+        public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
+            var step = UI.FacePart.Step(key)
+            if (step != 0) { this.TurnBy(step, UI.Keyboard.Shift(mod)) }
+            else if (key == UI.Keys.PageUp) { this.TurnBy(10, false) }
+            else if (key == UI.Keys.PageDown) { this.TurnBy(-10, false) }
+            else if (key == UI.Keys.V) { this.Select(false) }
+            else if (key == UI.Keys.A) { this.Select(true) }
+            else if (key == UI.Keys.Enter) { this.Face.AskValue(this.Setting()) }
+            else if (key == UI.Keys.Space) {
+                if (!root.KeyRepeated) { this.Switch() }
+            }
+            else { return false }
+            return true
+        }
+        public override undefined OwnKey(Root root, bool down) {
+            if (down) { this.Switch() }
+        }
+        public override bool Typed(string text) {
+            if (this.TurnsAmps) {
+                // (nothing or 0: no limit)
+                var i = text.Trim() == "" ? 0.0 : UI.DialFace.Parsed(text, "A")
+                if (i == undefined || i < 0.0 || i > 1000.0) { return false }
+                this.SetLimit((i!float)!float, 1000.0)
+                return true
+            }
+            var v = UI.DialFace.Parsed(text, "V")
+            if (v == undefined || Math.Abs(v) > 1000.0) { return false }
+            // (more than the scale has: the scale grows)
+            if (v == this.Volts) { return true }
+            this.Volts = v
+            this.waiting = "voltage=" + UI.DialFace.Text(v)
+            return true
+        }
+
+        // digits with their point, right-aligned at x
+        static undefined Shown(UI.FaceInk ink, defined float x, defined float y, string text, defined int[32] bright, defined int[32] faint) {
+            var at = x - 14.0
+            for (var i = text.Length - 1; i >= 0; i = i - 1) {
+                var c = text.Substring(i, 1)
+                if (c == ".") {
+                    ink.Circle(at + 12.5, y + 22, 1.6, bright)
+                    continue
+                }
+                if (c == "O" || c == "L") { ink.Text(at + 6, y + 11, c, bright, 18, 2) } else { ink.Digit(at, y, 9, 22, 2.6, UI.FaceInk.Segments(c), bright, faint) }
+                at = at - 19.0
+            }
+        }
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            ink.Body(1, 1, w - 2, h - 2, 7, 0xE2DFE6, 0xB4AFBB, 0x7C7784)
+            for (var k = 0; k < 2; k = k + 1) {
+                var y = 10.0 + 36 * k
+                ink.Body(12, y, 108, 32, 4, 0x17130F, 0x0C0B0D, 0x57505F)
+                UI.SupplyFace.Shown(ink, 101, y + 5, k == 0 ? this.volts : this.amps, k == 0 ? 0xFF5548 : 0x4BE07A, k == 0 ? 0x33201F : 0x1D3324)
+                ink.Text(110, y + 11, k == 0 ? "V" : "A", k == 0 ? 0xFF8A80 : 0x9BF0B5, 11, 2)
+                // the light: CV while the voltage holds, CC at the limit of the current, none while it is blocked
+                var lit = this.isOn && !this.blocked && this.limiting == (k == 1)
+                if (lit) { ink.Round(103, y + 19, 14, 10, 2, k == 0 ? 0x3BE06A : 0xFFB13B) }
+                ink.Text(110, y + 24, k == 0 ? "CV" : "CC", lit ? 0x17130F : 0x5C5563, 8, 2)
+            }
+            UI.DialFace.Button(ink, 14, 90, 70, 22, this.Word("output"), this.isOn, 0x3BE06A)
+            // what the knob turns
+            ink.Body(90, 90, 34, 22, 4, 0x4C4754, 0x34303A, 0x6A6572)
+            ink.Round(this.TurnsAmps ? 108 : 92, 92, 14, 18, 3, this.TurnsAmps ? 0x4BE07A : 0xFF5548)
+            ink.Text(99, 101, "V", this.TurnsAmps ? 0xB4AFBB : 0x17130F, 10, 2)
+            ink.Text(115, 101, "A", this.TurnsAmps ? 0x17130F : 0xB4AFBB, 10, 2)
+            var cx = 168.0
+            var cy = 58.0
+            for (var i = 0; i <= 10; i = i + 1) { ink.Ray(cx, cy, -135.0 + 27.0 * i, 27, i % 5 == 0 ? 33.0 : 30.0, 0x4C4453, 1.5) }
+            UI.DialFace.Knob(ink, cx, cy, 23, -135.0 + 270.0 * (!this.TurnsAmps ? Math.Abs(this.Volts) / this.Most() : this.Limit == 0.0 ? 1.0 : this.Limit / this.Most()), 0xFFFFFF)
+            if (this.TurnsAmps) { ink.Text(cx, 98, this.Limit == 0.0 ? this.Word("noLimit") : UI.CircuitView.Show(this.Limit, "A"), 0x2E2A33, 10, 2) }
+            else { ink.Text(cx, 98, UI.CircuitView.Show(this.Volts, "V"), 0x2E2A33, 10, 2) }
+            // (the limit is seen also while the knob turns the voltage)
+            if (!this.TurnsAmps && this.Limit > 0.0) { ink.Text(cx, 110, "max " + UI.CircuitView.Show(this.Limit, "A"), 0x5C5563, 9, 2) }
+        }
+    }
+
+    // A function generator: the curve, its frequency and its voltage on a small display, a knob for each, buttons for the curve and the output. A sweep has a knob for its upper
+    // frequency instead, and neither of the buttons.
+    class GeneratorFace : DialFace {
+        public defined float Hertz = 1000.0
+        public defined float Volts = 5.0
+        string form = "sine"
+        defined bool isOn = true
+        defined bool sweep = false
+        defined float from = 20.0
+        // the knob that is dragged: 1 the frequency, 2 the voltage
+        defined int grip = 0
+        defined float lastX = 0.0
+        defined float lastY = 0.0
+        // which one a typed value without a unit is for
+        defined int asked = 1
+        construct(UI.CircuitFace face) : base(face, 256, 122) { }
+
+        static string[] Forms() { return ["sine", "square", "triangle", "sawtooth", "noise"] }
+
+        public override bool Sample(bool slow) {
+            if (this.Send()) { return true }
+            var e = this.Element
+            this.sweep = e.Type == "Sweep"
+            var hertz = Circuits.Symbols.Number(e.Get(this.sweep ? "maxFrequency" : "frequency")) ?? 0.0
+            var volts = Circuits.Symbols.Number(e.Get(this.sweep ? "amplitude" : "voltage")) ?? 0.0
+            var form = this.sweep ? "sweep" : e.Get("waveform")
+            var isOn = this.sweep ? true : e.Flag("output") ?? true
+            this.from = Circuits.Symbols.Number(e.Get("minFrequency")) ?? 20.0
+            if (hertz == this.Hertz && volts == this.Volts && form == this.form && isOn == this.isOn) { return false }
+            this.Hertz = hertz
+            this.Volts = volts
+            this.form = form
+            this.isOn = isOn
+            return true
+        }
+        string Range() { return this.form == "noise" ? "" : this.sweep ? UI.CircuitView.Show(this.from, "Hz") + " - " + UI.CircuitView.Show(this.Hertz, "Hz") : UI.CircuitView.Show(this.Hertz, "Hz") }
+        public override string State() {
+            var text = this.Range() + (this.form == "noise" ? "" : ", ") + UI.CircuitView.Show(this.Volts, "V")
+            return this.isOn ? text : text + ", " + this.Word("output") + " " + this.Word("off")
+        }
+
+        // two digits, 24 steps for ten times as much; `fine`: three digits, 240 steps
+        static defined float Stepped(defined float v, defined int steps, bool fine) {
+            var digits = fine ? 100.0 : 10.0
+            var x = v
+            for (var i = 0; i < UI.M.Abs(steps); i = i + 1) {
+                var unit = 10.0 ^ Math.Floor(Math.Log10(x) + 0.000001) / digits
+                var next = x * 10.0 ^ ((steps > 0 ? 1 : -1) / (fine ? 240.0 : 24.0))
+                var to = Math.Round(next / unit) * unit
+                if (Math.Abs(to - x) < unit / 2) { to = x + (steps > 0 ? unit : -unit) }
+                x = to!float
+            }
+            return x
+        }
+        undefined TurnHertz(defined int steps, bool fine) {
+            if (this.form == "noise" || this.Hertz <= 0.0) { return }
+            // (below: a sweep ends above its start; above: the curve needs some steps of the simulation)
+            var circuit = this.Face.Circuit
+            var most = circuit == undefined ? 1000000.0 : 0.125 / circuit.StepRaw()
+            this.SetHertz(Math.Min(Math.Max(most, this.Hertz), Math.Max(this.sweep ? this.from * 1.1 : 0.1, UI.GeneratorFace.Stepped(this.Hertz, steps, fine)))!float)
+        }
+        undefined SetHertz(defined float v) {
+            if (v == this.Hertz) { return }
+            this.Hertz = v
+            this.waiting = this.Settings()
+            this.Face.Invalidate()
+        }
+        undefined TurnVolts(defined int steps, bool fine) {
+            var step = fine ? 0.01 : 0.1
+            this.SetVolts(Math.Round(Math.Max(0.0, this.Volts + steps * step) * 100.0)!float / 100.0)
+        }
+        undefined SetVolts(defined float v) {
+            if (v == this.Volts) { return }
+            this.Volts = v
+            this.waiting = this.Settings()
+            this.Face.Invalidate()
+        }
+        string Settings() {
+            return (this.sweep ? "maxFrequency=" : "frequency=") + UI.DialFace.Text(this.Hertz) + (this.sweep ? ";amplitude=" : ";voltage=") + UI.DialFace.Text(this.Volts)
+        }
+        undefined NextForm() {
+            if (this.sweep) { return }
+            var all = UI.GeneratorFace.Forms()
+            this.Face.Operate("waveform=" + all[(UI.FacePart.IndexOf(all, this.form) + 1) % all.length])
+        }
+        undefined Switch() {
+            if (!this.sweep) { this.Face.Operate("output=" + (this.isOn ? "false" : "true")) }
+        }
+
+        public override undefined Down(Root root, defined int who, defined float x, defined float y) {
+            if (this.Holder != 0) { return }
+            if (x < 134) {
+                if (y > 82) { if (x < 72) { this.NextForm() } else { this.Switch() } }
+                return
+            }
+            var knob = x < 193 ? 1 : 2
+            if (who == -1 && root.ClickCount == 2) {
+                this.asked = knob
+                this.Face.AskValue(knob == 1 ? UI.CircuitView.Show(this.Hertz, "Hz") : UI.DialFace.Text(this.Volts) + " V")
+                return
+            }
+            this.Holder = who
+            this.grip = knob
+            this.lastX = x
+            this.lastY = y
+        }
+        public override undefined Move(Root root, defined int who, defined float x, defined float y) {
+            if (who != this.Holder || this.grip == 0) { return }
+            // a step for every 5 up or to the right
+            var steps = ((this.lastY - y + x - this.lastX) / 5.0)!int
+            if (steps == 0) { return }
+            this.lastX = x
+            this.lastY = y
+            if (this.grip == 1) { this.TurnHertz(steps, UI.Keyboard.Shift(root.Modifiers)) } else { this.TurnVolts(steps, UI.Keyboard.Shift(root.Modifiers)) }
+        }
+        public override undefined Up(Root root, defined int who) {
+            if (who != this.Holder) { return }
+            this.Holder = 0
+            this.grip = 0
+        }
+        public override bool Wheel(Root root, defined int steps, defined float x, defined float y) {
+            if (x >= 193) { this.TurnVolts(steps, UI.Keyboard.Shift(root.Modifiers)) } else { this.TurnHertz(steps, UI.Keyboard.Shift(root.Modifiers)) }
+            return true
+        }
+        public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
+            var fine = UI.Keyboard.Shift(mod)
+            if (key == UI.Keys.Right) { this.TurnHertz(1, fine) }
+            else if (key == UI.Keys.Left) { this.TurnHertz(-1, fine) }
+            else if (key == UI.Keys.Up) { this.TurnVolts(1, fine) }
+            else if (key == UI.Keys.Down) { this.TurnVolts(-1, fine) }
+            else if (key == UI.Keys.PageUp) { this.TurnVolts(10, false) }
+            else if (key == UI.Keys.PageDown) { this.TurnVolts(-10, false) }
+            else if (key == UI.Keys.F) { this.NextForm() }
+            else if (key == UI.Keys.Enter) {
+                this.asked = 1
+                this.Face.AskValue(UI.CircuitView.Show(this.Hertz, "Hz"))
+            }
+            else if (key == UI.Keys.Space) {
+                if (!root.KeyRepeated) { this.Switch() }
+            }
+            else { return false }
+            return true
+        }
+        public override undefined OwnKey(Root root, bool down) {
+            if (down) { this.Switch() }
+        }
+        /// "2.5k", "440 Hz": the frequency; "3 V": the voltage.
+        public override bool Typed(string text) {
+            var volts = this.asked == 2 && !text.Trim().EndsWith("Hz") || text.Trim().EndsWith("V")
+            var v = UI.DialFace.Parsed(text, volts ? "V" : "Hz")
+            if (v == undefined || v < 0.0 || (!volts && (v <= 0.0 || (this.sweep && v <= this.from)))) { return false }
+            if (volts) { this.SetVolts(v) } else { this.SetHertz(v) }
+            return true
+        }
+
+        // the curve in the box, two periods of it
+        undefined Curve(UI.FaceInk ink, defined float x, defined float y, defined float w, defined float h, defined int[32] tone) {
+            defined float points[] = new float[2 * 61]
+            for (var i = 0; i <= 60; i = i + 1) {
+                var t = i / 30.0
+                var part = t - Math.Floor(t)
+                var v = 0.0
+                if (this.form == "sine") { v = Math.Sin(2 * Math.PI * t) }
+                else if (this.form == "square") { v = part < 0.5 && i < 60 ? 1.0 : -1.0 }
+                else if (this.form == "triangle") { v = part < 0.25 ? 4 * part : part < 0.75 ? 2 - 4 * part : 4 * part - 4 }
+                else if (this.form == "sawtooth") { v = i == 60 ? 1.0 : 2 * part - 1 }
+                else if (this.form == "sweep") { v = Math.Sin(2 * Math.PI * (t + 1.2 * t * t)) }
+                else { v = ((i * 7919 + 31) % 101) / 50.0 - 1.0 }
+                points[2 * i] = (x + w * i / 60.0)!float
+                points[2 * i + 1] = (y + h / 2 - v * h / 2)!float
+            }
+            ink.Path(points, tone, 1.5)
+        }
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            ink.Body(1, 1, w - 2, h - 2, 7, 0xE2DFE6, 0xB4AFBB, 0x7C7784)
+            defined int[32] tone = this.isOn ? 0x7FE3FF : 0x456472
+            ink.Body(12, 10, 118, 66, 4, 0x0C1A20, 0x081116, 0x57505F)
+            this.Curve(ink, 20, 18, 102, 20, tone)
+            var range = this.Range()
+            var size = 12.0
+            while (size > 8.0 && ink.TextWidth(range, size) > 106) { size = size - 1.0 }
+            ink.Text(20, 51, range, tone, size)
+            ink.Text(20, 66, UI.CircuitView.Show(this.Volts, "V"), tone, 12)
+            if (!this.sweep) {
+                ink.Body(12, 88, 56, 24, 4, 0x4C4754, 0x34303A, 0x6A6572)
+                this.Curve(ink, 25, 95, 30, 10, 0xFFFFFF)
+                UI.DialFace.Button(ink, 74, 88, 56, 24, "OUT", this.isOn, 0x3BE06A)
+            }
+            for (var k = 0; k < 2; k = k + 1) {
+                var cx = 163.0 + 60 * k
+                ink.Text(cx, 18, k == 0 ? "Hz" : "V", 0x2E2A33, 10, 2)
+                for (var i = 0; i < 12; i = i + 1) { ink.Ray(cx, 58, 30.0 * i, 24, 27, 0x6A6572, 1) }
+                UI.DialFace.Knob(ink, cx, 58, 20, k == 0 ? 90.0 * Math.Log10(Math.Max(0.1, this.Hertz))!float : 30.0 * this.Volts, k == 0 ? 0x7FE3FF : 0xF9CB5C)
+            }
+        }
+    }
+
+    // What sounds or hears: a speaker, a buzzer, a microphone, each with a row of lights for how loud it is. A click mutes it.
+    class SoundFace : FacePart {
+        defined bool muted = false
+        // the lights that are on, 0 to 10
+        public defined int Lights = 0
+        construct(UI.CircuitFace face) : base(face, 96, 112) { }
+
+        // how loud it is, 0 to 1 (full scale)
+        defined float Loudness() {
+            var e = this.Element
+            var circuit = this.Face.Circuit
+            if (e.Part == undefined || circuit == undefined) { return 0.0 }
+            var scope = circuit.Schematic.Measure(e)
+            if (scope == undefined || scope.Count < 2) { return 0.0 }
+            var st = scope.Stats("y", "", 0.05)
+            var swing = (st[2] - st[1]) / 2.0
+            if (e.Type == "Buzzer") {
+                Circuits.Buzzer buzzer = e.Part!Circuits.Buzzer
+                // (an active one makes its own tone from the voltage it has)
+                return (buzzer.Active ? Math.Max(0.0, st[3]) : 2.0 * swing)!float / buzzer.RatedVolts
+            }
+            if (e.Type == "AudioInput") { return (swing / Math.Max(0.000001, (e.Part!Circuits.AudioInput).AmplitudeRaw))!float }
+            return (swing / Math.Max(0.000001, (e.Part!Circuits.AudioOutput).FullScaleRaw))!float
+        }
+        public override bool Sample(bool slow) {
+            var muted = this.Element.Flag("muted") ?? false
+            var loud = this.Loudness()
+            // 4 dB a light, the last one from 0 dB on
+            var lights = loud <= 0.0001 ? 0 : UI.M.Clamp(Math.Floor(10.0 + 5.0 * Math.Log10(loud) + 0.0001)!int, 0, 10)
+            if (muted == this.muted && lights == this.Lights) { return false }
+            this.muted = muted
+            this.Lights = lights
+            return true
+        }
+        string Trouble() {
+            var part = this.Element.Part
+            if (part == undefined || this.Element.Get("device") == "") { return this.Word("noDevice") }
+            if (part is of Circuits.AudioInput) { return (part!Circuits.AudioInput).DeviceError }
+            if (part is of Circuits.Buzzer) { return (part!Circuits.Buzzer).Sound.DeviceError }
+            return (part!Circuits.AudioOutput).DeviceError
+        }
+        public override string State() {
+            var text = this.muted ? this.Word("muted") : this.Lights == 0 ? this.Word("silent") : (4 * (this.Lights - 10)) + " dB"
+            var trouble = this.Trouble()
+            return trouble == "" ? text : text + " - " + trouble
+        }
+
+        undefined Mute() { this.Face.Operate(this.Element.Flag("muted") ? "false" : "true") }
+        public override undefined Down(Root root, defined int who, defined float x, defined float y) { this.Mute() }
+        public override bool Key(Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key != UI.Keys.Space && key != UI.Keys.M) { return false }
+            if (!root.KeyRepeated) { this.Mute() }
+            return true
+        }
+        public override undefined OwnKey(Root root, bool down) {
+            if (down) { this.Mute() }
+        }
+
+        public override undefined Draw(UI.FaceInk ink, defined float w, defined float h) {
+            var cx = w / 2
+            var cy = 46.0
+            var type = this.Element.Type
+            if (type == "Buzzer") {
+                ink.Circle(cx + 2, cy + 3, 38, 0x000000, 60)
+                ink.Dome(cx, cy, 38, 0x141216, 0x4B4552)
+                ink.CircleLine(cx, cy, 30, 0x57505F)
+                ink.Circle(cx, cy, 6, 0x050406)
+                ink.Text(cx - 21, cy, "+", 0xC9C4CF, 12, 2)
+            } else if (type == "AudioInput") {
+                // a capsule with its grille
+                ink.Dome(cx, cy, 34, 0x7C7784, 0xE4E2EA)
+                ink.Dome(cx, cy, 28, 0x17151A, 0x3A363F)
+                for (var i = -3; i <= 3; i = i + 1) {
+                    for (var j = -3; j <= 3; j = j + 1) { if (i * i + j * j < 11) { ink.Circle(cx + 7.0 * i, cy + 7.0 * j, 2, 0x6A6572) } }
+                }
+            } else {
+                // the basket with four screws, the surround, the cone, the dome
+                ink.Body(cx - 42, cy - 42, 84, 84, 12, 0x4C4754, 0x2C282F, 0x17151A)
+                foreach (sx in [-1, 1]) { foreach (sy in [-1, 1]) { ink.Dome(cx + 34.0 * sx, cy + 34.0 * sy, 3.5, 0x6A6572, 0xE4E2EA) } }
+                ink.Circle(cx, cy, 38, 0x0C0B0D)
+                ink.Dome(cx, cy, 33, 0x17151A, 0x57505F)
+                ink.CircleLine(cx, cy, 26, 0x26232A)
+                ink.CircleLine(cx, cy, 19, 0x26232A)
+                ink.Dome(cx, cy, 12, 0x26232A, 0x85808C)
+            }
+            // how loud: ten lights, the last two for too loud
+            for (var i = 0; i < 10; i = i + 1) {
+                defined int[32] light = i > 8 ? 0xFF5548 : i > 6 ? 0xF9CB5C : 0x3BE06A
+                ink.Round(6 + 8.5 * i, 96, 7, 9, 1.5, i < this.Lights ? (this.muted ? 0x85808C : light) : ink.Dark ? 0x3A363F : 0xCFC9D4)
+            }
+            if (this.muted) {
+                ink.Circle(cx + 28, cy - 28, 12, 0xB3363E)
+                ink.CircleLine(cx + 28, cy - 28, 12, 0xFFFFFF, 1.5)
+                ink.Path([cx + 21, cy - 21, cx + 35, cy - 35], 0xFFFFFF, 2.5)
+            }
+        }
+    }
+}

@@ -1,0 +1,6 @@
+namespace App {
+    [Markup]
+    class Title : TitleBase {
+        public override undefined Clicked(any sender) { print("clicked " + this.Text) }
+    }
+}

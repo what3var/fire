@@ -1,0 +1,26 @@
+True
+False
+True
+False
+True
+True
+True
+True
+True
+True
+True
+True
+int
+string
+The overloads of 'L' differ only in the types of a lambda parameter, and a lambda that came through 'any' does not say which is meant - say its type with a cast ('f!(int lambda<int>)').
+The lambda gives 'string', its declaration 'int' - a lambda gives at most what its declaration says.
+The lambda takes 'string' as parameter 1, its declaration passes 'int' - a lambda must take every value its declaration passes.
+Parameter 'value' is of type T ((int lambda<int>)), not Lambda.
+Parameter 'value' is of type T ((int lambda<int>)), not Lambda.
+Parameter 'value' is of type T ((int lambda<int>)), not Lambda.
+Parameter 'value' is of type T ((int lambda<int>)), not Lambda.
+True
+False
+An element of an array of (int lambda<int>) must be of type (int lambda<int>) (or undefined), not a lambda with 2 parameter(s).
+An element of an array of (int lambda<int>) must be of type (int lambda<int>) (or undefined), not a lambda with 1 parameter(s).
+1

@@ -11,6 +11,7 @@
     "description": "The library 'forge' of fire: the compiler in the program - fire source or a project to a program file, its diagnostics as data, the command line of forge (libforge as one C file, linked in; fire_embed.h)."
   },
   "native": {
+    "capability": "process",
     "sources": [
       "native/fire_bridge_forge.h"
     ],
@@ -21,12 +22,14 @@
     "functions": [
       {
         "name": "__ForgeAvailable",
+        "capability": "none",
         "returns": "bool",
         "arguments": 0,
         "c": "fire_forge_Available"
       },
       {
         "name": "__ForgeLoadError",
+        "capability": "none",
         "returns": "string",
         "arguments": 0,
         "needsList": true,
@@ -41,6 +44,7 @@
       },
       {
         "name": "__ForgeOk",
+        "capability": "none",
         "returns": "bool",
         "arguments": 1,
         "c": "fire_forge_Ok"
@@ -55,6 +59,7 @@
       },
       {
         "name": "__ForgePackagePath",
+        "capability": "none",
         "returns": "string",
         "arguments": 1,
         "needsList": true,
@@ -63,12 +68,14 @@
       },
       {
         "name": "__ForgeDiagCount",
+        "capability": "none",
         "returns": "int",
         "arguments": 1,
         "c": "fire_forge_DiagCount"
       },
       {
         "name": "__ForgeDiagText",
+        "capability": "none",
         "returns": "string",
         "arguments": 3,
         "needsList": true,
@@ -77,18 +84,21 @@
       },
       {
         "name": "__ForgeDiagLine",
+        "capability": "none",
         "returns": "int",
         "arguments": 2,
         "c": "fire_forge_DiagLine"
       },
       {
         "name": "__ForgeDiagColumn",
+        "capability": "none",
         "returns": "int",
         "arguments": 2,
         "c": "fire_forge_DiagColumn"
       },
       {
         "name": "__ForgeFree",
+        "capability": "none",
         "returns": "bool",
         "arguments": 1,
         "c": "fire_forge_Free"

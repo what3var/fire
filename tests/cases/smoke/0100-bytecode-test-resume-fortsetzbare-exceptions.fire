@@ -1,23 +1,25 @@
-class MyError {
-    string message
-    construct(msg) { this.message = msg }
+class MyError : Exception {
+    public int answer
+    construct(string msg) : base(msg) { }
 }
 
 var doWork = func () => {
     print("vor throw")
-    var result = throw new MyError("etwas ging schief")
-    print("nach throw, result = " + result)
-    return result
+    var e = new MyError("etwas ging schief")
+    throw e
+    print("nach throw, answer = " + e.answer)
+    return e.answer
 }
 
 var r = 0
 try {
     r = doWork()
 } catch (MyError e) {
-    print("gefangen: " + e.message)
-    e.resume(42)
+    print("gefangen: " + e.Message)
+    e.answer = 42
+    e.resume()
     print("SOLLTE NIE LAUFEN")
 }
 print("r = " + r)
-//# note: what the test program said to expect (for a reader, it was not checked): vor throw / gefangen: etwas ging schief / nach throw, result = 42 / r = 42
+//# note: what to expect, for a reader (not checked): vor throw / gefangen: etwas ging schief / nach throw, answer = 42 / r = 42
 //# name: Bytecode-Test: resume (fortsetzbare Exceptions)

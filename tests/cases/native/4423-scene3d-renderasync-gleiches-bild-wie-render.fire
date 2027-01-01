@@ -6,12 +6,12 @@
 // lavapipe) and Fast (which draws at once). The framebuffer keeps its old picture until WaitRender (a HUD drawn into it before is drawn over by the picture);
 // an object, its model and its texture may go while they are drawn; Render and RenderAsync without WaitRender between them take the pending picture first.
 class H {
-    static bool Same(byte a[], byte b[]) {
+    public static bool Same(byte a[], byte b[]) {
         if (a.length != b.length) { return false }
         for (var i = 0; i < a.length; i++) { if (a[i] != b[i]) { return false } }
         return true
     }
-    static Texture Checker() {
+    public static Texture Checker() {
         var bytes = new byte[8 * 8 * 4]
         for (var i = 0; i < 64; i++) {
             var lit = ((i % 8) / 2 + (i / 16)) % 2 == 0
@@ -24,7 +24,7 @@ class H {
         return new Texture(8, 8, bytes)
     }
     // an object that lives only for this call: it is in the scene when the picture begins, and gone (its model and texture with it) before it is taken
-    static undefined Passing(Scene scene, Camera cam) {
+    public static undefined Passing(Scene scene, Camera cam) {
         var ball = new Object(Model.FromTemplate(Template.Sphere, 16))
         ball.SetPosition(1.5m, 1.5m, -5m)
         ball.Texture = H.Checker()

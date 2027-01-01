@@ -1,0 +1,2 @@
+// (a package whose description is wrong in what it adds to forge and spark: tests/ide/manifest-check)
+class Bad { }

@@ -1,0 +1,24 @@
+{
+  "title": "Edytor szesnastkowy",
+  "editor": "Edytor szesnastkowy",
+  "setting": {
+    "columns": "Bajtów w wierszu"
+  },
+  "tool": {
+    "columns": "Bajtów w wierszu",
+    "find": "Znajdź",
+    "find.tip": "Znajdź następne wystąpienie",
+    "goto": "Przejdź",
+    "goto.tip": "Przejdź do przesunięcia (Edycja > Przejdź do wiersza: przesunięcie + 1)"
+  },
+  "find": {
+    "bad": "Wpisz bajty szesnastkowo, np. DE AD BE EF, albo tekst w cudzysłowie, np. \"abc\".",
+    "found": "Znaleziono na pozycji {offset}.",
+    "none": "Nie znaleziono.",
+    "how": "Szukanie: Edycja > Znajdź z bajtami (DE AD) albo tekstem w cudzysłowie."
+  },
+  "goto": {
+    "how": "Przejście do przesunięcia: Edycja > Przejdź do wiersza z przesunięciem + 1."
+  },
+  "status": "{offset} z {size} bajtów"
+}

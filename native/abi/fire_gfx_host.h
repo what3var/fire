@@ -1,4 +1,4 @@
-/* The host's own functions of the library of graphics and windows for the VM (PackageLibrary.GenerateGraphicsWrapper; after the bridges and fire_pkg_wrapper.h): what the
+/* The host's own functions of the library of graphics and windows for the VM (forge/build/pkglib.c puts them into its wrapper, after the bridges and fire_pkg_wrapper.h): what the
  * host of the VM - the runtime, the editor - does with the framebuffers and windows of a program besides calling its natives. Every function takes the lock of the
  * library's calls (fire_pkg_wrapper.h), so it can be called from any thread.
  *
@@ -9,9 +9,9 @@
  *   fire_gfx_host_display(host)                      the host drives the windows of the program (FireDisplayHost, fire_display_headless.h: its events, its pictures and its
  *                                                    pointer; NULL: windows without a screen) - the editor's live view and design view; before the first window opens.
  *                                                    A library is loaded once per process: a host that drives one program this way loads a copy of its own
- *                                                    (GraphicsLibrary.Instance), so that the windows of another program still go to the desktop. 1: done, 0: this library has no such display
+ *                                                    (build/cvm.c), so that the windows of another program still go to the desktop. 1: done, 0: this library has no such display
  *   fire_gfx_host_reset()                            a program has ended (fire_pkg_reset): its windows close, the managers' threads stop, its framebuffers, renderers,
- *                                                    brushes and pens go - the next program's ids start at 1 again, as in the C# implementation */
+ *                                                    brushes and pens go - the next program's ids start at 1 again */
 #ifndef FIRE_GFX_HOST_H
 #define FIRE_GFX_HOST_H
 
@@ -58,8 +58,8 @@ FIRE_PKG_EXPORT int fire_gfx_host_display(const void* host) {   /* (a FireDispla
 #endif
 }
 
-/* ---- the display of a host in another process (FIRE_DISPLAY_SHM=<file>): spark's live view of a program that runs in `fire` (docs/ROADMAP_C_PORT.md, phase B
- * step 9; docs/spec/VM_C.md, "Programme im Fenster der IDE"). The host made the file (its layout below, little-endian) and maps it too: the program's pictures
+/* ---- the display of a host in another process (FIRE_DISPLAY_SHM=<file>): spark's live view of a program that runs in `fire`
+ * (docs/spec/VM_C.md, "Programme im Fenster der IDE"). The host made the file (its layout below, little-endian) and maps it too: the program's pictures
  * go into it (a sequence number that is odd while a picture is written - the host copies when it is even and the same before and after), its mouse pointer,
  * and the host's events come from a ring in it (the host writes a slot, then counts `eventWrite` up; the program counts `eventRead`). No pipe, no wait: the
  * host looks at the sequence number about every 8 ms; a picture with vsync waits for the next 1/60 s like the vertical blank.
@@ -221,9 +221,11 @@ static void fire_gfx_host_reset(void) {
     for (i = 1; i < t->bshCount; i++) { free(t->brushes[i]); t->brushes[i] = NULL; }
     for (i = 1; i < t->penCount; i++) { free(t->pens[i]); t->pens[i] = NULL; }
     t->rndCount = t->fbCount = t->bshCount = t->penCount = 1;
-    /* the fonts the program added (the built-in ones, 1 and 2, stay), and what it looked for on the system and did not find */
-    for (i = 3; i < t->fonts.count; i++) fire_gfx_fontTableDestroy(&t->fonts, (int64_t)i);
-    if (t->fonts.count > 3) t->fonts.count = 3;
+    fire_gfxb_poolReset(&t->bshPool);
+    fire_gfxb_poolReset(&t->penPool);
+    /* the fonts the program added (the built-in ones, 1 to FIRE_GFX_CONSOLE_SIZED, stay), and what it looked for on the system and did not find */
+    for (i = FIRE_GFX_CONSOLE_SIZED + 1; i < t->fonts.count; i++) fire_gfx_fontTableDestroy(&t->fonts, (int64_t)i);
+    if (t->fonts.count > FIRE_GFX_CONSOLE_SIZED + 1) t->fonts.count = FIRE_GFX_CONSOLE_SIZED + 1;
     for (i = 0; i < t->fonts.missCount; i++) free(t->fonts.systemMisses[i]);
     t->fonts.missCount = 0;
 }

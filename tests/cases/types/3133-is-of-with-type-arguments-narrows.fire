@@ -1,0 +1,7 @@
+any raw = new List<int>()
+if (raw is of List<int>) { raw.Add("s") }
+any arr = [1]
+if (arr is of int[8][] q) { q[0] = "x" }
+//# types: strict
+//# modes: Release
+//# name: types: is of List<int> and is of int[8][] narrow - a string into them is an error

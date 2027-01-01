@@ -1,0 +1,12 @@
+// TYPING 4.2.1 (phase 3): '$' cuts to the width (the low bits; a float to an int toward zero), '!' rounds a float to the nearest int and checks that
+// it fits - in the VM and as a native program alike
+int n = 300
+int neg = -1
+float f = 2.6
+float g = -2.6
+print(n$byte + " " + neg$byte + " " + n$int[8] + " " + 70000$int[16] + " " + neg$word)
+print(f!int + " " + f$int + " " + g!int + " " + g$int + " " + 2.4!int + " " + (f * 10)!byte)
+print(f!byte + " " + f$byte + " " + 255.4!byte)
+word w = (-1)$word
+print((w$int) + " " + (w$byte) + " " + (w >> 60)!int)
+//# name: '$' cuts to a width, '!' rounds a float and checks (TYPING 4.2.1)

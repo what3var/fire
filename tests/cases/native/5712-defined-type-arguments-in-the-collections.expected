@@ -1,0 +1,29 @@
+1
+3
+a1
+a
+7
+7
+3.5
+1
+4
+2
+2
+9
+5
+rex
+List
+{"$type":"List<defined int>","$values":[9,5]}
+2
+$[1]: expected 'defined int', found null.
+9
+Parameter 'value' is of type T (defined int) and never undefined.
+Parameter 'value' is of type T (defined int), not String.
+Parameter 'value' is of type T (defined int) and never undefined.
+Parameter 'value' is of type T (defined int) and never undefined.
+True
+undefined
+True
+False
+Method 'Median' not found on 'List'.
+'Sum' asks 'where T is of int, is of float, is of word' - here 'T' is 'string'.

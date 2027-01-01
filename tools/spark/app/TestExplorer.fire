@@ -1,0 +1,673 @@
+#import "ui"
+
+namespace SparkApp {
+    // The Test Explorer: the tree of the tests (project > class > test) with a state symbol on every row - not run, running, passed, failed - made from two things: the tests that
+    // are there before any run (Spark.Services.TestDiscovery: the request `tests` of forge serve for each test file of the plan, the lines read where forge does not run; the
+    // text of an open document that is not saved is read instead of its file) and the results of the runs (Runner.TestRows, from forge test --report json). A test that has no
+    // result yet is "not run"; one that started and has no result is "running". A test with [Parameters] has a row per set of the last run below it (each with its own result;
+    // the test row sums them up). Results that match no discovered test (a test file that no plan holds, a generated test) are classes of their own at the top level; without
+    // any discovery (no project, a script) the tree is the classes and their tests, as the results bring them. Run all, run the selected project, class or test, run the failed
+    // ones and Go to test (the file at the line of the method) work from either source. Below the tree the details of the selected row: the message, the output and the call
+    // stack of a test (a double click on a frame opens its file at the line), the counts and the failed tests of a class or project.
+    // The values of the nodes: `project:<.fireproj>`, `class:<Class>`, `test:<Class>.<Method>`, `case:<Class>.<Method>|<case>`, `problem:`. Two projects can hold a class of
+    // the same name: the state of a row is that of its project (StateOfValue with the project), the results are told apart by their project (TestRow.Project).
+    class TestExplorer {
+        Workbench bench
+        public Spark.Services.TestDiscovery Discovery
+        // "<project>|Class.Method" of the tests that started and have no result yet ("" as the project: any)
+        List<string> running
+        // the node that was selected ("<project>|<value>"): it stays selected when the tree is made anew
+        string chosen = ""
+        bool dirty = false
+        bool announce = false
+        // the projects that were shown before (a new one opens, a known one stays as the user left it) and the counts of the last class node
+        List<string> known
+        // the state of each row by "<project>|<value>", in the order of the rows
+        Dictionary<string, string> states
+        List<string> stateKeys
+        // the text of the editor that discovery read last for a file ("": the saved file)
+        Dictionary<string, string> overlays
+        defined int sumAll = 0
+        defined int sumPassed = 0
+        defined int sumBad = 0
+        defined int sumBusy = 0
+        public defined int Fills = 0
+        // the details of the selected row: its text and the frames of its call stack (what the list beside the text shows, and the frames themselves)
+        public string DetailsText = ""
+        public List<string> FrameRows
+        List<Spark.Services.TestFrame> frames
+        // the files the frames are looked up near: the project and the file of the selected test
+        string framesProject = ""
+        string framesFile = ""
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.running = new List<string>()
+            this.known = new List<string>()
+            this.states = new Dictionary<string, string>()
+            this.stateKeys = new List<string>()
+            this.overlays = new Dictionary<string, string>()
+            this.FrameRows = new List<string>()
+            this.frames = new List<Spark.Services.TestFrame>(Owns.Values)
+            this.Discovery = new Spark.Services.TestDiscovery(bench.Services.Serve)
+            this.Discovery.OnChanged = func () on this => { this.Discovered() }
+            this.Discovery.TextOf = func (string path) on this => { return this.UnsavedText(path) }
+        }
+
+        public Spark.Services.TestCatalog Catalog { get { return this.Discovery.Catalog } }
+
+        // The lambdas of the tree and of the list of the frames (Workbench: once).
+        public undefined Hook() {
+            this.bench.testTree.OnSelect = func () on this => { this.ShowDetails() }
+            this.bench.testStack.ItemsSource = this.FrameRows
+        }
+
+        // ---- finding the tests ----
+
+        // The text of an open document that is not saved (undefined: none - the file is read). Discovery asks for it.
+        public string UnsavedText(string path) {
+            string text = undefined
+            foreach (d in this.bench.Open) {
+                if (d.Doc.Path != path) { continue }
+                d.Editor.Save(d.Doc)
+                if (d.Doc.IsDirty) { text = d.Doc.Text() }
+            }
+            this.overlays[path] = text == undefined ? "" : text
+            return text
+        }
+
+        // The tests of the open solution or project (the plan), else of the file of the active document, are looked up again: the tree shows them at once, before a run.
+        public undefined Discover(bool say = false) {
+            this.announce = say
+            var explorer = this.bench.Explorer
+            if (explorer.IsOpen && explorer.Plan != undefined) {
+                this.bench.Services.EnsureServe()
+                this.Discovery.Discover(explorer.Plan)
+                return
+            }
+            var a = this.bench.Active
+            if (a != undefined && a.Doc.Path != "" && a.Doc.Path.EndsWith(".fire")) {
+                this.bench.Services.EnsureServe()
+                this.Discovery.DiscoverScript(a.Doc.Path)
+                return
+            }
+            this.Discovery.DiscoverScript(undefined)
+        }
+
+        // A file was saved: when it is a test file of a project of the plan, its tests are read again.
+        public undefined FileSaved(string path) { this.Again(path) }
+
+        // The text of a document changed (forge serve analysed it, not saved): when it is a test file and its text is not what discovery read last, its tests are read
+        // again from that text.
+        public undefined TextChanged(string path) {
+            if (path == "" || !path.EndsWith(".fire")) { return }
+            var before = this.overlays.ContainsKey(path) ? this.overlays[path] : ""
+            string now = undefined
+            foreach (d in this.bench.Open) {
+                if (d.Doc.Path == path) {
+                    d.Editor.Save(d.Doc)
+                    if (d.Doc.IsDirty) { now = d.Doc.Text() }
+                }
+            }
+            if ((now == undefined ? "" : now) == before) { return }
+            this.Again(path)
+        }
+
+        // A test file of a project of the plan (or of the catalog, without a plan): its tests are read again.
+        undefined Again(string path) {
+            if (path == "" || !path.EndsWith(".fire")) { return }
+            var explorer = this.bench.Explorer
+            if (!explorer.IsOpen || explorer.Plan == undefined) {
+                foreach (t in this.Catalog.Tests) {
+                    if (t.File == path) {
+                        this.Discovery.DiscoverFile("", "", path)
+                        return
+                    }
+                }
+                return
+            }
+            var project = explorer.Plan.ProjectOf(path)
+            if (project == undefined) { return }
+            foreach (f in project.TestFiles) {
+                if (f == path) {
+                    this.Discovery.DiscoverFile(project.Path, project.Name, path)
+                    return
+                }
+            }
+        }
+
+        undefined Discovered() {
+            this.Fill()
+            if (this.announce) {
+                this.announce = false
+                var count = this.Catalog.Tests.Count
+                if (count == 0) { this.bench.Status(I18n.Text("spark", "tests.noneFound")) }
+                else { this.bench.Status(I18n.Format("spark", "tests.found", "count", "" + count, "projects", "" + this.Catalog.ProjectPaths().Count)) }
+            }
+        }
+
+        // ---- what the runs say ----
+
+        // A test started (`project`: its .fireproj; "": not known - it is running in every project that has it).
+        public undefined Started(string cls, string method, string project = "") {
+            var key = project + "|" + cls + "." + method
+            if (!this.running.Contains(key)) { this.running.Add(key) }
+            this.dirty = true
+        }
+
+        public undefined Ended(string cls, string method, string project = "") {
+            this.running.Remove(project + "|" + cls + "." + method)
+            this.running.Remove("|" + cls + "." + method)
+            this.dirty = true
+        }
+
+        public undefined RunEnded() {
+            this.running.Clear()
+            this.dirty = true
+        }
+
+        bool IsRunning(string project, string key) { return this.running.Contains(project + "|" + key) || this.running.Contains("|" + key) }
+
+        // From the cycle of the window: the tree is made anew once when something changed (a run brings a result per test).
+        public undefined Poll() {
+            this.Arrange()
+            if (!this.dirty) { return }
+            this.dirty = false
+            this.Fill()
+        }
+
+        // The details are below the tree; in a panel that is much wider than high (docked at the bottom) beside it - the text above the frames then.
+        undefined Arrange() {
+            var split = this.bench.testSplit
+            if (split.ActualWidth <= 0 || split.ActualHeight <= 0) { return }
+            var wide = split.ActualWidth >= split.ActualHeight * 3
+            if (split.Horizontal == wide) { return }
+            split.Horizontal = wide
+            this.bench.testDetailSplit.Horizontal = !wide
+            split.Invalidate()
+        }
+
+        // ---- the tree ----
+
+        static string StateOf(defined int tests, defined int passed, defined int bad, defined int running) {
+            if (bad > 0) { return "failed" }
+            if (running > 0) { return "running" }
+            if (tests > 0 && passed == tests) { return "passed" }
+            return "notrun"
+        }
+
+        // The symbol and colour of a state on a row (of the project `project`).
+        undefined Mark(UI.TreeNode node, string project, string state) {
+            string v = node.Value
+            var key = project + "|" + v
+            if (!this.states.ContainsKey(key)) { this.stateKeys.Add(key) }
+            this.states[key] = state
+            SparkApp.TestExplorer.Style(node, state)
+        }
+
+        // The state of the row with that value ("notrun", "running", "passed", "failed"; "": no such row) - what its symbol shows; `project`: the row of that project
+        // (undefined: the first row with the value).
+        public string StateOfValue(string value, string project = undefined) {
+            if (project != undefined) {
+                var key = project + "|" + value
+                return this.states.ContainsKey(key) ? this.states[key] : ""
+            }
+            foreach (k in this.stateKeys) {
+                if (k.EndsWith("|" + value) && k.Substring(0, k.Length - value.Length - 1).IndexOf("|") < 0) { return this.states[k] }
+            }
+            return ""
+        }
+
+        static undefined Style(UI.TreeNode node, string state) {
+            if (state == "passed") {
+                node.Icon = SparkApp.Icons.Named("Check")
+                node.Color = SparkApp.Tones.Good
+            } else if (state == "failed") {
+                node.Icon = SparkApp.Icons.Named("Error")
+                node.Color = SparkApp.Tones.Bad
+            } else if (state == "running") {
+                node.Icon = SparkApp.Icons.Named("Refresh")
+                node.Color = SparkApp.Tones.Busy
+            } else {
+                node.Icon = SparkApp.Icons.Named("Test")
+                node.Faded = true
+            }
+        }
+
+        // The first line of a message (the rest is the stack trace of the failure: the details have it).
+        static string FirstLine(string message) {
+            var i = message.IndexOf("\n")
+            return i < 0 ? message : message.Substring(0, i).Trim()
+        }
+
+        static string StatusOf(string status) {
+            if (status == "error") { return "failed" }
+            return status
+        }
+
+        // Does a result belong to the project? Its own, or one whose project is not known.
+        static bool Of(TestRow r, string project) { return r.Project == project || r.Project == "" }
+
+        // The results of a test of a project, in the order they came.
+        List<TestRow> RowsOf(string project, string cls, string method) {
+            var list = new List<TestRow>()
+            foreach (r in this.bench.Runner.TestRows) {
+                if (r.Class == cls && r.Method == method && SparkApp.TestExplorer.Of(r, project)) { list.Add(r) }
+            }
+            return list
+        }
+
+        // The name of a result without its class ("Class.title(1)" -> "title(1)").
+        static string Bare(TestRow r) { return r.Name.StartsWith(r.Class + ".") ? r.Name.Substring(r.Class.Length + 1) : r.Name }
+
+        // The title of a test of results only: the name without the values of a case.
+        static string TitleOfRows(List<TestRow> rows) {
+            if (rows.Count == 0) { return "" }
+            var bare = SparkApp.TestExplorer.Bare(rows[0])
+            var open = bare.IndexOf("(")
+            if (open > 0 && bare.EndsWith(")")) { return bare.Substring(0, open) }
+            return bare
+        }
+
+        // The text of a row: "name: status", with the first line of the message of a result.
+        static string RowText(string name, string state, TestRow row) {
+            var text = I18n.Format("spark", "tests.node", "name", name, "status", SparkApp.Runner.StatusText(row != undefined ? row.Status : state))
+            if (row != undefined && row.Message != "") { text = text + " - " + SparkApp.TestExplorer.FirstLine(row.Message) }
+            return text
+        }
+
+        // The row of one test (`title`: what the results of its cases begin with; `name`: what the row shows): its cases below it when the results have them. The state is
+        // in sumAll .. sumBusy of a single test (0/1 each).
+        UI.TreeNode TestNode(string project, string cls, string method, string name, string title, List<string> open) {
+            var key = cls + "." + method
+            var rows = this.RowsOf(project, cls, method)
+            TestRow plain = undefined
+            var cases = new List<TestRow>()
+            foreach (r in rows) {
+                if (Spark.Services.CatalogTest.CaseOf(r.Name, cls, title) != "") { cases.Add(r) } else { plain = r }
+            }
+            var busy = this.IsRunning(project, key)
+            var node = new UI.TreeNode("", "test:" + key)
+            var state = "notrun"
+            if (cases.Count == 0) {
+                if (plain != undefined) { state = SparkApp.TestExplorer.StatusOf(plain.Status) }
+                if (busy && plain == undefined) { state = "running" }
+                node.Text = SparkApp.TestExplorer.RowText(name, state, busy && plain == undefined ? undefined : plain)
+            } else {
+                defined int passed = 0
+                defined int bad = 0
+                foreach (r in cases) {
+                    var text = Spark.Services.CatalogTest.CaseOf(r.Name, cls, title)
+                    var cstate = SparkApp.TestExplorer.StatusOf(r.Status)
+                    if (cstate == "passed") { passed = passed + 1 }
+                    else if (cstate == "failed") { bad = bad + 1 }
+                    var leaf = node.Add(new UI.TreeNode(SparkApp.TestExplorer.RowText(text, cstate, r), "case:" + key + "|" + text))
+                    this.Mark(leaf, project, cstate)
+                }
+                state = SparkApp.TestExplorer.StateOf(cases.Count, passed, bad, (busy ?? false) ? 1 : 0)
+                node.Text = I18n.Format("spark", "tests.classNode", "name", name, "passed", passed, "all", cases.Count)
+                node.Expanded = bad > 0 || open.Contains(project + "|" + node.Value)
+            }
+            this.Mark(node, project, state)
+            this.sumAll = 1
+            this.sumPassed = state == "passed" ? 1 : 0
+            this.sumBad = state == "failed" ? 1 : 0
+            this.sumBusy = state == "running" ? 1 : 0
+            return node
+        }
+
+        // One class node: its tests (the discovered ones in the order of their files, then the results that are not among them) and its counts.
+        UI.TreeNode ClassNode(string cls, string projectPath, List<string> open) {
+            var node = new UI.TreeNode("", "class:" + cls)
+            defined int all = 0
+            defined int passed = 0
+            defined int bad = 0
+            defined int busy = 0
+            var shown = new List<string>()
+            foreach (t in this.Catalog.Tests) {
+                if (t.ProjectPath != projectPath || t.Class != cls || shown.Contains(t.Key)) { continue }
+                node.Add(this.TestNode(projectPath, t.Class, t.Method, t.Name, t.Name, open))
+                all = all + this.sumAll
+                passed = passed + this.sumPassed
+                bad = bad + this.sumBad
+                busy = busy + this.sumBusy
+                shown.Add(t.Key)
+            }
+            // (results of tests that discovery did not find: a generated test, a file the plan does not hold)
+            foreach (r in this.bench.Runner.TestRows) {
+                if (r.Class != cls || r.Method == "" || shown.Contains(r.Class + "." + r.Method) || !SparkApp.TestExplorer.Of(r, projectPath)) { continue }
+                if (this.Catalog.Find(r.Class + "." + r.Method, projectPath) != undefined) { continue }
+                var title = SparkApp.TestExplorer.TitleOfRows(this.RowsOf(projectPath, r.Class, r.Method))
+                node.Add(this.TestNode(projectPath, r.Class, r.Method, title, title, open))
+                all = all + this.sumAll
+                passed = passed + this.sumPassed
+                bad = bad + this.sumBad
+                busy = busy + this.sumBusy
+                shown.Add(r.Class + "." + r.Method)
+            }
+            node.Text = I18n.Format("spark", "tests.classNode", "name", cls, "passed", passed, "all", all)
+            this.Mark(node, projectPath, SparkApp.TestExplorer.StateOf(all, passed, bad, busy))
+            node.Expanded = bad > 0 || open.Contains(projectPath + "|" + node.Value)
+            this.sumAll = all
+            this.sumPassed = passed
+            this.sumBad = bad
+            this.sumBusy = busy
+            return node
+        }
+
+        // "<project>|<value>" of the nodes that are open, at every level.
+        undefined Opened(List<UI.TreeNode> nodes, List<string> into) {
+            foreach (n in nodes) {
+                if (n.Expanded) { into.Add(this.IdOf(n)) }
+                this.Opened(n.Children, into)
+            }
+        }
+
+        // What tells a node apart in the tree: its project and its value.
+        string IdOf(UI.TreeNode n) {
+            string v = n.Value
+            return this.ProjectOf(n) + "|" + v
+        }
+
+        UI.TreeNode FindId(List<UI.TreeNode> nodes, string id) {
+            foreach (n in nodes) {
+                if (this.IdOf(n) == id) { return n }
+                var inside = this.FindId(n.Children, id)
+                if (inside != undefined) { return inside }
+            }
+            return undefined
+        }
+
+        // The tree anew: the projects with their classes and tests; the open nodes stay open, a class with a failed test opens by itself, the chosen node stays chosen.
+        public undefined Fill() {
+            this.Fills = this.Fills + 1
+            var tree = this.bench.testTree
+            var open = new List<string>()
+            this.Opened(tree.Nodes, open)
+            this.chosen = tree.Selected == undefined ? this.chosen : this.IdOf(tree.Selected)
+            tree.Clear()
+            this.states.Clear()
+            this.stateKeys.Clear()
+            var paths = this.Catalog.ProjectPaths()
+            var shownClasses = new List<string>()
+            foreach (pp in paths) {
+                UI.TreeNode project = undefined
+                defined int all = 0
+                defined int passed = 0
+                defined int bad = 0
+                defined int busy = 0
+                if (pp != "") {
+                    project = new UI.TreeNode("", "project:" + pp)
+                    project.Bold = true
+                }
+                foreach (cls in this.Catalog.ClassesOf(pp)) {
+                    var cnode = this.ClassNode(cls, pp, open)
+                    shownClasses.Add(cls)
+                    all = all + this.sumAll
+                    passed = passed + this.sumPassed
+                    bad = bad + this.sumBad
+                    busy = busy + this.sumBusy
+                    if (project != undefined) { project.Add(cnode) } else { tree.AddNode(cnode) }
+                }
+                if (project != undefined) {
+                    project.Text = I18n.Format("spark", "tests.classNode", "name", this.NameOf(pp), "passed", passed, "all", all)
+                    this.Mark(project, pp, SparkApp.TestExplorer.StateOf(all, passed, bad, busy))
+                    project.Expanded = open.Contains(pp + "|" + project.Value) || !this.known.Contains(pp)
+                    if (!this.known.Contains(pp)) { this.known.Add(pp) }
+                    tree.AddNode(project)
+                }
+            }
+            // the results of classes that discovery did not name, as before: a node per class at the top level
+            var classes = new List<string>()
+            foreach (r in this.bench.Runner.TestRows) {
+                if (r.Class != "" && !classes.Contains(r.Class) && !shownClasses.Contains(r.Class)) { classes.Add(r.Class) }
+            }
+            foreach (c in classes) { tree.AddNode(this.ClassNode(c, "", open)) }
+            foreach (r in this.bench.Runner.TestRows) {
+                if (r.Class == "") { tree.AddNode(new UI.TreeNode(SparkApp.Runner.StatusText(r.Status) + ": " + r.Name, "problem:")) }
+            }
+            if (this.chosen != "") {
+                var again = this.FindId(tree.Nodes, this.chosen)
+                if (again != undefined) { tree.SelectNode(again) }
+            }
+            tree.Invalidate()
+            this.ShowDetails()
+        }
+
+        // The name of a project (the plan's, else the file name).
+        string NameOf(string projectPath) {
+            foreach (t in this.Catalog.Tests) { if (t.ProjectPath == projectPath && t.Project != "") { return t.Project } }
+            return IO.Path.GetFileNameWithoutExtension(projectPath)
+        }
+
+        // ---- the details of the selected row ----
+
+        // The text below the tree and the frames beside it, for the selected row: a test or a case - its name, description, state, message, output and place; a class or
+        // a project - its counts and the first line of each failed test; a problem - its text.
+        public undefined ShowDetails() {
+            var lines = new List<string>()
+            var message = ""
+            this.framesProject = ""
+            this.framesFile = ""
+            var n = this.bench.testTree.Selected
+            if (n != undefined) {
+                string v = n.Value
+                var project = this.ProjectOf(n)
+                if (v.StartsWith("test:") || v.StartsWith("case:")) {
+                    var isCase = v.StartsWith("case:")
+                    var rest = v.Substring(5)
+                    var key = isCase ? rest.Substring(0, rest.IndexOf("|")) : rest
+                    var caseText = isCase ? rest.Substring(rest.IndexOf("|") + 1) : ""
+                    var t = this.Catalog.Find(key, project)
+                    var test = isCase ? n.Parent : n
+                    var cls = this.ClassOf(n)
+                    var method = key.Substring(cls.Length + 1)
+                    TestRow row = undefined
+                    foreach (r in this.RowsOf(project, cls, method)) {
+                        var c = Spark.Services.CatalogTest.CaseOf(r.Name, cls, SparkApp.TestExplorer.TitleOf(t, r))
+                        if (c == caseText) { row = r }
+                    }
+                    lines.Add(key + (isCase ? "  " + caseText : ""))
+                    var description = t != undefined ? t.Description : (row != undefined ? row.Description : "")
+                    if (description != "") { lines.Add(description) }
+                    lines.Add(SparkApp.Runner.StatusText(row != undefined ? row.Status : this.StateOfValue(v, project)))
+                    if (row != undefined) {
+                        message = row.Message
+                        if (message != "") { lines.Add(message) }
+                        if (row.Output.Trim() != "") {
+                            lines.Add("")
+                            lines.Add(I18n.Text("spark", "tests.details.output"))
+                            lines.Add(row.Output.TrimEnd())
+                        }
+                    } else if (!isCase && test.Children.Count > 0) {
+                        // (a test with cases: the failed ones)
+                        foreach (c in test.Children) {
+                            string cv = c.Value
+                            if (this.StateOfValue(cv, project) == "failed") { lines.Add("  " + c.Text) }
+                        }
+                    }
+                    var file = t != undefined ? t.File : (row != undefined ? row.File : "")
+                    var line = t != undefined ? t.Line : (row != undefined ? row.Line : 0)
+                    if (file != "") {
+                        lines.Add("")
+                        lines.Add(file + ":" + line)
+                    }
+                    this.framesProject = project
+                    this.framesFile = file
+                } else if (v.StartsWith("class:") || v.StartsWith("project:")) {
+                    lines.Add(n.Text)
+                    this.Failed(n, project, lines)
+                } else {
+                    lines.Add(n.Text)
+                }
+            }
+            this.DetailsText = "\n".Join(lines)
+            var area = this.bench.testDetails
+            area.ReadOnly = false
+            area.SetText(this.DetailsText)
+            area.ReadOnly = true
+            this.frames.Clear()
+            this.FrameRows.Clear()
+            foreach (f in Spark.Services.TestFrame.Of(message)) {
+                this.FrameRows.Add(f.Function + " (" + f.Where + ")")
+                this.frames.Add(take f)
+            }
+            this.bench.testStack.Refresh()
+        }
+
+        // The title the cases of a test begin with: of the catalog, else of its results.
+        static string TitleOf(Spark.Services.CatalogTest t, TestRow r) {
+            if (t != undefined) { return t.Name }
+            var bare = SparkApp.TestExplorer.Bare(r)
+            var open = bare.IndexOf("(")
+            return open > 0 && bare.EndsWith(")") ? bare.Substring(0, open) : bare
+        }
+
+        // The failed tests below a class or project node: a line each (the text of its row).
+        undefined Failed(UI.TreeNode n, string project, List<string> lines) {
+            foreach (c in n.Children) {
+                string v = c.Value
+                if (v.StartsWith("test:") && this.StateOfValue(v, project) == "failed") { lines.Add("  " + v.Substring(5) + ": " + c.Text) }
+                else if (v.StartsWith("class:")) { this.Failed(c, project, lines) }
+            }
+        }
+
+        // A frame of the list (a double click): its file opens at its line - the file as forge names it, next to the project or the test, or a test file of the catalog
+        // with that name. false: no place (the prelude, a file that is not found).
+        public bool GoToFrame(defined int index) {
+            if (index < 0 || index >= this.frames.Count) { return false }
+            var f = this.frames[index]
+            if (f.File == "" || f.Line <= 0) {
+                this.bench.Status(I18n.Text("spark", "tests.noPlace"))
+                return false
+            }
+            var files = new List<string>()
+            foreach (t in this.Catalog.Tests) { if (!files.Contains(t.File)) { files.Add(t.File) } }
+            var path = ""
+            if (this.framesProject != "") { path = Spark.Services.TestFrame.Resolve(f.File, this.framesProject, files) }
+            if (path == "") { path = Spark.Services.TestFrame.Resolve(f.File, this.framesFile, files) }
+            if (path == "") {
+                this.bench.Status(I18n.Format("spark", "status.notFound", "file", f.File))
+                return false
+            }
+            return this.bench.OpenPath(path, f.Line, 1)
+        }
+
+        // ---- the selection ----
+
+        // The project of a node: the file of the project node above it ("": none - a test of no project).
+        string ProjectOf(UI.TreeNode n) {
+            var p = n
+            while (p != undefined) {
+                string v = p.Value
+                if (v.StartsWith("project:")) { return v.Substring(8) }
+                p = p.Parent
+            }
+            return ""
+        }
+
+        // The class of a node: the class node above it ("": none).
+        string ClassOf(UI.TreeNode n) {
+            var p = n
+            while (p != undefined) {
+                string v = p.Value
+                if (v.StartsWith("class:")) { return v.Substring(6) }
+                p = p.Parent
+            }
+            return ""
+        }
+
+        // The key "Class.Method" of a test or case node.
+        static string KeyOf(string v) {
+            if (v.StartsWith("test:")) { return v.Substring(5) }
+            var rest = v.Substring(5)
+            return rest.Substring(0, rest.IndexOf("|"))
+        }
+
+        // Run the selected project, class or test (a case: its test - forge runs all sets of a test; debug: under the debugger).
+        public undefined RunSelected(bool debug) {
+            var n = this.bench.testTree.Selected
+            if (n == undefined) {
+                this.bench.Status(I18n.Text("spark", "tests.nothingSelected"))
+                return
+            }
+            string v = n.Value
+            if (v.StartsWith("project:")) {
+                this.bench.Runner.RunTestsIn(v.Substring(8), undefined, debug)
+            } else if (v.StartsWith("class:")) {
+                this.bench.Runner.RunTestsIn(this.ProjectOf(n), v.Substring(6), debug)
+            } else if (v.StartsWith("test:") || v.StartsWith("case:")) {
+                this.bench.Runner.RunTestsIn(this.ProjectOf(n), SparkApp.TestExplorer.KeyOf(v), debug)
+            } else {
+                this.bench.Status(I18n.Text("spark", "tests.nothingSelected"))
+            }
+        }
+
+        // Go to test: the file of the selected test (or case) opens at the line of its method; a class: at its first test; a project: its first test file.
+        public bool GoToSelected() {
+            var n = this.bench.testTree.Selected
+            string file = ""
+            defined int line = 0
+            if (n != undefined) {
+                string v = n.Value
+                var project = this.ProjectOf(n)
+                if (v.StartsWith("test:") || v.StartsWith("case:")) {
+                    var key = SparkApp.TestExplorer.KeyOf(v)
+                    var t = this.Catalog.Find(key, project)
+                    if (t != undefined) {
+                        file = t.File
+                        line = t.Line
+                    }
+                    foreach (r in this.bench.Runner.TestRows) {
+                        if (file == "" && r.File != "" && r.Line > 0 && key == r.Class + "." + r.Method && SparkApp.TestExplorer.Of(r, project)) {
+                            file = r.File
+                            line = r.Line
+                        }
+                    }
+                } else if (v.StartsWith("class:")) {
+                    var cls = v.Substring(6)
+                    foreach (t in this.Catalog.Tests) {
+                        if (t.Class == cls && t.File != "" && (file == "" || t.Line < line) && t.ProjectPath == project) {
+                            file = t.File
+                            line = t.Line
+                        }
+                    }
+                    foreach (r in this.bench.Runner.TestRows) {
+                        if (file == "" && r.Class == cls && r.File != "" && r.Line > 0 && SparkApp.TestExplorer.Of(r, project)) {
+                            file = r.File
+                            line = r.Line
+                        }
+                    }
+                } else if (v.StartsWith("project:")) {
+                    var path = v.Substring(8)
+                    foreach (t in this.Catalog.Tests) {
+                        if (file == "" && t.ProjectPath == path && t.File != "") {
+                            file = t.File
+                            line = t.Line
+                        }
+                    }
+                }
+            }
+            if (file == "") {
+                this.bench.Status(I18n.Text("spark", "tests.noPlace"))
+                return false
+            }
+            return this.bench.OpenPath(file, line, 1)
+        }
+
+        // Open all classes / close all classes (the projects stay open).
+        public undefined Expand(bool openThem) {
+            var tree = this.bench.testTree
+            foreach (n in tree.Nodes) {
+                string v = n.Value
+                if (v.StartsWith("project:")) {
+                    n.Expanded = true
+                    foreach (c in n.Children) { c.Expanded = openThem }
+                } else {
+                    n.Expanded = openThem
+                }
+            }
+            tree.Invalidate()
+        }
+    }
+}

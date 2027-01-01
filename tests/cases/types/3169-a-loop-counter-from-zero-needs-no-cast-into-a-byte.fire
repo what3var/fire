@@ -1,0 +1,19 @@
+// TYPING 4.2 (phase 3): the counter of a plain counting loop (`for (var i = 0; i < n; i++)`, the body does not assign it) is known to be at least its
+// start - with a bound of at most 256 it fits a byte, so `b[i] = i` needs no cast; a counter the body assigns, or one counted down, is not known
+byte b[] = new byte[256]
+for (var i = 0; i < 256; i++) b[i] = i
+byte small[] = new byte[4]
+for (int j = 1; j <= 3; j++) small[j] = j * 2
+int n = b.Length
+for (var k = 0; k < n; k++) {
+    byte low = k & 0xFF
+    small[0] = low
+}
+for (var m = 0; m < 10; m++) {
+    m = m + 1
+    small[1] = m
+}
+for (var d = 3; d >= 0; d--) small[d] = d
+print(b[255] + " " + small[3] + " " + small[0])
+//# modes: Release
+//# name: types: a loop counter from zero needs no cast into a byte when its bound fits (TYPING 4.2)

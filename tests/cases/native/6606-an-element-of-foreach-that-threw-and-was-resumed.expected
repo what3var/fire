@@ -1,0 +1,10 @@
+list 1
+Access to a destroyed object.
+list undefined
+Access to a destroyed object.
+list undefined
+array 1
+Access to a destroyed array.
+array undefined
+Access to a destroyed array.
+array undefined

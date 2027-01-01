@@ -1,0 +1,7 @@
+warning TC019: 'f' has no type: the type of its initializer is not known here. It becomes 'any' - nothing about it is checked, every use is looked up at run time and it takes the wide values of the native backend. Give it a type ('int f = ...'), or write 'any f = ...' if that is really meant (line 8)
+error TC050: 'copy!Dog': a typed copy makes a List, a Dictionary or an array (with its type arguments), not 'Dog' (line 4)
+error TC050: 'copy$List<string>': '$' cuts numbers - 'string' has nothing to cut (the typed copy that checks is 'copy!') (line 5)
+error TC050: A typed copy to 'List<int>' copies a List, not a value of type 'Dictionary<int, int>' (line 6)
+error TC050: 'copy!int': a typed copy makes a List, a Dictionary or an array (with its type arguments), not 'int' (line 7)
+error TC050: 'copy! x' takes its type from the variable, field, parameter or return value it goes to - here there is none: write the type ('copy!List<int> x') (line 8)
+error TC050: 'flat!' needs a known type - a typed copy makes a List, a Dictionary or an array (line 9)

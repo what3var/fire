@@ -1,0 +1,68 @@
+title: forge install: ein Paket (.fpk) oder eine Bibliothek (Projekt, Loesung mit -p, Ordner) in den Paketspeicher - gebaut, gepackt, installiert; versionAutoIncrement hebt die Version erst nach der Installation an (Kommentare bleiben), eine .fpk hebt nichts an; ein unbekannter Pfad (Exitcode 2), ein defektes Paket und ein Programm (Exitcode 1)
+# (docs/tools/forge.md "forge install", native/forge/project/install.c; docs/tools/errors.md)
+# Eine Verteilung im Kleinen: dieser forge mit native/ in $OUT/dist, ohne Source/, der Store $OUT/dist/Packages (leer).
+sh mkdir -p $OUT/dist && cp $FORGE $OUT/dist/forge && cp -r $(dirname $FORGE)/native $OUT/dist/native && cp -r $CASE/vlib $CASE/sln $CASE/use.fire $OUT/
+unenv FIRE_TABLES
+unenv FIRE_NATIVE_ROOT
+unenv FIRE_PACKAGES
+env FIRE_PKG_PATH=$OUT/dist
+# ohne Eingabe, ein unbekannter Pfad, eine Datei, die kein Paket und kein Projekt ist, ein Ordner ohne Projekt, eine falsche Option
+run=2 $OUT/dist/forge install
+err-contains "usage: forge install <package.fpk | project.fireproj | solution.firesln | folder>"
+run=2 $OUT/dist/forge install $OUT/nothing.fpk
+err-contains "File not found: $OUT/nothing.fpk"
+sh echo text > $OUT/notes.txt && mkdir $OUT/empty
+run=2 $OUT/dist/forge install $OUT/notes.txt
+err-contains "install takes a package file (.fpk), a library project (.fireproj), a solution (.firesln) or a folder with one"
+run=2 $OUT/dist/forge install $OUT/empty
+err-contains "has no project (.fireproj) or solution (.firesln)."
+run=2 $OUT/dist/forge install --nothing $OUT/vlib
+err-contains "Unknown option '--nothing' of install."
+sh ! test -d $OUT/dist/Packages/VLib
+# ein Projektordner: gebaut, gepackt, installiert; die Version steigt danach (build: die vierte Zahl), die Kommentare des Projekts bleiben, der Ordner ist markiert
+run $OUT/dist/forge install $OUT/vlib
+contains "Installed VLib 1.2.3 (imports: VLib)."
+contains "VLib: version 1.2.3.1 (versionAutoIncrement)"
+sh grep -q '"version": "1.2.3.1",' $OUT/vlib/vlib.fireproj && grep -q '// the build number goes up with every pack' $OUT/vlib/vlib.fireproj
+sh grep -q '"name": "VLib"' $OUT/dist/Packages/VLib/package.json && grep -q '"VLib":' $OUT/dist/Packages/.source-stamps.json
+# das Projekt selbst, noch einmal: die naechste Nummer; -o behaelt das Paket
+run $OUT/dist/forge install $OUT/vlib/vlib.fireproj -o $OUT/kept
+contains "VLib-1.2.3.fpk (package, import \"VLib\")"
+contains "VLib: version 1.2.3.2 (versionAutoIncrement)"
+sh test -f $OUT/kept/VLib-1.2.3.fpk
+# ein Programm benutzt das installierte Paket - ohne das Projekt
+sh echo 'print(VLib.Hello.Say())' > $OUT/hi.fire && sed -i '1i #import "VLib"' $OUT/hi.fire
+run $OUT/dist/forge bytecode $OUT/hi.fire -o $OUT/hi.fbc
+vm $OUT/hi.fbc
+expect-text "hi\n"
+# die fertige .fpk: nichts wird angehoben, die Marke des Ordners geht (der Store hat nun das, was die Datei sagt)
+run $OUT/dist/forge install $OUT/kept/VLib-1.2.3.fpk
+contains "Installed VLib 1.2.3 (imports: VLib)."
+lacks "versionAutoIncrement"
+sh grep -q '"version": "1.2.3.2",' $OUT/vlib/vlib.fireproj && ! grep -q '"VLib":' $OUT/dist/Packages/.source-stamps.json
+# ein defektes Paket: keine Datei eines Pakets (1), ein abgeschnittenes (1) - der Store bleibt, wie er war
+sh echo text > $OUT/text.fpk && head -c 100 $OUT/kept/VLib-1.2.3.fpk > $OUT/cut.fpk
+run=1 $OUT/dist/forge install $OUT/text.fpk
+err-contains "text.fpk' is not a package file (.fpk)."
+run=1 $OUT/dist/forge install $OUT/cut.fpk
+err-contains "cut.fpk' is not a package file (.fpk)."
+sh grep -q '"name": "VLib"' $OUT/dist/Packages/VLib/package.json
+# eine Loesung: ohne -p das Startprojekt - ein Programm ist keine Bibliothek (1); mit -p die Bibliothek; Lib2 braucht Lib: ohne sie eine Warnung, danach keine
+run=1 $OUT/dist/forge install $OUT/sln/All.firesln
+err-contains "'App' is a program: only a library is installed (a solution: -p <library>)."
+run $OUT/dist/forge install $OUT/sln/All.firesln -p Lib2
+contains "Installed Lib2 1.0.0 (imports: Lib2)."
+err-contains "warning: Lib2 needs the package Lib, which is not installed (ember install Lib)"
+run $OUT/dist/forge install $OUT/sln/All.firesln -p Lib
+contains "Installed Lib 1.0.0 (imports: Lib)."
+lacks "versionAutoIncrement"
+run $OUT/dist/forge install $OUT/sln/All.firesln -p Lib2
+lacks "warning"
+run $OUT/dist/forge bytecode $OUT/use.fire -o $OUT/use.fbc
+vm $OUT/use.fbc
+expect-text "42 v1\n"
+# ein Projekt, das nicht uebersetzt: Exitcode 1 mit dem Fehler, nichts installiert, die Version bleibt
+sh mkdir $OUT/broken && printf '{ "name": "Broken", "type": "library", "settings": { "version": "1.0.0", "versionAutoIncrement": "patch" } }\n' > $OUT/broken/Broken.fireproj && printf 'namespace Broken { class A { public int F() { return nothing } } }\n' > $OUT/broken/a.fire
+run=1 $OUT/dist/forge install $OUT/broken
+err-contains "nothing"
+sh ! test -d $OUT/dist/Packages/Broken && grep -q '"version": "1.0.0"' $OUT/broken/Broken.fireproj

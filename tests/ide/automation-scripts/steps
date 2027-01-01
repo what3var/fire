@@ -1,0 +1,129 @@
+title: Skripte eines Projekts (docs/tools/automation.md): Reihenfolge, Quelltext aus einem Skript, Metadaten, Kopieren und Loeschen, Fehler mit Datei und Zeile, Abbruch, der Rahmen auch fuer das, was forge tut
+needs: linux
+env XDG_CONFIG_HOME=$OUT/config
+env FORGE=$FORGE
+env F=$CASE/../automation-standard/f.sh
+sh cp -r $CASE/ws $OUT/ws
+cd $OUT/ws
+# das Skript der Bibliothek laeuft zuerst, einmal; beide schreiben Quelltext, den der Build mit uebersetzt
+sh sh $F 0 build All.firesln --all
+contains "Lib: Lib in a build of the solution All"
+lacks "Lib-2.0.0.fpk"
+count "Lib: Lib in a build" =1
+contains "------ Lib: Lib/automation/build.fire ------"
+contains "done App release False"
+sh App/out/*/App
+expect-text "version 3.2.1 made by Lib\n"
+# run, test und bytecode: die Skripte vorher; auf stdout nur das Programm
+sh rm App/Version.fire Lib/Made.fire; "$FORGE" run App/App.fireproj --trust $("$FORGE" trust --show App/App.fireproj | head -1) 2> err; cat err >&2
+expect-text "version  made by Lib\n"
+err-contains "Lib: Lib in a build of the solution App"
+sh rm App/Version.fire Lib/Made.fire; sh $F 0 bytecode App/App.fireproj -o ../app.fbc -m debug --report json
+contains "\"type\":\"script\",\"state\":\"start\",\"project\":\"Lib\""
+contains "\"type\":\"script\",\"state\":\"end\",\"project\":\"App\""
+contains "\"script\":\"automation/build.fire\""
+contains "done app.fbc debug"
+sh test -f ../app.fbc && test -f App/Version.fire
+sh rm App/Version.fire Lib/Made.fire; sh $F 0 test App/App.fireproj
+sh test -f App/Version.fire
+# nichts davon startet ein Skript: Plan, Diagnosen, --check, die Liste der Generatoren
+sh rm App/Version.fire Lib/Made.fire; echo crash > App/mode; "$FORGE" plan --json App/App.fireproj > /dev/null; "$FORGE" generators App/App.fireproj > /dev/null; "$FORGE" build App/App.fireproj --check --trust all; test ! -f App/Version.fire && test ! -f Lib/Made.fire
+# Metadaten
+sh echo facts > App/mode; CI_COMMIT=abc OTHER_VARIABLE=x sh $F 0 build All.firesln
+contains "abab App Main exe somebody 3.2.1"
+contains "shop.pfx 30 no such"
+contains "project Lib\nproject App\nproject Other\nproject Third"
+contains "True 1 True True"
+contains "CI abc, 64 bits"
+contains "other variable: denied - "
+sh echo define > App/mode; sh $F 0 build All.firesln; App/out/*/App
+contains "extra"
+# Geheimnisse: aus FIRE_SECRET_SIGNING, im Log geschwaerzt; ohne Eintrag oder ohne Wert ein Fehler
+sh echo secret > App/mode; FIRE_SECRET_SIGNING=hunter2 FIRE_SECRET_OTHER=x sh $F 0 build All.firesln
+contains "the password is ***, 7 characters"
+contains "unlisted: denied - A build script may not do this: the secret \"other\""
+lacks "hunter2"
+sh sh $F 1 build All.firesln
+contains "build.fire:34: The secret \"signing\" is not there: `forge trust All.firesln --secret signing` keeps it"
+# Fehler: Datei und Zeile, Exitcode 1; im Bericht als Diagnose
+sh echo crash > App/mode; sh $F 1 build All.firesln
+contains "before\nUnhandled exception"
+contains "error: App/automation/build.fire:40: Exception: boom"
+sh sh $F 1 build All.firesln --report json
+contains "\"severity\":\"error\",\"code\":\"\",\"file\":\"$OUT/ws/App/automation/build.fire\",\"line\":40,"
+contains "\"type\":\"end\",\"ok\":false,\"exitCode\":1"
+sh echo fail > App/mode; sh $F 1 build All.firesln
+contains "error: App/automation/build.fire: no certificate"
+sh echo exit > App/mode; sh $F 1 build All.firesln
+contains "App/automation/build.fire: the script ended with exit code 7"
+sh echo warn > App/mode; sh $F 0 build All.firesln --report json
+contains "\"severity\":\"warning\",\"code\":\"\",\"file\":\"$OUT/ws/App/automation/build.fire\""
+contains "\"text\":\"Packing\",\"done\":3,\"total\":10"
+# der Build im Skript scheitert: die Diagnosen, dann wo im Skript
+sh echo > App/mode; echo 'print(' > App/broken.fire; sh $F 1 build All.firesln
+contains "broken.fire"
+contains "error: App/automation/build.fire:61: "
+sh rm App/broken.fire; cp App/automation/build.fire keep; echo 'var x = ' >> App/automation/build.fire; sh $F 1 build All.firesln
+contains "App/automation/build.fire"
+lacks "done"
+sh cp keep App/automation/build.fire; echo 'print("top level")' >> App/automation/helper.fire; sh $F 1 build All.firesln
+contains "Only the script"
+sh sed -i '$ d' App/automation/helper.fire
+# kopieren und loeschen
+sh echo copy > App/mode; sh $F 0 build All.firesln; cd App/out/*/ && find . -type f | sort
+contains "pdf 2"
+contains "flat 3"
+contains "one 1"
+contains "assets 1"
+contains "deleted 1 1 0"
+contains "./assets/data/b.png"
+contains "./docs/deep/deep.PDF"
+contains "./docs/manual.pdf"
+contains "./flat/draft-1.pdf"
+lacks "flat/note.txt"
+lacks "flat/deep"
+lacks "one/"
+lacks "assets/data/a.txt"
+# ein anderes Projekt laeuft ueber sein Skript; ein Kreis endet mit der Kette
+sh echo other > App/mode; sh $F 0 build All.firesln
+contains "Other: Other/automation/build.fire"
+contains "Other Other True"
+sh touch Other/circle.txt; sh $F 1 build All.firesln
+contains "The scripts wait for each other: App (build.fire) -> Other (build.fire) -> App"
+sh rm Other/circle.txt
+# der Rahmen gilt auch fuer das, was forge fuer das Skript tut
+sh mkdir -p .git/hooks ../outside && echo secret > ../outside/secret.txt && ln -s ../../outside App/link && ln -s ../.git App/gitlink && rm -rf Third/out && ln -s ../../outside Third/out && sed -i 's|"settings"|"publish": { "targets": [ "../../outside/pub" ] }, "settings"|' Other/Other.fireproj; echo bounds > App/mode; sh $F 0 build All.firesln
+contains "copy outside: denied - "
+contains "copy by ..: denied - "
+contains "copy from outside: denied - "
+contains "copy into .git: denied - "
+contains "copy into automation: denied - "
+contains "copy through a link: denied - "
+contains "copy through a link to .git: denied - "
+contains "copy the project file: denied - "
+contains "copy a source of another: 1"
+contains "delete outside: denied - "
+contains "delete a source: failed - "
+contains "delete an asset: failed - "
+contains "delete a project: failed - "
+contains "delete the solution: failed - "
+contains "delete .git: denied - "
+contains "delete a link: denied - "
+contains "build outside: denied - "
+contains "build into .git: denied - "
+contains "build a line break: failed - "
+contains "publish outside: denied - "
+contains "publish other targets: denied - "
+contains "build where out leads outside: denied - "
+contains "read outside itself: denied - "
+contains "done App"
+sh find ../outside .git | sort; test -f App/main.fire && test -f App/data/a.txt && test -L App/link
+expect-text "../outside\n../outside/secret.txt\n.git\n.git/hooks\n"
+# Abbruch: der naechste Aufruf wirft, `finally` laeuft; wer nicht zuhoert, endet nach 5 s
+sh echo wait > App/mode; H=$("$FORGE" trust --show All.firesln | head -1); (while ! grep -q waiting log 2> /dev/null; do sleep 0.2; done; echo cancel; sleep 5) | "$FORGE" build All.firesln --report json --trust $H > log; echo "exit $?"; cat log
+contains "exit 3"
+contains "\"text\":\"cleaned up\""
+contains "\"cancelled\":true"
+timeout 60
+sh rm log; echo hang > App/mode; H=$("$FORGE" trust --show All.firesln | head -1); (while ! grep -q hanging log 2> /dev/null; do sleep 0.2; done; echo cancel; sleep 8) | "$FORGE" build All.firesln --report json --trust $H > log; echo "exit $?"; cat log
+contains "exit 3"

@@ -1,0 +1,56 @@
+// `f is alive` and `Handler.Alive(f)`: false for a lambda whose owner ended, true for a living one - whether it has a target or not
+class Holder {
+    public any lambda Kept
+    public undefined int lambda<int> Typed
+    public int n = 3
+    public undefined Refer() {
+        var f = () => { print("never") }
+        this.Kept = f                        // f stays with this method
+        print("inside: " + (this.Kept is alive) + " " + Handler.Alive(this.Kept))
+    }
+    public undefined Take() {
+        var f = () => { print("called") }
+        this.Kept = take f
+    }
+    public undefined Number(bool give) {
+        var f = (int x) => x + 1
+        if (give) { this.Typed = take f } else { this.Typed = f }
+    }
+}
+var h = new Holder()
+h.Refer()
+print("referred: " + (h.Kept is alive) + " " + Handler.Alive(h.Kept))
+try { h.Kept() } catch (DestroyedException e) { print(e.Message) }
+h.Take()
+print("taken: " + (h.Kept is alive) + " " + Handler.Alive(h.Kept))
+if (h.Kept is alive) { h.Kept() }
+h.Number(false)
+print("typed: " + (h.Typed is alive))
+h.Number(true)
+print("typed: " + (h.Typed is alive))
+print(h.Typed(4))
+
+// delete, and a list of them
+var d = () => 1
+any alias = d
+delete d
+print("deleted: " + (alias is alive))
+var list = new List<any>()
+list.Add(() => 1)
+var local = () => 2
+list.Add(local)
+delete local
+foreach (x in list) { print(x is alive) }
+
+// a target that is destroyed: the lambda lives, the handler cannot be called
+var target = new Holder()
+var bound = func () on target => n
+print((bound is alive) + " " + Handler.Alive(bound))
+delete target
+print((bound is alive) + " " + Handler.Alive(bound))
+print((undefined is alive) + " " + Handler.Alive(undefined))
+
+// Live and Prune look at the target only: a destroyed lambda stays, its call says so
+h.Refer()
+print(Handler.Live(h.Kept) == undefined)
+//# name: is alive: a destroyed lambda is not

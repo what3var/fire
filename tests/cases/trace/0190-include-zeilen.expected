@@ -1,0 +1,7 @@
+6
+ArgumentException: negative width
+   at Shapes.Area (include/shapes0190.fire:4)
+   at <main> (0190-include-zeilen.fire:5)
+UNBEHANDELT: Unhandled exception of type 'ArgumentException': negative width
+   at Shapes.Area (include/shapes0190.fire:4)
+   at <main> (0190-include-zeilen.fire:7)

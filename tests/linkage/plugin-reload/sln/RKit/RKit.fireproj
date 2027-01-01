@@ -1,0 +1,1 @@
+{ "name": "RKit", "type": "library", "import": "RKit", "references": [ { "project": "../RApi/RApi.fireproj" } ], "settings": { "linkage": "plugin" } }

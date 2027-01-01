@@ -1,0 +1,28 @@
+// The `undefined` branch of an `if` and the static type of `!`, `&&`, `||`, `==` (SPEC 5.10.1; DECISIONS Nachtrag 14.12.2026 (5)), lax mode: an
+// undefined branch whose condition is a `defined bool` never runs - the warning TC044 (lax and strict). `!`, `&&`, `||` of `defined bool`s are a
+// `defined bool`; with an operand that may be undefined (`s == x` of two kinds that are never equal) the result may be undefined (TC022 into a
+// `defined bool`); of plain bools a plain bool. An equality of one kind is a `defined bool`.
+defined bool d = true
+defined bool e = false
+bool p = true
+int x = 3
+string s = "1"
+any a = 1
+// TC044: the undefined branch of a defined bool never runs - a defined bool, a comparison, ! and && of defined bools, an equality of one kind
+if (d) { print("d") } undefined { print("never") }
+if (x < 4) { print("x < 4") } else { print("no") } undefined { print("never") }
+if (d && e) { print("no") } undefined { print("never") }
+if (!d) { print("no") } undefined { print("never") }
+if (x == 3) { print("x == 3") } undefined { print("never") }
+if (s == "1") { print("s") } undefined { print("never") }
+// no TC044: a plain bool, any, an equality of two kinds that are never equal (TC043)
+if (p) { print("p") } undefined { print("p undefined") }
+if (p && d) { print("p && d") } undefined { print("undefined") }
+if (a == 1) { print("a == 1") } undefined { print("undefined") }
+if (s == x) { print("no") } undefined { print("s == x: undefined") } else { print("no") }
+// the type of ! && ||: a defined bool of defined bools; a plain bool of plain bools; may be undefined with an operand that may be (TC022)
+defined bool g = d || e
+defined bool h = !p && d
+defined bool k = s == x || d
+print(g + " " + h + " " + k)
+//# name: types: the undefined branch of an if on a defined bool never runs (TC044), the static type of ! && || == (lax mode)

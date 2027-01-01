@@ -1,0 +1,50 @@
+-- 2
+caught site
+  ~site site
+  ~val two
+  ~try 3
+  ~exc two
+  ~catch 3
+  ~try 2
+  ~exc site
+  ~catch 2
+  ~catch 1
+  ~exc one
+resumed undefined
+  ~val one
+r undefined
+  ~try 1
+-- 3
+caught site
+  ~site site
+  ~val two
+  ~try 3
+  ~exc two
+  ~catch 3
+  ~try 2
+  ~exc site
+  ~catch 2
+  ~catch 1
+  ~exc one
+resumed undefined
+  ~val one
+r undefined
+  ~try 1
+-- 4
+  ~site s
+  ~try 4
+  ~exc s
+  ~catch 4
+  ~catch 3
+  ~exc two
+resumed undefined
+  ~val two
+two undefined
+  ~try 3
+behind the inner try
+  ~try 2
+end of the catch
+  ~val one
+  ~try 1
+  ~exc one
+  ~catch 1

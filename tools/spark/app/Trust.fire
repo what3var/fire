@@ -1,0 +1,213 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // The question of forge about the scripts of a project, answered in spark (docs/tools/automation.md, docs/spec/AUTOMATION.md section 4). A build, a run or the
+    // tests tell their events here (Note, Refused); at their end (Ended) the question comes as a dialog, and with the answer the same command runs again
+    // (Runner.Again). Only the user answers: what the MCP server starts gets the failure, and the dialog waits in the window.
+    class TrustGuard {
+        Workbench bench
+        // false: nothing is asked and nothing held (the tests of spark; a build that needs an answer fails with the text of forge)
+        public bool Enabled = true
+        // what the command that runs has asked
+        public Spark.Services.Consent Consent
+        public Spark.Services.SecretRequest Secret
+        public Spark.Services.MissingNeed Missing
+        string missingAt = ""
+
+        construct(Workbench bench) { this.bench = bench }
+
+        // A build, a run or the tests begin.
+        public undefined Begin() {
+            this.Consent = undefined
+            this.Secret = undefined
+            this.Missing = undefined
+            this.missingAt = ""
+        }
+
+        // Whether a program that was built must not start yet: its publisher is not known, and nobody has said so to the user.
+        public bool Holds { get { return this.Enabled && this.Consent != undefined && !this.Consent.Required } }
+
+        public undefined Note(Spark.Services.ForgeEvent e) {
+            if (e == undefined) { return }
+            if (e.Type == "consent") { this.Consent = Spark.Services.Consent.Parse(e.Line) }
+            if (e.Type == "secret") { this.Secret = Spark.Services.SecretRequest.Parse(e.Line) }
+        }
+
+        // An error of a script that its frame has caused: which entry of "needs" is missing.
+        public undefined Refused(Spark.Services.Diagnostic d) {
+            var m = Spark.Services.MissingNeed.Of(d.Message)
+            if (m == undefined || d.File == undefined || d.File == "") { return }
+            this.missingAt = d.File
+            this.Missing = take m
+        }
+
+        // The command is over (`held`: its program did not start for the publisher's sake): the question comes when everything else about the end is done.
+        public undefined Ended(bool held = false) {
+            if (!this.Enabled) { return }
+            var asks = this.Consent != undefined && (this.Consent.Required || held)
+            if (asks) { this.bench.Post(func () on this => { this.AskConsent() }) }
+            else if (this.Secret != undefined) { this.bench.Post(func () on this => { this.AskSecret() }) }
+            else if (this.Missing != undefined) { this.bench.Post(func () on this => { this.AskNeed() }) }
+        }
+
+        undefined AskConsent() {
+            if (this.Consent == undefined) { return }
+            this.bench.ShowDialog(new TrustDialog(this.bench, this.Consent))
+        }
+
+        undefined AskSecret() {
+            if (this.Secret == undefined) { return }
+            this.bench.ShowDialog(new SecretDialog(this.bench, this.Secret))
+        }
+
+        // "needs" can take the entry - asked only for a project that is the user's own: in someone else's it is a matter of trust, not of a forgotten line.
+        undefined AskNeed() {
+            if (this.Missing == undefined) { return }
+            var file = this.FileOf(this.missingAt)
+            if (file == "" || !this.IsOwn()) { return }
+            var n = new Spark.Services.TrustNeed()
+            n.Kind = this.Missing.Kind
+            n.Name = this.Missing.Value
+            var text = I18n.Format("spark", "trust.need.add", "script", IO.Path.GetFileName(this.missingAt), "what", SparkApp.TrustGuard.TextOf(n), "file", IO.Path.GetFileName(file))
+            this.bench.ShowDialog(new ConfirmDialog(this.bench, I18n.Text("spark", "trust.need.title"), text, "need", file))
+        }
+
+        bool IsOwn() {
+            var workspace = this.bench.Explorer.IsOpen ? this.bench.Explorer.Workspace : undefined
+            if (workspace == undefined) { return false }
+            var p = this.Service().List().Find(IO.Path.GetFullPath(workspace))
+            return p != undefined && p.Level == "own"
+        }
+
+        // The project (or the solution) whose folder has the script ("": none that is open).
+        string FileOf(string script) {
+            var plan = this.bench.Explorer.Plan
+            if (plan == undefined) { return "" }
+            var project = this.bench.Explorer.Menu.ProjectHolding(script)
+            if (project != undefined) { return project.Path }
+            return plan.SolutionPath == undefined ? "" : plan.SolutionPath
+        }
+
+        // The user wants the entry: it goes into the project file (its comments stay), and the command runs again.
+        public undefined AddNeed(string file) {
+            if (this.Missing == undefined) { return }
+            var open = this.bench.OpenOfPath(file)
+            if (open != undefined && open.Doc.IsDirty) {
+                this.bench.Status(I18n.Format("spark", "documents.writeDirty", "file", IO.Path.GetFileName(file)))
+                return
+            }
+            try { IO.File.WriteAllText(file, this.Missing.AddTo(IO.File.ReadAllText(file))) } catch (Exception e) {
+                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
+                return
+            }
+            this.bench.Runner.Again(false)
+        }
+
+        public Spark.Services.Trust Service() { return new Spark.Services.Trust(this.bench.Services.ForgePath) }
+
+        // Before the scripts are confirmed: forge confirms what is on the disk, the build took the text of the editors - the scripts and the files that say
+        // what they may do are saved.
+        public undefined SaveScripts(Spark.Services.Consent c) {
+            var plan = this.bench.Explorer.Plan
+            foreach (d in this.bench.Open) {
+                if (d.Doc.Path == "") { continue }
+                d.Editor.Save(d.Doc)
+                if (!d.Doc.IsDirty) { continue }
+                var ext = IO.Path.GetExtension(d.Doc.Path).ToLower()
+                var mine = c.Scripts.Contains(d.Doc.Path) || ext == ".fireproj" || ext == ".firesln" || IO.Path.GetFileName(d.Doc.Path) == "fire.native.json"
+                if (!mine && plan != undefined) {
+                    var holder = Spark.Services.BuildActions.Holding(plan, d.Doc.Path)
+                    if (holder != undefined) { mine = Spark.Services.BuildActions.Of(holder, d.Doc.Path, false).Action == "automation" }
+                }
+                if (mine) { this.bench.SaveDocument(d, false) }
+            }
+        }
+
+        // A need in the language of spark.
+        public static string TextOf(Spark.Services.TrustNeed n) {
+            var key = "trust.kind." + n.Kind
+            if (!I18n.Has("spark", key)) { return n.Text }
+            return I18n.Format("spark", key, "name", n.Name)
+        }
+    }
+
+    // May the scripts run - or, when nothing was asked for: shall the program of an unknown publisher start? Enter does nothing here: the answer takes a button.
+    class TrustDialog : SparkDialog {
+        public TrustView View
+        public Spark.Services.Consent Consent
+
+        construct(Workbench bench, Spark.Services.Consent c) : base(bench, I18n.Text("spark", "trust.title"), 660, TrustDialog.HeightOf(c)) {
+            this.Consent = c
+            this.View = new TrustView()
+            this.View.Fill(c)
+            this.AddElement(this.View)
+            if (c.Required) {
+                this.AddButton(I18n.Text("spark", "trust.show"), "show").ToolTip = I18n.Text("spark", "trust.show.tip")
+                this.AddButton(I18n.Text("spark", "trust.without"), "without").ToolTip = I18n.Text("spark", "trust.without.tip")
+                this.AddButton(I18n.Text("spark", "trust.allow"), "allow")
+            } else { this.AddButton(I18n.Text("spark", "trust.start"), "allow") }
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.DefaultResult = "none"
+        }
+
+        static defined int HeightOf(Spark.Services.Consent c) {
+            if (c.Required != true) { return 270 }
+            return c.Needs.Count > 0 ? 470 : 290
+        }
+
+        public override bool Accept(string result) {
+            if (result == "none") { return false }
+            if (result != "allow") { return true }
+            var guard = this.Bench.Trust
+            var trust = guard.Service()
+            guard.SaveScripts(this.Consent)
+            var why = trust.Confirm(this.Consent.File, this.Consent.Hash)
+            if (why == "" && this.View.Known.Visible && this.View.Known.IsChecked) { why = trust.Know(this.Consent.From) }
+            if (why == "" && this.View.Own.Visible && this.View.Own.IsChecked) { why = trust.Own(this.Consent.File) }
+            if (why != "") { this.View.Fail(why) }
+            return why == ""
+        }
+
+        public override undefined Closed(string result) {
+            if (result == "allow") { this.Bench.Runner.Again(false) }
+            else if (result == "without") { this.Bench.Runner.Again(true) }
+            else if (result == "show") { foreach (s in this.Consent.Scripts) { this.Bench.OpenPath(s) } }
+        }
+    }
+
+    // A secret a script asked for: kept in the store of the user for this solution, then the command runs again.
+    class SecretDialog : SparkDialog {
+        public SecretView View
+        Spark.Services.SecretRequest request
+
+        construct(Workbench bench, Spark.Services.SecretRequest s) : base(bench, I18n.Text("spark", "trust.secret.title"), 560, 300) {
+            this.request = s
+            this.View = new SecretView()
+            this.View.Fill(s)
+            this.AddElement(this.View)
+            this.AddButton(I18n.Text("spark", "trust.secret.keep"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        public override bool Accept(string result) {
+            if (this.View.Value.Text == "") { return false }
+            var why = this.Bench.Trust.Service().KeepSecret(this.request.File, this.request.Name, this.View.Value.Text, this.request.Encrypted)
+            // (there seemed to be a key ring, and it did not take it: the user reads what that means and presses the button again)
+            if (why == Spark.Services.Trust.NotEncrypted) {
+                this.request.Encrypted = false
+                this.View.Plain.Visible = true
+                return false
+            }
+            if (why != "") { this.View.Fail(why) }
+            return why == ""
+        }
+
+        public override undefined Closed(string result) {
+            this.View.Value.SetText("")
+            if (result == "ok") { this.Bench.Runner.Again(false) }
+        }
+    }
+}

@@ -1,0 +1,380 @@
+#import "json"
+#import "filesystem"
+
+namespace Spark {
+    // The description of an extension (kind B, and the first look at kind A): the entry "spark" of its project file - or of its package.json - read
+    // without loading code. ember and forge check the same entry with the same messages (native/forge/project/generators.c, tools/ember/manifest.fire).
+    //
+    //   "spark": { "api": "1",
+    //     "editors":   [ { "id": "pixel", "class": "Pixel.EditorFactory", "files": ["*.png"], "priority": "default", "title": "Pixel Editor" } ],
+    //     "commands":  [ { "id": "pixel.resize", "title": "Resize Image...", "class": "Pixel.Resize", "menu": "Image", "keys": "Ctrl+Alt+R", "when": "editor == pixel" } ],
+    //     "panels":    [ { "id": "pixel.palette", "class": "Pixel.PalettePanel", "title": "Palette", "side": "right", "icon": "Image" } ],
+    //     "languages": [ { "id": "c", "class": "Lang.C", "files": ["*.c", "*.h"], "lexer": "plain" } ],
+    //     "newFiles":  [ { "title": "Image", "template": "templates/image.png", "folderMenu": true } ],
+    //     "settings":  [ { "id": "pixel.grid", "type": "bool", "default": true, "title": "Show the pixel grid", "page": "Editors/Pixel" } ],
+    //     "settingsPages": [ { "id": "pixel", "class": "Pixel.SettingsPage", "title": "Pixel", "page": "Editors/Pixel" } ] }
+    //
+    // Titles may be keys of the extension's i18n domain ("{I18n pixel:menu.resize}" style: "@menu.resize" is looked up in the domain named "i18n").
+
+    class EditorInfo {
+        public string Id = ""
+        public string Class = ""
+        public List<string> Files
+        // "default": opens the files; "option": only in Open With...
+        public string Priority = "default"
+        public string Title = ""
+        // (1.17) "debugging": when a program starts under the debugger, its document of the project opens, or its tab comes to the front - once per run, and not when
+        // the user switched it off in the menu of the tab
+        public string BringToFront = ""
+
+        construct() { this.Files = new List<string>() }
+
+        // Does the file (a path or a name) match one of the patterns ("*.png", "Makefile", "*.f*")?
+        public bool Matches(string path) { return Spark.Description.MatchesAny(this.Files, path) }
+    }
+
+    class CommandInfo {
+        public string Id = ""
+        public string Title = ""
+        public string Class = ""
+        // the menu of spark ("Edit", "Image", "Tools/Extensions") and the key ("Ctrl+Alt+R")
+        public string Menu = ""
+        public string Keys = ""
+        // when it may run: "" always, "editor == pixel" while an editor of that id is active
+        public string When = ""
+        public string Icon = ""
+    }
+
+    class PanelInfo {
+        public string Id = ""
+        public string Class = ""
+        public string Title = ""
+        // left, right, top, bottom (the edge of the DockManager), and its group (panels of one group are tabs of one pane)
+        public string Side = "right"
+        public string Group = ""
+        public string Icon = ""
+        // (1.3) when spark shows the panel by itself: "" never (the user opens and closes it), "editor == circuit" (also "editor == a || editor == b")
+        // - shown when such an editor becomes the active one, hidden when none is (the circuit's Toolbox); closed by the user
+        // while it is shown, it stays closed until the next change
+        public string When = ""
+    }
+
+    class LanguageInfo {
+        public string Id = ""
+        public string Class = ""
+        public List<string> Files
+        // without a class: colours from a lexer of ui.code only ("fire", "plain")
+        public string Lexer = ""
+
+        construct() { this.Files = new List<string>() }
+
+        public bool Matches(string path) { return Spark.Description.MatchesAny(this.Files, path) }
+    }
+
+    class NewFileInfo {
+        public string Title = ""
+        public string Template = ""
+        public bool FolderMenu = false
+    }
+
+    class SettingInfo {
+        public string Id = ""
+        // bool, int, float, string, choice
+        public string Type = "string"
+        public any Default
+        public string Title = ""
+        public string Page = ""
+        public List<string> Choices
+
+        construct() { this.Choices = new List<string>() }
+    }
+
+    class SettingsPageInfo {
+        public string Id = ""
+        public string Class = ""
+        public string Title = ""
+        public string Page = ""
+    }
+
+    // One extension as its description says it.
+    class Description {
+        // the name of the project or package, its import name, the main version of spark.api it is written for
+        public string Name = ""
+        public string Import = ""
+        public string Api = ""
+        // the class that registers what the extension has (a Spark.IExtension; "" none: every id is made from its "class")
+        public string Entry = ""
+        // what the lists show: "title" of the entry "spark" (else the name), the version and the description of the project ("settings")
+        public string Title = ""
+        public string Version = ""
+        public string About = ""
+        // the folder of the project file (set by whoever read it; "" for one read from a text only) and the project file itself
+        public string Folder = ""
+        public string ProjectFile = ""
+        public List<Spark.EditorInfo> Editors
+        public List<Spark.CommandInfo> Commands
+        public List<Spark.PanelInfo> Panels
+        public List<Spark.LanguageInfo> Languages
+        public List<Spark.NewFileInfo> NewFiles
+        public List<Spark.SettingInfo> Settings
+        public List<Spark.SettingsPageInfo> SettingsPages
+        // what is wrong with it (empty: nothing) - an extension with problems is listed, not loaded
+        public List<string> Problems
+
+        construct() {
+            this.Editors = new List<Spark.EditorInfo>(Owns.Values)
+            this.Commands = new List<Spark.CommandInfo>(Owns.Values)
+            this.Panels = new List<Spark.PanelInfo>(Owns.Values)
+            this.Languages = new List<Spark.LanguageInfo>(Owns.Values)
+            this.NewFiles = new List<Spark.NewFileInfo>(Owns.Values)
+            this.Settings = new List<Spark.SettingInfo>(Owns.Values)
+            this.SettingsPages = new List<Spark.SettingsPageInfo>(Owns.Values)
+            this.Problems = new List<string>()
+        }
+
+        // The description in the text of a project file or a package.json (its "spark" entry); undefined when there is none.
+        public static Spark.Description FromProject(string json) {
+            JsonNode root = undefined
+            try { root = JsonNode.Parse(json) } catch (Exception e) {
+                var d = new Spark.Description()
+                d.Problems.Add("the file is no JSON: " + e.Message)
+                return d
+            }
+            if (root == undefined || !root.IsObject) { return undefined }
+            var spark = root.GetIgnoreCase("spark")
+            if (spark == undefined || spark.IsNull) { return undefined }
+            var d = Spark.Description.Read(spark)
+            d.Name = Spark.Description.Str(root, "name")
+            d.Import = Spark.Description.Str(root, "import")
+            if (d.Import == "") { d.Import = d.Name }
+            d.Version = Spark.Description.Str(root, "version")
+            d.About = Spark.Description.Str(root, "description")
+            var settings = root.GetIgnoreCase("settings")
+            if (settings != undefined && settings.IsObject) {
+                if (d.Version == "") { d.Version = Spark.Description.Str(settings, "version") }
+                if (d.About == "") { d.About = Spark.Description.Str(settings, "description") }
+            }
+            if (d.Title == "") { d.Title = d.Name }
+            return d
+        }
+
+        // The description in the project file at `path` (undefined: it has no entry "spark"; one that cannot be read: a description with the problem).
+        public static Spark.Description FromFile(string path) {
+            string text = ""
+            try { text = IO.File.ReadAllText(path) } catch (Exception e) {
+                var bad = new Spark.Description()
+                bad.Problems.Add("the project file cannot be read: " + e.Message)
+                bad.ProjectFile = path
+                bad.Folder = IO.Path.GetDirectoryName(path)
+                bad.Name = IO.Path.GetFileNameWithoutExtension(path)
+                bad.Title = bad.Name
+                return bad
+            }
+            var d = Spark.Description.FromProject(text)
+            if (d == undefined) { return undefined }
+            d.ProjectFile = path
+            d.Folder = IO.Path.GetDirectoryName(path)
+            if (d.Name == "") {
+                d.Name = IO.Path.GetFileNameWithoutExtension(path)
+                d.Title = d.Name
+            }
+            return d
+        }
+
+        // The "spark" object itself.
+        static Spark.Description Read(JsonNode spark) {
+            var d = new Spark.Description()
+            if (!spark.IsObject) {
+                d.Problems.Add("'spark' must be an object ({\"api\": \"1\", \"editors\": [...], ...}).")
+                return d
+            }
+            d.Api = Spark.Description.Str(spark, "api")
+            var wrong = Spark.Api.Check(d.Api)
+            if (wrong != "") { d.Problems.Add(wrong) }
+            d.Entry = Spark.Description.Str(spark, "entry")
+            d.Title = Spark.Description.Str(spark, "title")
+            foreach (e in Spark.Description.Entries(spark, "editors", d)) {
+                var x = new Spark.EditorInfo()
+                x.Id = Spark.Description.Str(e, "id")
+                x.Class = Spark.Description.Str(e, "class")
+                x.Title = Spark.Description.Str(e, "title")
+                var p = Spark.Description.Str(e, "priority")
+                if (p != "") { x.Priority = p.ToLower() }
+                x.BringToFront = Spark.Description.Str(e, "bringToFront")
+                Spark.Description.Strings(e, "files", x.Files)
+                if (x.Id == "" || x.Class == "") { d.Problems.Add("spark.editors: an editor needs 'id' and 'class'.") }
+                if (x.Files.Count == 0) { d.Problems.Add("spark.editors[" + x.Id + "]: 'files' needs at least one pattern ('*.png').") }
+                d.Editors.Add(x)
+            }
+            foreach (e in Spark.Description.Entries(spark, "commands", d)) {
+                var x = new Spark.CommandInfo()
+                x.Id = Spark.Description.Str(e, "id")
+                x.Title = Spark.Description.Str(e, "title")
+                x.Class = Spark.Description.Str(e, "class")
+                x.Menu = Spark.Description.Str(e, "menu")
+                x.Keys = Spark.Description.Str(e, "keys")
+                x.When = Spark.Description.Str(e, "when")
+                x.Icon = Spark.Description.Str(e, "icon")
+                if (x.Id == "" || x.Title == "") { d.Problems.Add("spark.commands: a command needs 'id' and 'title'.") }
+                d.Commands.Add(x)
+            }
+            foreach (e in Spark.Description.Entries(spark, "panels", d)) {
+                var x = new Spark.PanelInfo()
+                x.Id = Spark.Description.Str(e, "id")
+                x.Class = Spark.Description.Str(e, "class")
+                x.Title = Spark.Description.Str(e, "title")
+                var side = Spark.Description.Str(e, "side")
+                if (side != "") { x.Side = side.ToLower() }
+                x.Group = Spark.Description.Str(e, "group")
+                x.Icon = Spark.Description.Str(e, "icon")
+                x.When = Spark.Description.Str(e, "when")
+                if (x.Id == "" || x.Class == "" || x.Title == "") { d.Problems.Add("spark.panels: a panel needs 'id', 'class' and 'title'.") }
+                d.Panels.Add(x)
+            }
+            foreach (e in Spark.Description.Entries(spark, "languages", d)) {
+                var x = new Spark.LanguageInfo()
+                x.Id = Spark.Description.Str(e, "id")
+                x.Class = Spark.Description.Str(e, "class")
+                x.Lexer = Spark.Description.Str(e, "lexer")
+                Spark.Description.Strings(e, "files", x.Files)
+                if (x.Id == "" || (x.Class == "" && x.Lexer == "")) { d.Problems.Add("spark.languages: a language needs 'id' and 'class' or 'lexer'.") }
+                d.Languages.Add(x)
+            }
+            foreach (e in Spark.Description.Entries(spark, "newFiles", d)) {
+                var x = new Spark.NewFileInfo()
+                x.Title = Spark.Description.Str(e, "title")
+                x.Template = Spark.Description.Str(e, "template")
+                var fm = e.GetIgnoreCase("folderMenu")
+                x.FolderMenu = fm != undefined && fm.IsBool && fm.AsBool()
+                d.NewFiles.Add(x)
+            }
+            foreach (e in Spark.Description.Entries(spark, "settings", d)) {
+                var x = new Spark.SettingInfo()
+                x.Id = Spark.Description.Str(e, "id")
+                x.Title = Spark.Description.Str(e, "title")
+                x.Page = Spark.Description.Str(e, "page")
+                var t = Spark.Description.Str(e, "type")
+                if (t != "") { x.Type = t.ToLower() }
+                Spark.Description.Strings(e, "choices", x.Choices)
+                var def = e.GetIgnoreCase("default")
+                if (def != undefined) {
+                    if (def.IsBool) { x.Default = def.AsBool() }
+                    else if (def.IsNumber) {
+                        if (def.IsWholeNumber()) { x.Default = def.AsInt() } else { x.Default = def.AsFloat() }
+                    } else if (def.IsString) { x.Default = def.AsString() }
+                }
+                d.Settings.Add(x)
+            }
+            foreach (e in Spark.Description.Entries(spark, "settingsPages", d)) {
+                var x = new Spark.SettingsPageInfo()
+                x.Id = Spark.Description.Str(e, "id")
+                x.Class = Spark.Description.Str(e, "class")
+                x.Title = Spark.Description.Str(e, "title")
+                x.Page = Spark.Description.Str(e, "page")
+                d.SettingsPages.Add(x)
+            }
+            return d
+        }
+
+        // Every editor of the extension for a file, of both priorities (Open With...).
+        public List<Spark.EditorInfo> EditorsFor(string path) {
+            var out = new List<Spark.EditorInfo>()
+            foreach (e in this.Editors) {
+                if (e.Matches(path)) { out.Add(e) }
+            }
+            return out
+        }
+
+        public Spark.EditorInfo EditorNamed(string id) {
+            foreach (e in this.Editors) {
+                if (e.Id == id) { return e }
+            }
+            return undefined
+        }
+
+        // The editor for a file: the first of priority "default" whose patterns match (undefined: none - spark's text editor).
+        public Spark.EditorInfo EditorFor(string path) {
+            foreach (e in this.Editors) {
+                if (e.Priority == "default" && e.Matches(path)) { return e }
+            }
+            return undefined
+        }
+
+        static List<JsonNode> Entries(JsonNode spark, string name, Spark.Description d) {
+            var out = new List<JsonNode>()
+            var v = spark.GetIgnoreCase(name)
+            if (v == undefined || v.IsNull) { return out }
+            if (!v.IsArray) {
+                d.Problems.Add("spark." + name + " must be a list.")
+                return out
+            }
+            for (var i = 0; i < v.Count; i = i + 1) {
+                var e = v.At(i)
+                if (e.IsObject) { out.Add(e) } else { d.Problems.Add("spark." + name + "[" + i + "]: an entry is an object.") }
+            }
+            return out
+        }
+
+        static string Str(JsonNode o, string key) {
+            var v = o.GetIgnoreCase(key)
+            if (v == undefined || !v.IsString) { return "" }
+            return v.AsString()
+        }
+
+        static undefined Strings(JsonNode o, string key, List<string> into) {
+            var v = o.GetIgnoreCase(key)
+            if (v == undefined || !v.IsArray) { return }
+            for (var i = 0; i < v.Count; i = i + 1) {
+                var s = v.At(i)
+                if (s.IsString) { into.Add(s.AsString()) }
+            }
+        }
+
+        // (1.3) Does a "when" hold for the active editor (its id; "" none)? "" holds always; "editor == <id>", several joined with "||", hold when
+        // one of the ids is the editor's; "editor != <id>" when it is not. Anything else holds never.
+        public static bool WhenHolds(string when, string editor) {
+            if (when == undefined || when.Trim() == "") { return true }
+            foreach (part in when.Split("||")) {
+                string c = part
+                c = c.Trim()
+                var eq = c.IndexOf("==")
+                var ne = c.IndexOf("!=")
+                var at = eq >= 0 ? eq : ne
+                if (at < 0 || c.Substring(0, at).Trim() != "editor") { continue }
+                var id = c.Substring(at + 2, c.Length - at - 2).Trim()
+                if (eq >= 0 && id == editor) { return true }
+                if (eq < 0 && id != editor) { return true }
+            }
+            return false
+        }
+
+        // Patterns of file names: `*` any characters, `?` one; case does not matter (Windows, macOS); the name of the path is compared.
+        public static bool MatchesAny(List<string> patterns, string path) {
+            var name = path.Replace("\\", "/")
+            var slash = name.LastIndexOf("/")
+            if (slash >= 0) { name = name.Substring(slash + 1, name.Length - slash - 1) }
+            name = name.ToLower()
+            foreach (p in patterns) {
+                if (Spark.Description.Glob(p.ToLower(), 0, name, 0)) { return true }
+            }
+            return false
+        }
+
+        static bool Glob(string p, defined int pi, string s, defined int si) {
+            while (pi < p.Length) {
+                var c = p.Substring(pi, 1)
+                if (c == "*") {
+                    for (var k = si; k <= s.Length; k = k + 1) {
+                        if (Spark.Description.Glob(p, pi + 1, s, k)) { return true }
+                    }
+                    return false
+                }
+                if (si >= s.Length) { return false }
+                if (c != "?" && c != s.Substring(si, 1)) { return false }
+                pi = pi + 1
+                si = si + 1
+            }
+            return si == s.Length
+        }
+    }
+}

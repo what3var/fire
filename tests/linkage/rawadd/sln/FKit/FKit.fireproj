@@ -1,0 +1,1 @@
+{ "name": "FKit", "type": "library", "import": "FKit", "references": [ { "project": "../FApi/FApi.fireproj" } ], "settings": { "linkage": "plugin" } }

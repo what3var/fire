@@ -1,0 +1,184 @@
+#import "io"
+#import "filesystem"
+#import "json"
+
+namespace Platform {
+    // The names in a payload, a product, a manifest and a journal: relative to the folder of the installation with "/", and never out of it.
+    class Paths {
+        // what is wrong with a name, in English ("": nothing). windows: also what only Windows cannot have.
+        public static string Problem(string path, bool windows) {
+            if (path == undefined || path == "") { return "it is empty" }
+            if (Primitives.HasControl(path) || path.length > 2000) { return "it has a control character or is too long" }
+            if (path.StartsWith("/")) { return "it is an absolute path" }
+            if (path.IndexOf("\\") >= 0) { return "it has a \\" }
+            var first = true
+            foreach (part in path.Split("/")) {
+                if (part == "" || part == "." || part == "..") { return "it leads to another folder" }
+                if (first && part.ToLower() == ".install") { return "'.install' belongs to the installation" }
+                first = false
+                if (!windows) { continue }
+                foreach (c in ["<", ">", ":", "\"", "|", "?", "*"]) { if (part.IndexOf(c) >= 0) { return "Windows has no names with " + c } }
+                if (part.EndsWith(".") || part.EndsWith(" ")) { return "Windows has no names that end with a dot or a blank" }
+                var stem = part.Split(".")[0].Trim().ToLower()
+                if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul" || (stem.length == 4 && (stem.StartsWith("com") || stem.StartsWith("lpt")))) { return "it is a device of Windows" }
+            }
+            return ""
+        }
+        public static undefined Check(string path, string what) {
+            var wrong = Paths.Problem(path, Environment.Platform == "windows")
+            if (wrong != "") { throw new PlatformException(what + ": '" + path + "' cannot be used, " + wrong + ".", what == "a file of the payload" ? Reason.PayloadDamaged : Reason.Other, path) }
+        }
+        // two names of one file have the same key
+        public static string Key(string path) { return Environment.Platform == "windows" ? path.ToLower() : path }
+        public static string Full(string folder, string path) { return path == "" ? folder : IO.Path.Combine(folder, Environment.Platform == "windows" ? path.Replace("/", "\\") : path) }
+        public static bool IsLink(string file) { return __PlatIsLink(file) }
+        public static bool IsBelow(string path, string folder, string separator = "/") { return Paths.Key(path).StartsWith(Paths.Key(folder) + separator) }
+        // "a/b" of the full path <folder>/a/b; "": it is not in the folder
+        public static string Relative(string full, string folder) {
+            var file = full.Replace("\\", "/")
+            var start = folder.Replace("\\", "/")
+            if (!start.EndsWith("/")) { start = start + "/" }
+            return Paths.Key(file).StartsWith(Paths.Key(start)) ? file.Substring(start.length) : ""
+        }
+        // "a/b" of "a/b/c", "" of "a"
+        public static string Parent(string path) {
+            var at = path.LastIndexOf("/")
+            return at < 0 ? "" : path.Substring(0, at)
+        }
+        // Do the folders between `folder` and the file lead somewhere else? (a link in place of one of them)
+        public static undefined CheckWay(string folder, string path) {
+            var p = Paths.Parent(path)
+            while (p != "") {
+                if (Paths.IsLink(Paths.Full(folder, p))) { throw new PlatformException("'" + p + "' is a link: nothing is written or deleted behind it.", Reason.Other, p) }
+                p = Paths.Parent(p)
+            }
+        }
+        // deletes a folder when nothing is in it
+        public static undefined RemoveEmpty(string folder) {
+            if (Paths.IsLink(folder) || !IO.Directory.Exists(folder)) { return }
+            try { IO.Directory.Delete(folder, false) } catch (IO.IOException e) { }      // (something is in it: it stays)
+        }
+        // the folders that have to be made for `folder` to be there, the uppermost first
+        public static List<string> Missing(string folder) {
+            var r = new List<string>()
+            var p = folder
+            while (p != "" && !IO.Directory.Exists(p)) {
+                r.Insert(0, p)
+                var up = IO.Path.GetDirectoryName(p)
+                if (up == p) { break }
+                p = up
+            }
+            return r
+        }
+    }
+
+    // A file of the manifest. Kind: "program", "shared" (in a folder of Product.Shared) or "keep" (Product.KeepExisting).
+    class ManifestFile {
+        public string Path
+        public int[64]:B Size = 0B
+        public string Sha256 = ""
+        public string Kind = "program"
+        // (not in the file: another installer left it. When the new version does not have it, it is kept in .install/changed: nobody knows whose it is - not one of Predecessor.Discard)
+        public bool Left = false
+        // (the same, and the user may have changed it since: kept also when the new version replaces it)
+        public bool Later = false
+        construct(string path, int[64]:B size, string sha256, string kind) {
+            this.Path = path
+            this.Size = size
+            this.Sha256 = sha256
+            this.Kind = kind
+        }
+    }
+
+    // What is installed in a folder: <folder>/.install/manifest.json.
+    class Manifest {
+        public string Id = ""
+        public string Name = ""
+        public string Version = ""
+        public Scope Scope = Scope.User
+        public List<string> Options = new List<string>()
+        // the folders the installation made ("": its own), and stays the owner of
+        public List<string> Folders = new List<string>()
+        public List<ManifestFile> Files = new List<ManifestFile>()
+        // the changes of the system, as Change.ToString gives them
+        public List<string> Changes = new List<string>()
+
+        public static string FileIn(string folder) { return IO.Path.Combine(folder, ".install", "manifest.json") }
+
+        public ManifestFile Find(string path) {
+            var key = Paths.Key(path)
+            foreach (f in this.Files) { if (Paths.Key(f.Path) == key) { return f } }
+            return undefined
+        }
+
+        public string ToText() {
+            var root = JsonNode.MakeObject()
+            root.Set("format", JsonNode.MakeInt(1))
+            root.Set("id", JsonNode.MakeText(this.Id))
+            root.Set("name", JsonNode.MakeText(this.Name))
+            root.Set("version", JsonNode.MakeText(this.Version))
+            root.Set("scope", JsonNode.MakeText(this.Scope == Scope.Machine ? "machine" : "user"))
+            root.Set("options", JsonNode.Strings(this.Options))
+            root.Set("folders", JsonNode.Strings(this.Folders))
+            var files = JsonNode.MakeArray()
+            foreach (f in this.Files) {
+                var one = JsonNode.MakeObject()
+                one.Set("path", JsonNode.MakeText(f.Path))
+                one.Set("size", JsonNode.MakeNumber("" + (f.Size / 1B)))
+                one.Set("sha256", JsonNode.MakeText(f.Sha256))
+                one.Set("kind", JsonNode.MakeText(f.Kind))
+                files.Push(take one)
+            }
+            root.Set("files", take files)
+            root.Set("changes", JsonNode.Strings(this.Changes))
+            var o = new JsonWriteOptions()
+            o.Indented = true
+            return root.ToJson(o) + "\n"
+        }
+
+        // The manifest in `folder`; undefined: there is none. One that cannot be read, or that names a path out of the folder, throws a PlatformException.
+        public static Manifest Read(string folder) {
+            var file = Manifest.FileIn(folder)
+            if (!IO.File.Exists(file)) { return undefined }
+            if (Paths.IsLink(file) || Paths.IsLink(IO.Path.GetDirectoryName(file))) { throw new PlatformException("'" + file + "' is a link.") }
+            try { return Manifest.Parse(IO.File.ReadAllText(file)) }
+            catch (Exception e) { throw new PlatformException("The manifest '" + file + "' cannot be used: " + e.Message) }
+        }
+        public static Manifest Parse(string text) {
+            var root = JsonNode.Parse(text)
+            if (!root.IsObject || !root.Has("format") || root.Get("format").AsInt() != 1) { throw new PlatformException("it has another format") }
+            var r = new Manifest()
+            r.Id = Manifest.TextOf(root, "id")
+            r.Name = Manifest.TextOf(root, "name")
+            r.Version = Manifest.TextOf(root, "version")
+            r.Scope = Manifest.TextOf(root, "scope") == "machine" ? Scope.Machine : Scope.User
+            Manifest.Strings(root, "options", r.Options)
+            Manifest.Strings(root, "folders", r.Folders)
+            Manifest.Strings(root, "changes", r.Changes)
+            foreach (f in r.Folders) { if (f != "") { Paths.Check(f, "a folder of the manifest") } }
+            var files = root.Get("files")
+            if (files == undefined || !files.IsArray) { throw new PlatformException("it names no files") }
+            var seen = new Dictionary<string, bool>()
+            for (int i = 0; i < files.Count; i++) {
+                var one = files.At(i)
+                var path = Manifest.TextOf(one, "path")
+                Paths.Check(path, "a file of the manifest")
+                if (seen.ContainsKey(Paths.Key(path))) { throw new PlatformException("it names '" + path + "' twice") }
+                seen[Paths.Key(path)] = true
+                var kind = Manifest.TextOf(one, "kind")
+                if (kind != "program" && kind != "shared" && kind != "keep") { throw new PlatformException("'" + kind + "' is no kind of a file") }
+                r.Files.Add(new ManifestFile(path, one.Has("size") ? one.Get("size").AsInt() * 1B : 0B, Manifest.TextOf(one, "sha256"), kind))
+            }
+            return r
+        }
+        static string TextOf(JsonNode node, string name) {
+            var v = node.Get(name)
+            return v != undefined && v.IsString ? v.AsString() : ""
+        }
+        static undefined Strings(JsonNode node, string name, List<string> into) {
+            var list = node.Get(name)
+            if (list == undefined || !list.IsArray) { return }
+            for (int i = 0; i < list.Count; i++) { if (list.At(i).IsString) { into.Add(list.At(i).AsString()) } }
+        }
+    }
+}

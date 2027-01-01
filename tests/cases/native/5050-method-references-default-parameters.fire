@@ -1,0 +1,29 @@
+// A method whose last parameters have default values fits a target type with fewer parameters (SPEC 4.2.2): the reference fills them with their
+// defaults, as a call with fewer arguments does. A method with exactly as many parameters as the target goes first. A reference that fills defaults
+// is another function than one to the whole method: the two are not equal.
+class Greeter {
+    public string Greet(string who, string greeting = "hello", int times = 1) {
+        string s = ""
+        for (int i = 0; i < times; i++) { s = s + greeting + " " }
+        return s + who
+    }
+    public static int Add(int a, int b = 10) { return a + b }
+    public string Pick(string a) { return "one" }
+    public string Pick(string a, string b = "x") { return "two " + b }
+}
+var g = new Greeter()
+string lambda<string> one = g.Greet
+string lambda<string, string> two = g.Greet
+string lambda<string, string, int> three = g.Greet
+print(one("ann"))
+print(two("bob", "hi"))
+print(three("cy", "yo", 2))
+int lambda<int> add = Greeter.Add
+print(add(5))
+string lambda<string> pick = g.Pick
+string lambda<string, string> pickTwo = g.Pick
+print(pick("a") + " " + pickTwo("a", "b"))
+string lambda<string> again = g.Greet
+print(one == again)
+print(one == two)
+//# name: method references: trailing parameters with defaults are filled

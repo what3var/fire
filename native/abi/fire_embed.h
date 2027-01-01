@@ -13,7 +13,7 @@
  * look the functions up by name. Texts are UTF-8 and NUL-terminated; a text a getter returns belongs to the handle and lives until the handle is freed.
  *
  * Instances: every FireForge is independent - translations in several threads at once are fine (each one has its context). The VM runs on the runtime of fire
- * (native/runtime/fire_rt.h), whose state is that of the process (L1: the same runtime as a native program): a FireVm is independent in its settings, but one
+ * (native/runtime/fire_rt.h), whose state is that of the process (the same runtime as a native program): a FireVm is independent in its settings, but one
  * program runs at a time in a copy of libfirevm - a second fire_vm_run waits for the first (in any thread). Nothing calls exit(): an exception nothing catches,
  * `terminate(code)` and an error of the runtime end the program, fire_vm_run returns. What is shared in the process is listed in docs/spec/EMBED.md. */
 #ifndef FIRE_EMBED_H
