@@ -3660,3 +3660,5 @@ erlaubt. Ist die Methode vor dem Aufruf nicht bekannt (Empfänger `any`), kommt 
 
 **Besitzer, 01.01.2027** (wörtlich): **"Haben wir tatsächlich schon records in der sprache? immutables standen ja eigentlich noch als todo auf der liste. wenn wir da schon einen ansatz haben, ist das ja ein guter startpunkt"** Stand: Records gibt
 es ([08-classes](language/08-classes.md#records)): flach und tief unveränderlich, gleich nach Inhalt, `r with { ... }`. Es fehlen unveränderliche Arrays und Listen; ein Record nimmt deshalb keine auf (TC027). Noch nichts entschieden.
+
+**Auftrag des Besitzers, 01.01.2027** (wörtlich): **"Entwurf schreiben"** Stand: Der Entwurf für unveränderliche Arrays steht in [IMMUTABLE_ARRAYS](spec/IMMUTABLE_ARRAYS.md); gebaut ist nichts, die vier Fragen in Abschnitt 9 sind offen.

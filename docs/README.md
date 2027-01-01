@@ -172,6 +172,7 @@ boards, an editor with debugger and designers, and a package manager. This is th
     - [Overloads by element type](spec/ARRAY_OVERLOADS.md)
     - [Array extensions](spec/ARRAY_EXTENSIONS.md)
     - [The width of arrays (German)](spec/ARRAY_WIDTH.md)
+    - [Unchangeable arrays (proposal)](spec/IMMUTABLE_ARRAYS.md)
     - [Defined literals](spec/DEFINED_LITERALS.md)
     - [`defined` in type arguments](spec/DEFINED_TYPE_ARGUMENTS.md)
     - [`is temporary`](spec/IS_TEMPORARY.md)

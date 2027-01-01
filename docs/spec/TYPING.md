@@ -181,7 +181,7 @@ relation that are left, with the reason of each: [TYPE_RELATION_EXCEPTIONS](TYPE
 
 ## 7. Still open
 
-- Immutable types in general (owner, Q6) - a topic of their own.
+- Immutable types in general (owner, Q6) - a topic of their own; the proposal for arrays: [IMMUTABLE_ARRAYS](IMMUTABLE_ARRAYS.md).
 - What is left of the conditions of type parameters: [CONSTRAINTS](CONSTRAINTS.md).
 
 ## 8. Where the rule is enforced
