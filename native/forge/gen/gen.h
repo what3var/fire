@@ -366,6 +366,7 @@ struct FgGen {
     FcDict* jsonReads;          /* a library: what its code reads as JSON (FgModuleNeeds.jsonReads) */
     FcDict* isOfWritten;        /* NULL until made */
     bool settled;               /* the rounds are over: what is made now is the output */
+    bool switchesOnly;          /* Run ends after its first round and returns NULL: only the switches that round shows are asked for (fgLibrarySwitches) */
     unsigned written;           /* a bit for each FgTable that is in the output already */
     FcDict* derivedFieldNames;  /* NULL until made */
     FcDict* setterProtos;       /* NULL until made */

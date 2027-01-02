@@ -201,6 +201,11 @@ static const char* Run(FgGen* g) {
         }
         fgOnScratch(g, RoundRest, NULL);
         fcScratchReset(g->tmp.scratch);
+        if (g->switchesOnly) {   /* (the switches of the first round: every chunk the round reached was translated once - its text goes) */
+            for (i = 0; i < g->funcs->count; i++) FgFuncTextDone((FgFunc*)g->funcs->items[i]);
+            FgFuncTextDone(main);
+            return NULL;
+        }
         if (g->version == before) break;
         if (round > 40) FG_NOTSUP("code generation does not settle");
     }

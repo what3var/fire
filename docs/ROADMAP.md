@@ -94,8 +94,9 @@ Gebaut: `"linkage": "source" | "static" | "shared" | "plugin"` ([Natives Backend
 * Ein fertiges `.a` aus dem Cache für ESP-IDF.
 * **Der Bau von spark für Windows** (Besitzer, 28.12.2026: 30 bis 60 Minuten auf einem i5-8265U mit 16 GB). DLLs werden jetzt geteilt, die Zahl der Compiler richtet sich nach dem freien Speicher
   ([NATIVE_SPLIT.md](spec/NATIVE_SPLIT.md#was-es-bringt-und-kostet)); auf Windows selbst noch nicht gemessen. Was jetzt am längsten dauert, und was helfen könnte:
-  * **Der Generator** (186 s von 428 s, ein Kern, 3 GB): er erzeugt alle Module zweimal, weil die Schalter des Programms erst nach dem ersten Durchgang feststehen. Sie vorher bestimmen; die Module
-    nebeneinander erzeugen; die Compiler schon starten, während er läuft.
+  * **Der Generator** (ein Kern, 3 GB; von 186 s blieben nach dem Messen hier rund zwei Drittel, seit er jedes Modul nur noch einmal erzeugt:
+    [TYPED_CODEGEN.md](spec/TYPED_CODEGEN.md), Runde vom 2. Januar 2027): die Module nebeneinander erzeugen; die Compiler schon starten, während er läuft. Jede seiner vier bis fünf Runden
+    übersetzt jede Funktion neu, sobald irgendwo etwas dazukam: nur die neu übersetzen, die es betrifft. Vor ihm braucht das Frontend schon 1,9 GB.
   * **Module mit eigenen Natives in C** (`circuits`: 44 s, 1,8 GB; mit -O2 5 min, 2,2 GB: die längste Kette) bleiben eine Datei: die Natives in eine eigene Einheit.
   * **Das viele C** (`platform`: 6 MB für 261 KB fire): gcc -O2 braucht dafür gleichmäßig lange, keine einzelne Optimierung fällt auf. Die Stellen, an denen es nach `resume` weitergeht
     (gemessen mit einer je Aufruf, heute eine je Anweisung: Punkt 30), kosteten 20 % der Zeit und 14 % der Größe; ebenso viel Zeit die eingebetteten `retainP`, `releaseP`, `leave`, `leaveT`, `adoptP`, `claimToListP`. Zuerst zu messen: was es zur Laufzeit kostet, sie zu rufen.

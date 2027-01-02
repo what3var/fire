@@ -462,7 +462,11 @@ Mit `"linkage": "source"` (Vorgabe) sieht der Generator das ganze Programm auf e
 * **Von Hand geschriebene Spezialisierungen** (`operator[]<int>` von `List`) ruft auch ein Programm, das andere erweitern (`shared`, Plugins), direkt: nach einem Test, dass das Objekt genau von dieser Klasse ist (`GuardedMethod`); sonst geht es den allgemeinen Weg. Jedes Modul hat für einen Typ wie `int` seinen eigenen Deskriptor, darum vergleicht `targSame` über Module hinweg den Typ und nicht nur die Adresse.
 * **Zahlen, die erst das Programm festlegt** (Nummern von Klassen, Einheiten, Enums, `catch`-Typen, Quellen), liest eine Bibliothek aus Tabellen des Programms (`fire_mb_<m>`, `fire_units_<m>`, `fire_enums_<m>`, `fire_exct_<m>`, `fire_dbgsrc_<m>`).
 * **Natives in C** stehen im Modul ihres Imports, wenn sie für sich stehen, sonst im Programm; andere rufen sie über `fire_cn_<funktion>`. So gibt es ihren Zustand einmal.
-* **Schalter** (Ausnahmen, Threads, Reflection, JSON, ...) gelten für alle Module; für jede Kombination gibt es eine eigene Fassung im Cache.
+* **Schalter** (Ausnahmen, Threads, Reflection, JSON, ...) gelten für alle Module; für jede Kombination gibt es eine eigene Fassung im Cache. Es ist die kleinste Menge, mit der kein Teil
+  (Modul oder Programm) beim Erzeugen noch einen Schalter dazunimmt. forge erzeugt alle Teile mit einer Menge und nimmt, was herauskommt, als nächste, bis nichts dazukommt. Es beginnt mit dem,
+  was die erste Runde des Generators je Teil von sich aus einschaltet (`fgFirstSwitches`; eine von vier bis fünf Runden, ohne den Text): das gehört immer zum Ergebnis und ist fast immer schon
+  alles, dann wird jedes Modul einmal erzeugt. Was ein Modul so zeigt, liegt als `<modul>.switches` im Cache, unter dem Schlüssel des Moduls ohne Schalter. Ein zweiter Durchgang über alle Teile
+  bleibt, wo ein Schalter erst durch die anderen Teile entsteht (JSON in `List<defined int>` einer Klasse des Programms: erst der Bedarf von `json` schaltet im Programm `defined`-Teile ein).
 * Über Modulgrenzen wird nicht eingebettet, eine LTO gibt es nicht. Der Linker wirft weg, was keine Tabelle nennt.
 
 ### Cache und Schnittstelle

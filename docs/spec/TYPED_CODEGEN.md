@@ -554,8 +554,36 @@ kleinen Programmen aus Modulen (`FIRE_MODULES=1`).
   Zugriff über `any`, der die Beschreibung lesen muss.
 - **Direkt, wo die Klasse feststeht:** `fieldPut` setzt den Platz ohne den Helfer, wenn die Typprüfung den Wert bewiesen hat. Eine Eigenschaft, die nur eine Zahl zurückgibt, wird gelesen
   statt gerufen; vorher suchte ein fremdes Modul `Count` bei jedem Zugriff über den Namen.
-- **Nicht gebaut:** Jedes Modul wird beim ersten Bau zweimal erzeugt, einmal für seine eigenen Schalter und einmal mit denen aller Module. Die gemeinsamen zu raten, spart die erste Runde,
-  kann aber mehr Schalter stehen lassen als nötig, und der Schlüssel der Bibliothek hinge davon ab, was vorher gebaut wurde.
+- **Damals nicht gebaut, seit dem 2. Januar 2027 anders gelöst (unten):** Jedes Modul wurde beim ersten Bau zweimal erzeugt, einmal für seine eigenen Schalter und einmal mit denen aller
+  Module. Die gemeinsamen zu raten, hätte mehr Schalter stehen lassen können als nötig, und der Schlüssel der Bibliothek hinge davon ab, was vorher gebaut wurde.
+
+**Runde vom 2. Januar 2027: die Schalter vorab, jedes Modul einmal.** Gemessen an spark mit `--linkage shared --split on`, nur der Generator (`forge buildplan`, leerer Cache, gcc; die
+Maschine war dabei von anderen belegt, die Zeiten schwanken um 10 %).
+
+| | vorher | nachher |
+|---|---|---|
+| Durchgänge über alle 48 Module und das Programm | 2 | 1 |
+| Linux: Zeit des Generators | 116 s | 78 s |
+| Linux: Speicher (Spitze) | 3110 MB | 3084 MB |
+| Ziel Windows (DLLs): Zeit des Generators | 109 s | 82 s |
+| Ziel Windows: Speicher (Spitze) | 3197 MB | 3171 MB |
+| darin: die Schalter vorab | – | 11 s (das Programm 7 s) |
+| die 28 Beispiele unter `samples`, Rechenzeit zusammen | 135 s | 85 s |
+
+- **Was gerechnet wird:** Die Schalter eines Programms aus Modulen sind die kleinste Menge, mit der kein Teil beim Erzeugen einen Schalter dazunimmt. Der Generator schaltet nur ein, nie aus.
+  Darum führt jeder Anfang, der im Ergebnis liegt, zum selben Ergebnis: forge erzeugt alle Teile mit einer Menge, nimmt was herauskommt als nächste und hört auf, wenn nichts dazukam.
+- **Der Anfang:** was die erste der vier bis fünf Runden des Generators je Teil von sich aus einschaltet, ohne den Text zusammenzusetzen (`fgFirstSwitches`, `FgGen.switchesOnly`). Für ein
+  Modul ist das der Anfang genau des Laufs, der früher seine eigenen Schalter fand, also ein Teil davon. In spark und allen Beispielen war es schon alles.
+- **Dasselbe C, dieselben Schlüssel:** Geschrieben wird wie vorher nur der letzte Durchgang, erzeugt mit der fertigen Menge. Verglichen mit dem Stand davor, Datei für Datei und der ganze
+  Bauplan: spark für Linux und für Windows (343 Dateien der Bibliotheken, 196 des Programms), die 28 Beispiele mit `shared`, 135 Fälle aus `tests/cases/native` mit `static` und `--stripping 1`, 35 davon
+  mit `shared` für Windows. Der Schlüssel einer Bibliothek hängt weiter nur von Quellen und Einstellungen ab. Unter dem Schlüssel ohne Schalter liegt statt einer Schnittstelle
+  `<modul>.switches`.
+- **Wo zwei Durchgänge bleiben:** wenn ein Schalter erst durch andere Teile entsteht. Von diesen 163 Programmen eines: JSON in eine Klasse des Programms mit `List<defined int>` (Fall 5707), dort
+  schaltet erst der Bedarf von `json` im Programm die `defined`-Teile ein. Das kostet dann die Zeit von vorher und die Schalter vorab dazu.
+- **`static` mit Stripping 2 und 3** (die Voreinstellung von `static`) begann schon mit den Schaltern eines Laufs über das ganze Programm. Dort gibt es einen zweiten Durchgang, wenn einem
+  Modul etwas fehlt, das dieser Lauf nicht erreicht hat; das ist unverändert.
+- **Nicht gebaut:** Die Runden des Generators selbst. Jede übersetzt jede Funktion neu, solange irgendwo etwas dazukam; in spark sind die Runden zwei bis fünf zwei Drittel der verbliebenen
+  Zeit ([ROADMAP.md](../ROADMAP.md), „Der Bau von spark für Windows“).
 
 #### Programme mit Threads und Bibliotheken
 

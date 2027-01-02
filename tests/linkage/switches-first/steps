@@ -1,0 +1,19 @@
+title: linkage static without stripping to the program: the switches of the modules are known before they are generated (kept in the cache, `<module>.switches`), a second program with the same modules takes them from there; a program that adds a switch only with what a module needs of it (JSON into `List<defined int>`) gets its second round
+needs: tcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/a $OUT/b $OUT/c && cp $CASE/../../cases/native/6116-*.fire $OUT/app.fire && cp $CASE/../../cases/native/6116-*.expected $OUT/app.expected
+sh cp $CASE/../../cases/native/5707-*.fire $OUT/json.fire && cp $CASE/../../cases/native/5707-*.expected $OUT/json.expected
+forge build $OUT/app.fire --engine native --toolchain tcc --linkage static --stripping 1 -o $OUT/a/app
+contains "module core: new"
+run $OUT/a/app
+expect $OUT/app.expected
+sh test -n "$(find $OUT/cache -name mcore.switches)" && test -n "$(find $OUT/cache -name mtime.switches)"
+sh test "$(find $OUT/cache -name mcore.fireiface | wc -l)" = 1
+forge build $OUT/json.fire --engine native --toolchain tcc --linkage static --stripping 1 -o $OUT/b/json
+run $OUT/b/json
+expect $OUT/json.expected
+sh test "$(find $OUT/cache -name mcore.switches | wc -l)" = 1
+forge build $OUT/app.fire --engine native --toolchain tcc --linkage static --stripping 1 -o $OUT/c/app
+contains "module core: from the cache"
+run $OUT/c/app
+expect $OUT/app.expected
