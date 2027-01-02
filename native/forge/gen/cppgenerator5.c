@@ -485,7 +485,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             if (!isCtor) JoinVarType(g, ReturnKey(g, f), Ty(d - 1));
             if (isCtor && f->chunk->ownerClass && f->chunk->ownerClass->isFrozen) {
                 FgClassInfo* frozenClass = (FgClassInfo*)fcDictGet(g->classes, f->chunk->ownerClass->name);
-                if (frozenClass) { E("frozenCtorEnd(self, %s);", ClassIdExpr(g, frozenClass)); Check(); }
+                if (frozenClass && FrozenNeedsCheck(g, frozenClass->rc)) { E("frozenCtorEnd(self, %s);", ClassIdExpr(g, frozenClass)); Check(); }
             }
             for (i = 0; i < st->scopeCount && !anything; i++) {
                 FcList* vars;

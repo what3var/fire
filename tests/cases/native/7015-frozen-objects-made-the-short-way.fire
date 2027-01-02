@@ -1,0 +1,68 @@
+// The constructor of a frozen class writes `this` directly, fields whose type says enough are not looked at again at its end, a small object is
+// copied without the copier - and all the rules stay: the type of a field, what a frozen object may hold, no write after the construction.
+frozen Point {
+    public int X
+    public int Y
+    construct(int x, int y) { this.X = x; this.Y = y }
+    construct(any x) { any o = this; o.X = x; this.Y = 0 }
+}
+frozen Tagged : Point {
+    public string Tag
+    public Point Origin
+    construct(int x, int y, string tag) : base(x, y) { this.Tag = tag; this.Origin = take new Point(0, 0) }
+}
+class Box { public int V = 1 }
+frozen Holder {
+    public int Id
+    public any Held
+    construct(int id, any h) { this.Id = id; this.Held = take h }
+}
+frozen Lazy {
+    public int A
+    public int B
+    construct(int a) { this.A = a; Fill.Put(this, a * 2) }
+}
+class Fill {
+    // (one place that writes a frozen object through `any`: allowed while the object is made, refused afterwards - whatever it saw first)
+    public static undefined Put(any o, int v) { o.B = v }
+    public static undefined PutX(any o, int v) { o.X = v }
+}
+class Pair<T> { public T A; public string Name = "pair"; public float F = 1.5 }
+[NoCopy] class Single { public int N = 1 }
+
+var p = new Point(3, 4)
+print(p.X + " " + p.Y + " " + (p == new Point(3, 4)))
+try { var bad = new Point("three") } catch (ArgumentException e) { print("type: " + e.Message) }
+var t = new Tagged(1, 2, "t")
+print(t.X + " " + t.Y + " " + t.Tag + " " + t.Origin.X + " " + (t == new Tagged(1, 2, "t")) + " " + (t == new Tagged(1, 2, "u")))
+print(new Holder(1, "text").Held + " " + new Holder(2, new Point(9, 4)).Held.Y)
+try { var h = new Holder(3, new Box()) } catch (ArgumentException e) { print("holds: " + e.Message) }
+for (int i = 0; i < 3; i++) {
+    var l = new Lazy(i)
+    print(l.A + " " + l.B)
+    try { Fill.Put(l, 99) } catch (AccessDeniedException e) { print("after: " + e.Message) }
+    print(l.B)
+}
+for (int i = 0; i < 3; i++) {
+    try { Fill.PutX(p, i) } catch (AccessDeniedException e) { print("never: " + e.Message) }
+}
+print(p.X)
+var w = p with { .X = 10 }
+print(w.X + " " + w.Y + " " + p.X + " " + (w == new Point(10, 4)))
+var w2 = t with { .Tag = "w" }
+print(w2.Tag + " " + w2.Origin.X + " " + t.Tag + " " + (w2.Origin == t.Origin))
+any no = "no"
+try { var w3 = new Holder(4, "a") with { .Held = take new Box() } } catch (ArgumentException e) { print("with: " + e.Message) }
+
+var a = new Pair<int>()
+a.A = 7
+a.Name = "first"
+var b = copy a
+b.A = 8
+b.Name = "second"
+print(a.A + " " + a.Name + " " + b.A + " " + b.Name + " " + b.F + " " + (b is of Pair<int>) + " " + (b is of Pair<string>))
+any bb = b
+try { bb.A = no } catch (ArgumentException e) { print("copy keeps T: " + e.Message) }
+try { var s = copy new Single() } catch (ArgumentException e) { print("nocopy: " + e.Message) }
+var c = copy p
+print((c == p) + " " + c.X)

@@ -71,6 +71,13 @@
 #if defined(FIRE_GIL) && defined(FIRE_NO_GIL)
 #undef FIRE_NO_GIL
 #endif
+/* With the GIL: a strand that comes back from a native that ran beside the others (gilAcquireBack) asks whoever has the GIL for it - a bit of g_attn that every strand looks at.
+ * The holder gives it up after 512 more safe points instead of at the end of its 4096 (gilTake). */
+#if defined(FIRE_THREADS) && !defined(FIRE_NO_GIL)
+#define FIRE_ATTN_GIL 64u
+#else
+#define FIRE_ATTN_GIL 0u
+#endif
 /* The state of a strand (g_unwind, the temporary pool, the handlers, ... - FIRE_THREAD_VARS) per task, not per thread (docs/ROADMAP_TASKS.md step 2): a task
  * may go on on another worker after a switch, so its state is a structure of its own and the worker holds only the current one (fire_curTask, one pointer of
  * thread-local storage - a pointer read before a switch is still the task's after it, unlike the address of a thread-local variable). The default without
@@ -597,6 +604,7 @@ FIRE_COLD FIRE_RT_FN void objPoolLeave(void);   /* the end of a strand: its part
     X(Pending*, g_pending, NULL) \
     X(uint64_t, g_throwToken, 0) \
     X(uint8_t, g_isThread, 0)           /* 1 on a fire thread */ \
+    X(uint8_t, g_gilAsked, 0)           /* with the GIL: this strand gives its time slice up early for one that came back from a native (FIRE_ATTN_GIL) */ \
     X(uint8_t, g_isFire, 0)             /* 1 on a thread of `fire` (one the main program waits for at its end: g_threadsLive) */ \
     X(int32_t, g_jobDepth, 0)           /* a `fire global` job is running on this thread */ \
     X(int32_t, g_noSyncDepth, 0)        /* something runs for itself (a destructor, a host service, `catch threads`/`catch terminate`): no automatic queue in it */ \
@@ -734,6 +742,7 @@ FIRE_FN ThreadLocals* fire_tl(void) {
 #define g_pending FIRE_TLV(g_pending)
 #define g_throwToken FIRE_TLV(g_throwToken)
 #define g_isThread FIRE_TLV(g_isThread)
+#define g_gilAsked FIRE_TLV(g_gilAsked)
 #define g_jobDepth FIRE_TLV(g_jobDepth)
 #define g_noSyncDepth FIRE_TLV(g_noSyncDepth)
 #define g_attnMask FIRE_TLV(g_attnMask)
@@ -14666,6 +14675,22 @@ FIRE_FN Value copierRun(DeepCopier* c, Value root) {
 /* `copy x`: the copy of everything reachable from x, once each (cycles included); what belonged to a copied object belongs to its copy. */
 FIRE_FN Value deepCopy(Value v, OwnList* owner) {
     if (v.kind == K_Class && FIRE_UNLIKELY(!leafAlive(v))) return copyDestroyedError(v);
+    if (v.kind == K_Class) {
+        /* (an object whose fields hold numbers, bools, chars, texts and undefined only - a small frozen object in `r with { ... }`, a point: nothing is reachable
+         * from it, so the copy is the object with the same fields; the copier with its tables made 1900 instructions of it, this is 300) */
+        Obj* o = asObj(v);
+        uint32_t f;
+        for (f = 0; f < o->nfields; f++) { uint8_t k = objFields(o)[f].kind; if (!(k < K_Class || k == K_Undefined)) break; }
+        if (f == o->nfields && !classNoCopy(o->cls)) {
+            Value copy = newObjectR(o->cls, o->nfields, o->nraw, owner);
+            Obj* d = asObj(copy);
+            objSetTArgs(d, objTArgs(o));
+            fire_traceShare(d, o);
+            for (f = 0; f < o->nfields; f++) { objFields(d)[f] = objFields(o)[f]; retain(objFields(d)[f]); }
+            if (o->nraw) memcpy(objRaw(d), objRaw(o), o->nraw);
+            return copy;
+        }
+    }
     if (v.kind == K_Class || ((v.kind == K_Array || v.kind == K_Buffer) && ownedOf(v))) {
         DeepCopier c;
         Value r;
@@ -15480,6 +15505,7 @@ FIRE_FN bool bufRetire(Owned* o) {
 typedef struct Gil { fire_mutex m; fire_cond cv[FIRE_GIL_SLOTS]; uint64_t next, serving; } Gil;
 extern FIRE_RT_DATA Gil g_gil;
 extern FIRE_RT_DATA fire_atomic32 g_gilWaiting;
+extern FIRE_RT_DATA fire_atomic32 g_gilServing;   /* (the low half of g_gil.serving, for a look without the mutex) */
 
 #ifdef FIRE_NO_GIL
 /* (docs/ROADMAP_TASKS.md step 1: fire code runs on all cores - the hand-over points of the GIL stay the safe points, the GIL itself is gone;
@@ -15792,20 +15818,55 @@ FIRE_FN void gilYield(void) {
     }
 }
 #else
-FIRE_FN void gilAcquire(void) {
+extern FIRE_RT_DATA fire_atomic32 g_attn;
+/* A strand that comes back from a native that ran beside the others (`back`) asks whoever has the GIL to give it up soon (FIRE_ATTN_GIL: after 512 safe points instead of 4096), and the
+ * two hand it to each other without going to sleep: the one that waits looks for a moment whether its turn has come before it waits in the system, and so does the one that gave way - the
+ * other is back in a native after a few instructions. Measured in the VM, 2 Jan 2027 (a thread with 20000 small natives beside a main program that computes, and the other way round): the
+ * strand with the natives gets on 2 to 7 times as fast, the one that computes loses nothing. Asking alone, without the look, only moved the time from one to the other, and the two went to
+ * sleep and woke each other for a third of it. Not after a Sleep or a wait for a channel: a main program that waits again and again - the loop of a window - would take the time of a
+ * thread that computes. */
+#if defined(FIRE_PLAT_PARALLEL)
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__))
+#define FIRE_GIL_RELAX() __builtin_ia32_pause()
+#elif defined(_WIN32) && defined(YieldProcessor)
+#define FIRE_GIL_RELAX() YieldProcessor()
+#else
+#define FIRE_GIL_RELAX() ((void)0)
+#endif
+FIRE_FN void gilLook(uint64_t ticket) {
+    static int cores = 0;
+    int n = 2000;
+    if (cores == 0) cores = fire_plat_cores() > 1 ? 2 : 1;
+    if (cores < 2) return;   /* (one core: whoever has the GIL cannot run while this one looks) */
+    while (n-- > 0 && fire_atomic_load(&g_gilServing) != (uint32_t)ticket) FIRE_GIL_RELAX();
+}
+#endif
+FIRE_FN void gilTake(bool back) {
     uint64_t ticket;
     fire_mutex_lock(&g_gil.m);
     ticket = g_gil.next++;
     if (g_gil.serving != ticket) {
         fire_atomic_add(&g_gilWaiting, 1);
+        if (back) fire_atomic_or(&g_attn, FIRE_ATTN_GIL);
+#if defined(FIRE_PLAT_PARALLEL)
+        if (back || g_gilAsked) {
+            fire_mutex_unlock(&g_gil.m);
+            gilLook(ticket);
+            fire_mutex_lock(&g_gil.m);
+        }
+#endif
         while (g_gil.serving != ticket) fire_cond_wait(&g_gil.cv[ticket % FIRE_GIL_SLOTS], &g_gil.m);
         fire_atomic_add(&g_gilWaiting, (uint32_t)-1);
     }
+    g_gilAsked = 0;
     fire_mutex_unlock(&g_gil.m);
 }
+FIRE_FN void gilAcquire(void) { gilTake(false); }
+FIRE_FN void gilAcquireBack(void) { gilTake(true); }
 FIRE_FN void gilRelease(void) {
     fire_mutex_lock(&g_gil.m);
     g_gil.serving++;
+    fire_atomic_store(&g_gilServing, (uint32_t)g_gil.serving);
     fire_cond_notifyAll(&g_gil.cv[g_gil.serving % FIRE_GIL_SLOTS]);
     fire_mutex_unlock(&g_gil.m);
 }
@@ -15818,7 +15879,7 @@ FIRE_FN void gilRelease(void) {
  * stood for seconds. (During the native they wait: only a native that lets go of the GIL itself - gilRelease - runs beside them.) */
 #define FIRE_NAT_CLOCK() ((int)(fire_plat_nowMs() & 0x3FFFFFFF))
 #define fire_natBegin(freeOfDomain) FIRE_NAT_CLOCK()
-#define fire_natEnd(state) do { if (FIRE_UNLIKELY(fire_atomic_load(&g_gilWaiting)) && ((FIRE_NAT_CLOCK() - (state)) & 0x3FFFFFFF) >= 2) { gilRelease(); gilAcquire(); } } while (0)
+#define fire_natEnd(state) do { if (FIRE_UNLIKELY(fire_atomic_load(&g_gilWaiting)) && ((FIRE_NAT_CLOCK() - (state)) & 0x3FFFFFFF) >= 2) { gilRelease(); gilTake(false); } } while (0)
 #else
 #define fire_natBegin(freeOfDomain) 0
 #define fire_natEnd(state) ((void)(state))
@@ -15826,7 +15887,7 @@ FIRE_FN void gilRelease(void) {
 /* Lets a thread that waits for the lock run (the ticket lock is fair: this thread queues up again behind it). */
 FIRE_FN void gilYield(void) {
     FIRE_PLAT_YIELD();   /* (a scheduler of fire itself: the others get their turn - a thread that has not started yet waits for nothing) */
-    if (fire_atomic_load(&g_gilWaiting)) { gilRelease(); gilAcquire(); }
+    if (fire_atomic_load(&g_gilWaiting)) { gilRelease(); gilTake(false); }   /* (its time slice is over: it asks nobody to hurry) */
 }
 #endif
 
@@ -20132,6 +20193,13 @@ FIRE_COLD FIRE_FN bool pollSlow(bool loop) {
      * function - and not only when its tick runs out. What it read from the globals and holds in a temporary is its own - FIRE_DOM_TAKE.) */
     if ((g_attnMask & ATTN_DOM) && g_domHeld && (fire_atomic_load(&g_attn) & ATTN_DOM)) { g_tick = 4096; gilYield(); }
 #endif
+#if FIRE_ATTN_GIL
+    if (fire_atomic_load(&g_attn) & FIRE_ATTN_GIL) {
+        fire_atomic_and(&g_attn, ~(uint32_t)FIRE_ATTN_GIL);
+        if (g_tick > 512) g_tick = 512;
+        g_gilAsked = 1;
+    }
+#endif
     if (g_leaving) return false;
     if (terminateRequested()) { startLeave(); return true; }
     if (g_attnMask & ATTN_MAIN) {
@@ -20156,12 +20224,12 @@ FIRE_COLD FIRE_FN bool pollTick(bool loop) {
     g_tick = 4096;
     gilYield();
     if (FIRE_UNLIKELY(g_guard & FIRE_GUARD_POLL)) { fire_guardTrip(); return g_unwind.active != 0; }
-    if (!(fire_atomic_load(&g_attn) & g_attnMask & (loop ? ~(uint32_t)0 : ~(uint32_t)ATTN_SECT))) return false;
+    if (!(fire_atomic_load(&g_attn) & (g_attnMask | FIRE_ATTN_GIL) & (loop ? ~(uint32_t)0 : ~(uint32_t)ATTN_SECT))) return false;
     return pollSlow(loop);
 }
 FIRE_FN bool pollSignals(void) {
     if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) return pollTick(false);
-    if (FIRE_LIKELY(!(fire_atomic_load(&g_attn) & g_attnMask & ~(uint32_t)ATTN_SECT))) return false;
+    if (FIRE_LIKELY(!(fire_atomic_load(&g_attn) & (g_attnMask | FIRE_ATTN_GIL) & ~(uint32_t)ATTN_SECT))) return false;
     return pollSlow(false);
 }
 
@@ -20193,7 +20261,7 @@ FIRE_FN bool pollSignals(void) {
 /* A loop's jump back: like pollSignals, and the main program serves its queue there (ATTN_SECT is in its mask only in the mode `safepoints`). */
 FIRE_FN bool pollLoop(void) {
     if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) return pollTick(true);
-    if (FIRE_LIKELY(!(fire_atomic_load(&g_attn) & g_attnMask))) return false;
+    if (FIRE_LIKELY(!(fire_atomic_load(&g_attn) & (g_attnMask | FIRE_ATTN_GIL)))) return false;
     return pollSlow(true);
 }
 
@@ -20805,6 +20873,7 @@ EnumerateItemsFn g_enumerateItems = NULL;
 #ifdef FIRE_THREADS
 Gil g_gil;
 fire_atomic32 g_gilWaiting;
+fire_atomic32 g_gilServing;
 fire_mutex g_evM;
 fire_cond g_evCv;
 uint64_t g_evCount = 0;

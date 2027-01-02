@@ -71,6 +71,7 @@ FIRE_ALWAYS_INLINE FIRE_FN void* vmIc(VmChunk* c, const uint8_t* at, uint32_t cl
     *hit = c->icCls[off] == cls;
     return c->icPtr[off];
 }
+#define VM_IC_FROZEN ((uintptr_t)2)   /* (on the pointer to a VmFieldInfo: a field of a frozen class - the place writes only an object that is being made) */
 #define VM_IC_INDEXES 0x10000   /* a store into a field keeps the field's index (below it: an object has at most 65535 fields) or a pointer to its VmFieldInfo */
 static void vmIcSet(VmChunk* c, const uint8_t* at, uint32_t cls, void* v) { uint32_t off = (uint32_t)(at - c->code); c->icCls[off] = cls; c->icPtr[off] = v; }
 
@@ -3803,8 +3804,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (!(c->flags & (VC_FROZEN | VC_ACTOR)) && vmPushQuick(vm, fr, ctor, argc, op == OP_NewObjectOwned ? 1 : 0, o, FR_CTOR)) { ENTER(); NEXT; }
             vmPushCall(vm, ctor, (int)argc, op == OP_NewObjectOwned ? 1 : 0, o, FR_CTOR);
             if (c->flags & VC_FROZEN) {
-                FrzInit* ri = (FrzInit*)fire_malloc(sizeof(FrzInit));
-                if (!ri) outOfMemory();
+                FrzInit* ri = &vm->frames[vm->nframes - 1].frzNode;
                 ri->o = asObj(o); ri->next = g_frzInit; g_frzInit = ri;
                 vm->frames[vm->nframes - 1].frzInit = ri;
             }
@@ -3941,9 +3941,10 @@ static void vmRun(Vm* vm, int32_t base) {
             Value x = sp[-1];
             if (o.kind == K_Class && !VM_OWNABLE(x) && ch->icCls && leafAlive(o) && ch->icCls[off] == asObj(o)->cls && !(asObj(o)->h.flags & 2) && !g_isThread && !((uintptr_t)ch->icPtr[off] & 1 && (uintptr_t)ch->icPtr[off] >= VM_IC_INDEXES)) {
                 uintptr_t seen = (uintptr_t)ch->icPtr[off];
-                VmFieldInfo* fi = seen >= VM_IC_INDEXES ? (VmFieldInfo*)seen : NULL;
+                VmFieldInfo* fi = seen >= VM_IC_INDEXES ? (VmFieldInfo*)(seen & ~VM_IC_FROZEN) : NULL;
                 Value* to = &objFields(asObj(o))[fi ? fi->index - 1 : (uint32_t)seen];
-                if (!isRef(*to) && (!fi || vmFieldFits(vm, fi, x))) {
+                /* (a frozen object: here only the one the constructor of this frame is making - the rest goes the long way, which asks frzInit) */
+                if (!isRef(*to) && (!fi || (!(seen & VM_IC_FROZEN) || (fr->frzInit && fr->frzInit->o == asObj(o))) ) && (!fi || vmFieldFits(vm, fi, x))) {
                     vm->initNext = false;
                     retainQ(x);
                     *to = x;
@@ -3980,8 +3981,13 @@ static void vmRun(Vm* vm, int32_t base) {
             c = vmClassOf(vm, asObj(v)->cls);
             {   /* (kept for the class: the index of a field without checks, else what the field declares - its FieldInfo, with the index in it) */
                 void* seen = vmIc(fr->chunk, at, asObj(v)->cls, prog, &hit);
+                bool initNext = vm->initNext;
                 idx = (int32_t)(intptr_t)seen;
                 if (hit) vm->initNext = false;   /* (`with` on an object that is no frozen object) */
+                if (hit && (uintptr_t)seen >= VM_IC_INDEXES && !((uintptr_t)seen & 1) && ((uintptr_t)seen & VM_IC_FROZEN)) {
+                    seen = (void*)((uintptr_t)seen & ~VM_IC_FROZEN);
+                    if (!initNext && !(fr->frzInit && fr->frzInit->o == asObj(v)) && !frzInit(asObj(v))) { frozenWriteError(asObj(v), name); goto setFailed; }
+                }
                 if (hit && (uintptr_t)seen >= VM_IC_INDEXES && ((uintptr_t)seen & 1)) {   /* (a property: its setter, or the field it writes) */
                     VmDirect* d = (VmDirect*)((uintptr_t)seen - 1);
                     if (d->field >= 0 && !g_vmLook.any && !g_isThread && !VM_OWNABLE(x) && (!d->guard || vmGuardFits(&x, d->guard)) && (!d->fi || vmFieldFits(vm, d->fi, x))) {
@@ -4046,7 +4052,13 @@ static void vmRun(Vm* vm, int32_t base) {
                     vm->initNext = false;
                     /* (not a field of a frozen object: whether it may be written depends on the object. A field has one index in its class and in all that derive
                      * from it: their layout begins with that of the base) */
-                    if (c->flags & VC_FROZEN) {}
+                    /* (... so a field with a declared type keeps its VmFieldInfo with the mark VM_IC_FROZEN: who finds it asks whether the object is being made) */
+                    if (c->flags & VC_FROZEN) {
+                        if (checks) {
+                            if (!fi->index) fi->index = (uint32_t)idx + 1;
+                            if (fi->index == (uint32_t)idx + 1) vmIcSet(fr->chunk, at, asObj(v)->cls, (void*)((uintptr_t)fi | VM_IC_FROZEN));
+                        }
+                    }
                     else if (!checks) vmIcSet(fr->chunk, at, asObj(v)->cls, (void*)(intptr_t)idx);
                     else {
                         if (!fi->index) fi->index = (uint32_t)idx + 1;

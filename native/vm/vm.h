@@ -318,6 +318,7 @@ typedef struct VmFrame {
     uint8_t retMode;        /* what the caller gets on return: RM_PUSH the result, RM_VALUE `after` instead (a setter, SetIndex), RM_DROP nothing */
     Value after;
     uint32_t opJump;
+    FrzInit frzNode;        /* (the link of frzInit: the frames never move, so a frozen object costs no memory of its own while it is made) */
     FrzInit* frzInit;       /* a constructor of a frozen object: the frozen object counts as being constructed while it runs (fire_rt.h frzInit) */        /* an operator of an object stood for a JumpIfNot (catchEnded bit 1): where its false result jumps to */
     VmHandlerRec* rec;      /* a catch block: the handler it belongs to */
     uint32_t nfin;          /* the finally blocks this frame is in (their records on the VM's stack of finally records) */

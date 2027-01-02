@@ -607,8 +607,7 @@ static Value vmReflNew(Vm* vm, Value cname, Value args, OwnList* list) {
         for (i = 0; i < argc; i++) vm->stack[vm->sp++] = items[i];
         vmPushCall(vm, ctor, argc, 0, o, FR_CTOR);
         if (c->flags & VC_FROZEN) {
-            FrzInit* ri = (FrzInit*)fire_malloc(sizeof(FrzInit));
-            if (!ri) outOfMemory();
+            FrzInit* ri = &vm->frames[vm->nframes - 1].frzNode;
             ri->o = asObj(o); ri->next = g_frzInit; g_frzInit = ri;
             vm->frames[vm->nframes - 1].frzInit = ri;
         }

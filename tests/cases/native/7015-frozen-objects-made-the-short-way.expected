@@ -1,0 +1,25 @@
+3 4 True
+type: Field 'X' is an int, not String.
+1 2 t 0 True False
+text 4
+holds: The field 'Held' of the frozen class 'Holder' holds an object of the class 'Box': a frozen object holds only what does not change - numbers, texts, enums, frozen objects, lambdas without captures.
+0 0
+after: 'Lazy' is frozen: its field 'B' is written only while it is constructed - a changed copy is 'copy r with { .B = ... }'.
+0
+1 2
+after: 'Lazy' is frozen: its field 'B' is written only while it is constructed - a changed copy is 'copy r with { .B = ... }'.
+2
+2 4
+after: 'Lazy' is frozen: its field 'B' is written only while it is constructed - a changed copy is 'copy r with { .B = ... }'.
+4
+never: 'Point' is frozen: its field 'X' is written only while it is constructed - a changed copy is 'copy r with { .X = ... }'.
+never: 'Point' is frozen: its field 'X' is written only while it is constructed - a changed copy is 'copy r with { .X = ... }'.
+never: 'Point' is frozen: its field 'X' is written only while it is constructed - a changed copy is 'copy r with { .X = ... }'.
+3
+10 4 3 True
+w 0 t True
+with: The field 'Held' of the frozen class 'Holder' holds an object of the class 'Box': a frozen object holds only what does not change - numbers, texts, enums, frozen objects, lambdas without captures.
+7 first 8 second 1.5 True False
+copy keeps T: Field 'A' is of type T (int), not String.
+nocopy: 'Single' cannot be copied ([NoCopy]) - an instance of it exists only once; share the reference or pass it on with 'take'.
+True 3

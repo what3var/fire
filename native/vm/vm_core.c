@@ -1025,8 +1025,8 @@ static void vmFreeStepped(Vm* vm, int32_t from) {
 static void vmFrzInitEnd(VmFrame* f) {
     FrzInit** p;
     if (!f->frzInit) return;
-    for (p = &g_frzInit; *p; p = &(*p)->next) if (*p == f->frzInit) { *p = f->frzInit->next; break; }
-    free(f->frzInit);
+    if (g_frzInit == f->frzInit) g_frzInit = f->frzInit->next;   /* (the innermost one, as a rule) */
+    else for (p = &g_frzInit; *p; p = &(*p)->next) if (*p == f->frzInit) { *p = f->frzInit->next; break; }
     f->frzInit = NULL;
 }
 

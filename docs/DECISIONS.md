@@ -3716,3 +3716,15 @@ Ausprobiert mit den lokalen Modellen an *timer555-blinker*: LFM3 1.7B entfernte 
 Stand: umgesetzt (VM, Paket windows; [VM_C](spec/VM_C.md), `linkage/native-stands-in-system`). Seit dem kleinen Fenster sucht ein Thread nach der installierten Version. Das Setup läuft in der VM, und dort behielt das Hauptprogramm die gemeinsame Sperre, während ein Bild des Fensters auf
 den Bildschirm wartete. Der Thread kam so je Bild nur für einen Systemaufruf an die Reihe und wartete den Rest der Zeit. Jetzt rechnen andere Threads weiter, solange das Bild wartet; das gilt für jedes VM-Programm mit Fenster. Nachgestellt unter Linux mit dem echten
 Setup und 4000 Dateien: nach 1,7 Sekunden offen, vorher nach 85 Sekunden noch nicht. Auf echtem Windows steht der Test des Besitzers aus.
+
+**Frage, 01.01.2027:** Gibt es noch offensichtliches Potential für Optimierungen? Sechs Punkte standen zur Wahl: (1) VM-Threads neben einem beschäftigten Hauptprogramm, (2) die Vorbereitung des Setups
+(beim Start nur EXE und DLL prüfen), (3) Hilfsfunktionen der Laufzeit aufrufen statt einsetzen, (4) große Funktionen ohne Schleifen schwächer optimieren, (5) den zweiten Generatorlauf sparen,
+(6) `frozen`-Objekte schneller anlegen.
+**Antwort des Besitzers, 02.01.2027** (wörtlich): **"1, 3 und 5 wären gut"**
+**Auftrag des Besitzers, 02.01.2027** (wörtlich): **"Gehe bitte noch Punkt 6 an"**
+Stand: (1) und (6) umgesetzt, (3) und (5) in Arbeit; (2) und (4) sind nicht beauftragt.
+(1) [VM_C](spec/VM_C.md#threads): ein Thread, der aus einem Native ohne die gemeinsame Sperre zurückkommt, bittet den Inhaber um sie; der gibt sie nach 512 statt 4096 sicheren Punkten ab, und beide sehen
+bei der Übergabe kurz nach, bevor sie im System warten. Ein Thread mit 20 000 kleinen Natives neben einem rechnenden Hauptprogramm braucht 0,2 statt 2,0 Sekunden, das Hauptprogramm verliert nichts.
+Vom ersten Vorschlag (kurze Natives behalten die Sperre) bin ich abgewichen: ein Native kann auf etwas warten, das nur das Hauptprogramm tun kann.
+(6) [TYPED_CODEGEN](spec/TYPED_CODEGEN.md#gebaut-und-gemessen), [VM_C](spec/VM_C.md#was-sich-die-vm-merkt), Fall 7015: `new` eines `frozen`-Objekts kostet nativ 28 % mehr als bei einer Klasse (vorher 80 %),
+in der VM 14 % (vorher 45 %); `r with { ... }` ist nativ 3,5-mal und in der VM 1,8-mal so schnell. Die Regeln sind dieselben.

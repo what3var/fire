@@ -1439,7 +1439,11 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     const char* dead;
     const char* ofParamCheck;
     bool onlyAlive, ownFields;
-    for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isFrozen) return NULL;
+    /* (a frozen object: its fields are written only while it is constructed - frzInit in the helper `sf_`. `this.f = x` in a constructor of its class is that:
+     * a constructor runs only on the object a `new` is making, so the store needs no look at the chain of g_frzInit. A lambda of the constructor is a function
+     * of its own, a method it calls too.) */
+    if (!(from && from->kind == FK_Ctor && IsThis(obj) && fgHasSelf(from) && from->chunk->ownerClass && from->chunk->ownerClass->isFrozen))
+        for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isFrozen) return NULL;
     if ((index = DirectFieldIndex(g, rc, name, from)) < 0) return NULL;
     unit = fgFieldRequiredUnit(rc, name);
     kind = fgFieldRequiredKind(rc, name);

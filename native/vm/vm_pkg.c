@@ -313,7 +313,7 @@ static void vmAwayEnd(void);
 static bool vmPkgBack(void) {
     if (!g_vmPkgMainAway) return false;
     g_vmPkgMainAway = false;
-    gilAcquire();
+    gilAcquireBack();
     vmAwayEnd();
     return true;
 }
@@ -771,7 +771,7 @@ static Value vmPkgCall(VmPkgLib* lib, int index, const char* name, const FireFnI
         gilRelease();
         if (FIRE_UNLIKELY(g_vmFrame)) vmFramePause(name);
         rc = lib->call(index, fargs, argc, &result, error, (int)sizeof error);
-        gilAcquire();
+        gilAcquireBack();   /* (whoever has the GIL gives it up soon: a thread whose work is many small natives got on by one native a time slice of the other) */
         if (main) { g_vmPkgMainAway = false; vmAwayEnd(); }
     } else {
         /* (with the GIL in the hand: after a native that took long the strands that wait for the GIL get their turn at once - fire_rt.h fire_natEnd) */

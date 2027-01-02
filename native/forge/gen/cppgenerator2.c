@@ -2291,6 +2291,26 @@ static const char* DescFlags(const FcRtClass* rc) {
     return text[(fgIsNoCopy(rc) ? 1 : 0) | (fgIsExceptionClass(rc) ? 2 : 0) | (ForeachOwnWay(rc) ? 4 : 0)];
 }
 static const char* FrozenFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb);
+/* What a field of a frozen object holds is checked at the end of its construction (frzFieldOk: nothing that can change). A field whose declared type says it
+ * needs no look: a number, a bool, a char, a word, a text (requiredKind - every store is guarded to it) and a frozen class by its name (the guard lets only an
+ * object of it or of a class derived from it in, and only a frozen class derives from one). */
+static bool FrozenFieldProven(FgGen* g, const FcRtClass* rc, const char* name) {
+    const char* type;
+    const FcRtClass* of;
+    if (fgFieldRequiredArray(rc, name) != 0) return false;
+    if (fgFieldRequiredKind(rc, name) != 0) return true;
+    type = fgFieldRequiredType(rc, name);
+    if (!type || FG_SPEC(type)->typeParamIndex >= 0 || fgIsLambdaSpec(g, type)) return false;
+    of = (const FcRtClass*)fcDictGet(g->program->program->classes, type);
+    return of && of->isFrozen;
+}
+/* (the check at the end of the constructors of the frozen class `rc` has something to look at) */
+static bool FrozenNeedsCheck(FgGen* g, const FcRtClass* rc) {
+    FcList* names = FG_NAMES(rc);
+    int i;
+    for (i = 0; i < names->count; i++) if (!FrozenFieldProven(g, rc, (const char*)names->items[i])) return true;
+    return false;
+}
 /* The descriptor of a class (a row of FireClassDesc) */
 static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, FcBuf* columns, bool excTypes) {
     FcList* chain = fcListNew(g->c);
@@ -2394,7 +2414,8 @@ static const char* FrozenFunctions(FgGen* g, const FgClassInfo* cls, int id, FcB
     for (i = 0; i < names->count; i++) {
         fcBufFmt(&eq, "    if (!frzFieldEq(%s, %s)) return false;\n", FieldRead(g, cls->rc, i, "o"), FieldRead(g, cls->rc, i, "p"));
         fcBufFmt(&hash, "    h = (h ^ (uint64_t)frzFieldHash(%s)) * 1099511628211ULL;\n", FieldRead(g, cls->rc, i, "o"));
-        fcBufFmt(&check, "    f_ = %s; if (!frzFieldOk(f_)) return frozenFieldError(a, %s, f_);\n", FieldRead(g, cls->rc, i, "o"), CString(g, (const char*)names->items[i]));
+        if (!FrozenFieldProven(g, cls->rc, (const char*)names->items[i]))
+            fcBufFmt(&check, "    f_ = %s; if (!frzFieldOk(f_)) return frozenFieldError(a, %s, f_);\n", FieldRead(g, cls->rc, i, "o"), CString(g, (const char*)names->items[i]));
     }
     fcU16FromFc8(cls->rc->name, &u);
     for (i = 0; i < u.len; i++) seed = (seed ^ u.p[i]) * 1099511628211ULL;

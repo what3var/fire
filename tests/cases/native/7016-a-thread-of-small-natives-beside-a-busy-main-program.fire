@@ -1,0 +1,24 @@
+    #import "filesystem"
+// A thread whose work is many small natives of a package beside a main program that computes, and the other way round: both get on and end with
+// the right results (the VM hands the GIL over at each native: VM_C "Zurück aus einem Native ohne die GIL").
+class Work {
+    public static int Nat(int n) { var c = 0; for (int i = 0; i < n; i++) { if (!IO.File.Exists("/nothing/here/f" + i)) { c++ } }; return c }
+    public static int Cpu(int n) { var c = 0; for (int i = 0; i < n; i++) { c = (c + i) % 1000 }; return c }
+}
+var c = new Channel<int>()
+fire with c { c.Send(Work.Nat(4000)) }
+var sum = 0
+var got = c.TryReceive()
+while (got == undefined) { sum = (sum + Work.Cpu(500)) % 7; got = c.TryReceive() }
+print("natives in the thread: " + got)
+var d = new Channel<int>()
+fire with d { d.Send(Work.Cpu(400003)) }
+var n = 0
+var got2 = d.TryReceive()
+while (got2 == undefined) { n = n + Work.Nat(50); got2 = d.TryReceive() }
+print("computing in the thread: " + got2 + " " + (n % 50) + " " + (n > 0))
+var e = new Channel<int>()
+var f = new Channel<int>()
+fire with e { e.Send(Work.Nat(3000)) }
+fire with f { f.Send(Work.Nat(3000)) }
+print("two threads: " + (e.Receive() + f.Receive() + Work.Nat(1000)))

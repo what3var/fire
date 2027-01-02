@@ -244,6 +244,10 @@ mit ihm weg - das nächste Programm im Prozess vergibt dieselben Nummern der Kla
 | „kein solcher Operator“ | an der Klasse, ein Bit je Operator (`VmClass.noOps`) | es gibt in ihr und ihren Basisklassen keinen Kandidaten mit einem Parameter. Eine Überladung, die nur diesen Wert nicht nimmt, zählt nicht |
 | Eine Klasse passt zu einem erklärten Typ | am Typ, ein Bit je Klasse (`VmSpec.ok`); die Stelle im Code (`GuardTopType`, `GuardLocalType`) kennt nur ihren Typ | jede Klasse, die einmal passte. Eine Stelle, an der die Klasse wechselt, schreibt darum nichts um. Nicht für Typparameter und Typen mit Typargumenten: dort entscheidet das Objekt |
 
+**Felder eines `frozen`-Objekts** mit erklärtem Typ merkt sich die Stelle ebenso, mit der Marke `VM_IC_FROZEN` am Zeiger: wer sie findet, fragt, ob das Objekt gerade entsteht
+(der Konstruktor dieses Rahmens, sonst `frzInit`). Die Kette der entstehenden Objekte hängt am Rahmen (`VmFrame.frzNode`), ein `new` fordert dafür keinen Speicher mehr an.
+Gezählt am 2.1.2027 (callgrind, Befehle je Objekt mit zwei `int`-Feldern): Klasse 2101, `frozen` 2393 statt 3054, `r with { ... }` 1946 statt 3499.
+
 Bringt ein Plugin mit `class extends` Methoden für vorhandene Klassen, vergisst die VM alles davon (`vmPlForget`). Innerhalb eines Programms wird die Nummer einer Klasse nie wieder
 vergeben, auch nicht nach `Unload`.
 
@@ -321,6 +325,11 @@ Manifest eines Packages heißt: diese Funktion hat die VM selbst (`Sleep`, die W
 * **Steht ein Native in einem Aufruf des Systems** (`fire_host.away`, in den Packages `fire_awayCall`/`fire_backCall`: ein Bild mit VSync, `Present` unter Windows), haben die anderen Threads so lange
   die GIL. Die Sperre der Bibliothek bleibt; nur auf dem Rückweg ist sie kurz frei, weil ein Thread mit der GIL auf sie warten kann. Ohne das kam ein Thread einmal je Bild an die Reihe und gab
   die GIL bei jedem Native wieder her: 3000 kleine Aufrufe neben einem Fenster mit Animation dauerten 48 Sekunden statt 0,2 (`linkage/native-stands-in-system`).
+* **Zurück aus einem Native ohne die GIL** bittet ein Strang den Inhaber um die GIL (`gilAcquireBack`, `FIRE_ATTN_GIL`): der gibt sie nach 512 statt 4096 sicheren Punkten ab. Beide sehen bei der
+  Übergabe kurz nach, ob sie schon an der Reihe sind, bevor sie im System warten. Gemessen am 2.1.2027 (4 Kerne): ein Thread mit 20 000 kleinen Natives neben einem rechnenden Hauptprogramm
+  braucht 0,2 statt 2,0 Sekunden, das Hauptprogramm rechnet dabei gleich schnell; umgekehrt schafft das Hauptprogramm siebenmal so viele Natives neben einem rechnenden Thread, der dafür
+  nicht länger braucht. Der Preis: neben einem Hauptprogramm, das ohne Pause Fenster zeichnet und dabei viele solche Natives ruft, bekommt ein rechnender Thread weniger Zeit (im Versuch
+  175 statt 107 ms). Nach `Sleep` oder dem Warten auf einen Kanal gilt das nicht.
 * graphics und windows teilen eine Bibliothek (`libfire_gfx`).
 
 ### `Library` und `extern`

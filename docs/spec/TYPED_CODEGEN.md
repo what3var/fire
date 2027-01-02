@@ -675,6 +675,11 @@ Der Maschinencode von ui schrumpft durch die Tabellen und das direkte Schreiben 
 * **Mit Threads** zählt der Test auf andere Threads am Eingang (`FIRE_POLL_GUARD`) nicht mehr als etwas, das werfen kann: einfache Funktionen haben auch dort keinen Trace-Rahmen mehr.
 * **Statische Felder** mit `defined int`, `float` oder `bool` werden als C-Zahl gelesen, und beim Schreiben entfällt die Prüfung, wenn der Wert den Typ schon hat (`StaticNumberType`). Mit Threads gilt nur der
   Typ, gelesen wird wie bisher. Nicht im Debug-Build, nicht bei Feldern, deren Adresse genommen wird, und nicht über Modulgrenzen. Fälle 7012 und 7013.
+* **`frozen`-Objekte** (2.1.2027): `this.f = x` im Konstruktor einer `frozen`-Klasse schreibt das Feld direkt wie bei einer Klasse (`DirectSetField`); vorher ging jeder Schreibzugriff über die
+  allgemeine Funktion `sf_`, die die Kette der entstehenden Objekte absucht. Ein Konstruktor läuft nur auf dem Objekt, das ein `new` gerade macht. Die Prüfung am Ende des Konstruktors
+  (`frozenCtorEnd`) sieht nur noch Felder an, deren Typ nicht schon alles sagt (`FrozenFieldProven`: Zahl, `bool`, `char`, `word`, Text, eine `frozen`-Klasse), und entfällt ganz, wenn keines
+  bleibt. `copy x` und damit `r with { ... }` kopieren ein Objekt, dessen Felder nur Zahlen, Texte und `undefined` halten, ohne den Kopierer mit seinen Tabellen (`deepCopy`; gilt für jede
+  Klasse, auch in der VM). Befehle je Objekt mit zwei `int`-Feldern (callgrind, gcc -O2): Klasse 326, `frozen` 418 statt 588, `with` 573 statt 2010. Fall 7015.
 
 ### Nicht gemessen
 
