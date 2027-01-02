@@ -426,7 +426,7 @@ static const char* fgDemandText(FgGen* g, const FgModuleSpec* spec, const FgDema
     return fcBufDone(g->c, &sb);
 }
 /* The key of a module's library in the cache: the generator, the toolchain, the target and the mode, the module's sources, the interfaces of the modules it needs
- * and the switches it is built with (a variant per set; hasFlags false - the module's own switches, only its interface is kept). abi: FgModuleSpec* -> hash. */
+ * and the switches it is built with (a variant per set; hasFlags false - the key without switches, of what the module shows by itself: fgFirstSwitches). abi: FgModuleSpec* -> hash. */
 static const char* LibraryKey(FgGen* g, const FcLinked* program, const FgModuleSpec* spec, FcDict* abi, const FgTarget* target, const char* toolchainStamp, bool hasFlags, uint32_t flags, int stripping) {
     FcBuf sb = {0};
     int n, i, *srcs;
@@ -942,6 +942,90 @@ static FgDemand* fgDemandOfProgram(FcCtx* c, FcLinked* program, FcList* natives,
     fgDemandMerge(d);
     return d;
 }
+/* The generator of the program of GenerateStatic, before it runs. outputs: what the library modules need of it (FgModuleOutput*), NULL: not known yet. */
+static FgGen* fgStaticProgramGenerator(FcCtx* c, FcLinked* program, FcList* natives, const FgTarget* target, int stripping, bool hasFlags, uint32_t flags, FcList* outputs,
+    FcList* specs, FcDict* abi, const char* toolchainStamp, bool shared, bool dll, bool stats, int splitMode, FcStore* store) {
+    FgGen* main = fgGenNew(c, program, natives, target);
+    int i;
+    main->strip = fgEffectiveStripping(program, stripping);
+    main->role = FG_ROLE_PROGRAM; main->hasForced = hasFlags; main->forced = flags; main->libraries = outputs; main->separate = true; main->collectStats = stats;
+    if (shared) {
+        main->sharedAbis = fcListNew(c);
+        for (i = 0; i < specs->count; i++) {
+            FgModuleDep* d = (FgModuleDep*)fcAlloc(c, sizeof *d);
+            d->spec = (FgModuleSpec*)specs->items[i]; d->module = d->spec->name; d->abi = fcFmt(c, "%d:%s", FG_INTERFACE_FORMAT, (const char*)fcDictGet(abi, d->spec));
+            fcListAdd(c, main->sharedAbis, d);
+        }
+    }
+    main->dll = dll; main->dllModules = dll ? outputs : NULL; main->toolchainStamp = toolchainStamp;
+    main->openWorld = shared;
+    main->splitMode = splitMode;
+    main->store = store; CollectPackages(main, store);
+    SetModules(main, specs, NULL);
+    return main;
+}
+/* ---- the switches to begin with ----
+ * The switches of a program of modules are the least set that holds what every part turns on when it is generated with that set. GenerateStatic generates
+ * every part with a set and takes what comes out as the next one, until nothing is added: each such round generates everything. Beginning with nothing took
+ * two rounds for every program. It begins with what the first round of each part's generation turns on (a round of four or five, no text made): that is a
+ * part of the result, whatever it is, and nearly always all of it - then the first round of GenerateStatic is the last. The result is the same set either
+ * way (the rounds only add, and end where nothing is added), so the C and the keys are those of two rounds. */
+#define FG_SWITCHES_EXTENSION ".switches"
+/* the switches a file of the cache names (its text: fgFlagsText), false: no such file */
+static bool fgReadSwitches(const char* path, uint32_t* flags) {
+    FILE* f = fopen(path, "rb");
+    char text[MF_Count + 2];
+    size_t n;
+    int i;
+    if (!f) return false;
+    n = fread(text, 1, sizeof text, f);
+    fclose(f);
+    if (n != MF_Count) return false;
+    *flags = 0;
+    for (i = 0; i < MF_Count; i++) {
+        if (text[i] == '1') *flags |= 1u << i;
+        else if (text[i] != '0') return false;
+    }
+    return true;
+}
+/* The switches the library modules and the program turn on in the first round of their generation. A module's are kept in the cache under the key of the
+ * module without switches (they depend on nothing else): `<root>/<key>/<id>.switches`. Each part in a region of its own, as its generation. */
+static uint32_t fgFirstSwitches(FcCtx* c, FgGen* probe, FcLinked* program, FcList* natives, FcList* specs, FcDict* abi, const FgTarget* target, const char* toolchainStamp,
+    int stripping, const char* root, bool shared, bool dll, int splitMode, FcStore* store) {
+    uint32_t all = 0;
+    int i;
+    for (i = 0; i <= specs->count; i++) {
+        FgModuleSpec* spec = i < specs->count ? (FgModuleSpec*)specs->items[i] : NULL;
+        const char* file = NULL;
+        volatile uint32_t flags = 0;
+        FcScratch* volatile region;
+        if (spec) {
+            file = fcFmt(c, "%s/%s/%s%s", root, LibraryKey(probe, program, spec, abi, target, toolchainStamp, false, 0, fgLibraryStripping(program, stripping)), spec->id, FG_SWITCHES_EXTENSION);
+            if (fgReadSwitches(file, (uint32_t*)&flags)) { all |= flags; continue; }
+        }
+        fcMonitorStep(2, fcFmt(c, "Generating C: the switches of %s", !spec ? "the program" : fcStartsWith(spec->name, "pkg:") ? spec->name + 4 : spec->name), i + 1, specs->count + 1);
+        region = fcRegionBegin(c);
+        FC_TRY(c) {
+            if (spec) flags = fgLibrarySwitches(c, program, natives, spec, specs, target, stripping, dll, store);
+            else {
+                FgGen* main = fgStaticProgramGenerator(c, program, natives, target, stripping, false, 0, NULL, specs, abi, toolchainStamp, shared, dll, false, splitMode, store);
+                main->switchesOnly = true;
+                Run(main);
+                flags = CurrentFlags(main);
+                fgGenDone(main);
+            }
+        } FC_CATCH(c) {
+            fcRegionEnd(c, region, true);   /* (the message of the exception may be there) */
+            /* (the program without what the modules need of it: whatever fails here, its generation says) */
+            if (spec || c->err.kind != FC_ERR_NATIVE) fcRethrow(c);
+            flags = 0; region = NULL;
+        } FC_END_TRY;
+        fcRegionEnd(c, region, false);
+        if (spec) fgWriteAtomically(c, file, fgFlagsText(c, flags));
+        all |= flags;
+    }
+    return all;
+}
 /* Linkage "static" (ROADMAP 9): the program's C and, per library module, its static library in the cache - looked up by its key, or its C file written next to
  * where the library goes (the caller compiles it and puts the library there). shared: linkage "shared" (the libraries are shared libraries). cacheRoot: the
  * root of the cache (user-wide). splitMode: the program's (fgSplitModeOf; -1: one file) - the units in plan->units. Memory: each library module is generated in a region of its own and each round of the program in one - only
@@ -953,8 +1037,7 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
     FcDict* abi = fcDictNew(c, FC_KEY_PTR);
     const char* root;
     FcBuf log = {0};
-    bool hasFlags = false;
-    uint32_t flags = 0;
+    uint32_t flags;
     FgGen* probe;
     int round, i;
     if (shared) toolchainStamp = fcFmt(c, "%s%s", toolchainStamp, dll ? "|shared|dll" : "|shared");
@@ -969,24 +1052,29 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
     /* (linkage static at stripping 2-3: the libraries are built for this program - what the whole program reaches at its level, docs/spec/NATIVE_BACKEND.md
      * "Größe des Programms"; shared libraries keep their whole interface, other programs and plugins use them) */
     fgLibraryDemand = !shared && fgEffectiveStripping(program, stripping) >= 2 ? fgDemandOfProgram(c, program, natives, target, fgEffectiveStripping(program, stripping), store, probe, specs) : NULL;
-    /* (the switches all parts agree on: that run over the whole program knows them - the first round starts with them instead of finding them out, and is the last
-     * one unless a part needs another switch or more of a module) */
-    if (fgLibraryDemand) { hasFlags = true; flags = fgLibraryDemand->flags; }
     for (i = 0; i < specs->count; i++) fcDictPut(abi, specs->items[i], (void*)AbiHash(probe, program, (FgModuleSpec*)specs->items[i]));
     root = fcFmt(c, "%s/%s", cacheRoot, target->name);
+    /* (the switches all parts agree on: that run over the whole program knows them - the first round starts with them instead of finding them out, and is the last
+     * one unless a part needs another switch or more of a module) */
+    if (fgLibraryDemand) flags = fgLibraryDemand->flags;
+    /* (else what the first round of each part's generation turns on - "the switches to begin with" above) */
+    else {
+        FC_TRY(c) { flags = fgFirstSwitches(c, probe, program, natives, specs, abi, target, toolchainStamp, stripping, root, shared, dll, splitMode, store); }
+        FC_CATCH(c) { fgSplitLibraries = -1; fgDemandDone(); fcRethrow(c); } FC_END_TRY;
+    }
     fcBufStr(&log, "");
     for (round = 0;; round++) {
         FcList* outputs = fcListNew(c);
         FcDict* fresh = fcDictNew(c, FC_KEY_PTR);   /* spec -> FgFreshModule* */
         FcDict* keys = fcDictNew(c, FC_KEY_PTR);
-        uint32_t u = hasFlags ? flags : 0;
+        uint32_t u = flags;
         FgGen* volatile main = NULL;
         const char* volatile text = NULL;
         FgStaticPlan* volatile plan = NULL;
         FcScratch* volatile region;
         for (i = 0; i < specs->count; i++) {
             FgModuleSpec* spec = (FgModuleSpec*)specs->items[i];
-            const char* key = LibraryKey(probe, program, spec, abi, target, toolchainStamp, hasFlags, flags, fgLibraryStripping(program, stripping));
+            const char* key = LibraryKey(probe, program, spec, abi, target, toolchainStamp, true, flags, fgLibraryStripping(program, stripping));
             const char* iface = fcFmt(c, "%s/%s/%s%s", root, key, spec->id, FG_INTERFACE_EXTENSION);
             FcJson* known;
             FgModuleOutput* output;
@@ -1003,10 +1091,9 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
             } else {
                 FgFreshModule* part = (FgFreshModule*)fcAlloc(c, sizeof *part);
                 fcMonitorStep(2, fcFmt(c, "Generating C%s %d/%d: %s", round ? " (again, with what was missing)" : "", i + 1, specs->count + 1, fcStartsWith(spec->name, "pkg:") ? spec->name + 4 : spec->name), i + 1, specs->count + 1);
-                FC_TRY(c) { output = fgGenerateLibraryApart(c, probe, program, natives, spec, specs, target, stripping, hasFlags, flags, dll, store, key, (const char*)fcDictGet(abi, spec), part); }
+                FC_TRY(c) { output = fgGenerateLibraryApart(c, probe, program, natives, spec, specs, target, stripping, true, flags, dll, store, key, (const char*)fcDictGet(abi, spec), part); }
                 FC_CATCH(c) { fgFreshFree(fresh); fgSplitLibraries = -1; fgDemandDone(); fcRethrow(c); } FC_END_TRY;
                 fcDictPut(fresh, spec, part);
-                if (!hasFlags) fgWriteAtomically(c, iface, part->json);   /* (the module's own switches: only its interface is kept) */
             }
             fcListAdd(c, outputs, output);
             u |= output->flags;
@@ -1015,27 +1102,12 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
         region = fcRegionBegin(c);
         FC_TRY(c) {
             fcMonitorStep(2, fcFmt(c, "Generating C%s %d/%d: the program", round ? " (again, with what was missing)" : "", specs->count + 1, specs->count + 1), specs->count + 1, specs->count + 1);
-            main = fgGenNew(c, program, natives, target);
-            main->strip = fgEffectiveStripping(program, stripping);
-            main->role = FG_ROLE_PROGRAM; main->hasForced = hasFlags; main->forced = flags; main->libraries = outputs; main->separate = true; main->collectStats = stats;
-            if (shared) {
-                main->sharedAbis = fcListNew(c);
-                for (i = 0; i < specs->count; i++) {
-                    FgModuleDep* d = (FgModuleDep*)fcAlloc(c, sizeof *d);
-                    d->spec = (FgModuleSpec*)specs->items[i]; d->module = d->spec->name; d->abi = fcFmt(c, "%d:%s", FG_INTERFACE_FORMAT, (const char*)fcDictGet(abi, d->spec));
-                    fcListAdd(c, main->sharedAbis, d);
-                }
-            }
-            main->dll = dll; main->dllModules = dll ? outputs : NULL; main->toolchainStamp = toolchainStamp;
-            main->openWorld = shared;
-            main->splitMode = splitMode;
-            main->store = store; CollectPackages(main, store);
-            SetModules(main, specs, NULL);
+            main = fgStaticProgramGenerator(c, program, natives, target, stripping, true, flags, outputs, specs, abi, toolchainStamp, shared, dll, stats, splitMode, store);
             text = Run(main);
             u |= CurrentFlags(main);
             if (fgLibraryDemand) fgDemandCheck(main, fgLibraryDemand, NULL);
             /* (built for this program: a module that lacks something the program or another module needs is built again with it, next round) */
-            if (hasFlags && flags == u && !(fgLibraryDemand && fgLibraryDemand->nMore > 0)) {
+            if (flags == u && !(fgLibraryDemand && fgLibraryDemand->nMore > 0)) {
                 FgStaticPlan* p = (FgStaticPlan*)fcAlloc(c, sizeof *p);
                 FcList* libraries = fcListNew(c);
                 const char* rtKey = dll ? main->runtimeKey : NULL;
@@ -1130,10 +1202,10 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
         {
             /* (what was missing joins what the modules keep: their keys change, the next round builds them again) */
             int grew = fgLibraryDemand ? fgDemandMerge(fgLibraryDemand) : 0;
-            if (grew > 0 && round < 16) { flags = u; hasFlags = true; continue; }
+            if (grew > 0 && round < 16) { flags = u; continue; }
         }
         if (round > 4) { fgSplitLibraries = -1; fgDemandDone(); fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, "the modules do not agree on the switches of the program"); }
-        flags = u; hasFlags = true;
+        flags = u;
     }
 }
 

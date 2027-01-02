@@ -459,13 +459,11 @@ static void fgDemandOfCached(FgGen* probe, FgDemand* d, const FgModuleNeeds* n) 
         if (proto) fgDemandMore(d, proto, false);
     }
 }
-static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* natives, FgModuleSpec* spec, FcList* all, const FgTarget* target, int stripping,
+/* The generator of a library module, before it runs. */
+static FgGen* fgLibraryGenerator(FcCtx* c, FcLinked* program, FcList* natives, FgModuleSpec* spec, const FgTarget* target, int stripping,
     bool hasFlags, uint32_t flags, bool separate, bool dll, FcList* plugin, FcStore* store) {
     FcLinked* view = LibraryView(c, program, spec);
     FgGen* generator;
-    FgModuleOutput* out;
-    const char* body = NULL;
-    int i;
     /* (a plugin: the units it and its libraries declare are those a text in it may name - a library leaves that to the program) */
     if (plugin) view->program->customUnits = program->program->customUnits;
     generator = fgGenNew(c, view, natives, target);
@@ -477,14 +475,42 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     generator->store = store; CollectPackages(generator, store);
     /* (a plugin: the tables a program defines for a library are its own; every member of its classes and of their bases is in their tables) */
     if (plugin) { generator->plugin = true; generator->pluginDeps = plugin; generator->tablesAll = true; generator->pluginProgram = program->program; }
+    return generator;
+}
+/* A generation of a library module failed: the message names the module. */
+static void fgRethrowForModule(FcCtx* c, const FgModuleSpec* spec) {
+    if (c->err.kind == FC_ERR_NATIVE && !fcStartsWith(c->err.message, "module '"))
+        fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(c, "module '%s': %s", spec->name, c->err.message));
+    fcRethrow(c);
+}
+/* The switches a library module turns on by itself in the first round of its generation (none forced, as GenerateLibrary without switches begins): a part
+ * of the switches of every program with this module - a switch never goes off again. Costs one round of the four or five of a generation. */
+static uint32_t fgLibrarySwitches(FcCtx* c, FcLinked* program, FcList* natives, FgModuleSpec* spec, FcList* all, const FgTarget* target, int stripping, bool dll, FcStore* store) {
+    FgGen* generator = fgLibraryGenerator(c, program, natives, spec, target, stripping, false, 0, true, dll, NULL, store);
+    uint32_t flags;
+    generator->switchesOnly = true;
+    FC_TRY(c) {
+        SetModules(generator, all, spec);
+        Run(generator);
+    } FC_CATCH(c) {
+        fgRethrowForModule(c, spec);
+    } FC_END_TRY;
+    flags = CurrentFlags(generator);
+    fgGenDone(generator);
+    return flags;
+}
+static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* natives, FgModuleSpec* spec, FcList* all, const FgTarget* target, int stripping,
+    bool hasFlags, uint32_t flags, bool separate, bool dll, FcList* plugin, FcStore* store) {
+    FgGen* generator = fgLibraryGenerator(c, program, natives, spec, target, stripping, hasFlags, flags, separate, dll, plugin, store);
+    FgModuleOutput* out;
+    const char* body = NULL;
+    int i;
     FC_TRY(c) {
         SetModules(generator, all, spec);
         body = Run(generator);
         if (generator->demand) fgDemandCheck(generator, generator->demand, NULL);
     } FC_CATCH(c) {
-        if (c->err.kind == FC_ERR_NATIVE && !fcStartsWith(c->err.message, "module '"))
-            fcThrow(c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(c, "module '%s': %s", spec->name, c->err.message));
-        fcRethrow(c);
+        fgRethrowForModule(c, spec);
     } FC_END_TRY;
     out = (FgModuleOutput*)fcAlloc(c, sizeof *out);
     out->spec = spec;
